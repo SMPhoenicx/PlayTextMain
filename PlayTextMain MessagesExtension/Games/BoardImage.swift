@@ -9,6 +9,7 @@
 //
 
 import UIKit
+import PlayTextCore
 
 enum BoardImage {
     /// Renders the board image for the message bubble. `moves` is assumed valid

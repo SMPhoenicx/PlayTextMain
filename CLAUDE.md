@@ -13,7 +13,7 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
 
 ## Building and testing
 - I run every build and test myself. Don't run `swift test`, `xcodebuild` or the `test-runner` subagent, and don't claim tests pass. This replaces the global "build the project and run the tests" rule for this repo.
-- Still write tests. Engine tests go in `PlayTextCoreTests` once Phase 3 Part A creates `PlayTextCore/`; until then, in `PlayTextMainTests`.
+- Still write tests. Engine tests go in `PlayTextCore/Tests/PlayTextCoreTests`.
 - Done means the code and the phase's acceptance tests are written. End each Part by telling me which tests to run and exactly what to check on two phones.
 
 ## Architecture invariants

@@ -9,6 +9,7 @@
 //
 
 import UIKit
+import PlayTextCore
 
 enum ConnectFourRenderer {
 

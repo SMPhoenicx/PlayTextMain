@@ -14,10 +14,7 @@
 
 import SwiftUI
 import UIKit
-
-extension GameType: Identifiable {
-    var id: String { rawValue }
-}
+import PlayTextCore
 
 struct HomeMenuView: View {
     let onSelectGame: (GameType) -> Void

@@ -9,7 +9,7 @@ import Foundation
 
 /// Stable per-install identity used inside game payloads.
 ///
-/// IMPORTANT (domain rule #2): `MSConversation` participant UUIDs
+/// `MSConversation` participant UUIDs
 /// (localParticipantIdentifier, remoteParticipantIdentifiers,
 /// MSMessage.senderParticipantIdentifier) are DEVICE-SCOPED — the same person
 /// gets different UUIDs on different devices. They are useless as cross-device
@@ -21,8 +21,8 @@ enum PlayerIdentity {
     /// App Group suite name. When the container app needs to read the same
     /// token, add this App Group capability to BOTH targets and this lookup
     /// will start sharing automatically. Until then we fall back to the
-    /// extension's own `.standard` defaults, which is sufficient for Phase 1
-    /// (only the extension reads/writes the token, and it persists per install).
+    /// extension's own `.standard` defaults, which is sufficient while only
+    /// the extension reads/writes the token (it persists per install).
     private static let suiteName = "group.com.sumanM.PlayTextMain"
     private static let key = "playerToken"
 

@@ -7,12 +7,13 @@
 
 import Messages
 import UIKit
+import PlayTextCore
 
 enum MessageComposer {
 
     /// Builds the outgoing `MSMessage` for a game state.
     ///
-    /// CRITICAL (domain rule #3): pass the tapped message's `session` for
+    /// Pass the tapped message's `session` for
     /// replies so the transcript bubble UPDATES in place instead of stacking a
     /// new bubble every turn. Pass `nil` ONLY for a brand-new game — then a
     /// fresh `MSSession` is created. Bubbles stacking one-per-turn is the
@@ -35,7 +36,7 @@ enum MessageComposer {
     }
 
     /// Stages the message in the input field — the USER taps send. This is the
-    /// intended UX. We avoid `sendMessage(_:)` in Phase 1: it requires a recent
+    /// intended UX. We avoid `sendMessage(_:)`: it requires a recent
     /// touch interaction and bypasses the user's send confirmation.
     static func stage(_ message: MSMessage,
                       in conversation: MSConversation,

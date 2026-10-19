@@ -24,6 +24,7 @@
 
 import UIKit
 import SpriteKit
+import PlayTextCore
 
 final class GameViewController: UIViewController {
 

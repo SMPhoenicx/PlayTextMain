@@ -9,6 +9,7 @@
 //
 
 import UIKit
+import PlayTextCore
 
 extension GameType {
 

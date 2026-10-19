@@ -11,6 +11,7 @@
 //
 
 import UIKit
+import PlayTextCore
 
 enum BoardRenderer {
 

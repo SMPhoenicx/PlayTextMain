@@ -1,7 +1,5 @@
 # Test target rules
 
-<!-- Install at <repo>/<AppName>Tests/CLAUDE.md. Loads only when Claude works on files in this folder. -->
-
 - New tests use Swift Testing: a `@Suite` per type under test, `@Test("plain-English behavior")` per case. Extend existing XCTest files in XCTest style.
 - Arrange / Act / Assert, with a blank line between phases. One behavior per test.
 - `#expect` for ordinary checks; `#require` when the rest of the test can't continue (unwrapping).

@@ -12,6 +12,7 @@
 //
 
 import SpriteKit
+import PlayTextCore
 
 final class TicTacToeScene: SKScene, GameSceneProtocol {
 

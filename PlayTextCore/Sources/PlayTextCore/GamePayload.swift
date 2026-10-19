@@ -1,6 +1,6 @@
 //
 //  GamePayload.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextCore
 //
 //  The MSMessage IS the database. All game state lives here, encoded into
 //  MSMessage.url. State is reconstructed by decoding the tapped message —
@@ -8,17 +8,26 @@
 //
 
 import Foundation
-struct GamePayload: Codable, Equatable {
-    var v: Int = 1
-    var g: String
-    var p1: String?
-    var p2: String
-    var m: [Int]
+public struct GamePayload: Codable, Equatable, Sendable {
+    public var v: Int = 1
+    public var g: String
+    public var p1: String?
+    public var p2: String
+    public var m: [Int]
 
-    static let baseURL = URL(string: "https://example.com/game")!
+    public static let baseURL = URL(string: "https://example.com/game")!
+
+    // Public structs don't get a public memberwise init.
+    public init(v: Int = 1, g: String, p1: String?, p2: String, m: [Int]) {
+        self.v = v
+        self.g = g
+        self.p1 = p1
+        self.p2 = p2
+        self.m = m
+    }
 
     /// Encodes the payload into a query-safe URL for `MSMessage.url`.
-    func encodeToURL() -> URL? {
+    public func encodeToURL() -> URL? {
         guard let data = try? JSONEncoder().encode(self) else { return nil }
         let b64 = data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
@@ -29,7 +38,7 @@ struct GamePayload: Codable, Equatable {
     }
 
     /// Decodes a payload from a tapped message's URL
-    static func decode(from url: URL?) -> GamePayload? {
+    public static func decode(from url: URL?) -> GamePayload? {
         guard let url,
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let b64url = comps.queryItems?.first(where: { $0.name == "d" })?.value
@@ -43,16 +52,16 @@ struct GamePayload: Codable, Equatable {
     }
 }
 
-enum PlayerRole {
+public enum PlayerRole: Equatable, Sendable {
     case player1
     case player2
     case joinCandidate
     case spectator
 
-    static func resolve(payload: GamePayload, token: String) -> PlayerRole {
+    public static func resolve(payload: GamePayload, token: String) -> PlayerRole {
         if payload.p1 == token { return .player1 }
         if payload.p2 == token { return .player2 }
-        if payload.p1 == nil    { return .joinCandidate } 
+        if payload.p1 == nil    { return .joinCandidate }
         return .spectator
     }
 }

@@ -14,6 +14,7 @@
 //
 
 import SpriteKit
+import PlayTextCore
 
 final class ConnectFourScene: SKScene, GameSceneProtocol {
 
