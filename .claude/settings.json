@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_response.filePath // .tool_input.file_path // empty'); case \"$f\" in *.swift) command -v swiftformat >/dev/null 2>&1 && swiftformat --quiet --swiftversion 5 \"$f\" ;; esac; exit 0",
+            "timeout": 30,
+            "statusMessage": "swiftformat"
+          }
+        ]
+      }
+    ]
+  }
+}

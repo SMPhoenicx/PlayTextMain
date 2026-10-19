@@ -1,0 +1,34 @@
+---
+name: add-game
+description: Use when adding a new game to PlayText. Walks the engine-first order and every registry site so no wiring is missed.
+---
+
+# Add a game to PlayText
+
+Follow this order.
+
+1. **Engine (PlayTextCore):**
+    1. Write the tests first, using the engine checklist in CLAUDE.md, plus the game-specific cases in the phase spec.
+    2. Write the engine.
+2. **Payload size:** add a worst-case size test (the longest legal game) that asserts the encoded URL is under 4,900 characters.
+3. **Enum case:** add `GameType.<name> = "<3-char code>"`. Every exhaustive switch on `GameType` is now a registry site to extend. Find them with a grep for `switch self` in the `GameType` files and the Swift language server's diagnostics. Do not silence one with `default:`.
+4. **Registry sites.** Confirm the current list with the search in step 3.
+    - Core `GameType`:
+      - `displayName`
+      - `snapshot(payload:)`
+      - `isLegal(payload:move:)`
+      - `seatCount`
+      - `hasSetupPhase`
+      - `scoreline(payload:)`
+      - `rules`
+      - `preparePayloadForAppend(payload:newMove:)` (identity, except for games that strip history)
+    - App side:
+      - `symbolName`
+      - `GameType+Appearance` (`tileGradientColors`, `markGlyph`, `markColor`)
+      - `BoardImage.make`
+      - `GameViewController.makeScene`
+      - `GameTileArt` mini
+5. **Scene:** placeholder visuals per `docs/UIUX.md`, with a piece factory and `// ASSET:` markers. Then add the preview, the entrance animation and the win highlight.
+6. **Bubble renderer:** Core Graphics, P1's perspective, no hidden information.
+7. **States:** walk the States checklist in `docs/UIUX.md` and say which states apply.
+8. **Wrap up:** update the move-encoding table in `docs/PAYLOAD_POLICY.md`. Then tell me which tests to run, and give me a short two-phone test script for this game: invite, join, a turn each way, the special rules, game over, rematch.

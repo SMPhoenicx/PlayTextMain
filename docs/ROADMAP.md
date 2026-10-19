@@ -1,0 +1,56 @@
+# PlayText roadmap
+
+Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. Placeholder art throughout; the art pass is separate work.
+
+## Status
+
+| Phase | Ships | Status |
+|---|---|---|
+| 1 | Proof of concept | Done |
+| 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
+| 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity | Next |
+| 4 | Gomoku, Reversi, Mancala, Dots & Boxes | |
+| 5 | Checkers, Chess | |
+| 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |
+| 7 | Sea Battle | |
+| 8 | Crazy 8 (3–6 players) | |
+| 9 | Darts, Anagrams | |
+| 10 | 8-Ball, Mini Golf | |
+| 11+ | Content: more games in existing families | |
+
+**Ship points:** a TestFlight build to friends after Phase 4 (6 games). App Store 1.0 after Phase 6 (8 games). Each later phase ends with an App Store update.
+
+## What each phase adds to the architecture
+
+| Phase | New capability (only this) | Why at this point |
+|---|---|---|
+| 3 | Payload v2 (`p` seats, `m` string moves, `s` seed, `su` setup, `c` config), `snapshot(payload:)` dispatch, `GameEngine` move codecs, `playerToMove`, `PlayerRole` over seats, `DecodeResult` | Nothing has shipped, so the final wire format can replace v1 with no compatibility code. Later phases become data changes, not migrations. |
+| 4 | `scoreline` hook | Extra turns and forced passes prove engine-owned turn order. |
+| 5 | Two-tap select → destination, `viewpoint` (board flips for P2), `clearSelection` | Moves with a source and a destination. |
+| 6 | Settings, sound, rules text | Shipping requirements. |
+| 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes is the easy case. |
+| 8 | Seeded deck (`s`); 2–6 seats; join screen; N-player header | Hidden information that changes every turn, plus group chats. |
+| 9 | Local real-time rounds (`usesLocalRound`, pan input); result-bundle moves; bundled word list | Skill and score games. |
+| 10 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
+
+## Content backlog (after Phase 10; content work, no new architecture)
+
+- **Board:** Four in a Row variants, Filler
+- **Words:** Word Hunt, Word Bites
+- **Skill:** Basketball, Cup Pong, Archery, Knockout, Shuffleboard
+- **Physics:** 9-Ball, Tanks
+- **Social:** 20 Questions
+
+Each one reuses an existing family and goes through `/add-game`.
+
+## Decisions (and why)
+
+- **2D SpriteKit, not 3D.** Some GamePigeon games (Cup Pong, Basketball, Mini Golf, Archery) have a 3D look. The board and card games, which are most of the catalog, are 2D.
+  - SpriteKit is light enough for an extension's memory budget and covers every game here.
+  - Apple deprecated SceneKit in 2025 in favor of RealityKit, which is heavy for a Messages extension.
+  - For physics and skill games, a 2.5D look (top-down with shadows, scale for height, subtle perspective on the table) gets most of the feel.
+  - Revisit RealityKit only for a future game that truly needs 3D, as a separate decision.
+- **No server.** The payload is the whole game. A motivated user can decode it and see hidden information, and GamePigeon has the same property. Hidden information is hidden at the UI layer: the screen and bubble never show it.
+- **Recorded outcomes for physics.** The sender's simulation result is authoritative. The receiver's animation is cosmetic and snaps to the recorded state. A small visual correction is better than games that silently diverge.
+- **Enum registry, no type erasure.** Exhaustive switches turn "forgot to wire the new game" into a compile error.
+- **Turn-based only.** Live real-time play would need both people in the extension at once, which Messages can't promise. Skill games play a local round and send the result.
