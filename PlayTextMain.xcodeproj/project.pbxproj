@@ -39,6 +39,7 @@
 		699CFA802F07B37800684A1C /* PlayTextMain.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PlayTextMain.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		699CFA892F07B37B00684A1C /* PlayTextMain MessagesExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "PlayTextMain MessagesExtension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		699CFA8E2F07B37B00684A1C /* Messages.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Messages.framework; path = System/Library/Frameworks/Messages.framework; sourceTree = SDKROOT; };
+		69BD65522FDA79460088B504 /* PlayTextTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PlayTextTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -65,6 +66,11 @@
 			path = "PlayTextMain MessagesExtension";
 			sourceTree = "<group>";
 		};
+		69BD65532FDA79470088B504 /* PlayTextTest */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PlayTextTest;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -76,6 +82,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		69BD654F2FDA79460088B504 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -84,6 +97,7 @@
 			children = (
 				699CFA822F07B37800684A1C /* PlayTextMain */,
 				699CFA902F07B37B00684A1C /* PlayTextMain MessagesExtension */,
+				69BD65532FDA79470088B504 /* PlayTextTest */,
 				699CFA8D2F07B37B00684A1C /* Frameworks */,
 				699CFA812F07B37800684A1C /* Products */,
 			);
@@ -94,6 +108,7 @@
 			children = (
 				699CFA802F07B37800684A1C /* PlayTextMain.app */,
 				699CFA892F07B37B00684A1C /* PlayTextMain MessagesExtension.appex */,
+				69BD65522FDA79460088B504 /* PlayTextTest.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -153,6 +168,28 @@
 			productReference = 699CFA892F07B37B00684A1C /* PlayTextMain MessagesExtension.appex */;
 			productType = "com.apple.product-type.app-extension.messages";
 		};
+		69BD65512FDA79460088B504 /* PlayTextTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 69BD65562FDA79470088B504 /* Build configuration list for PBXNativeTarget "PlayTextTest" */;
+			buildPhases = (
+				69BD654E2FDA79460088B504 /* Sources */,
+				69BD654F2FDA79460088B504 /* Frameworks */,
+				69BD65502FDA79460088B504 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				69BD65532FDA79470088B504 /* PlayTextTest */,
+			);
+			name = PlayTextTest;
+			packageProductDependencies = (
+			);
+			productName = PlayTextTest;
+			productReference = 69BD65522FDA79460088B504 /* PlayTextTest.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -160,7 +197,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1620;
+				LastSwiftUpdateCheck = 2650;
 				LastUpgradeCheck = 1620;
 				TargetAttributes = {
 					699CFA7F2F07B37800684A1C = {
@@ -168,6 +205,9 @@
 					};
 					699CFA882F07B37B00684A1C = {
 						CreatedOnToolsVersion = 16.2;
+					};
+					69BD65512FDA79460088B504 = {
+						CreatedOnToolsVersion = 26.5;
 					};
 				};
 			};
@@ -187,6 +227,7 @@
 			targets = (
 				699CFA7F2F07B37800684A1C /* PlayTextMain */,
 				699CFA882F07B37B00684A1C /* PlayTextMain MessagesExtension */,
+				69BD65512FDA79460088B504 /* PlayTextTest */,
 			);
 		};
 /* End PBXProject section */
@@ -206,10 +247,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		69BD65502FDA79460088B504 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		699CFA852F07B37B00684A1C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		69BD654E2FDA79460088B504 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -438,6 +493,46 @@
 			};
 			name = Release;
 		};
+		69BD65572FDA79470088B504 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TZGWAH6324;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sumanM.PlayTextTest;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		69BD65582FDA79470088B504 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TZGWAH6324;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sumanM.PlayTextTest;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -464,6 +559,15 @@
 			buildConfigurations = (
 				699CFAA12F07B37C00684A1C /* Debug */,
 				699CFAA22F07B37C00684A1C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		69BD65562FDA79470088B504 /* Build configuration list for PBXNativeTarget "PlayTextTest" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				69BD65572FDA79470088B504 /* Debug */,
+				69BD65582FDA79470088B504 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

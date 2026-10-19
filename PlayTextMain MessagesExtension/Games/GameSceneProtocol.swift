@@ -1,0 +1,49 @@
+//
+//  GameSceneProtocol.swift
+//  PlayTextMain MessagesExtension
+//
+//  The thin contract that lets a single `GameViewController` host either game's
+//  SpriteKit scene (spec Part B). This is intentionally NOT the forbidden
+//  "protocol gymnastics": no associated types, `Int` moves only, and the scene
+//  keeps NO authority over rules — it renders a replayed history and hit-tests
+//  taps to a candidate move. All validation stays in `MessagesViewController`.
+//
+//  Animation contract: `render(moves:animatingLastMove:)` lets the owner ask
+//  for an entrance animation on the newest move (used to replay the opponent's
+//  last move when a game is opened). Animations are presentation-only — every
+//  animated render must settle into exactly the same static state a
+//  non-animated render would produce, so an interrupted animation (e.g. a
+//  relayout mid-drop) degrades to the correct board, never a wrong one.
+//
+
+import SpriteKit
+
+protocol GameSceneProtocol: SKScene {
+    /// Re-render from a replayed move history. The scene replays internally for
+    /// drawing (replay is cheap at this scale) and stores no authority. When
+    /// `animatingLastMove` is true the newest move gets an entrance animation
+    /// (drop / pop-in); the rest of the board is drawn statically.
+    func render(moves: [Int], animatingLastMove: Bool)
+
+    /// Render the real history plus one unconfirmed preview move (Part A),
+    /// drawn distinctly (translucent, pulsing) so "unconfirmed" reads visually.
+    func renderPreview(realMoves: [Int], previewMove: Int)
+
+    /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
+    func move(atScenePoint point: CGPoint) -> Int?
+
+    /// Re-lay-out for the current scene size (Messages resizes the extension).
+    func relayout()
+}
+
+extension GameSceneProtocol {
+    /// Static render convenience.
+    func render(moves: [Int]) {
+        render(moves: moves, animatingLastMove: false)
+    }
+
+    /// Fallback preview: just append and re-render (no distinct styling).
+    func renderPreview(realMoves: [Int], previewMove: Int) {
+        render(moves: realMoves + [previewMove])
+    }
+}

@@ -1,0 +1,340 @@
+//
+//  GameViewController.swift
+//  PlayTextMain MessagesExtension
+//
+//  Hosts a `GameSceneProtocol` scene (tic-tac-toe or Connect Four), owns the tap
+//  gesture recognizer, and surfaces the turn header + status line plus the
+//  Part A preview UI (Confirm / Undo). It holds NO authority over game rules: a
+//  tap is reported up via `onProposeMove`, and the owner
+//  (MessagesViewController) runs all seat/turn/move validation, then calls
+//  `showPreview`. Confirm reports up via `onConfirmMove`; the Rematch button on
+//  a finished game reports up via `onRematch`. Even "dead" taps are routed up
+//  so the user gets toast feedback instead of an unresponsive board.
+//
+//  The view controller is engine-agnostic: it renders from a `moves: [Int]`
+//  history and displays the turn/outcome the owner computed, so no concrete
+//  engine type leaks in here (spec Part B — no existentials).
+//
+//  Entrance animation: on first stable layout the scene renders with the last
+//  move animated (the opponent's move "replays" when you open the game, like
+//  GamePigeon). Until then the scene shows the pre-move board, so the piece is
+//  only ever seen arriving. Animations never carry state — a re-render at any
+//  moment produces the correct static board.
+//
+
+import UIKit
+import SpriteKit
+
+final class GameViewController: UIViewController {
+
+    /// Live = showing the real, last-sent state. Previewing = real state plus
+    /// one local, unconfirmed move (Part A).
+    enum BoardMode: Equatable {
+        case live
+        case previewing(move: Int)
+    }
+
+    // Context for the currently displayed state. Set by the owner before
+    // presentation; used to pick the scene, render, and label the chrome.
+    var gameType: GameType = .ticTacToe
+    var moves: [Int] = []                 // real, last-sent history
+    var role: PlayerRole = .spectator
+
+    /// Tap on a cell/column → owner validates → owner calls `showPreview` if legal.
+    var onProposeMove: ((Int) -> Void)?
+    /// Confirm button → owner stages the message and dismisses the extension.
+    var onConfirmMove: ((Int) -> Void)?
+    /// Rematch button on a finished game → owner stages a fresh invite.
+    var onRematch: (() -> Void)?
+
+    private(set) var mode: BoardMode = .live
+    private var displayCurrentPlayer: Int?     // whose turn (1/2), nil if over
+    private var displayOutcome: GameOutcome = .inProgress
+
+    private let skView = SKView()
+    private var scene: GameSceneProtocol?
+    private let headerView = TurnHeaderView()
+    private let statusLabel = UILabel()
+    private let confirmButton = UIButton(configuration: .filled())
+    private let undoButton = UIButton(configuration: .gray())
+    private let rematchButton = UIButton(configuration: .filled())
+    private let buttonStack = UIStackView()
+
+    // Entrance-animation bookkeeping (see header comment).
+    private var hasPlayedEntrance = false
+    private var lastLayoutSize: CGSize = .zero
+    private var didCelebrate = false
+
+    /// Local player's seat number, or nil for spectators.
+    private var myNumber: Int? {
+        switch role {
+        case .player1, .joinCandidate: return 1   // join candidate is first mover
+        case .player2:  return 2
+        case .spectator: return nil
+        }
+    }
+
+    /// Owner sets the display info (turn/outcome) it computed from the engine.
+    func setDisplay(currentPlayer: Int?, outcome: GameOutcome) {
+        displayCurrentPlayer = currentPlayer
+        displayOutcome = outcome
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        setupViews()
+        setupScene()
+        refreshChrome()
+    }
+
+    private func setupViews() {
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(headerView)
+
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.textAlignment = .center
+        statusLabel.font = .preferredFont(forTextStyle: .subheadline)
+        statusLabel.textColor = .secondaryLabel
+        statusLabel.adjustsFontSizeToFitWidth = true
+        statusLabel.numberOfLines = 1
+        view.addSubview(statusLabel)
+
+        skView.translatesAutoresizingMaskIntoConstraints = false
+        skView.backgroundColor = .clear
+        skView.allowsTransparency = true
+        view.addSubview(skView)
+
+        var confirmConfig = confirmButton.configuration
+        confirmConfig?.title = "Confirm"
+        confirmConfig?.image = UIImage(systemName: "checkmark")
+        confirmConfig?.imagePadding = 6
+        confirmButton.configuration = confirmConfig
+        confirmButton.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
+
+        var undoConfig = undoButton.configuration
+        undoConfig?.title = "Undo"
+        undoConfig?.image = UIImage(systemName: "arrow.uturn.backward")
+        undoConfig?.imagePadding = 6
+        undoButton.configuration = undoConfig
+        undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
+
+        var rematchConfig = rematchButton.configuration
+        rematchConfig?.title = "Rematch"
+        rematchConfig?.image = UIImage(systemName: "arrow.trianglehead.counterclockwise")
+        rematchConfig?.imagePadding = 6
+        rematchButton.configuration = rematchConfig
+        rematchButton.addTarget(self, action: #selector(rematchTapped), for: .touchUpInside)
+
+        buttonStack.axis = .horizontal
+        buttonStack.distribution = .fillEqually
+        buttonStack.spacing = 12
+        buttonStack.translatesAutoresizingMaskIntoConstraints = false
+        buttonStack.addArrangedSubview(undoButton)
+        buttonStack.addArrangedSubview(confirmButton)
+        buttonStack.addArrangedSubview(rematchButton)
+        view.addSubview(buttonStack)
+
+        NSLayoutConstraint.activate([
+            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+
+            statusLabel.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 6),
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+
+            skView.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 6),
+            skView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            skView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            buttonStack.topAnchor.constraint(equalTo: skView.bottomAnchor, constant: 8),
+            buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
+        ])
+
+        // ONE tap recognizer on the SKView (domain rule #9: never touchesBegan,
+        // and tap never conflicts with the Messages resize pan).
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        skView.addGestureRecognizer(tap)
+    }
+
+    private func setupScene() {
+        let size = skView.bounds.size == .zero ? CGSize(width: 300, height: 300) : skView.bounds.size
+        let scene = makeScene(size: size)
+        scene.scaleMode = .resizeFill
+        skView.presentScene(scene)
+        self.scene = scene
+        // Show the PRE-move board until the entrance animation fires (first
+        // stable layout), so the newest piece is only ever seen arriving.
+        scene.render(moves: Array(moves.dropLast()))
+    }
+
+    private func makeScene(size: CGSize) -> GameSceneProtocol {
+        switch gameType {
+        case .ticTacToe:   return TicTacToeScene(size: size)
+        case .connectFour: return ConnectFourScene(size: size)
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let scene, skView.bounds.size != .zero else { return }
+
+        // Messages resizes the extension continuously during transitions; only
+        // relayout on a real size change so we don't cancel running animations.
+        if skView.bounds.size != lastLayoutSize {
+            lastLayoutSize = skView.bounds.size
+            scene.size = skView.bounds.size
+            scene.relayout()
+            // Re-apply the current mode so a preview survives a resize.
+            if case .previewing(let move) = mode {
+                scene.renderPreview(realMoves: moves, previewMove: move)
+            }
+        }
+
+        if !hasPlayedEntrance {
+            hasPlayedEntrance = true
+            playEntrance()
+        }
+    }
+
+    /// Replay the newest move with an entrance animation once the expand
+    /// transition has (roughly) settled. If the user already started a preview,
+    /// the board is current — skip straight to the celebration check.
+    private func playEntrance() {
+        guard !moves.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self else { return }
+            if self.mode == .live {
+                self.scene?.render(moves: self.moves, animatingLastMove: true)
+            }
+            self.celebrateIfNeeded()
+        }
+    }
+
+    /// One-shot confetti + haptic when the local player's win is displayed.
+    private func celebrateIfNeeded() {
+        guard !didCelebrate, let myNumber,
+              case .won(let winner) = displayOutcome, winner == myNumber else { return }
+        didCelebrate = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            ConfettiView.burst(in: self.view)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+    }
+
+    // MARK: - Owner-driven state
+
+    /// Refresh to the real, last-sent state. Resets any in-flight preview to
+    /// `.live` — route() re-derives everything from the selected message, so a
+    /// dropped preview is correct and free (spec Part A lifecycle). A new move
+    /// in the history gets the entrance animation.
+    func update(moves: [Int], role: PlayerRole, currentPlayer: Int?, outcome: GameOutcome) {
+        let movesChanged = moves != self.moves
+        self.moves = moves
+        self.role = role
+        displayCurrentPlayer = currentPlayer
+        displayOutcome = outcome
+        mode = .live
+        scene?.render(moves: moves, animatingLastMove: movesChanged && !moves.isEmpty)
+        refreshChrome()
+        celebrateIfNeeded()
+    }
+
+    /// Enter preview mode for a validated move (owner calls this).
+    func showPreview(move: Int) {
+        mode = .previewing(move: move)
+        scene?.renderPreview(realMoves: moves, previewMove: move)
+        setStatus("Confirm your move")
+        confirmButton.isEnabled = true
+        showButtons(preview: true)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// Revert the board to the real (last-sent) state and hide the buttons.
+    func revertToLive() {
+        mode = .live
+        scene?.render(moves: moves)
+        refreshChrome()
+    }
+
+    // MARK: - Actions
+
+    @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
+        guard let scene else { return }
+        let viewPoint = recognizer.location(in: skView)
+        let scenePoint = scene.convertPoint(fromView: viewPoint)
+        guard let move = scene.move(atScenePoint: scenePoint) else { return }
+        onProposeMove?(move)
+    }
+
+    @objc private func confirmTapped() {
+        guard case .previewing(let move) = mode else { return }
+        confirmButton.isEnabled = false       // guard against double-staging
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onConfirmMove?(move)
+    }
+
+    @objc private func undoTapped() {
+        revertToLive()
+    }
+
+    @objc private func rematchTapped() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onRematch?()
+    }
+
+    // MARK: - Chrome (header + status + buttons)
+
+    /// Which buttons show is a pure function of the display state: previewing
+    /// → Undo/Confirm; game over (and I played) → Rematch; otherwise none.
+    private func showButtons(preview: Bool) {
+        let gameOver = displayOutcome != .inProgress
+        let showRematch = !preview && gameOver && myNumber != nil
+        undoButton.isHidden = !preview
+        confirmButton.isHidden = !preview
+        rematchButton.isHidden = !showRematch
+        buttonStack.isHidden = !preview && !showRematch
+    }
+
+    private func setStatus(_ text: String) {
+        guard statusLabel.text != text else { return }
+        UIView.transition(with: statusLabel, duration: 0.2,
+                          options: .transitionCrossDissolve) {
+            self.statusLabel.text = text
+        }
+    }
+
+    private func refreshChrome() {
+        headerView.configure(gameType: gameType, myNumber: myNumber,
+                             currentPlayer: displayCurrentPlayer, outcome: displayOutcome)
+        showButtons(preview: false)
+
+        switch displayOutcome {
+        case .won(let winner):
+            if let myNumber {
+                setStatus(winner == myNumber ? "You won! 🎉" : "You lost — rematch?")
+            } else {
+                setStatus("Player \(winner) won.")
+            }
+        case .draw:
+            setStatus("It's a draw.")
+        case .inProgress:
+            switch role {
+            case .spectator:
+                setStatus("Spectating — you're not in this game.")
+            case .joinCandidate:
+                setStatus(displayCurrentPlayer == 1
+                    ? "Your move — tap to join!"
+                    : "Waiting for the other player…")
+            default:
+                setStatus(displayCurrentPlayer == myNumber
+                    ? "Your move."
+                    : "Waiting for the other player…")
+            }
+        }
+    }
+}
