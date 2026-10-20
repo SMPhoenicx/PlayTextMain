@@ -2,9 +2,9 @@
 //  GameTypeTests.swift
 //  PlayTextCoreTests
 //
-//  The registry's replay entry points: snapshot, legality and the append hook.
-//  These are what MessagesViewController calls, so they must reject anything
-//  the engines would reject.
+//  The registry's entry points for MessagesViewController: snapshot, legality
+//  and the append hook (which must reject anything the engines would reject),
+//  plus the invite payload's seat policy.
 //
 //  The `allCases` tests assume decimal moves and plain appending. A new game
 //  with another move format (or Phase 10's history stripping) must give these
@@ -115,5 +115,26 @@ struct GameTypeTests {
         var expected = before
         expected.m = ["0", "1"]
         #expect(after == expected)
+    }
+
+    // MARK: - invitePayload(creatorToken:)
+
+    @Test("An invite puts the creator in the last seat and leaves the rest open",
+          arguments: GameType.allCases)
+    func inviteSeatsCreatorLast(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob")
+
+        #expect(invite.p.count == gameType.seatCount.lowerBound)
+        #expect(invite.p.last == "bob")
+        #expect(invite.p.dropLast().allSatisfy { $0 == nil })
+        #expect(invite.m.isEmpty)
+    }
+
+    @Test("A two-seat invite matches Phase 2: seat 0 open, creator in seat 1",
+          arguments: GameType.allCases)
+    func inviteMatchesPhase2(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob")
+
+        #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
     }
 }

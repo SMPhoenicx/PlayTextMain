@@ -96,20 +96,3 @@ public struct GamePayload: Codable, Equatable, Sendable {
         let v: Int
     }
 }
-
-public enum PlayerRole: Equatable, Sendable {
-    case player1
-    case player2
-    case joinCandidate
-    case spectator
-
-    /// Seat 0 is the first mover (open until someone joins); seat 1 is the
-    /// creator. Part D generalizes this to N seats.
-    public static func resolve(payload: GamePayload, token: String) -> PlayerRole {
-        let seats = payload.p
-        if seats.count > 0, seats[0] == token { return .player1 }
-        if seats.count > 1, seats[1] == token { return .player2 }
-        if seats.count > 0, seats[0] == nil   { return .joinCandidate }
-        return .spectator
-    }
-}

@@ -2,8 +2,8 @@
 //  GamePayloadTests.swift
 //  PlayTextCoreTests
 //
-//  Wire format v2: round trips, version handling, rejection of garbage, the
-//  URL size guard, and seat resolution.
+//  Wire format v2: round trips, version handling, rejection of garbage and
+//  the URL size guard.
 //
 
 import Foundation
@@ -226,48 +226,5 @@ struct GamePayloadTests {
         let url = payload.encodeToURL()
 
         #expect(url != nil)
-    }
-}
-
-@Suite("PlayerRole")
-struct PlayerRoleTests {
-
-    @Test("The creator in seat 1 is player 2")
-    func creatorIsPlayer2() {
-        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [])
-
-        #expect(PlayerRole.resolve(payload: payload, token: "bob") == .player2)
-    }
-
-    @Test("A stranger with seat 0 open is a join candidate")
-    func strangerCanJoinOpenSeat() {
-        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [])
-
-        #expect(PlayerRole.resolve(payload: payload, token: "carol") == .joinCandidate)
-    }
-
-    @Test("The joiner in seat 0 is player 1")
-    func joinerIsPlayer1() {
-        let payload = GamePayload(g: "ttt", p: ["alice", "bob"], m: [])
-
-        #expect(PlayerRole.resolve(payload: payload, token: "alice") == .player1)
-    }
-
-    @Test("A stranger at a full table is a spectator")
-    func strangerAtFullTableIsSpectator() {
-        let payload = GamePayload(g: "ttt", p: ["alice", "bob"], m: [])
-
-        #expect(PlayerRole.resolve(payload: payload, token: "carol") == .spectator)
-    }
-
-    @Test("Resolving against a short seat array doesn't crash", arguments: [
-        ([String?](), PlayerRole.spectator),
-        (["bob"], .player1),
-        ([nil], .joinCandidate),
-    ])
-    func shortSeatArrays(seats: [String?], expected: PlayerRole) {
-        let payload = GamePayload(g: "ttt", p: seats, m: [])
-
-        #expect(PlayerRole.resolve(payload: payload, token: "bob") == expected)
     }
 }

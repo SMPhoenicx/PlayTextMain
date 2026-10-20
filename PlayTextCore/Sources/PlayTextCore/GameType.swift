@@ -27,10 +27,20 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Who makes the FIRST move is a PER-GAME rule. Both games are
-    /// joiner-first (the open seat `p[0]` is the first mover; the creator
-    /// pre-occupies `p[1]`).
-    public var joinerMovesFirst: Bool { true }
+    /// How many seats a table may have. Route rejects payloads outside it.
+    public var seatCount: ClosedRange<Int> {
+        switch self {
+        case .ticTacToe, .connectFour: return 2...2
+        }
+    }
+
+    /// A new game's invite. Seat policy for every game: the creator takes the
+    /// last seat, joiners fill from seat 0, and seat 0 moves first. Only
+    /// fixed-size tables exist so far, so it opens `seatCount.lowerBound` seats.
+    public func invitePayload(creatorToken: String) -> GamePayload {
+        let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [])
+    }
 
     /// Caption for the message bubble. Outcome phrasing is shared; only the game
     /// name differs per game.

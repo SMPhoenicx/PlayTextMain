@@ -43,9 +43,10 @@ final class TurnHeaderView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// `myNumber` is the local player's seat (1/2) or nil for spectators.
-    func configure(gameType: GameType, myNumber: Int?,
+    /// Still two pills; the N-seat header comes in Phase 8.
+    func configure(gameType: GameType, role: PlayerRole,
                    currentPlayer: Int?, outcome: GameOutcome) {
+        let myNumber = role.playerNumber
         let winner: Int? = { if case .won(let w) = outcome { return w }; return nil }()
 
         for (pill, seat) in [(player1Pill, 1), (player2Pill, 2)] {

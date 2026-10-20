@@ -84,9 +84,9 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
-        // Both games are two-seat; Part D replaces this with `gameType.seatCount`.
         // Replay is the anti-tamper gate: refuse to render an illegal history.
-        guard payload.p.count == 2, let snapshot = gameType.snapshot(payload: payload) else {
+        guard gameType.seatCount.contains(payload.p.count),
+              let snapshot = gameType.snapshot(payload: payload) else {
             showCorruptGameState()
             return
         }
@@ -97,7 +97,8 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
-        let role = PlayerRole.resolve(payload: payload, token: PlayerIdentity.token)
+        // Resolve from the tapped message: seat-claim races come from the transport.
+        let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation)
     }
@@ -111,17 +112,16 @@ class MessagesViewController: MSMessagesAppViewController {
         setChild(menu)
     }
 
-    /// User picked a game from the compact menu. In the joiner-moves-first model
-    /// the creator only sends the INVITE — there's nothing for them to do on the
-    /// board first — so we stage an empty board immediately and let the user tap
-    /// send. Seat model: `p[0]` (first mover) is left open for whoever joins;
-    /// `p[1]` is the creator (second mover).
+    /// User picked a game from the compact menu. Seat 0 moves first and is left
+    /// open for whoever joins, so the creator (last seat) only sends the INVITE —
+    /// there's nothing for them to do on the board first — and we stage an empty
+    /// board immediately for the user to send.
     /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
     /// screen): close the extension so the staged invite bubble surfaces, same
     /// as the confirm-move flow. From the compact menu the drawer stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation,
                               dismissAfterStaging: Bool = false) {
-        let payload = GamePayload(g: gameType.rawValue, p: [nil, PlayerIdentity.token], m: [])
+        let payload = gameType.invitePayload(creatorToken: PlayerIdentity.token)
         guard let url = payload.encodeToURL() else {
             showToast("This game is too long to continue.")
             return
@@ -201,12 +201,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// nil. Shared by propose and confirm so the two paths never fork the rules.
     private func validate(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole) -> Int? {
-        let myNumber: Int
-        switch role {
-        case .player1:       myNumber = 1
-        case .player2:       myNumber = 2
-        case .joinCandidate: myNumber = 1     // first mover claims the open seat
-        case .spectator:
+        // A join candidate plays as the seat it would claim.
+        guard let myNumber = role.playerNumber else {
             showToast("You're not part of this game.")
             return nil
         }
@@ -240,8 +236,7 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
-        var claimed = payload
-        if role == .joinCandidate { claimed.p[0] = PlayerIdentity.token }   // route() checked p.count
+        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
         let newPayload = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
 
         guard let url = newPayload.encodeToURL() else {

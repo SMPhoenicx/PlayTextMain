@@ -66,14 +66,9 @@ final class GameViewController: UIViewController {
     private var lastLayoutSize: CGSize = .zero
     private var didCelebrate = false
 
-    /// Local player's seat number, or nil for spectators.
-    private var myNumber: Int? {
-        switch role {
-        case .player1, .joinCandidate: return 1   // join candidate is first mover
-        case .player2:  return 2
-        case .spectator: return nil
-        }
-    }
+    /// Local player's number (seat index + 1), or nil for spectators. A join
+    /// candidate counts as the seat it would claim.
+    private var myNumber: Int? { role.playerNumber }
 
     /// Owner sets the display info (turn/outcome) it computed from the engine.
     func setDisplay(currentPlayer: Int?, outcome: GameOutcome) {
@@ -310,7 +305,7 @@ final class GameViewController: UIViewController {
     }
 
     private func refreshChrome() {
-        headerView.configure(gameType: gameType, myNumber: myNumber,
+        headerView.configure(gameType: gameType, role: role,
                              currentPlayer: displayCurrentPlayer, outcome: displayOutcome)
         showButtons(preview: false)
 
@@ -328,10 +323,10 @@ final class GameViewController: UIViewController {
             case .spectator:
                 setStatus("Spectating — you're not in this game.")
             case .joinCandidate:
-                setStatus(displayCurrentPlayer == 1
+                setStatus(displayCurrentPlayer == myNumber
                     ? "Your move — tap to join!"
                     : "Waiting for the other player…")
-            default:
+            case .seated:
                 setStatus(displayCurrentPlayer == myNumber
                     ? "Your move."
                     : "Waiting for the other player…")
