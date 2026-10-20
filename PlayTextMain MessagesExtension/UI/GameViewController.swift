@@ -11,7 +11,7 @@
 //  a finished game reports up via `onRematch`. Even "dead" taps are routed up
 //  so the user gets toast feedback instead of an unresponsive board.
 //
-//  The view controller is engine-agnostic: it renders from a `moves: [Int]`
+//  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
 //  engine type leaks in here (spec Part B — no existentials).
 //
@@ -32,19 +32,19 @@ final class GameViewController: UIViewController {
     /// one local, unconfirmed move (Part A).
     enum BoardMode: Equatable {
         case live
-        case previewing(move: Int)
+        case previewing(move: String)
     }
 
     // Context for the currently displayed state. Set by the owner before
     // presentation; used to pick the scene, render, and label the chrome.
     var gameType: GameType = .ticTacToe
-    var moves: [Int] = []                 // real, last-sent history
+    var moves: [String] = []              // real, last-sent history
     var role: PlayerRole = .spectator
 
     /// Tap on a cell/column → owner validates → owner calls `showPreview` if legal.
-    var onProposeMove: ((Int) -> Void)?
+    var onProposeMove: ((String) -> Void)?
     /// Confirm button → owner stages the message and dismisses the extension.
-    var onConfirmMove: ((Int) -> Void)?
+    var onConfirmMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
 
@@ -233,7 +233,7 @@ final class GameViewController: UIViewController {
     /// `.live` — route() re-derives everything from the selected message, so a
     /// dropped preview is correct and free (spec Part A lifecycle). A new move
     /// in the history gets the entrance animation.
-    func update(moves: [Int], role: PlayerRole, currentPlayer: Int?, outcome: GameOutcome) {
+    func update(moves: [String], role: PlayerRole, currentPlayer: Int?, outcome: GameOutcome) {
         let movesChanged = moves != self.moves
         self.moves = moves
         self.role = role
@@ -246,7 +246,7 @@ final class GameViewController: UIViewController {
     }
 
     /// Enter preview mode for a validated move (owner calls this).
-    func showPreview(move: Int) {
+    func showPreview(move: String) {
         mode = .previewing(move: move)
         scene?.renderPreview(realMoves: moves, previewMove: move)
         setStatus("Confirm your move")

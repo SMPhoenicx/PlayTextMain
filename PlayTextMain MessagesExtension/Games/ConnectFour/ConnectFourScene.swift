@@ -30,11 +30,12 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     // MARK: - GameSceneProtocol
 
-    func render(moves: [Int], animatingLastMove: Bool) {
+    func render(moves: [String], animatingLastMove: Bool) {
         engine = ConnectFourEngine.replay(moves) ?? ConnectFourEngine()
         guard animatingLastMove,
-              let lastCol = moves.last,
+              let lastCol = moves.last.flatMap(ConnectFourEngine.decodeMove),
               let prior = ConnectFourEngine.replay(Array(moves.dropLast())),
+              prior.isLegal(lastCol),     // keeps the grid index below in range
               let row = prior.grid[lastCol].firstIndex(where: { $0 == nil }),
               boardRect.width > 0
         else {
@@ -58,11 +59,12 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     /// Drop the previewed piece with the same fall animation, but translucent
     /// and pulsing so "unconfirmed" reads visually (spec Part C).
-    func renderPreview(realMoves: [Int], previewMove: Int) {
+    func renderPreview(realMoves: [String], previewMove: String) {
         engine = ConnectFourEngine.replay(realMoves) ?? ConnectFourEngine()
         redraw()
-        guard engine.isLegal(previewMove),
-              let row = engine.grid[previewMove].firstIndex(where: { $0 == nil }),
+        guard let col = ConnectFourEngine.decodeMove(previewMove),
+              engine.isLegal(col),
+              let row = engine.grid[col].firstIndex(where: { $0 == nil }),
               boardRect.width > 0
         else { return }
 
@@ -71,17 +73,17 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             .fadeAlpha(to: 0.4, duration: 0.55),
             .fadeAlpha(to: 0.65, duration: 0.55)
         ]))
-        animateDrop(player: player, col: previewMove, row: row, alpha: 0.55, then: pulse)
+        animateDrop(player: player, col: col, row: row, alpha: 0.55, then: pulse)
     }
 
     func relayout() { redraw() }
 
-    /// Column-based hit-testing: map any tap inside the board to its column.
-    func move(atScenePoint point: CGPoint) -> Int? {
+    /// Column-based hit-testing: map any tap inside the board to its encoded column.
+    func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("col-"),
                let col = Int(name.dropFirst("col-".count)) {
-                return col
+                return ConnectFourEngine.encodeMove(col)
             }
         }
         return nil

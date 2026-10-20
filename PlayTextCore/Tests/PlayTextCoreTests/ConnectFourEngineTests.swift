@@ -2,8 +2,8 @@
 //  ConnectFourEngineTests.swift
 //  PlayTextCoreTests
 //
-//  Win/draw/legality/turn-order coverage for the Connect Four engine, so the
-//  rules are proven before a device cycle.
+//  Win/draw/legality/turn-order/codec/replay coverage for the Connect Four
+//  engine, so the rules are proven before a device cycle.
 //
 
 import PlayTextCore
@@ -18,6 +18,18 @@ struct ConnectFourEngineTests {
         for move in moves { engine.apply(move) }
         return engine
     }
+
+    /// The wire form of a column sequence.
+    private func encoded(_ moves: [Int]) -> [String] {
+        moves.map(ConnectFourEngine.encodeMove)
+    }
+
+    /// A verified full board with max run-length 3 in every direction, realized
+    /// as a legal alternating drop order. Since the final board has no 4-in-a-
+    /// row, no earlier state can either — outcome stays .inProgress until 42.
+    static let drawGame = [0, 1, 0, 0, 2, 0, 0, 0, 2, 1, 1, 2, 1, 1, 1, 2, 2, 2,
+                           4, 3, 4, 3, 3, 4, 3, 3, 3, 4, 4, 4,
+                           6, 5, 6, 5, 5, 6, 5, 5, 5, 6, 6, 6]
 
     // MARK: - Wins in every direction (including edges / corners)
 
@@ -109,7 +121,18 @@ struct ConnectFourEngineTests {
 
     @Test("Replay rejects a seventh drop into one column")
     func replayOfFullColumnHistoryReturnsNil() {
-        #expect(ConnectFourEngine.replay([0, 0, 0, 0, 0, 0, 0]) == nil)
+        #expect(ConnectFourEngine.replay(encoded([0, 0, 0, 0, 0, 0, 0])) == nil)
+    }
+
+    @Test("Replay rejects out-of-range and undecodable moves",
+          arguments: [
+              ["7"],               // out of range
+              ["-1"],              // doesn't decode
+              ["3", "x", "3"],     // undecodable entry mid-history
+              ["3", "3.0"],
+          ])
+    func replayRejectsMalformedHistory(moves: [String]) {
+        #expect(ConnectFourEngine.replay(moves) == nil)
     }
 
     @Test("Every move is illegal after a win")
@@ -123,42 +146,36 @@ struct ConnectFourEngineTests {
 
     @Test("Replay rejects a move after a win")
     func replayOfMoveAfterWinReturnsNil() {
-        #expect(ConnectFourEngine.replay([6, 0, 6, 0, 6, 0, 6, 1]) == nil)
+        #expect(ConnectFourEngine.replay(encoded([6, 0, 6, 0, 6, 0, 6, 1])) == nil)
     }
 
     // MARK: - Draw
 
     @Test("A full board with no four in a row is a draw")
     func fullBoardDrawNoWinner() {
-        // A verified full board with max run-length 3 in every direction, realized
-        // as a legal alternating drop order. Since the final board has no 4-in-a-
-        // row, no earlier state can either — outcome stays .inProgress until 42.
-        let draw = [0, 1, 0, 0, 2, 0, 0, 0, 2, 1, 1, 2, 1, 1, 1, 2, 2, 2,
-                    4, 3, 4, 3, 3, 4, 3, 3, 3, 4, 4, 4,
-                    6, 5, 6, 5, 5, 6, 5, 5, 5, 6, 6, 6]
+        let engine = play(Self.drawGame)
 
-        let engine = play(draw)
-
-        #expect(draw.count == 42)
+        #expect(Self.drawGame.count == 42)
         #expect(engine.moveCount == 42)
         #expect(engine.outcome == .draw)
         #expect(engine.winningCells == nil)
-        #expect(ConnectFourEngine.replay(draw) != nil)   // the whole history is legal
+        #expect(ConnectFourEngine.replay(encoded(Self.drawGame)) != nil)   // the whole history is legal
     }
 
     // MARK: - Turn order
 
-    @Test("Turns alternate 1, 2, 1, 2")
+    @Test("Turns alternate 1, 2, 1, 2 through a full game")
     func currentPlayerAlternates() {
         var engine = ConnectFourEngine()
         var seen = [engine.currentPlayerNumber]
 
-        for column in [0, 1, 2] {
+        for column in Self.drawGame {
             engine.apply(column)
             seen.append(engine.currentPlayerNumber)
         }
 
-        #expect(seen == [1, 2, 1, 2])
+        let expected: [Int?] = Array(repeating: [1, 2], count: 21).flatMap { $0 } + [nil]
+        #expect(seen == expected)
     }
 
     @Test("No one is to move once the game is won")
@@ -166,5 +183,34 @@ struct ConnectFourEngineTests {
         let engine = play([0, 1, 0, 1, 0, 1, 0])
 
         #expect(engine.currentPlayerNumber == nil)
+    }
+
+    // MARK: - Replay equivalence
+
+    @Test("Replay matches incremental application",
+          arguments: [
+              ConnectFourEngineTests.drawGame,
+              [0, 1, 1, 2, 6, 2, 2, 3, 6, 3, 6, 3, 3],   // P1 wins on a diagonal
+              [0, 1, 0, 1, 0, 1, 0],                     // P1 wins vertically
+              [3, 3],                                    // in progress
+          ])
+    func replayMatchesIncremental(moves: [Int]) throws {
+        try assertReplayMatchesIncremental(ConnectFourEngine.self, moves: encoded(moves))
+    }
+
+    // MARK: - Move codec
+
+    @Test("Every column round-trips through the codec", arguments: 0..<7)
+    func codecRoundTrip(column: Int) {
+        let string = ConnectFourEngine.encodeMove(column)
+
+        #expect(string == String(column))
+        #expect(ConnectFourEngine.decodeMove(string) == column)
+    }
+
+    @Test("Malformed move strings don't decode",
+          arguments: ["", "-1", "1.0", " 3", "3 ", "abc", "+3", "03", "99999999999999999999"])
+    func codecRejectsMalformed(string: String) {
+        #expect(ConnectFourEngine.decodeMove(string) == nil)
     }
 }

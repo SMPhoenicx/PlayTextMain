@@ -3,16 +3,16 @@
 //  PlayTextCore
 //
 //  Pure-logic Connect Four. No UIKit, no Messages — fully unit-testable. Same
-//  family as tic-tac-toe (alternating turns, perfect information, `Int` moves).
+//  family as tic-tac-toe (alternating turns, perfect information, index moves).
 //
-//  A move is a COLUMN index 0-6; the piece falls to the lowest empty row. State
-//  is always DERIVED by replaying the history via `GameEngine.replay` (the
-//  default works unchanged — it only needs isLegal/apply/outcome).
+//  A move is a COLUMN index 0-6, encoded as its decimal string; the piece falls
+//  to the lowest empty row. State is always DERIVED by replaying the history
+//  via the default `GameEngine.replay`.
 //
 
 import Foundation
 
-public struct ConnectFourEngine: GameEngine, Sendable {
+public struct ConnectFourEngine: GameEngine, Equatable {
     public static let columns = 7
     public static let rows = 6        // row 0 = bottom
 
@@ -20,15 +20,26 @@ public struct ConnectFourEngine: GameEngine, Sendable {
     public private(set) var grid: [[Int?]] =
         Array(repeating: Array(repeating: nil, count: rows), count: columns)
     public private(set) var moveCount = 0
-    /// (col,row) of the last drop — used for an efficient win check (any winning
-    /// line must pass through the most recent piece).
-    private(set) var lastDrop: (col: Int, row: Int)?
+    /// Whose turn it is, as stored state; `apply` hands the turn over.
+    private(set) var playerToMove = 1
+    /// The last drop — used for an efficient win check (any winning line must
+    /// pass through the most recent piece).
+    private(set) var lastDrop: Cell?
+
+    /// A struct rather than a tuple so the engine can synthesize `Equatable`.
+    struct Cell: Equatable, Sendable {
+        let col: Int
+        let row: Int
+    }
 
     public init() {}
 
     public var currentPlayerNumber: Int? {
-        outcome == .inProgress ? (moveCount % 2 == 0 ? 1 : 2) : nil
+        outcome == .inProgress ? playerToMove : nil
     }
+
+    public static func decodeMove(_ s: String) -> Int? { decodeDecimalMove(s) }
+    public static func encodeMove(_ m: Int) -> String { encodeDecimalMove(m) }
 
     /// A move is a column 0-6; legal iff the column has room and the game is live.
     public func isLegal(_ move: Int) -> Bool {
@@ -39,9 +50,10 @@ public struct ConnectFourEngine: GameEngine, Sendable {
 
     public mutating func apply(_ move: Int) {
         let row = grid[move].firstIndex(where: { $0 == nil })!  // isLegal guarantees room
-        grid[move][row] = (moveCount % 2 == 0) ? 1 : 2
-        lastDrop = (move, row)
+        grid[move][row] = playerToMove
+        lastDrop = Cell(col: move, row: row)
         moveCount += 1
+        playerToMove = playerToMove == 1 ? 2 : 1
     }
 
     public var outcome: GameOutcome {
@@ -86,7 +98,7 @@ public struct ConnectFourEngine: GameEngine, Sendable {
     }
 
     /// Counts contiguous `player` pieces starting one step away from `origin`.
-    private func count(from origin: (col: Int, row: Int),
+    private func count(from origin: Cell,
                        step: (Int, Int), player: Int) -> Int {
         var c = origin.col + step.0
         var r = origin.row + step.1

@@ -49,45 +49,52 @@ extension GameType {
 
     /// A value snapshot of a replayed history. Lets the owner
     /// (`MessagesViewController`) and the engine-agnostic `GameViewController`
-    /// work with `moves: [Int]` + `GameType` without ever holding a concrete
+    /// work with `moves: [String]` + `GameType` without ever holding a concrete
     /// engine — so no `any GameEngine` existential is needed.
     public struct Snapshot: Sendable {
-        /// `false` if the history is illegal (replay is the anti-tamper gate).
-        public let isValid: Bool
         /// Player whose turn it is (1 or 2), or `nil` if the game is over.
         public let currentPlayer: Int?
         public let outcome: GameOutcome
-
-        public static let invalid = Snapshot(isValid: false, currentPlayer: nil, outcome: .inProgress)
     }
 
-    /// Replays `moves` in this game's engine. Replay IS the anti-tamper gate:
-    /// `isValid == false` means the history is illegal or tampered.
-    public func snapshot(moves: [Int]) -> Snapshot {
+    /// Replays the payload in this game's engine. Replay IS the anti-tamper
+    /// gate: nil means the history is undecodable, illegal or tampered.
+    /// Each branch takes what it needs from the payload (later games also use
+    /// `s`, `su`, `c` and `p.count`).
+    public func snapshot(payload: GamePayload) -> Snapshot? {
         switch self {
         case .ticTacToe:
-            guard let engine = TicTacToeEngine.replay(moves) else { return .invalid }
-            return Snapshot(isValid: true,
-                            currentPlayer: engine.currentPlayerNumber,
-                            outcome: engine.outcome)
+            guard let engine = TicTacToeEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .connectFour:
-            guard let engine = ConnectFourEngine.replay(moves) else { return .invalid }
-            return Snapshot(isValid: true,
-                            currentPlayer: engine.currentPlayerNumber,
-                            outcome: engine.outcome)
+            guard let engine = ConnectFourEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
-    /// Whether `move` is legal given the history `moves`. Returns `false` for an
-    /// already-illegal history too.
-    public func isLegal(moves: [Int], move: Int) -> Bool {
+    /// Whether `move` is legal after the payload's history. `false` for an
+    /// undecodable move or an already-invalid history too.
+    public func isLegal(payload: GamePayload, move: String) -> Bool {
         switch self {
         case .ticTacToe:
-            guard let engine = TicTacToeEngine.replay(moves) else { return false }
-            return engine.isLegal(move)
+            guard let decoded = TicTacToeEngine.decodeMove(move),
+                  let engine = TicTacToeEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
         case .connectFour:
-            guard let engine = ConnectFourEngine.replay(moves) else { return false }
-            return engine.isLegal(move)
+            guard let decoded = ConnectFourEngine.decodeMove(move),
+                  let engine = ConnectFourEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        }
+    }
+
+    /// The payload to send after `newMove`. Every game appends today; Phase 10
+    /// uses this hook to strip history for 8-Ball.
+    public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
+        switch self {
+        case .ticTacToe, .connectFour:
+            var next = payload
+            next.m.append(newMove)
+            return next
         }
     }
 }

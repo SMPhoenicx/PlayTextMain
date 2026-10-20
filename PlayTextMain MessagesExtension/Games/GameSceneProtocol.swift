@@ -4,9 +4,10 @@
 //
 //  The thin contract that lets a single `GameViewController` host either game's
 //  SpriteKit scene (spec Part B). This is intentionally NOT the forbidden
-//  "protocol gymnastics": no associated types, `Int` moves only, and the scene
-//  keeps NO authority over rules — it renders a replayed history and hit-tests
-//  taps to a candidate move. All validation stays in `MessagesViewController`.
+//  "protocol gymnastics": no associated types, moves are the wire strings, and
+//  the scene keeps NO authority over rules — it renders a replayed history and
+//  hit-tests taps to a candidate move (encoded with its engine's codec). All
+//  validation stays in `MessagesViewController`.
 //
 //  Animation contract: `render(moves:animatingLastMove:)` lets the owner ask
 //  for an entrance animation on the newest move (used to replay the opponent's
@@ -23,14 +24,14 @@ protocol GameSceneProtocol: SKScene {
     /// drawing (replay is cheap at this scale) and stores no authority. When
     /// `animatingLastMove` is true the newest move gets an entrance animation
     /// (drop / pop-in); the rest of the board is drawn statically.
-    func render(moves: [Int], animatingLastMove: Bool)
+    func render(moves: [String], animatingLastMove: Bool)
 
     /// Render the real history plus one unconfirmed preview move (Part A),
     /// drawn distinctly (translucent, pulsing) so "unconfirmed" reads visually.
-    func renderPreview(realMoves: [Int], previewMove: Int)
+    func renderPreview(realMoves: [String], previewMove: String)
 
     /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
-    func move(atScenePoint point: CGPoint) -> Int?
+    func move(atScenePoint point: CGPoint) -> String?
 
     /// Re-lay-out for the current scene size (Messages resizes the extension).
     func relayout()
@@ -38,12 +39,12 @@ protocol GameSceneProtocol: SKScene {
 
 extension GameSceneProtocol {
     /// Static render convenience.
-    func render(moves: [Int]) {
+    func render(moves: [String]) {
         render(moves: moves, animatingLastMove: false)
     }
 
     /// Fallback preview: just append and re-render (no distinct styling).
-    func renderPreview(realMoves: [Int], previewMove: Int) {
+    func renderPreview(realMoves: [String], previewMove: String) {
         render(moves: realMoves + [previewMove])
     }
 }

@@ -8,8 +8,8 @@
 //  transition free and means a dropped preview costs nothing.
 //
 //  Multi-game (Part B): the game is dispatched from `GameType(rawValue:
-//  payload.g)`. The owner works with `moves: [Int]` + `GameType` only — concrete
-//  engines never leak up here (no existentials).
+//  payload.g)`. The owner works with the payload's `[String]` moves + `GameType`
+//  only — concrete engines never leak up here (no existentials).
 //
 //  Move flow (Part A): tap -> proposeMove (validate, show preview) -> Confirm ->
 //  confirmMove (stage, then `dismiss()` to close the extension and surface the
@@ -85,14 +85,8 @@ class MessagesViewController: MSMessagesAppViewController {
         }
 
         // Both games are two-seat; Part D replaces this with `gameType.seatCount`.
-        guard payload.p.count == 2, let moves = Self.intMoves(payload.m) else {
-            showCorruptGameState()
-            return
-        }
-
         // Replay is the anti-tamper gate: refuse to render an illegal history.
-        let snapshot = gameType.snapshot(moves: moves)
-        guard snapshot.isValid else {
+        guard payload.p.count == 2, let snapshot = gameType.snapshot(payload: payload) else {
             showCorruptGameState()
             return
         }
@@ -104,20 +98,8 @@ class MessagesViewController: MSMessagesAppViewController {
         }
 
         let role = PlayerRole.resolve(payload: payload, token: PlayerIdentity.token)
-        showGame(gameType: gameType, snapshot: snapshot, payload: payload, moves: moves,
+        showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation)
-    }
-
-    /// Part B bridge: v2 carries moves as strings, but engines take `Int` until
-    /// Part C moves the codec into them. Strict on purpose: one malformed entry
-    /// fails the whole history, where `compactMap` would silently drop it.
-    private static func intMoves(_ strings: [String]) -> [Int]? {
-        var moves: [Int] = []
-        for string in strings {
-            guard let move = Int(string), move >= 0, String(move) == string else { return nil }
-            moves.append(move)
-        }
-        return moves
     }
 
     // MARK: - Screens
@@ -161,32 +143,32 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     private func showGame(gameType: GameType, snapshot: GameType.Snapshot,
-                          payload: GamePayload, moves: [Int], role: PlayerRole,
+                          payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation) {
         let gameVC: GameViewController
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
-            gameVC.update(moves: moves, role: role,
+            gameVC.update(moves: payload.m, role: role,
                           currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome)
         } else {
             gameVC = GameViewController()
             gameVC.gameType = gameType
-            gameVC.moves = moves
+            gameVC.moves = payload.m
             gameVC.role = role
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome)
             setChild(gameVC)
         }
 
         // Re-wire callbacks every route: payload/session change each turn.
-        gameVC.onProposeMove = { [weak self, weak gameVC] cell in
+        gameVC.onProposeMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
-            self.proposeMove(cell, gameType: gameType, moves: moves, role: role, gameVC: gameVC)
+            self.proposeMove(move, gameType: gameType, payload: payload, role: role, gameVC: gameVC)
         }
-        gameVC.onConfirmMove = { [weak self, weak gameVC] cell in
+        gameVC.onConfirmMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
-            self.confirmMove(cell, gameType: gameType, payload: payload, moves: moves, role: role,
+            self.confirmMove(move, gameType: gameType, payload: payload, role: role,
                              session: session, conversation: conversation, gameVC: gameVC)
         }
         // Rematch = a brand-new invite of the same game (fresh session, so the
@@ -215,10 +197,10 @@ class MessagesViewController: MSMessagesAppViewController {
     // MARK: - Move handling (Part A: propose -> preview -> confirm -> dismiss)
 
     /// Validates a tapped move against the REAL (last-sent) state. Returns the
-    /// local player's number if they may move `cell`, else toasts and returns
+    /// local player's number if they may play `move`, else toasts and returns
     /// nil. Shared by propose and confirm so the two paths never fork the rules.
-    private func validate(_ cell: Int, gameType: GameType,
-                          moves: [Int], role: PlayerRole) -> Int? {
+    private func validate(_ move: String, gameType: GameType,
+                          payload: GamePayload, role: PlayerRole) -> Int? {
         let myNumber: Int
         switch role {
         case .player1:       myNumber = 1
@@ -229,50 +211,56 @@ class MessagesViewController: MSMessagesAppViewController {
             return nil
         }
 
-        guard gameType.snapshot(moves: moves).currentPlayer == myNumber else {
+        // route() only shows a game whose snapshot exists, so nil isn't reachable here.
+        guard gameType.snapshot(payload: payload)?.currentPlayer == myNumber else {
             showToast("It's not your turn.")
             return nil
         }
         // Move legality (silent — tapping a filled cell / full column is a no-op).
-        guard gameType.isLegal(moves: moves, move: cell) else { return nil }
+        guard gameType.isLegal(payload: payload, move: move) else { return nil }
         return myNumber
     }
 
     /// Tap → validate → show the local preview (no message staged yet).
-    private func proposeMove(_ cell: Int, gameType: GameType,
-                             moves: [Int], role: PlayerRole,
+    private func proposeMove(_ move: String, gameType: GameType,
+                             payload: GamePayload, role: PlayerRole,
                              gameVC: GameViewController) {
-        guard validate(cell, gameType: gameType, moves: moves, role: role) != nil else { return }
-        gameVC.showPreview(move: cell)
+        guard validate(move, gameType: gameType, payload: payload, role: role) != nil else { return }
+        gameVC.showPreview(move: move)
     }
 
     /// Confirm → re-validate (defensive) → claim seat if joining → stage with the
     /// reused session → on success `dismiss()` to close and surface the keyboard.
-    private func confirmMove(_ cell: Int, gameType: GameType,
-                             payload: GamePayload, moves: [Int], role: PlayerRole,
+    private func confirmMove(_ move: String, gameType: GameType,
+                             payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
                              gameVC: GameViewController) {
-        guard validate(cell, gameType: gameType, moves: moves, role: role) != nil else {
+        guard validate(move, gameType: gameType, payload: payload, role: role) != nil else {
             gameVC.revertToLive()
             return
         }
 
-        var newPayload = payload
-        if role == .joinCandidate { newPayload.p[0] = PlayerIdentity.token }   // route() checked p.count
-        newPayload.m.append(String(cell))
-        let newMoves = moves + [cell]
+        var claimed = payload
+        if role == .joinCandidate { claimed.p[0] = PlayerIdentity.token }   // route() checked p.count
+        let newPayload = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
 
         guard let url = newPayload.encodeToURL() else {
             showToast("This game is too long to continue.")
             gameVC.revertToLive()
             return
         }
-        let outcome = gameType.snapshot(moves: newMoves).outcome
+        // validate() just checked the move, so this replay should always succeed;
+        // if it somehow doesn't, never stage a history the receiver would reject.
+        guard let newSnapshot = gameType.snapshot(payload: newPayload) else {
+            showToast("This game can't be loaded.")
+            gameVC.revertToLive()
+            return
+        }
         let message = MessageComposer.makeMessage(
             url: url,
             session: session,                    // reuse so the bubble updates in place
-            caption: gameType.caption(for: outcome),
-            boardImage: BoardImage.make(gameType: gameType, moves: newMoves))
+            caption: gameType.caption(for: newSnapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
 
         MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] error in
             DispatchQueue.main.async {

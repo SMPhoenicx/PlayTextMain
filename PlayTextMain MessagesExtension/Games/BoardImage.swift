@@ -15,7 +15,7 @@ enum BoardImage {
     /// Renders the board image for the message bubble. `moves` is assumed valid
     /// (the caller has already passed the replay gate); a fresh board is drawn
     /// if it somehow isn't.
-    static func make(gameType: GameType, moves: [Int], size: CGFloat = 300) -> UIImage {
+    static func make(gameType: GameType, moves: [String], size: CGFloat = 300) -> UIImage {
         switch gameType {
         case .ticTacToe:
             let engine = TicTacToeEngine.replay(moves) ?? TicTacToeEngine()

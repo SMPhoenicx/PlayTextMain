@@ -3,14 +3,17 @@
 //  PlayTextCore
 //
 //  Pure-logic tic-tac-toe. No UIKit, no Messages — fully unit-testable.
+//  A move is a cell index 0-8, encoded as its decimal string.
 //
 
 import Foundation
 
-public struct TicTacToeEngine: GameEngine, Sendable {
+public struct TicTacToeEngine: GameEngine, Equatable {
     /// board[i]: nil = empty, 1 = P1 (X), 2 = P2 (O). Cells 0-8, row-major.
     public private(set) var board: [Int?] = Array(repeating: nil, count: 9)
     public private(set) var moveCount = 0
+    /// Whose turn it is, as stored state; `apply` hands the turn over.
+    private(set) var playerToMove = 1
 
     public init() {}
 
@@ -22,7 +25,7 @@ public struct TicTacToeEngine: GameEngine, Sendable {
     ]
 
     public var currentPlayerNumber: Int? {
-        outcome == .inProgress ? (moveCount % 2 == 0 ? 1 : 2) : nil
+        outcome == .inProgress ? playerToMove : nil
     }
 
     public var outcome: GameOutcome {
@@ -44,12 +47,16 @@ public struct TicTacToeEngine: GameEngine, Sendable {
         return nil
     }
 
+    public static func decodeMove(_ s: String) -> Int? { decodeDecimalMove(s) }
+    public static func encodeMove(_ m: Int) -> String { encodeDecimalMove(m) }
+
     public func isLegal(_ move: Int) -> Bool {
         (0..<9).contains(move) && board[move] == nil && outcome == .inProgress
     }
 
     public mutating func apply(_ move: Int) {
-        board[move] = (moveCount % 2 == 0) ? 1 : 2
+        board[move] = playerToMove
         moveCount += 1
+        playerToMove = playerToMove == 1 ? 2 : 1
     }
 }

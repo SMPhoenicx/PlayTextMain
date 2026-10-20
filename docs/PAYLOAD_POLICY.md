@@ -48,5 +48,5 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 
 | Code | Game | Move format | Uses |
 |---|---|---|---|
-| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"` | |
-| `c4` | Connect Four | column index `"0"`–`"6"` | |
+| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros) | |
+| `c4` | Connect Four | column index `"0"`–`"6"`, canonical decimal (no sign, spaces or leading zeros) | |

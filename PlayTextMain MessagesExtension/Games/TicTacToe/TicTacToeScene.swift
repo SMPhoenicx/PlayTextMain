@@ -28,19 +28,20 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     // MARK: - GameSceneProtocol
 
-    func render(moves: [Int], animatingLastMove: Bool) {
+    func render(moves: [String], animatingLastMove: Bool) {
         engine = TicTacToeEngine.replay(moves) ?? TicTacToeEngine()
-        redraw(animatedCell: animatingLastMove ? moves.last : nil)
+        redraw(animatedCell: animatingLastMove ? moves.last.flatMap(TicTacToeEngine.decodeMove) : nil)
     }
 
     /// Draw the real state, then the previewed mark translucent + pulsing so
     /// "unconfirmed" reads visually (spec Part A/C).
-    func renderPreview(realMoves: [Int], previewMove: Int) {
+    func renderPreview(realMoves: [String], previewMove: String) {
         engine = TicTacToeEngine.replay(realMoves) ?? TicTacToeEngine()
         redraw()
-        guard engine.isLegal(previewMove), let player = engine.currentPlayerNumber else { return }
+        guard let cell = TicTacToeEngine.decodeMove(previewMove),
+              engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
 
-        let node = markNode(for: player, in: frame(forCell: previewMove))
+        let node = markNode(for: player, in: frame(forCell: cell))
         node.alpha = 0
         node.setScale(0.3)
         boardLayer.addChild(node)
@@ -86,12 +87,12 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     // MARK: - Hit testing
 
-    /// Maps a point in SCENE coordinates to a cell index, or nil if outside.
-    func move(atScenePoint point: CGPoint) -> Int? {
+    /// Maps a point in SCENE coordinates to an encoded cell move, or nil if outside.
+    func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
-                return index
+                return TicTacToeEngine.encodeMove(index)
             }
         }
         return nil
