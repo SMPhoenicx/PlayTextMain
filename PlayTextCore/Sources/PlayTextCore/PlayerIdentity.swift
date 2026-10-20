@@ -20,7 +20,7 @@ import Foundation
 public enum PlayerIdentity {
 
     /// Must match the App Group entitlement on BOTH targets.
-    public static let suiteName = "group.com.sumanM.PlayTextMain"
+    public static let suiteName = "group.com.sumanM.PlayText"
     static let key = "playerToken"
 
     /// Stable per-install token. This — NOT participant UUIDs — is the

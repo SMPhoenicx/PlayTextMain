@@ -121,7 +121,7 @@ public static func resolve(token: String, seats: [String?]) -> PlayerRole
 
 ## Part E — Identity in the App Group
 
-1. Add the App Group `group.com.sumanM.PlayTextMain` to both targets. Use the actual bundle prefix if it differs, and tell Suman to enable the capability in the developer portal if signing complains.
+1. Add the App Group `group.com.sumanM.PlayTextMain` to both targets. Use the actual bundle prefix if it differs, and tell Suman to enable the capability in the developer portal if signing complains. (Resolved: the bundle prefix is `com.sumanM.PlayText`, so the group is `group.com.sumanM.PlayText`.)
 2. `PlayerIdentity` reads from the group suite. On first run, if `.standard` has a token and the suite doesn't, copy it over, so existing installs keep their identity.
 3. **Test:** the migration logic, with injectable `UserDefaults`.
 
