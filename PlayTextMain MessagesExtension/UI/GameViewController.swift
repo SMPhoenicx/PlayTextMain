@@ -70,6 +70,9 @@ final class GameViewController: UIViewController {
     /// candidate counts as the seat it would claim.
     private var myNumber: Int? { role.playerNumber }
 
+    /// Read live, not cached: the user can toggle it while the extension is open.
+    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+
     /// Owner sets the display info (turn/outcome) it computed from the engine.
     func setDisplay(currentPlayer: Int?, outcome: GameOutcome) {
         displayCurrentPlayer = currentPlayer
@@ -199,8 +202,14 @@ final class GameViewController: UIViewController {
     /// Replay the newest move with an entrance animation once the expand
     /// transition has (roughly) settled. If the user already started a preview,
     /// the board is current — skip straight to the celebration check.
+    /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
         guard !moves.isEmpty else { return }
+        if reduceMotion {
+            scene?.render(moves: moves)
+            celebrateIfNeeded()
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self else { return }
             if self.mode == .live {
@@ -235,7 +244,8 @@ final class GameViewController: UIViewController {
         displayCurrentPlayer = currentPlayer
         displayOutcome = outcome
         mode = .live
-        scene?.render(moves: moves, animatingLastMove: movesChanged && !moves.isEmpty)
+        scene?.render(moves: moves,
+                      animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
         celebrateIfNeeded()
     }

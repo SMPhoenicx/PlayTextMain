@@ -14,6 +14,7 @@
 //
 
 import SpriteKit
+import UIKit
 import PlayTextCore
 
 final class ConnectFourScene: SKScene, GameSceneProtocol {
@@ -73,6 +74,15 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             .fadeAlpha(to: 0.4, duration: 0.55),
             .fadeAlpha(to: 0.65, duration: 0.55)
         ]))
+        // Reduce Motion: no fall. The opacity pulse stays — it isn't motion,
+        // and it's what tells a preview apart from a committed piece.
+        if UIAccessibility.isReduceMotionEnabled {
+            let node = pieceNode(for: player, in: cellRect(col: col, row: row))
+            node.alpha = 0
+            boardLayer.addChild(node)
+            node.run(.sequence([.fadeAlpha(to: 0.55, duration: 0.15), pulse]))
+            return
+        }
         animateDrop(player: player, col: col, row: row, alpha: 0.55, then: pulse)
     }
 

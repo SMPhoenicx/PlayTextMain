@@ -9,6 +9,9 @@ import Messages
 import UIKit
 import PlayTextCore
 
+/// MainActor because `MSMessage.accessibilityLabel` is main-actor isolated in
+/// the SDK; every caller is already on the main actor.
+@MainActor
 enum MessageComposer {
 
     /// Builds the outgoing `MSMessage` for a game state.
@@ -40,9 +43,11 @@ enum MessageComposer {
     /// Stages the message in the input field — the USER taps send. This is the
     /// intended UX. We avoid `sendMessage(_:)`: it requires a recent
     /// touch interaction and bypasses the user's send confirmation.
+    /// `@Sendable`: Messages may call the completion off the main thread, so
+    /// callers hop to main themselves.
     static func stage(_ message: MSMessage,
                       in conversation: MSConversation,
-                      completion: @escaping (Error?) -> Void) {
+                      completion: @escaping @Sendable (Error?) -> Void) {
         conversation.insert(message, completionHandler: completion)
     }
 }

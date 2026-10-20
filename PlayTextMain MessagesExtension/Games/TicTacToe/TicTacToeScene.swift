@@ -12,6 +12,7 @@
 //
 
 import SpriteKit
+import UIKit
 import PlayTextCore
 
 final class TicTacToeScene: SKScene, GameSceneProtocol {
@@ -41,15 +42,16 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         guard let cell = TicTacToeEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
 
+        // Reduce Motion: fade in at full size; the opacity pulse still marks it
+        // as unconfirmed.
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let node = markNode(for: player, in: frame(forCell: cell))
         node.alpha = 0
-        node.setScale(0.3)
+        node.setScale(reduceMotion ? 1.0 : 0.3)
         boardLayer.addChild(node)
 
-        let appear = SKAction.group([
-            .fadeAlpha(to: 0.55, duration: 0.15),
-            .scale(to: 1.0, duration: 0.18)
-        ])
+        let fadeIn = SKAction.fadeAlpha(to: 0.55, duration: 0.15)
+        let appear = reduceMotion ? fadeIn : .group([fadeIn, .scale(to: 1.0, duration: 0.18)])
         let pulse = SKAction.repeatForever(.sequence([
             .fadeAlpha(to: 0.35, duration: 0.55),
             .fadeAlpha(to: 0.6, duration: 0.55)

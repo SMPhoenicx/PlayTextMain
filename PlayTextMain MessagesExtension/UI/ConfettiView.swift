@@ -12,7 +12,9 @@ import UIKit
 final class ConfettiView: UIView {
 
     /// Adds a confetti overlay to `view`, emits for ~1s, removes itself.
+    /// No-op under Reduce Motion: the status line and haptic still mark the win.
     static func burst(in view: UIView) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         let confetti = ConfettiView(frame: view.bounds)
         confetti.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         confetti.isUserInteractionEnabled = false
