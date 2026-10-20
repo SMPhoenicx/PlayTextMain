@@ -28,8 +28,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Who makes the FIRST move is a PER-GAME rule. Both games are
-    /// joiner-first (the open seat `p1` is the first mover; the creator
-    /// pre-occupies `p2`).
+    /// joiner-first (the open seat `p[0]` is the first mover; the creator
+    /// pre-occupies `p[1]`).
     public var joinerMovesFirst: Bool { true }
 
     /// Caption for the message bubble. Outcome phrasing is shared; only the game

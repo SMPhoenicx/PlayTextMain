@@ -50,5 +50,3 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 |---|---|---|---|
 | `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"` | |
 | `c4` | Connect Four | column index `"0"`–`"6"` | |
-
-<!-- Use the actual Phase 2 codes if they differ. -->

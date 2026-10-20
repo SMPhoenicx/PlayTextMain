@@ -18,12 +18,14 @@ enum MessageComposer {
     /// new bubble every turn. Pass `nil` ONLY for a brand-new game — then a
     /// fresh `MSSession` is created. Bubbles stacking one-per-turn is the
     /// classic symptom of a session that wasn't reused.
-    static func makeMessage(payload: GamePayload,
+    /// `url` comes from `GamePayload.encodeToURL()`; callers handle its nil
+    /// (too long) case before building a message.
+    static func makeMessage(url: URL,
                             session: MSSession?,
                             caption: String,
                             boardImage: UIImage?) -> MSMessage {
         let message = MSMessage(session: session ?? MSSession())
-        message.url = payload.encodeToURL()
+        message.url = url
 
         let layout = MSMessageTemplateLayout()
         layout.caption = caption                       // e.g. "Tic-Tac-Toe"

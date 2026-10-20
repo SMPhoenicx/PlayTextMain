@@ -1,0 +1,273 @@
+//
+//  GamePayloadTests.swift
+//  PlayTextCoreTests
+//
+//  Wire format v2: round trips, version handling, rejection of garbage, the
+//  URL size guard, and seat resolution.
+//
+
+import Foundation
+@testable import PlayTextCore
+import Testing
+
+@Suite("GamePayload")
+struct GamePayloadTests {
+
+    /// Wraps raw JSON in a message URL the same way the encoder does, so decode
+    /// can be fed payloads the encoder would never produce.
+    private func messageURL(json: String) -> URL {
+        messageURL(d: Data(json.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: ""))
+    }
+
+    private func messageURL(d: String) -> URL {
+        var comps = URLComponents(url: GamePayload.baseURL, resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "d", value: d)]
+        return comps.url!
+    }
+
+    // MARK: - Round trip
+
+    @Test("A payload with every optional field round-trips")
+    func roundTripWithEveryOptionalField() throws {
+        let payload = GamePayload(g: "ttt", p: ["alice", nil, "bob"], m: ["4", "0", "8"],
+                                  s: .max, su: ["ships-a", nil, "ships-b"], c: "config")
+
+        let url = try #require(payload.encodeToURL())
+
+        #expect(GamePayload.decode(from: url) == .payload(payload))
+    }
+
+    @Test("A payload with no optional fields round-trips")
+    func roundTripWithNoOptionalFields() throws {
+        let payload = GamePayload(g: "c4", p: [nil, "bob"], m: [])
+
+        let url = try #require(payload.encodeToURL())
+
+        #expect(GamePayload.decode(from: url) == .payload(payload))
+    }
+
+    @Test("Absent optional fields are left out of the JSON")
+    func absentOptionalsAreOmitted() throws {
+        let payload = GamePayload(g: "c4", p: [nil, "bob"], m: [])
+
+        let json = try String(decoding: JSONEncoder().encode(payload), as: UTF8.self)
+
+        #expect(!json.contains(#""s""#))
+        #expect(!json.contains(#""su""#))
+        #expect(!json.contains(#""c""#))
+    }
+
+    @Test("New payloads are version 2")
+    func newPayloadsAreVersion2() {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [])
+
+        #expect(payload.v == 2)
+    }
+
+    @Test("Hand-written v2 JSON decodes")
+    func decodesHandWrittenJSON() {
+        let url = messageURL(json: #"{"v":2,"g":"ttt","p":[null,"bob"],"m":["4"]}"#)
+
+        let result = GamePayload.decode(from: url)
+
+        #expect(result == .payload(GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"])))
+    }
+
+    @Test("Unknown fields are ignored, so later optional fields don't need a version bump")
+    func unknownFieldsAreIgnored() {
+        let url = messageURL(json: #"{"v":2,"g":"ttt","p":[null,"bob"],"m":[],"zz":1}"#)
+
+        let result = GamePayload.decode(from: url)
+
+        #expect(result == .payload(GamePayload(g: "ttt", p: [nil, "bob"], m: [])))
+    }
+
+    @Test("The encoded data is unpadded base64url", arguments: [0, 1, 2])
+    func encodingIsUnpadded(configLength: Int) throws {
+        // Lengths 0-2 cover every remainder mod 3, so one of them would need padding.
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [],
+                                  c: String(repeating: "a", count: configLength))
+
+        let url = try #require(payload.encodeToURL())
+
+        let d = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "d" })?.value)
+        #expect(!d.contains("="))
+        #expect(!d.contains("+"))
+        #expect(!d.contains("/"))
+    }
+
+    @Test("An unknown game code still decodes as a payload")
+    func unknownGameCodeDecodes() throws {
+        let payload = GamePayload(g: "zzz", p: [nil, "bob"], m: ["anything"])
+        let url = try #require(payload.encodeToURL())
+
+        let result = GamePayload.decode(from: url)
+
+        #expect(result == .payload(payload))
+    }
+
+    // MARK: - Versions
+
+    @Test("A newer version is unknownVersion, even when its shape isn't v2", arguments: [
+        #"{"v":99,"g":"ttt","p":[null,"bob"],"m":[]}"#,
+        #"{"v":3}"#,
+        #"{"v":99,"g":7,"p":"x","m":{}}"#,
+    ])
+    func newerVersionIsUnknown(json: String) {
+        let result = GamePayload.decode(from: messageURL(json: json))
+
+        #expect(result == .unknownVersion)
+    }
+
+    // MARK: - Corrupt
+
+    @Test("Malformed or outdated JSON is corrupt", arguments: [
+        #"{"v":1,"g":"ttt","p1":null,"p2":"bob","m":[4]}"#,   // a Phase 2 (v1) bubble
+        #"{"v":0,"g":"ttt","p":[null,"bob"],"m":[]}"#,
+        #"{"g":"ttt","p":[null,"bob"],"m":[]}"#,              // missing v
+        #"{"v":"2","g":"ttt","p":[null,"bob"],"m":[]}"#,      // v not an Int
+        #"{"v":2,"p":[null,"bob"],"m":[]}"#,                  // missing g
+        #"{"v":2,"g":"ttt","m":[]}"#,                         // missing p
+        #"{"v":2,"g":"ttt","p":[null,"bob"]}"#,               // missing m
+        #"{"v":2,"g":"ttt","p":[null,"bob"],"m":[4]}"#,       // moves must be strings
+        #"{"v":2,"g":"ttt","p":[null,"bob"],"m":[],"s":-1}"#, // seed is unsigned
+        #"{"v":2,"g":"ttt","p":[null,"bob"],"m":[],"c":5}"#,
+        "not json",
+        "",
+        "[]",
+    ])
+    func malformedJSONIsCorrupt(json: String) {
+        let result = GamePayload.decode(from: messageURL(json: json))
+
+        #expect(result == .corrupt)
+    }
+
+    @Test("Invalid base64 is corrupt", arguments: ["!!!not base64!!!", "a"])
+    func badBase64IsCorrupt(d: String) {
+        let result = GamePayload.decode(from: messageURL(d: d))
+
+        #expect(result == .corrupt)
+    }
+
+    @Test("A URL without the d parameter is corrupt", arguments: [
+        "https://example.com/g",
+        "https://example.com/g?x=e30",
+    ])
+    func missingDataParameterIsCorrupt(string: String) throws {
+        let url = try #require(URL(string: string))
+
+        let result = GamePayload.decode(from: url)
+
+        #expect(result == .corrupt)
+    }
+
+    // MARK: - Size guard
+
+    /// A payload whose URL length is controlled through `c`.
+    private func payload(configLength: Int) -> GamePayload {
+        GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: String(repeating: "a", count: configLength))
+    }
+
+    private func unguardedLength(configLength: Int) throws -> Int {
+        try #require(payload(configLength: configLength).makeURL()).absoluteString.count
+    }
+
+    /// Longest config whose URL still fits. Base64 grows in uneven steps, so
+    /// search for the boundary instead of computing it.
+    private func longestFittingConfig() throws -> Int {
+        var n = 0
+        while try unguardedLength(configLength: n + 1) <= GamePayload.maxURLLength { n += 1 }
+        return n
+    }
+
+    @Test("The encoder accepts a payload just under 4,900 characters")
+    func encoderAcceptsJustUnderLimit() throws {
+        let n = try longestFittingConfig()
+
+        let url = try #require(payload(configLength: n).encodeToURL())
+
+        #expect(url.absoluteString.count <= 4_900)
+        #expect(url.absoluteString.count > 4_900 - 4)   // really at the edge
+    }
+
+    @Test("The encoder rejects a payload just over 4,900 characters")
+    func encoderRejectsJustOverLimit() throws {
+        let n = try longestFittingConfig() + 1
+
+        let url = payload(configLength: n).encodeToURL()
+
+        #expect(try unguardedLength(configLength: n) > 4_900)
+        #expect(url == nil)
+    }
+
+    // MARK: - Worst-case size per game
+
+    /// Both seats filled with real-length tokens (`UUID().uuidString`, 36 chars).
+    private let fullSeats: [String?] = [String(repeating: "A", count: 36),
+                                        String(repeating: "B", count: 36)]
+
+    @Test("A full Tic-Tac-Toe game fits in the URL budget")
+    func ticTacToeWorstCaseFits() {
+        let payload = GamePayload(g: "ttt", p: fullSeats, m: Array(repeating: "8", count: 9))
+
+        let url = payload.encodeToURL()
+
+        #expect(url != nil)
+    }
+
+    @Test("A full Connect Four game fits in the URL budget")
+    func connectFourWorstCaseFits() {
+        let payload = GamePayload(g: "c4", p: fullSeats, m: Array(repeating: "6", count: 42))
+
+        let url = payload.encodeToURL()
+
+        #expect(url != nil)
+    }
+}
+
+@Suite("PlayerRole")
+struct PlayerRoleTests {
+
+    @Test("The creator in seat 1 is player 2")
+    func creatorIsPlayer2() {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [])
+
+        #expect(PlayerRole.resolve(payload: payload, token: "bob") == .player2)
+    }
+
+    @Test("A stranger with seat 0 open is a join candidate")
+    func strangerCanJoinOpenSeat() {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [])
+
+        #expect(PlayerRole.resolve(payload: payload, token: "carol") == .joinCandidate)
+    }
+
+    @Test("The joiner in seat 0 is player 1")
+    func joinerIsPlayer1() {
+        let payload = GamePayload(g: "ttt", p: ["alice", "bob"], m: [])
+
+        #expect(PlayerRole.resolve(payload: payload, token: "alice") == .player1)
+    }
+
+    @Test("A stranger at a full table is a spectator")
+    func strangerAtFullTableIsSpectator() {
+        let payload = GamePayload(g: "ttt", p: ["alice", "bob"], m: [])
+
+        #expect(PlayerRole.resolve(payload: payload, token: "carol") == .spectator)
+    }
+
+    @Test("Resolving against a short seat array doesn't crash", arguments: [
+        ([String?](), PlayerRole.spectator),
+        (["bob"], .player1),
+        ([nil], .joinCandidate),
+    ])
+    func shortSeatArrays(seats: [String?], expected: PlayerRole) {
+        let payload = GamePayload(g: "ttt", p: seats, m: [])
+
+        #expect(PlayerRole.resolve(payload: payload, token: "bob") == expected)
+    }
+}
