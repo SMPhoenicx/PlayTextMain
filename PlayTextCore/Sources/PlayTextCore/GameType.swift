@@ -82,6 +82,16 @@ extension GameType {
         }
     }
 
+    /// Score text the UI appends to the caption and status line, e.g.
+    /// "Black 12 – White 9". nil for games with no running score. Callers only
+    /// pass payloads whose snapshot exists.
+    public func scoreline(payload: GamePayload) -> String? {
+        switch self {
+        case .ticTacToe, .connectFour:
+            return nil
+        }
+    }
+
     /// Whether `move` is legal after the payload's history. `false` for an
     /// undecodable move or an already-invalid history too.
     public func isLegal(payload: GamePayload, move: String) -> Bool {

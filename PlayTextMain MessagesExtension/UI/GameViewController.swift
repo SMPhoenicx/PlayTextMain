@@ -53,6 +53,7 @@ final class GameViewController: UIViewController {
     private(set) var mode: BoardMode = .live
     private var displayCurrentPlayer: Int?     // whose turn (1/2), nil if over
     private var displayOutcome: GameOutcome = .inProgress
+    private var displayScoreline: String?      // appended to the live status
 
     private let skView = SKView()
     private var scene: GameSceneProtocol?
@@ -75,10 +76,11 @@ final class GameViewController: UIViewController {
     /// Read live, not cached: the user can toggle it while the extension is open.
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
-    /// Owner sets the display info (turn/outcome) it computed from the engine.
-    func setDisplay(currentPlayer: Int?, outcome: GameOutcome) {
+    /// Owner sets the display info (turn/outcome/score) it computed from the engine.
+    func setDisplay(currentPlayer: Int?, outcome: GameOutcome, scoreline: String?) {
         displayCurrentPlayer = currentPlayer
         displayOutcome = outcome
+        displayScoreline = scoreline
     }
 
     override func viewDidLoad() {
@@ -243,12 +245,14 @@ final class GameViewController: UIViewController {
     /// `.live` — route() re-derives everything from the selected message, so a
     /// dropped preview is correct and free (spec Part A lifecycle). A new move
     /// in the history gets the entrance animation.
-    func update(moves: [String], role: PlayerRole, currentPlayer: Int?, outcome: GameOutcome) {
+    func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
+                outcome: GameOutcome, scoreline: String?) {
         let movesChanged = moves != self.moves
         self.moves = moves
         self.role = role
         displayCurrentPlayer = currentPlayer
         displayOutcome = outcome
+        displayScoreline = scoreline
         // A send in flight is not disposable like a preview: keep its board and
         // the tap/button guard until it dismisses or fails (revertToLive), or a
         // re-route mid-send would let a second move go out.
@@ -348,27 +352,37 @@ final class GameViewController: UIViewController {
                              currentPlayer: displayCurrentPlayer, outcome: displayOutcome)
         refreshButtons()
 
+        let sentence = liveStatusSentence()
+        if let displayScoreline {
+            setStatus("\(sentence) · \(displayScoreline)")
+        } else {
+            setStatus(sentence)
+        }
+    }
+
+    /// The status for the real, last-sent state. Preview and sending statuses
+    /// are set directly and skip the scoreline, which describes the real board.
+    private func liveStatusSentence() -> String {
         switch displayOutcome {
         case .won(let winner):
             if let myNumber {
-                setStatus(winner == myNumber ? "You won! 🎉" : "You lost — rematch?")
-            } else {
-                setStatus("Player \(winner) won.")
+                return winner == myNumber ? "You won! 🎉" : "You lost — rematch?"
             }
+            return "Player \(winner) won."
         case .draw:
-            setStatus("It's a draw.")
+            return "It's a draw."
         case .inProgress:
             switch role {
             case .spectator:
-                setStatus("Spectating — you're not in this game.")
+                return "Spectating — you're not in this game."
             case .joinCandidate:
-                setStatus(displayCurrentPlayer == myNumber
+                return displayCurrentPlayer == myNumber
                     ? "Your move — tap to join!"
-                    : "Waiting for the other player…")
+                    : "Waiting for the other player…"
             case .seated:
-                setStatus(displayCurrentPlayer == myNumber
+                return displayCurrentPlayer == myNumber
                     ? "Your move."
-                    : "Waiting for the other player…")
+                    : "Waiting for the other player…"
             }
         }
     }

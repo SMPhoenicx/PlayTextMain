@@ -102,6 +102,20 @@ struct GameTypeTests {
         #expect(!GameType.ticTacToe.isLegal(payload: tampered, move: "0"))
     }
 
+    // MARK: - scoreline(payload:)
+
+    // Explicit arguments, not `allCases`: scored games (Reversi, Mancala, …)
+    // return text and get their own tests.
+    @Test("Games without a running score have no scoreline", arguments: [
+        (GameType.ticTacToe, [String]()),
+        (.ticTacToe, ["4", "0"]),
+        (.connectFour, []),
+        (.connectFour, ["3", "3"]),
+    ])
+    func unscoredGameHasNoScoreline(gameType: GameType, moves: [String]) {
+        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == nil)
+    }
+
     // MARK: - preparePayloadForAppend
 
     @Test("Appending adds exactly the new move and keeps every other field",

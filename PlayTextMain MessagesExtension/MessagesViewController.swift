@@ -132,7 +132,8 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: nil,                       // brand-new game -> fresh session
-            caption: "\(gameType.displayName) — tap to play!",
+            caption: caption("\(gameType.displayName) — tap to play!",
+                             gameType: gameType, payload: payload),
             boardImage: BoardImage.make(gameType: gameType, moves: []))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
@@ -147,18 +148,21 @@ class MessagesViewController: MSMessagesAppViewController {
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation) {
         let gameVC: GameViewController
+        let scoreline = gameType.scoreline(payload: payload)
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
             gameVC.update(moves: payload.m, role: role,
-                          currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome)
+                          currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                          scoreline: scoreline)
         } else {
             gameVC = GameViewController()
             gameVC.gameType = gameType
             gameVC.moves = payload.m
             gameVC.role = role
-            gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome)
+            gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                              scoreline: scoreline)
             setChild(gameVC)
         }
 
@@ -255,7 +259,8 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: session,                    // reuse so the bubble updates in place
-            caption: gameType.caption(for: newSnapshot.outcome),
+            caption: caption(gameType.caption(for: newSnapshot.outcome),
+                             gameType: gameType, payload: newPayload),
             boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
 
         guard newSnapshot.outcome == .won(by: myNumber) else {
@@ -267,6 +272,13 @@ class MessagesViewController: MSMessagesAppViewController {
             [weak self, weak gameVC] in
             self?.deliver(message, in: conversation, gameVC: gameVC)
         }
+    }
+
+    /// The bubble caption plus the game's scoreline, if it has one. Every
+    /// caption goes through here so no game type is special-cased.
+    private func caption(_ base: String, gameType: GameType, payload: GamePayload) -> String {
+        guard let scoreline = gameType.scoreline(payload: payload) else { return base }
+        return "\(base) · \(scoreline)"
     }
 
     /// Send straight to the thread and close. If Messages refuses (no recent
