@@ -258,7 +258,7 @@ class MessagesViewController: MSMessagesAppViewController {
             caption: gameType.caption(for: newSnapshot.outcome),
             boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
 
-        guard newSnapshot.outcome == .won(myNumber) else {
+        guard newSnapshot.outcome == .won(by: myNumber) else {
             deliver(message, in: conversation, gameVC: gameVC)
             return
         }
