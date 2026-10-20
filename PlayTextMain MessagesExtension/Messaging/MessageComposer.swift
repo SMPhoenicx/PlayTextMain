@@ -2,7 +2,7 @@
 //  MessageComposer.swift
 //  PlayTextMain MessagesExtension
 //
-//  Builds and stages outgoing MSMessages.
+//  Builds outgoing MSMessages and sends or stages them.
 //
 
 import Messages
@@ -40,14 +40,28 @@ enum MessageComposer {
         return message
     }
 
-    /// Stages the message in the input field — the USER taps send. This is the
-    /// intended UX. We avoid `sendMessage(_:)`: it requires a recent
-    /// touch interaction and bypasses the user's send confirmation.
-    /// `@Sendable`: Messages may call the completion off the main thread, so
-    /// callers hop to main themselves.
+    /// Sends the message straight to the thread. Used for moves: the in-app
+    /// Send button is the user's send. Messages only allows this while the
+    /// extension is visible and soon after a touch, so callers fall back to
+    /// `stage` on error.
+    /// Messages may call back off the main thread; `completion` always runs
+    /// on the main actor.
+    static func send(_ message: MSMessage,
+                     in conversation: MSConversation,
+                     completion: @escaping @MainActor (Error?) -> Void) {
+        conversation.send(message) { error in
+            Task { @MainActor in completion(error) }
+        }
+    }
+
+    /// Stages the message in the input field for the user to send. Used for
+    /// invites and rematches (so the user can add a note) and as the fallback
+    /// when `send` fails. Same completion threading as `send`.
     static func stage(_ message: MSMessage,
                       in conversation: MSConversation,
-                      completion: @escaping @Sendable (Error?) -> Void) {
-        conversation.insert(message, completionHandler: completion)
+                      completion: @escaping @MainActor (Error?) -> Void) {
+        conversation.insert(message) { error in
+            Task { @MainActor in completion(error) }
+        }
     }
 }

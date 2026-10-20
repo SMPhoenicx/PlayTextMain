@@ -11,6 +11,7 @@
 - `PlayerRole` over a seat array
 - App Group identity
 - Reduce Motion handling
+- in-app send (Part G)
 
 Nothing else.
 
@@ -94,7 +95,7 @@ public protocol GameEngine: Sendable {
 2. Both engines replace `moveCount % 2` with a stored `private(set) var playerToMove`, both in `currentPlayerNumber` and inside `apply`. The behavior is the same, but no engine models turns as arithmetic, so the pattern can't be copied into new engines.
 3. **Dispatch:** `GameType.snapshot(payload: GamePayload) -> GameSnapshot?` and `GameType.isLegal(payload:move: String) -> Bool` become the only replay entry points. Each branch takes what it needs from the payload. For now that's `payload.m`; later games also use `s`, `su`, `c` and `p.count`.
 4. Scenes, renderers, `GameViewController` and `MessagesViewController` carry moves as `[String]` and replay through the engine. Never use `compactMap(Int.init)`: it silently drops corrupt moves.
-5. Add `preparePayloadForAppend(payload:newMove:) -> GamePayload` on `GameType`. It appends the move for every game today; Phase 10 uses it for 8-Ball. Confirm uses it.
+5. Add `preparePayloadForAppend(payload:newMove:) -> GamePayload` on `GameType`. It appends the move for every game today; Phase 10 uses it for 8-Ball. Send uses it (Confirm before Part G).
 
 **Tests:**
 - codec round trip, plus rejection of `""`, `"-1"`, `"1.0"`, `" 3"`, `"abc"`
@@ -132,6 +133,16 @@ public static func resolve(token: String, seats: [String?]) -> PlayerRole
 - **Reduce Motion:** the shared entrance path and `ConfettiView.burst` check `UIAccessibility.isReduceMotionEnabled` and render statically when it's on.
 - Remove any debug-only `assert` in payload or staging paths.
 
+## Part G — In-app send
+
+GamePigeon-style: the in-app button sends the move. Staging with `insert` made the user tap Send twice (once in the game, again in the compose field).
+
+- The preview's primary button is **Send** (`paperplane`) and calls `conversation.send`, then `dismiss()`. No staging.
+- **Winning move:** Send plays the win first (the piece lands, the win line, confetti and the success haptic), holds about 1.5 s, then sends.
+- **Fallback:** `send` needs a recent touch interaction. If it fails for any reason, stage with `insert` and `dismiss()`, so the move is never lost. If staging also fails, show a toast and revert to the live board.
+- While sending, all buttons hide, the status reads "Sending…", and board taps are ignored. A re-route mid-send keeps this state (the double-send guard).
+- Invites from the compact menu and Rematch stay staged, so the user can add a note.
+
 ## Acceptance
 
 - `swift test` green, including the new payload, codec, role and identity tests. The extension builds with no warnings from changed files.
@@ -139,4 +150,9 @@ public static func resolve(token: String, seats: [String?]) -> PlayerRole
   - a full Tic-Tac-Toe game and a full Connect Four game: invite, join, alternate moves, win, rematch
   - a spectator in a group chat sees the spectator state
   - an own pending bubble shows the waiting state
+  - Send delivers the move straight to the thread with no compose-field step
+  - a winning move plays the win, then sends
+  - collapse the sheet during the win hold: the move sends once, and no second move can be made
+  - the win's send succeeds about 1.5 s after the tap (if it lands in the compose field instead, the send fallback fired)
+  - Reduce Motion: no entrance, drop or confetti; previews still pulse
 - `docs/PAYLOAD_POLICY.md` move table matches the codes in the code.

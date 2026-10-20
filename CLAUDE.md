@@ -21,8 +21,8 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
 2. **Replay is the anti-tamper gate.** State is always `replay(payload)`. Any move that fails to decode or is illegal makes replay return nil, and the user sees the "can't be loaded" screen.
 3. **Identity is `PlayerIdentity.token`**, stored in the App Group. Never put `MSConversation` participant UUIDs in payloads: they are scoped to one device.
 4. **The registry is the `GameType` enum plus exhaustive switches.** No `default:` in registry switches and no existentials (`any GameEngine`). The compile errors from a new case are how wiring stays complete. Use the `/add-game` skill.
-5. **Layers:** Core engines (pure Swift, Foundation only, in `PlayTextCore`) → scenes (render and hit-test only) → `GameViewController` (engine-agnostic chrome) → `MessagesViewController` (routing, validation, staging).
-6. **Move flow is propose → preview → confirm → stage → `dismiss()`.** Never stage from a raw tap. Never call `requestPresentationStyle(.compact)` after staging.
+5. **Layers:** Core engines (pure Swift, Foundation only, in `PlayTextCore`) → scenes (render and hit-test only) → `GameViewController` (engine-agnostic chrome) → `MessagesViewController` (routing, validation, sending and staging).
+6. **Move flow is propose → preview → Send → `conversation.send` → `dismiss()`.** The in-app Send button is the user's send; there is no second Send in the compose field. Never send from a raw tap. If `send` fails, fall back to `insert` (staged). Invites from the menu and rematches are staged. Never call `requestPresentationStyle(.compact)` after sending or staging.
 7. **Turn order is engine state** (`playerToMove`), never `moves.count % 2`.
 8. **Seats:** the creator takes the last seat, joiners fill from seat 0, and seat 0 moves first.
 9. **Animations are presentation-only** and settle into exactly the static render.

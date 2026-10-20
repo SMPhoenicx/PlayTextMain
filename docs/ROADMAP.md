@@ -8,7 +8,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 |---|---|---|
 | 1 | Proof of concept | Done |
 | 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
-| 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity | Next |
+| 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Next |
 | 4 | Gomoku, Reversi, Mancala, Dots & Boxes | |
 | 5 | Checkers, Chess | |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |

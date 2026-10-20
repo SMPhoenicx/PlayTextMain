@@ -11,10 +11,13 @@
 //  payload.g)`. The owner works with the payload's `[String]` moves + `GameType`
 //  only — concrete engines never leak up here (no existentials).
 //
-//  Move flow (Part A): tap -> proposeMove (validate, show preview) -> Confirm ->
-//  confirmMove (stage, then `dismiss()` to close the extension and surface the
-//  keyboard with the staged bubble). We never use requestPresentationStyle(.compact)
-//  to "finish" a move — that resizes but does not close.
+//  Move flow (Part G): tap -> proposeMove (validate, show preview) -> Send ->
+//  sendMove (a winning move plays its celebration first) -> `send` straight to
+//  the thread, then `dismiss()`. The in-app Send IS the user's send; if Messages
+//  refuses it, the move is staged instead so it's never lost. Invites and
+//  rematches are staged so the user can add a note. We never use
+//  requestPresentationStyle(.compact) to "finish" a move — that resizes but
+//  does not close.
 //
 
 import UIKit
@@ -118,7 +121,7 @@ class MessagesViewController: MSMessagesAppViewController {
     /// board immediately for the user to send.
     /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
     /// screen): close the extension so the staged invite bubble surfaces, same
-    /// as the confirm-move flow. From the compact menu the drawer stays put.
+    /// as a sent move. From the compact menu the drawer stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation,
                               dismissAfterStaging: Bool = false) {
         let payload = gameType.invitePayload(creatorToken: PlayerIdentity.token)
@@ -132,12 +135,10 @@ class MessagesViewController: MSMessagesAppViewController {
             caption: "\(gameType.displayName) — tap to play!",
             boardImage: BoardImage.make(gameType: gameType, moves: []))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
-            DispatchQueue.main.async {
-                if let error {
-                    self?.showToast("Couldn't create game: \(error.localizedDescription)")
-                } else if dismissAfterStaging {
-                    self?.dismiss()
-                }
+            if let error {
+                self?.showToast("Couldn't create game: \(error.localizedDescription)")
+            } else if dismissAfterStaging {
+                self?.dismiss()
             }
         }
     }
@@ -166,10 +167,10 @@ class MessagesViewController: MSMessagesAppViewController {
             guard let self, let gameVC else { return }
             self.proposeMove(move, gameType: gameType, payload: payload, role: role, gameVC: gameVC)
         }
-        gameVC.onConfirmMove = { [weak self, weak gameVC] move in
+        gameVC.onSendMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
-            self.confirmMove(move, gameType: gameType, payload: payload, role: role,
-                             session: session, conversation: conversation, gameVC: gameVC)
+            self.sendMove(move, gameType: gameType, payload: payload, role: role,
+                          session: session, conversation: conversation, gameVC: gameVC)
         }
         // Rematch = a brand-new invite of the same game (fresh session, so the
         // finished game's bubble stays in the transcript).
@@ -194,11 +195,11 @@ class MessagesViewController: MSMessagesAppViewController {
                                     message: "This game needs a newer version of the app."))
     }
 
-    // MARK: - Move handling (Part A: propose -> preview -> confirm -> dismiss)
+    // MARK: - Move handling (propose -> preview -> send -> dismiss)
 
     /// Validates a tapped move against the REAL (last-sent) state. Returns the
     /// local player's number if they may play `move`, else toasts and returns
-    /// nil. Shared by propose and confirm so the two paths never fork the rules.
+    /// nil. Shared by propose and send so the two paths never fork the rules.
     private func validate(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole) -> Int? {
         // A join candidate plays as the seat it would claim.
@@ -225,13 +226,13 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.showPreview(move: move)
     }
 
-    /// Confirm → re-validate (defensive) → claim seat if joining → stage with the
-    /// reused session → on success `dismiss()` to close and surface the keyboard.
-    private func confirmMove(_ move: String, gameType: GameType,
-                             payload: GamePayload, role: PlayerRole,
-                             session: MSSession?, conversation: MSConversation,
-                             gameVC: GameViewController) {
-        guard validate(move, gameType: gameType, payload: payload, role: role) != nil else {
+    /// Send → re-validate (defensive) → claim seat if joining → build the message
+    /// with the reused session → play the win if this move wins → deliver.
+    private func sendMove(_ move: String, gameType: GameType,
+                          payload: GamePayload, role: PlayerRole,
+                          session: MSSession?, conversation: MSConversation,
+                          gameVC: GameViewController) {
+        guard let myNumber = validate(move, gameType: gameType, payload: payload, role: role) else {
             gameVC.revertToLive()
             return
         }
@@ -257,14 +258,33 @@ class MessagesViewController: MSMessagesAppViewController {
             caption: gameType.caption(for: newSnapshot.outcome),
             boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
 
-        MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] error in
-            DispatchQueue.main.async {
-                if let error {
-                    self?.showToast("Couldn't stage move: \(error.localizedDescription)")
+        guard newSnapshot.outcome == .won(myNumber) else {
+            deliver(message, in: conversation, gameVC: gameVC)
+            return
+        }
+        // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
+        gameVC.playWinningMove(moves: newPayload.m, outcome: newSnapshot.outcome) {
+            [weak self, weak gameVC] in
+            self?.deliver(message, in: conversation, gameVC: gameVC)
+        }
+    }
+
+    /// Send straight to the thread and close. If Messages refuses (no recent
+    /// touch, not visible), stage it in the input field instead so the move
+    /// isn't lost; only if that fails too does the board revert.
+    private func deliver(_ message: MSMessage, in conversation: MSConversation,
+                         gameVC: GameViewController?) {
+        MessageComposer.send(message, in: conversation) { [weak self, weak gameVC] error in
+            guard error != nil else {
+                self?.dismiss()
+                return
+            }
+            MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] stageError in
+                if let stageError {
+                    self?.showToast("Couldn't send move: \(stageError.localizedDescription)")
                     gameVC?.revertToLive()
                 } else {
-                    // Close the extension; the keyboard comes up with the staged
-                    // bubble in the input field for the user to send.
+                    // The keyboard comes up with the staged bubble for the user to send.
                     self?.dismiss()
                 }
             }

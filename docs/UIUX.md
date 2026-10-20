@@ -35,7 +35,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 │  TurnHeaderView (pills)      │  identity + whose turn
 │  statusLabel (1 line)        │  the single sentence of truth
 │         BOARD (SKView)       │  fills remaining space
-│  [Undo]  [Confirm]/[Rematch] │  contextual buttons
+│  [Undo]  [Send]/[Rematch]    │  contextual buttons
 └──────────────────────────────┘
 ```
 - **Margins:** 16 pt horizontal for chrome. The board's `SKView` is edge to edge, and boards inset themselves about 5% inside the scene. Copy the existing vertical constraints.
@@ -44,18 +44,18 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Secondary full screens** (placement, join, settings): plain UIKit, same margins, a `.title2` bold title top-left, and one primary action pinned at the bottom.
 
 ## 5. Buttons
-- **Styles:** `.filled` is the one primary action (Confirm, Rematch, Done, Join). `.gray` is the safe escape (Undo, Cancel). Never two filled buttons at once.
+- **Styles:** `.filled` is the one primary action (Send, Rematch, Done, Join). `.gray` is the safe escape (Undo, Cancel). Never two filled buttons at once.
 - **Symbols:** every button has an SF Symbol plus a title, `imagePadding` 6. The symbol vocabulary is fixed:
-  - `checkmark`: confirm
+  - `checkmark`: done or confirm (non-move actions)
   - `arrow.uturn.backward`: undo
   - a counterclockwise arrow: rematch (check availability at the target)
-  - `paperplane`: send/waiting
+  - `paperplane`: send a move, or waiting to send
   - `gearshape`: settings
-- **Which buttons show is a pure function of display state:** previewing shows Undo and Confirm; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Confirm and Undo).
-- **Double-staging guard:** disable the button on tap for anything that stages a message.
+- **Which buttons show is a pure function of display state:** previewing shows Undo and Send; sending shows none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Send and Undo).
+- **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
-- **The core flow:** propose → preview → confirm → `dismiss()`. No move is staged from a raw tap.
+- **The core flow:** propose → preview → Send (`conversation.send`) → `dismiss()`. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` instead. No move is sent from a raw tap.
 - **Preview look:** alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
 - **Only four input modes exist:**
   - single tap
@@ -77,10 +77,11 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   | Entrance replay | starts 0.45 s after stable layout |
   | Win-line reveal | 0.4 s after the mark lands |
   | Confetti | about 1 s emit, cleaned up after 4 s |
+  | Winning move: win plays, then send | about 1.5 s after Send is tapped |
 
 - **Easing:** easeOut in, easeIn settling, at most 12% overshoot on landings.
 - **Entrance rule:** opening a game replays the opponent's newest move, so the user sees what happened instead of finding a changed board.
-- **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation.
+- **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation. On the winning move, the celebration plays before the move is sent.
 - **Reduce Motion:** skip entrance, drop and confetti animations and render statically.
 
 ## 8. Haptics and sound
@@ -88,7 +89,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 | Event | Haptic | Sound |
 |---|---|---|
 | Preview shown / selection | `.light` impact | `move` |
-| Confirm tapped | `.medium` impact | `confirm` |
+| Send tapped | `.medium` impact | `confirm` |
 | You won | `.success` notification | `win` |
 | You lost / draw | none | `lose` |
 | Opponent's entrance lands | none | `yourTurnOpen` |
@@ -108,9 +109,9 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 
 ## 10. Copy voice
 - Sentence case, plain verbs, short.
-- **Status line:** one line, second person, present tense. Examples: "Your move." · "Waiting for the other player…" · "Confirm your move" · "You won! 🎉" · "You lost — rematch?" · "Spectating — you're not in this game."
+- **Status line:** one line, second person, present tense. Examples: "Your move." · "Waiting for the other player…" · "Send your move" · "Sending…" · "You won! 🎉" · "You lost — rematch?" · "Spectating — you're not in this game."
 - **Errors** say what happened and what to do, without apologizing: "This game needs a newer version of the app." · "This game can't be loaded." · "This game is too long to continue."
-- **Buttons** name the result ("Confirm", "Join", "Done"), and the same action has the same name everywhere.
+- **Buttons** name the result ("Send", "Join", "Done"), and the same action has the same name everywhere.
 - **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix.
 - **Rules text:** at most 120 words per game, imperative.
 

@@ -4,10 +4,10 @@
 //
 //  Hosts a `GameSceneProtocol` scene (tic-tac-toe or Connect Four), owns the tap
 //  gesture recognizer, and surfaces the turn header + status line plus the
-//  Part A preview UI (Confirm / Undo). It holds NO authority over game rules: a
+//  Part A preview UI (Send / Undo). It holds NO authority over game rules: a
 //  tap is reported up via `onProposeMove`, and the owner
 //  (MessagesViewController) runs all seat/turn/move validation, then calls
-//  `showPreview`. Confirm reports up via `onConfirmMove`; the Rematch button on
+//  `showPreview`. Send reports up via `onSendMove`; the Rematch button on
 //  a finished game reports up via `onRematch`. Even "dead" taps are routed up
 //  so the user gets toast feedback instead of an unresponsive board.
 //
@@ -29,10 +29,12 @@ import PlayTextCore
 final class GameViewController: UIViewController {
 
     /// Live = showing the real, last-sent state. Previewing = real state plus
-    /// one local, unconfirmed move (Part A).
+    /// one local, unconfirmed move (Part A). Sending = Send was tapped and the
+    /// message is going out: no buttons, no taps (the double-send guard).
     enum BoardMode: Equatable {
         case live
         case previewing(move: String)
+        case sending
     }
 
     // Context for the currently displayed state. Set by the owner before
@@ -43,8 +45,8 @@ final class GameViewController: UIViewController {
 
     /// Tap on a cell/column → owner validates → owner calls `showPreview` if legal.
     var onProposeMove: ((String) -> Void)?
-    /// Confirm button → owner stages the message and dismisses the extension.
-    var onConfirmMove: ((String) -> Void)?
+    /// Send button → owner sends the message and dismisses the extension.
+    var onSendMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
 
@@ -56,7 +58,7 @@ final class GameViewController: UIViewController {
     private var scene: GameSceneProtocol?
     private let headerView = TurnHeaderView()
     private let statusLabel = UILabel()
-    private let confirmButton = UIButton(configuration: .filled())
+    private let sendButton = UIButton(configuration: .filled())
     private let undoButton = UIButton(configuration: .gray())
     private let rematchButton = UIButton(configuration: .filled())
     private let buttonStack = UIStackView()
@@ -104,12 +106,12 @@ final class GameViewController: UIViewController {
         skView.allowsTransparency = true
         view.addSubview(skView)
 
-        var confirmConfig = confirmButton.configuration
-        confirmConfig?.title = "Confirm"
-        confirmConfig?.image = UIImage(systemName: "checkmark")
-        confirmConfig?.imagePadding = 6
-        confirmButton.configuration = confirmConfig
-        confirmButton.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
+        var sendConfig = sendButton.configuration
+        sendConfig?.title = "Send"
+        sendConfig?.image = UIImage(systemName: "paperplane")
+        sendConfig?.imagePadding = 6
+        sendButton.configuration = sendConfig
+        sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
 
         var undoConfig = undoButton.configuration
         undoConfig?.title = "Undo"
@@ -130,7 +132,7 @@ final class GameViewController: UIViewController {
         buttonStack.spacing = 12
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
         buttonStack.addArrangedSubview(undoButton)
-        buttonStack.addArrangedSubview(confirmButton)
+        buttonStack.addArrangedSubview(sendButton)
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
 
@@ -223,6 +225,10 @@ final class GameViewController: UIViewController {
     private func celebrateIfNeeded() {
         guard !didCelebrate, let myNumber,
               case .won(let winner) = displayOutcome, winner == myNumber else { return }
+        celebrate()
+    }
+
+    private func celebrate() {
         didCelebrate = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self else { return }
@@ -243,6 +249,10 @@ final class GameViewController: UIViewController {
         self.role = role
         displayCurrentPlayer = currentPlayer
         displayOutcome = outcome
+        // A send in flight is not disposable like a preview: keep its board and
+        // the tap/button guard until it dismisses or fails (revertToLive), or a
+        // re-route mid-send would let a second move go out.
+        guard mode != .sending else { return }
         mode = .live
         scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
@@ -254,10 +264,25 @@ final class GameViewController: UIViewController {
     func showPreview(move: String) {
         mode = .previewing(move: move)
         scene?.renderPreview(realMoves: moves, previewMove: move)
-        setStatus("Confirm your move")
-        confirmButton.isEnabled = true
-        showButtons(preview: true)
+        setStatus("Send your move")
+        refreshButtons()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// The owner calls this after Send when the move wins for the local player:
+    /// play the committed board and the celebration, then `send` once it has
+    /// had time to land. `moves` and the display state stay the last-sent
+    /// ones, so a failed send can still `revertToLive()`.
+    func playWinningMove(moves newMoves: [String], outcome: GameOutcome,
+                         then send: @escaping @MainActor () -> Void) {
+        scene?.render(moves: newMoves, animatingLastMove: !reduceMotion)
+        headerView.configure(gameType: gameType, role: role,
+                             currentPlayer: nil, outcome: outcome)
+        setStatus("You won! 🎉")
+        celebrate()
+        // Long enough for the drop, win line and first confetti; short enough
+        // to stay inside Messages' "recent touch" window for `send`.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { send() }
     }
 
     /// Revert the board to the real (last-sent) state and hide the buttons.
@@ -270,18 +295,20 @@ final class GameViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
-        guard let scene else { return }
+        guard let scene, mode != .sending else { return }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
         onProposeMove?(move)
     }
 
-    @objc private func confirmTapped() {
+    @objc private func sendTapped() {
         guard case .previewing(let move) = mode else { return }
-        confirmButton.isEnabled = false       // guard against double-staging
+        mode = .sending
+        refreshButtons()
+        setStatus("Sending…")
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        onConfirmMove?(move)
+        onSendMove?(move)
     }
 
     @objc private func undoTapped() {
@@ -295,13 +322,15 @@ final class GameViewController: UIViewController {
 
     // MARK: - Chrome (header + status + buttons)
 
-    /// Which buttons show is a pure function of the display state: previewing
-    /// → Undo/Confirm; game over (and I played) → Rematch; otherwise none.
-    private func showButtons(preview: Bool) {
-        let gameOver = displayOutcome != .inProgress
-        let showRematch = !preview && gameOver && myNumber != nil
+    /// Which buttons show is a pure function of mode and outcome: previewing
+    /// → Undo/Send; sending → none; live and game over (and I played) →
+    /// Rematch; otherwise none.
+    private func refreshButtons() {
+        let preview: Bool
+        if case .previewing = mode { preview = true } else { preview = false }
+        let showRematch = mode == .live && displayOutcome != .inProgress && myNumber != nil
         undoButton.isHidden = !preview
-        confirmButton.isHidden = !preview
+        sendButton.isHidden = !preview
         rematchButton.isHidden = !showRematch
         buttonStack.isHidden = !preview && !showRematch
     }
@@ -317,7 +346,7 @@ final class GameViewController: UIViewController {
     private func refreshChrome() {
         headerView.configure(gameType: gameType, role: role,
                              currentPlayer: displayCurrentPlayer, outcome: displayOutcome)
-        showButtons(preview: false)
+        refreshButtons()
 
         switch displayOutcome {
         case .won(let winner):
