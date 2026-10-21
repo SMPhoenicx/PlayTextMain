@@ -1,6 +1,6 @@
 //
 //  DotsAndBoxesRenderer.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextUI
 //
 //  Pure Core Graphics renderer for the Dots & Boxes bubble image, in the
 //  Connect Four renderer's mold. NOT a screenshot of the scene. Keep the image
@@ -13,7 +13,6 @@
 
 import UIKit
 import PlayTextCore
-import PlayTextUI
 
 enum DotsAndBoxesRenderer {
 

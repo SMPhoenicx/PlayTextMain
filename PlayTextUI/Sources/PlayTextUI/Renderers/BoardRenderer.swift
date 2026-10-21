@@ -1,6 +1,6 @@
 //
 //  BoardRenderer.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextUI
 //
 //  Renders a tic-tac-toe board to a UIImage for the message bubble.
 //

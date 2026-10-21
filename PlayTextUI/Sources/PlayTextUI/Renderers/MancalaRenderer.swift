@@ -1,6 +1,6 @@
 //
 //  MancalaRenderer.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextUI
 //
 //  Pure Core Graphics renderer for the Mancala bubble image, in the Connect
 //  Four renderer's mold. NOT a screenshot of the scene. Keep the image small
@@ -13,7 +13,6 @@
 
 import UIKit
 import PlayTextCore
-import PlayTextUI
 
 enum MancalaRenderer {
 

@@ -27,6 +27,7 @@ import UIKit
 import Messages
 import os
 import PlayTextCore
+import PlayTextUI
 
 class MessagesViewController: MSMessagesAppViewController {
 

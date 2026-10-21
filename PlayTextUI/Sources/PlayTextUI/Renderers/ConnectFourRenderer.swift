@@ -1,6 +1,6 @@
 //
 //  ConnectFourRenderer.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextUI
 //
 //  Pure Core Graphics renderer for the Connect Four bubble image, mirroring
 //  Phase 1's `BoardRenderer`. NOT a screenshot of the scene — it works with no
