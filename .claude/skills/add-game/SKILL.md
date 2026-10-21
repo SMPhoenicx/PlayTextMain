@@ -23,8 +23,7 @@ Follow this order.
       - `rules`
       - `preparePayloadForAppend(payload:newMove:)` (identity, except for games that strip history)
     - App side:
-      - `symbolName`
-      - `GameType+Appearance` (`tileGradientColors`, `markGlyph`, `markColor`)
+      - `GameType+Appearance` in `PlayTextUI` (`accentHue`, `boardStyle`, `marks`, `pillColor`, `markKind(for:)`; the hue must pass the tile-adjacency test, and the legacy `tileGradientColors`, `markGlyph`, `markColor` stay until Phase 4.5 D/E remove them)
       - `BoardImage.make`
       - `GameViewController.makeScene`
       - `GameTileArt` mini

@@ -1,0 +1,76 @@
+//
+//  GameTypeAppearanceTests.swift
+//  PlayTextUITests
+//
+//  Per-game identity: every registry case resolves its appearance, and the
+//  home grid's neighbouring tiles stay easy to tell apart.
+//
+
+import PlayTextCore
+import Testing
+import UIKit
+@testable import PlayTextUI
+
+@Suite("GameType appearance")
+struct GameTypeAppearanceTests {
+
+    // Board style and mark kind need no runtime check: their switches have no
+    // `default:`, so a new case without them doesn't compile.
+    @Test("Every game has a hue and two distinguishable marks", arguments: GameType.allCases)
+    func resolvesAppearance(game: GameType) {
+        #expect((0..<360).contains(game.accentHue))
+
+        // The two seats' pieces must be told apart on the board in both modes.
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            #expect(resolve(game.marks.p1, style) != resolve(game.marks.p2, style), "\(style.rawValue)")
+        }
+    }
+
+    @Test("Tic-Tac-Toe marks are X for player 1 and O for player 2")
+    func ticTacToeMarks() {
+        #expect(GameType.ticTacToe.markKind(for: 1) == .xMark)
+        #expect(GameType.ticTacToe.markKind(for: 2) == .oMark)
+    }
+
+    @Test("Reversi discs are dark and cream, and both pills use the board accent")
+    func reversiColors() {
+        let theme = Theme.current
+        let reversi = GameType.reversi
+
+        #expect(resolve(reversi.marks.p1, .light) == resolve(theme.markDark, .light))
+        #expect(resolve(reversi.marks.p2, .light) == resolve(theme.markCream, .light))
+        for pill in [reversi.pillColor.p1, reversi.pillColor.p2] {
+            #expect(resolve(pill, .light) == resolve(theme.accentPill(hue: 150), .light))
+        }
+    }
+
+    @Test("Pills match the marks for every game except Reversi",
+          arguments: GameType.allCases.filter { $0 != .reversi })
+    func pillsMatchMarks(game: GameType) {
+        #expect(resolve(game.pillColor.p1, .light) == resolve(game.marks.p1, .light))
+        #expect(resolve(game.pillColor.p2, .light) == resolve(game.marks.p2, .light))
+    }
+
+    // The home grid is 3 columns in registry order (B.4).
+    @Test("Adjacent home tiles differ in hue by at least 40°")
+    func tileAdjacency() {
+        let columns = 3
+        let games = GameType.allCases
+
+        for (index, game) in games.enumerated() {
+            var neighbours: [GameType] = []
+            if index % columns < columns - 1, index + 1 < games.count { neighbours.append(games[index + 1]) }
+            if index + columns < games.count { neighbours.append(games[index + columns]) }
+
+            for neighbour in neighbours {
+                let distance = hueDistance(game.accentHue, neighbour.accentHue)
+                #expect(distance >= 40, "\(game.rawValue) and \(neighbour.rawValue) are \(distance)° apart")
+            }
+        }
+    }
+
+    private func hueDistance(_ a: Double, _ b: Double) -> Double {
+        let d = abs(a - b).truncatingRemainder(dividingBy: 360)
+        return min(d, 360 - d)
+    }
+}

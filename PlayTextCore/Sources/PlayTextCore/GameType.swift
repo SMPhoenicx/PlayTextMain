@@ -6,8 +6,8 @@
 //  existentials / type erasure / a plugin registry. A new case breaks the
 //  build at every site that needs wiring.
 //
-//  This is the Foundation-only rule half. Visual members (symbol, appearance,
-//  scenes, bubble images) are extensions in the Messages extension.
+//  This is the Foundation-only rule half. Visual members live outside Core:
+//  appearance in PlayTextUI, scenes and bubble images in the Messages extension.
 //
 
 import Foundation

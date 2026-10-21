@@ -9,6 +9,11 @@ let package = Package(
     products: [.library(name: "PlayTextUI", targets: ["PlayTextUI"])],
     dependencies: [.package(path: "../PlayTextCore")],
     targets: [
-        .target(name: "PlayTextUI", dependencies: ["PlayTextCore"]),
+        .target(
+            name: "PlayTextUI",
+            dependencies: ["PlayTextCore"],
+            resources: [.process("Theme/Fonts")]
+        ),
+        .testTarget(name: "PlayTextUITests", dependencies: ["PlayTextUI", "PlayTextCore"]),
     ]
 )
