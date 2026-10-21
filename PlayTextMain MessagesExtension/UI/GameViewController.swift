@@ -2,14 +2,16 @@
 //  GameViewController.swift
 //  PlayTextMain MessagesExtension
 //
-//  Hosts a `GameSceneProtocol` scene (tic-tac-toe or Connect Four), owns the tap
-//  gesture recognizer, and surfaces the turn header + status line plus the
-//  Part A preview UI (Send / Undo). It holds NO authority over game rules: a
-//  tap is reported up via `onProposeMove`, and the owner
-//  (MessagesViewController) runs all seat/turn/move validation, then calls
-//  `showPreview`. Send reports up via `onSendMove`; the Rematch button on
-//  a finished game reports up via `onRematch`. Even "dead" taps are routed up
-//  so the user gets toast feedback instead of an unresponsive board.
+//  Hosts any game's `GameSceneProtocol` scene, owns the tap gesture
+//  recognizer, and surfaces the turn header + status line plus the Part A
+//  preview UI (Send / Undo). It holds NO authority over game rules: a tap is
+//  reported up via `onProposeMove`, and the owner (MessagesViewController)
+//  runs all seat/turn/move validation, then calls `showPreview`, or
+//  `playWinningMove` for a move that wins for the mover. Send reports up via
+//  `onSendMove`; after a successful send the owner calls `showSent`. The
+//  Rematch button on a finished game reports up via `onRematch`. Even "dead"
+//  taps are routed up so the user gets toast feedback instead of an
+//  unresponsive board; only sending and the sent overlay ignore taps.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -29,12 +31,16 @@ import PlayTextCore
 final class GameViewController: UIViewController {
 
     /// Live = showing the real, last-sent state. Previewing = real state plus
-    /// one local, unconfirmed move (Part A). Sending = Send was tapped and the
-    /// message is going out: no buttons, no taps (the double-send guard).
+    /// one local, unconfirmed move (Part A). Sending = Send was tapped, or a
+    /// winning tap is celebrating before it sends itself: no buttons, no taps
+    /// (the double-send guard).
+    /// Sent = the move went out and the opponent is to move: the committed
+    /// board under a waiting overlay, no buttons, no taps (Phase 4 F3).
     enum BoardMode: Equatable {
         case live
         case previewing(move: String)
         case sending
+        case sent
     }
 
     // Context for the currently displayed state. Set by the owner before
@@ -43,9 +49,10 @@ final class GameViewController: UIViewController {
     var moves: [String] = []              // real, last-sent history
     var role: PlayerRole = .spectator
 
-    /// Tap on a cell/column → owner validates → owner calls `showPreview` if legal.
+    /// Tap on a cell/column → owner validates → owner calls `showPreview` if
+    /// legal, or `playWinningMove` if it wins.
     var onProposeMove: ((String) -> Void)?
-    /// Send button → owner sends the message and dismisses the extension.
+    /// Send button → owner sends the message, then calls `showSent`.
     var onSendMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
@@ -63,6 +70,7 @@ final class GameViewController: UIViewController {
     private let undoButton = UIButton(configuration: .gray())
     private let rematchButton = UIButton(configuration: .filled())
     private let buttonStack = UIStackView()
+    private let sentOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
@@ -137,6 +145,7 @@ final class GameViewController: UIViewController {
         buttonStack.addArrangedSubview(sendButton)
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
+        setupSentOverlay()
 
         NSLayoutConstraint.activate([
             headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
@@ -161,6 +170,52 @@ final class GameViewController: UIViewController {
         // and tap never conflicts with the Messages resize pan).
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         skView.addGestureRecognizer(tap)
+    }
+
+    /// The "Sent" card centered over the board. It holds no state: it shows
+    /// exactly while `mode == .sent`.
+    private func setupSentOverlay() {
+        let icon = UIImageView(image: UIImage(systemName: "paperplane"))
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .title2)
+        icon.tintColor = .secondaryLabel
+
+        let title = UILabel()
+        title.text = "Sent"
+        title.font = .preferredFont(forTextStyle: .headline)
+        title.textColor = .label
+
+        let subtitle = UILabel()
+        subtitle.text = "Waiting for the other player…"
+        subtitle.font = .preferredFont(forTextStyle: .subheadline)
+        subtitle.textColor = .secondaryLabel
+        subtitle.adjustsFontSizeToFitWidth = true
+        subtitle.minimumScaleFactor = 0.7
+
+        let stack = UIStackView(arrangedSubviews: [icon, title, subtitle])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        sentOverlay.contentView.addSubview(stack)
+
+        sentOverlay.layer.cornerRadius = 16
+        sentOverlay.clipsToBounds = true
+        sentOverlay.isHidden = true
+        sentOverlay.alpha = 0
+        sentOverlay.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(sentOverlay)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: sentOverlay.contentView.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: sentOverlay.contentView.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: sentOverlay.contentView.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: sentOverlay.contentView.trailingAnchor, constant: -20),
+
+            sentOverlay.centerXAnchor.constraint(equalTo: skView.centerXAnchor),
+            sentOverlay.centerYAnchor.constraint(equalTo: skView.centerYAnchor),
+            sentOverlay.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 32),
+            sentOverlay.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -32)
+        ])
     }
 
     private func setupScene() {
@@ -209,8 +264,9 @@ final class GameViewController: UIViewController {
     }
 
     /// Replay the newest move with an entrance animation once the expand
-    /// transition has (roughly) settled. If the user already started a preview,
-    /// the board is current — skip straight to the celebration check.
+    /// transition has (roughly) settled. If the user already started a preview
+    /// or a winning send, the board is current — skip straight to the
+    /// celebration check.
     /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
         guard !moves.isEmpty else { return }
@@ -259,8 +315,8 @@ final class GameViewController: UIViewController {
         displayOutcome = outcome
         displayScoreline = scoreline
         // A send in flight is not disposable like a preview: keep its board and
-        // the tap/button guard until it dismisses or fails (revertToLive), or a
-        // re-route mid-send would let a second move go out.
+        // the tap/button guard until it succeeds (showSent) or fails
+        // (revertToLive), or a re-route mid-send would let a second move go out.
         guard mode != .sending else { return }
         mode = .live
         scene?.render(moves: moves,
@@ -303,6 +359,27 @@ final class GameViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { send() }
     }
 
+    /// After a successful send (Phase 4 F3): show the committed board from the
+    /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
+    /// no buttons, taps ignored); an extra turn is live, and a finished game
+    /// shows Rematch. Like `update`, a send in flight keeps its board and
+    /// guard, unless `finishingSend` says this call is that send completing.
+    /// No entrance or celebration: the user just watched this move land.
+    func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
+                  outcome: GameOutcome, scoreline: String?, finishingSend: Bool) {
+        self.moves = moves
+        self.role = role
+        displayCurrentPlayer = currentPlayer
+        displayOutcome = outcome
+        displayScoreline = scoreline
+        guard finishingSend || mode != .sending else { return }
+        let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
+        mode = opponentToMove ? .sent : .live
+        hasPlayedEntrance = true
+        scene?.render(moves: moves)
+        refreshChrome()
+    }
+
     /// Revert the board to the real (last-sent) state and hide the buttons.
     func revertToLive() {
         mode = .live
@@ -313,7 +390,7 @@ final class GameViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
-        guard let scene, mode != .sending else { return }
+        guard let scene, mode != .sending, mode != .sent else { return }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
@@ -344,9 +421,11 @@ final class GameViewController: UIViewController {
     // MARK: - Chrome (header + status + buttons)
 
     /// Which buttons show is a pure function of mode and outcome: previewing
-    /// → Undo/Send; sending → none; live and game over (and I played) →
-    /// Rematch; otherwise none.
+    /// → Undo/Send; sending and sent → none; live and game over (and I
+    /// played) → Rematch; otherwise none. The sent overlay follows the same
+    /// display state, so it refreshes here too.
     private func refreshButtons() {
+        refreshSentOverlay()
         let preview: Bool
         if case .previewing = mode { preview = true } else { preview = false }
         let showRematch = mode == .live && displayOutcome != .inProgress && myNumber != nil
@@ -354,6 +433,20 @@ final class GameViewController: UIViewController {
         sendButton.isHidden = !preview
         rematchButton.isHidden = !showRematch
         buttonStack.isHidden = !preview && !showRematch
+    }
+
+    /// Fades in on entering `.sent`; hides at once on leaving it.
+    private func refreshSentOverlay() {
+        let shouldShow = mode == .sent
+        let isShown = !sentOverlay.isHidden
+        guard shouldShow != isShown else { return }
+        if shouldShow {
+            sentOverlay.isHidden = false
+            UIView.animate(withDuration: 0.2) { self.sentOverlay.alpha = 1 }
+        } else {
+            sentOverlay.isHidden = true
+            sentOverlay.alpha = 0
+        }
     }
 
     private func setStatus(_ text: String) {

@@ -3,7 +3,7 @@
 //  PlayTextCoreTests
 //
 //  Wire format v2: round trips, version handling, rejection of garbage and
-//  the URL size guard.
+//  the URL size guard, plus the strict-prefix check used after a send.
 //
 
 import Foundation
@@ -226,5 +226,62 @@ struct GamePayloadTests {
         let url = payload.encodeToURL()
 
         #expect(url != nil)
+    }
+
+    // MARK: - Strict prefix
+
+    @Test("An equal history is not a strict prefix")
+    func equalHistoryIsNotStrictPrefix() {
+        let payload = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18"])
+
+        #expect(!payload.isStrictPrefix(of: payload))
+    }
+
+    @Test("A history is a strict prefix of a longer one that continues it")
+    func longerHistoryIsStrictPrefix() {
+        let earlier = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18"])
+        let later = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18", "17"])
+
+        #expect(earlier.isStrictPrefix(of: later))
+    }
+
+    @Test("A longer history is not a strict prefix of a shorter one")
+    func shorterHistoryIsNotStrictPrefix() {
+        let earlier = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18"])
+        let later = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18", "17"])
+
+        #expect(!later.isStrictPrefix(of: earlier))
+    }
+
+    @Test("A different game is never a strict prefix")
+    func differentGameIsNotStrictPrefix() {
+        let earlier = GamePayload(g: "gmk", p: ["alice", "bob"], m: ["19"])
+        let later = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18"])
+
+        #expect(!earlier.isStrictPrefix(of: later))
+    }
+
+    @Test("A diverging history is not a strict prefix")
+    func divergingHistoryIsNotStrictPrefix() {
+        let earlier = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "26"])
+        let later = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "18", "17"])
+
+        #expect(!earlier.isStrictPrefix(of: later))
+    }
+
+    @Test("The empty history is a strict prefix of any non-empty one")
+    func emptyHistoryIsStrictPrefix() {
+        let invite = GamePayload(g: "man", p: [nil, "bob"], m: [])
+        let later = GamePayload(g: "man", p: [nil, "bob"], m: ["2"])
+
+        #expect(invite.isStrictPrefix(of: later))
+    }
+
+    @Test("Different seats are still a strict prefix, since the send may have claimed one")
+    func differentSeatsAreStillStrictPrefix() {
+        let invite = GamePayload(g: "dab", p: [nil, "bob"], m: [])
+        let joined = GamePayload(g: "dab", p: ["alice", "bob"], m: ["0"])
+
+        #expect(invite.isStrictPrefix(of: joined))
     }
 }

@@ -92,6 +92,14 @@ public struct GamePayload: Codable, Equatable, Sendable {
         return .payload(payload)
     }
 
+    /// True when `other` continues this game: the same game, and this history
+    /// is a strict prefix of `other`'s. Seats aren't compared, because the move
+    /// that extended the history may have claimed one. Used after a send to
+    /// recognize the pre-move message Messages may still have selected.
+    public func isStrictPrefix(of other: GamePayload) -> Bool {
+        g == other.g && m.count < other.m.count && other.m.starts(with: m)
+    }
+
     private struct VersionProbe: Decodable {
         let v: Int
     }

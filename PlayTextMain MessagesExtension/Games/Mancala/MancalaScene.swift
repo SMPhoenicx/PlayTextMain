@@ -232,8 +232,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
             steps.append(tick(pit, to: counts[pit]))
         }
         // A beat on the last stone before captures snap in. Skipped on a
-        // game-ending move: a winning send dismisses the extension 1.5 s after
-        // Send, and the sweep and win ring should land before that.
+        // game-ending move: a winning tap sends about 1.5 s later and then
+        // shows the sent board statically, so the sweep and win ring should
+        // land before that.
         if engine.outcome == .inProgress {
             steps.append(.wait(forDuration: 0.3))
         }

@@ -5,31 +5,58 @@
 //  Routing + move authority. The SINGLE source of truth when we appear is
 //  activeConversation.selectedMessage (domain rule #4): state is always
 //  re-derived from the tapped message, which makes the compact -> expanded
-//  transition free and means a dropped preview costs nothing.
+//  transition free and means a dropped preview costs nothing. One exception:
+//  right after a send, the selection may still be the pre-move message, and
+//  the in-memory `lastSent` overrides it (Phase 4 F3).
 //
 //  Multi-game (Part B): the game is dispatched from `GameType(rawValue:
 //  payload.g)`. The owner works with the payload's `[String]` moves + `GameType`
 //  only — concrete engines never leak up here (no existentials).
 //
 //  Move flow (Part G): tap -> proposeMove (validate, show preview) -> Send ->
-//  sendMove -> `send` straight to the thread, then `dismiss()`. A move that
-//  wins for the mover skips the preview and Send: the tap plays the
-//  celebration and sends (Phase 4 F2). The in-app Send IS the user's send; if Messages
-//  refuses it, the move is staged instead so it's never lost. Invites and
-//  rematches are staged so the user can add a note. We never use
-//  requestPresentationStyle(.compact) to "finish" a move — that resizes but
-//  does not close.
+//  sendMove -> `send` straight to the thread, then stay open in the sent
+//  state (Phase 4 F3). A move that wins for the mover skips the preview and
+//  Send: the tap plays the celebration and sends (F2). The in-app Send IS the
+//  user's send; if Messages refuses it, the move is staged and the extension
+//  dismisses so it's never lost. Invites and rematches are staged so the user
+//  can add a note. We never use requestPresentationStyle(.compact) to
+//  "finish" a move — that resizes but does not close.
 //
 
 import UIKit
 import Messages
+import os
 import PlayTextCore
 
 class MessagesViewController: MSMessagesAppViewController {
 
     private var currentChild: UIViewController?
 
-    // MARK: - Lifecycle (selectedMessage is the ONLY source of truth on open)
+    /// The last move this extension sent, kept in memory only (never storage).
+    /// After `send`, `selectedMessage` can still be the pre-move message, so a
+    /// re-route would show the old board and let the user fork the game from
+    /// it; `route` shows this payload instead (Phase 4 F3).
+    private var lastSent: (payload: GamePayload, session: MSSession)?
+
+    /// The session of the game `showGame` last put on screen, so a send
+    /// completion can tell whether its game is still the one showing.
+    private var displayedSession: MSSession?
+
+    /// How `showGame` presents a payload.
+    private enum GameDisplay {
+        /// An opened bubble.
+        case opened
+        /// The game this extension just sent, re-routed. A send in flight
+        /// keeps its guard.
+        case sent
+        /// The send completion itself, which replaces the `.sending` guard.
+        case finishingSend
+    }
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText",
+                                    category: "routing")
+
+    // MARK: - Lifecycle (selectedMessage is the source of truth on open)
 
     override func didBecomeActive(with conversation: MSConversation) {
         super.didBecomeActive(with: conversation)
@@ -54,6 +81,16 @@ class MessagesViewController: MSMessagesAppViewController {
 
     private func route(conversation: MSConversation,
                        style: MSMessagesAppPresentationStyle) {
+        // Any selection but the sent game clears `lastSent`; the check below
+        // puts it back for that one.
+        let sent = lastSent
+        lastSent = nil
+        if sent != nil {
+            let noSelection = conversation.selectedMessage == nil
+            let pending = conversation.selectedMessage?.isPending ?? false
+            Self.log.notice("Re-route with a sent game: no selection \(noSelection), pending \(pending)")
+        }
+
         guard let selected = conversation.selectedMessage else {
             showNewGameMenu(conversation: conversation)   // opened from app drawer
             return
@@ -63,7 +100,7 @@ class MessagesViewController: MSMessagesAppViewController {
             showCorruptGameState()
             return
         }
-        let payload: GamePayload
+        var payload: GamePayload
         switch GamePayload.decode(from: url) {
         case .payload(let decoded):
             payload = decoded
@@ -79,6 +116,23 @@ class MessagesViewController: MSMessagesAppViewController {
         if selected.isPending {
             showWaitingToSendState()
             return
+        }
+
+        // The game just sent: the selected message may be the pre-move one
+        // (a strict prefix) or already the sent one. Either way, show the sent
+        // payload. The log is the on-device check that session equality holds
+        // after `send`, which this guard depends on.
+        var display = GameDisplay.opened
+        if let sent {
+            let sameSession = selected.session == sent.session
+            let samePayload = payload == sent.payload
+            let isPrefix = payload.isStrictPrefix(of: sent.payload)
+            Self.log.notice("Re-route after send: same session \(sameSession), same payload \(samePayload), strict prefix \(isPrefix)")
+            if sameSession, samePayload || isPrefix {
+                payload = sent.payload
+                lastSent = sent
+                display = .sent
+            }
         }
 
         // Unknown game id: an old install seeing a game type it doesn't have.
@@ -104,7 +158,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // Resolve from the tapped message: seat-claim races come from the transport.
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
-                 role: role, session: selected.session, conversation: conversation)
+                 role: role, session: selected.session, conversation: conversation,
+                 display: display)
     }
 
     // MARK: - Screens
@@ -122,7 +177,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// board immediately for the user to send.
     /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
     /// screen): close the extension so the staged invite bubble surfaces, same
-    /// as a sent move. From the compact menu the drawer stays put.
+    /// as a move staged after a failed send. From the compact menu the drawer
+    /// stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation,
                               dismissAfterStaging: Bool = false) {
         let payload = gameType.invitePayload(creatorToken: PlayerIdentity.token)
@@ -145,18 +201,24 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
+    /// `.sent` and `.finishingSend` show the payload as the one this
+    /// extension just sent (the waiting overlay, or a live extra turn) instead
+    /// of as an opened bubble.
     private func showGame(gameType: GameType, snapshot: GameType.Snapshot,
                           payload: GamePayload, role: PlayerRole,
-                          session: MSSession?, conversation: MSConversation) {
+                          session: MSSession?, conversation: MSConversation,
+                          display: GameDisplay = .opened) {
         let gameVC: GameViewController
         let scoreline = gameType.scoreline(payload: payload)
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
-            gameVC.update(moves: payload.m, role: role,
-                          currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
-                          scoreline: scoreline)
+            if display == .opened {
+                gameVC.update(moves: payload.m, role: role,
+                              currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                              scoreline: scoreline)
+            }
         } else {
             gameVC = GameViewController()
             gameVC.gameType = gameType
@@ -166,6 +228,12 @@ class MessagesViewController: MSMessagesAppViewController {
                               scoreline: scoreline)
             setChild(gameVC)
         }
+        if display != .opened {
+            gameVC.showSent(moves: payload.m, role: role,
+                            currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                            scoreline: scoreline, finishingSend: display == .finishingSend)
+        }
+        displayedSession = session
 
         // Re-wire callbacks every route: payload/session change each turn.
         gameVC.onProposeMove = { [weak self, weak gameVC] move in
@@ -201,7 +269,7 @@ class MessagesViewController: MSMessagesAppViewController {
                                     message: "This game needs a newer version of the app."))
     }
 
-    // MARK: - Move handling (propose -> preview -> send -> dismiss)
+    // MARK: - Move handling (propose -> preview -> send -> sent)
 
     /// Validates a tapped move against the REAL (last-sent) state. Returns the
     /// local player's number if they may play `move`, else toasts and returns
@@ -243,8 +311,10 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.showPreview(move: move, scoreline: gameType.scoreline(payload: wouldBe))
     }
 
-    /// Send → re-validate (defensive) → claim seat if joining → build the message
-    /// with the reused session → play the win if this move wins → deliver.
+    /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
+    /// claim seat if joining → build the message with the reused session →
+    /// play the win if this move wins → deliver. Moves from the Send button
+    /// never win: `proposeMove` sends those itself.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
@@ -277,13 +347,15 @@ class MessagesViewController: MSMessagesAppViewController {
             boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
 
         guard newSnapshot.outcome == .won(by: myNumber) else {
-            deliver(message, in: conversation, gameVC: gameVC)
+            deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
+                    in: conversation, gameVC: gameVC)
             return
         }
         // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
         gameVC.playWinningMove(moves: newPayload.m, outcome: newSnapshot.outcome) {
             [weak self, weak gameVC] in
-            self?.deliver(message, in: conversation, gameVC: gameVC)
+            self?.deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
+                          in: conversation, gameVC: gameVC)
         }
     }
 
@@ -294,14 +366,17 @@ class MessagesViewController: MSMessagesAppViewController {
         return "\(base) · \(scoreline)"
     }
 
-    /// Send straight to the thread and close. If Messages refuses (no recent
-    /// touch, not visible), stage it in the input field instead so the move
-    /// isn't lost; only if that fails too does the board revert.
-    private func deliver(_ message: MSMessage, in conversation: MSConversation,
-                         gameVC: GameViewController?) {
+    /// Send straight to the thread and stay open on the sent board. If
+    /// Messages refuses (no recent touch, not visible), stage it in the input
+    /// field instead so the move isn't lost, and close so the user can reach
+    /// it; only if that fails too does the board revert.
+    private func deliver(_ message: MSMessage, gameType: GameType,
+                         payload: GamePayload, snapshot: GameType.Snapshot,
+                         in conversation: MSConversation, gameVC: GameViewController?) {
         MessageComposer.send(message, in: conversation) { [weak self, weak gameVC] error in
             guard error != nil else {
-                self?.dismiss()
+                self?.didSend(message, gameType: gameType, payload: payload, snapshot: snapshot,
+                              in: conversation)
                 return
             }
             MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] stageError in
@@ -314,6 +389,33 @@ class MessagesViewController: MSMessagesAppViewController {
                 }
             }
         }
+    }
+
+    /// The sent payload becomes the current game: the next Send (an extra
+    /// turn) builds on it and reuses its session, so the bubble updates in
+    /// place. `lastSent` covers later re-routes. The screen changes whenever
+    /// this game is showing, even on a board rebuilt mid-send from the
+    /// pre-move message, which would otherwise stay playable and fork the
+    /// game; a different game on screen is left alone.
+    private func didSend(_ message: MSMessage, gameType: GameType,
+                         payload: GamePayload, snapshot: GameType.Snapshot,
+                         in conversation: MSConversation) {
+        // The spec's verify-first check: what Messages has selected right
+        // after `send`, and whether its session compares equal.
+        let selected = conversation.selectedMessage
+        let noSelection = selected == nil
+        let sameSession = selected?.session == message.session
+        let sameURL = selected?.url == message.url
+        Self.log.notice("Sent: no selection \(noSelection), same session \(sameSession), same URL \(sameURL)")
+
+        // `makeMessage` always gives the message a session.
+        guard let session = message.session else { return }
+        lastSent = (payload, session)
+        guard let shown = currentChild as? GameViewController, shown.gameType == gameType,
+              displayedSession == session else { return }
+        let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
+        showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
+                 session: session, conversation: conversation, display: .finishingSend)
     }
 
     // MARK: - Child VC swapping
