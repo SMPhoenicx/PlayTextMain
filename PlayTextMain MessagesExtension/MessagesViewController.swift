@@ -12,8 +12,9 @@
 //  only — concrete engines never leak up here (no existentials).
 //
 //  Move flow (Part G): tap -> proposeMove (validate, show preview) -> Send ->
-//  sendMove (a winning move plays its celebration first) -> `send` straight to
-//  the thread, then `dismiss()`. The in-app Send IS the user's send; if Messages
+//  sendMove -> `send` straight to the thread, then `dismiss()`. A move that
+//  wins for the mover skips the preview and Send: the tap plays the
+//  celebration and sends (Phase 4 F2). The in-app Send IS the user's send; if Messages
 //  refuses it, the move is staged instead so it's never lost. Invites and
 //  rematches are staged so the user can add a note. We never use
 //  requestPresentationStyle(.compact) to "finish" a move — that resizes but
@@ -169,7 +170,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // Re-wire callbacks every route: payload/session change each turn.
         gameVC.onProposeMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
-            self.proposeMove(move, gameType: gameType, payload: payload, role: role, gameVC: gameVC)
+            self.proposeMove(move, gameType: gameType, payload: payload, role: role,
+                             session: session, conversation: conversation, gameVC: gameVC)
         }
         gameVC.onSendMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
@@ -224,13 +226,20 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// Tap → validate → show the local preview (no message staged yet). The
     /// would-be payload is built the same way `sendMove` builds it, so the
-    /// preview's scoreline is the one the bubble will carry.
+    /// preview's scoreline is the one the bubble will carry. A move that wins
+    /// for the mover skips the preview: the placing tap is the user's send.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
+                             session: MSSession?, conversation: MSConversation,
                              gameVC: GameViewController) {
-        guard validate(move, gameType: gameType, payload: payload, role: role) != nil else { return }
+        guard let myNumber = validate(move, gameType: gameType, payload: payload, role: role) else { return }
         let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
         let wouldBe = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
+        if gameType.snapshot(payload: wouldBe)?.outcome == .won(by: myNumber) {
+            sendMove(move, gameType: gameType, payload: payload, role: role,
+                     session: session, conversation: conversation, gameVC: gameVC)
+            return
+        }
         gameVC.showPreview(move: move, scoreline: gameType.scoreline(payload: wouldBe))
     }
 

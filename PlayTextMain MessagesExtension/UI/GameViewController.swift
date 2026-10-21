@@ -284,12 +284,15 @@ final class GameViewController: UIViewController {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    /// The owner calls this after Send when the move wins for the local player:
-    /// play the committed board and the celebration, then `send` once it has
-    /// had time to land. `moves` and the display state stay the last-sent
-    /// ones, so a failed send can still `revertToLive()`.
+    /// The owner calls this when the move wins for the local player, straight
+    /// from the placing tap: play the committed board and the celebration,
+    /// then `send` once it has had time to land. `moves` and the display state
+    /// stay the last-sent ones, so a failed send can still `revertToLive()`.
     func playWinningMove(moves newMoves: [String], outcome: GameOutcome,
                          then send: @escaping @MainActor () -> Void) {
+        // The double-send guard from the tap: no buttons, board taps ignored.
+        mode = .sending
+        refreshButtons()
         scene?.render(moves: newMoves, animatingLastMove: !reduceMotion)
         headerView.configure(gameType: gameType, role: role,
                              currentPlayer: nil, outcome: outcome)
