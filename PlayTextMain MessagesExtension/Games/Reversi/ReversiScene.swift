@@ -48,8 +48,9 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     }
 
     /// Draw the real state without legal-move dots, then the previewed disc
-    /// translucent and pulsing. The discs it would flip turn over at full
-    /// opacity, nearest first, once the disc has appeared, and hold.
+    /// translucent and pulsing. The discs it would flip all turn over together
+    /// at full opacity once the disc has appeared, and hold. Together rather
+    /// than staggered, so a big capture doesn't take seconds to read.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = ReversiEngine.replay(realMoves) ?? ReversiEngine()
         redraw(showsLegalMoves: false)
@@ -76,14 +77,10 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
         var preview = engine
         preview.apply(cell)
-        let flipped = preview.flippedByLastMove.sorted {
-            (ringDistance($0, cell), $0) < (ringDistance($1, cell), $1)
-        }
-        for (step, index) in flipped.enumerated() {
+        for index in preview.flippedByLastMove {
             guard let disc = discNodes[index] else { continue }
             if animated {
-                flip(disc, from: player == 1 ? 2 : 1, to: player,
-                     after: 0.18 + 0.12 * Double(step))
+                flip(disc, from: player == 1 ? 2 : 1, to: player, after: 0.18)
             } else {
                 styleDisc(disc, for: player)
             }

@@ -137,7 +137,7 @@ Three refinements found in two-phone testing, all engine-agnostic. Each sub-part
 The preview shows what the move will do, so Send needs no second animation.
 
 - **Look:** the placed piece keeps the UIUX §6 preview look (0.55 alpha, pulsing). Its consequences play once at full opacity, then hold until Send or Undo.
-  - **Reversi:** each disc in the preview engine's `flippedByLastMove` flips with the existing flip animation, staggered about 0.12 s per disc. The flip starts once the placed disc's appear finishes.
+  - **Reversi:** every disc in the preview engine's `flippedByLastMove` flips at once with the existing flip animation, once the placed disc's appear finishes. (Changed from a 0.12 s per-disc stagger after device review: big captures took about 2 s.)
   - **Mancala:** sow along the preview engine's `lastSowingPath` at about 0.12 s per pit. Each pit's and store's count ticks up as its stone lands. The sown pit shows 0 right away and keeps its preview overlay. A capture or end-of-game sweep then moves those counts to the store in one step.
   - **Dots & Boxes:** after the edge appears, each box it completes pops in with the owner's fill and glyph (0.16–0.25 s).
   - **Gomoku, Tic-Tac-Toe and Connect Four** have no consequences and are unchanged.
