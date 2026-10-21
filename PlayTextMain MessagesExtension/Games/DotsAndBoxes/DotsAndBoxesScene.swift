@@ -232,7 +232,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         }
         let node = SKShapeNode(path: path)
         node.position = midpoint(edge)
-        node.strokeColor = markColor(for: player)
+        node.strokeColor = GameType.dotsAndBoxes.markColor(for: player)
         node.lineWidth = max(3, spacing * 0.08)
         node.lineCap = .round
         return node
@@ -243,22 +243,17 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         // ASSET: box fill / owner badge art
         let node = SKNode()
         let fill = SKShapeNode(rect: rect)
-        fill.fillColor = markColor(for: owner).withAlphaComponent(0.18)
+        fill.fillColor = GameType.dotsAndBoxes.markColor(for: owner).withAlphaComponent(0.18)
         fill.strokeColor = .clear
         node.addChild(fill)
 
-        let glyph = SKLabelNode(text: "▢")   // Must match GameType+Appearance markGlyph.
+        let glyph = SKLabelNode(text: GameType.dotsAndBoxes.markGlyph(for: owner))
         glyph.fontSize = spacing * 0.45
-        glyph.fontColor = markColor(for: owner)
+        glyph.fontColor = GameType.dotsAndBoxes.markColor(for: owner)
         glyph.verticalAlignmentMode = .center
         glyph.horizontalAlignmentMode = .center
         glyph.position = CGPoint(x: rect.midX, y: rect.midY)
         node.addChild(glyph)
         return node
-    }
-
-    /// Must match `GameType+Appearance` for Dots & Boxes.
-    private func markColor(for player: Int) -> SKColor {
-        player == 1 ? .systemBlue : .systemRed
     }
 }

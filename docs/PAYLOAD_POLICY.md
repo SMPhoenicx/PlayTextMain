@@ -50,3 +50,7 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 |---|---|---|---|
 | `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros) | |
 | `c4` | Connect Four | column index `"0"`–`"6"`, canonical decimal (no sign, spaces or leading zeros) | |
+| `gmk` | Gomoku | cell index `"0"`–`"224"` on 15×15, row-major, row 0 at the top; canonical decimal | |
+| `rev` | Reversi | cell index `"0"`–`"63"` on 8×8, row-major, row 0 at the top; canonical decimal. Passes are never moves (engine auto-pass) | |
+| `man` | Mancala | absolute pit index `"0"`–`"5"` (P1) or `"7"`–`"12"` (P2); stores 6 and 13 are never moves; canonical decimal | |
+| `dab` | Dots & Boxes | edge index `"0"`–`"39"`: horizontal `row*4 + col` (0–19), vertical `20 + row*5 + col` (20–39); canonical decimal | |

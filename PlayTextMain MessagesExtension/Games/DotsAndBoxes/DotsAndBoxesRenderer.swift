@@ -84,7 +84,7 @@ enum DotsAndBoxesRenderer {
     /// Matches the scene's edge factory.
     private static func drawEdge(from: CGPoint, to: CGPoint, player: Int, spacing: CGFloat, cg: CGContext) {
         // ASSET: drawn-line sprite per player color
-        markColor(for: player).setStroke()
+        GameType.dotsAndBoxes.markColor(for: player).setStroke()
         cg.setLineWidth(max(3, spacing * 0.08))
         cg.setLineCap(.round)
         cg.move(to: from)
@@ -95,11 +95,11 @@ enum DotsAndBoxesRenderer {
     /// Matches the scene's box factory: low-alpha fill plus the owner's glyph.
     private static func drawBox(_ rect: CGRect, owner: Int, spacing: CGFloat, cg: CGContext) {
         // ASSET: box fill / owner badge art
-        markColor(for: owner).withAlphaComponent(0.18).setFill()
+        GameType.dotsAndBoxes.markColor(for: owner).withAlphaComponent(0.18).setFill()
         cg.fill(rect)
-        drawCentered("▢", in: rect, attributes: [   // Must match GameType+Appearance markGlyph.
+        drawCentered(GameType.dotsAndBoxes.markGlyph(for: owner), in: rect, attributes: [
             .font: UIFont.systemFont(ofSize: spacing * 0.45),
-            .foregroundColor: markColor(for: owner),
+            .foregroundColor: GameType.dotsAndBoxes.markColor(for: owner),
         ])
     }
 
@@ -107,13 +107,13 @@ enum DotsAndBoxesRenderer {
     private static func drawScore(p1: Int, p2: Int, rightEdge: CGFloat, centerY: CGFloat, fontSize: CGFloat) {
         let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .bold)
         let text = NSMutableAttributedString(string: "\(p1)", attributes: [
-            .font: font, .foregroundColor: markColor(for: 1),
+            .font: font, .foregroundColor: GameType.dotsAndBoxes.markColor(for: 1),
         ])
         text.append(NSAttributedString(string: " – ", attributes: [
             .font: font, .foregroundColor: UIColor.secondaryLabel,
         ]))
         text.append(NSAttributedString(string: "\(p2)", attributes: [
-            .font: font, .foregroundColor: markColor(for: 2),
+            .font: font, .foregroundColor: GameType.dotsAndBoxes.markColor(for: 2),
         ]))
         let textSize = text.size()
         text.draw(at: CGPoint(x: rightEdge - textSize.width, y: centerY - textSize.height / 2))
@@ -125,10 +125,5 @@ enum DotsAndBoxesRenderer {
         let textSize = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
                   withAttributes: attributes)
-    }
-
-    /// Must match `GameType+Appearance` for Dots & Boxes.
-    private static func markColor(for player: Int) -> UIColor {
-        player == 1 ? .systemBlue : .systemRed
     }
 }

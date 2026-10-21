@@ -85,7 +85,7 @@ enum MancalaRenderer {
         let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
         UIColor.systemBackground.withAlphaComponent(0.6).setFill()
         path.fill()
-        markColor(for: owner).withAlphaComponent(0.6).setStroke()
+        GameType.mancala.markColor(for: owner).withAlphaComponent(0.6).setStroke()
         path.lineWidth = max(1, column * 0.03)
         path.stroke()
     }
@@ -99,10 +99,5 @@ enum MancalaRenderer {
         let textSize = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
                   withAttributes: attributes)
-    }
-
-    /// Must match `GameType+Appearance` for Mancala.
-    private static func markColor(for player: Int) -> UIColor {
-        player == 1 ? .systemBrown : .systemOrange
     }
 }

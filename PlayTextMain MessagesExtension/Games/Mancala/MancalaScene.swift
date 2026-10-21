@@ -62,7 +62,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
         let rect = capsuleRect(pit)
         let overlay = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        overlay.fillColor = markColor(for: player)
+        overlay.fillColor = GameType.mancala.markColor(for: player)
         overlay.strokeColor = .clear
         overlay.alpha = 0
         boardLayer.addChild(overlay)
@@ -214,7 +214,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         // ASSET: carved pit and store sprites with stone sprites inside
         let node = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
         node.fillColor = SKColor.systemBackground.withAlphaComponent(0.6)
-        node.strokeColor = markColor(for: owner).withAlphaComponent(0.6)
+        node.strokeColor = GameType.mancala.markColor(for: owner).withAlphaComponent(0.6)
         node.lineWidth = max(1, columnWidth * 0.03)
         return node
     }
@@ -232,10 +232,5 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         // Above the preview overlay, which is added later.
         label.zPosition = 1
         return label
-    }
-
-    /// Must match `GameType+Appearance` for Mancala.
-    private func markColor(for player: Int) -> SKColor {
-        player == 1 ? .systemBrown : .systemOrange
     }
 }

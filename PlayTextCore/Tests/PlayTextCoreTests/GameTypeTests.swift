@@ -8,7 +8,8 @@
 //
 //  The `allCases` tests assume decimal moves and plain appending. A new game
 //  with another move format (or Phase 10's history stripping) must give these
-//  per-game arguments.
+//  per-game arguments. Legal moves are per game already: Reversi and Mancala
+//  restrict which cells or pits a side may play.
 //
 
 import PlayTextCore
@@ -51,12 +52,38 @@ struct GameTypeTests {
         #expect(snapshot.currentPlayer == 2)
     }
 
+    // Extra turns and passes are engine state, not `moves.count % 2`: in each
+    // row the alternating rule would hand the turn to the other player.
+    @Test("An extra turn or a forced pass keeps the mover to move", arguments: [
+        // Pit 2's four stones end in P1's store.
+        (GameType.mancala, ["2"], 1),
+        // P2's edge 21 closes box (0, 0); its other edges are 0, 4 and 20.
+        (.dotsAndBoxes, ["0", "4", "20", "21"], 2),
+        // ReversiEngineTests.forcedPassGame: White has no reply to Black's
+        // 11th move, so Black moves again.
+        (.reversi, ["37", "45", "44", "29", "21", "43", "30", "31", "39", "14", "23"], 1),
+    ])
+    func extraTurnSnapshot(gameType: GameType, moves: [String], mover: Int) throws {
+        let snapshot = try #require(gameType.snapshot(payload: payload(gameType, moves: moves)))
+
+        #expect(snapshot.outcome == .inProgress)
+        #expect(snapshot.currentPlayer == mover)
+    }
+
     @Test("A tampered history has no snapshot", arguments: [
         (GameType.ticTacToe, ["4", "4"]),
         (.ticTacToe, ["4", "abc"]),
         (.ticTacToe, ["04"]),
         (.connectFour, ["7"]),
         (.connectFour, ["0", "0", "0", "0", "0", "0", "0"]),
+        (.gomoku, ["225"]),
+        (.gomoku, ["112", "112"]),
+        (.reversi, ["0"]),          // flips nothing
+        (.reversi, ["19", "19"]),
+        (.mancala, ["7"]),          // P2's pit on P1's turn
+        (.mancala, ["6"]),          // a store
+        (.dotsAndBoxes, ["40"]),
+        (.dotsAndBoxes, ["0", "0"]),
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
@@ -64,9 +91,17 @@ struct GameTypeTests {
 
     // MARK: - isLegal(payload:move:)
 
-    @Test("A legal move is legal", arguments: GameType.allCases)
-    func legalMove(gameType: GameType) {
-        #expect(gameType.isLegal(payload: payload(gameType, moves: ["0"]), move: "1"))
+    @Test("A legal move is legal", arguments: [
+        (GameType.ticTacToe, ["0"], "1"),
+        (.connectFour, ["0"], "1"),
+        (.gomoku, ["0"], "1"),
+        // Black's d3 flips d4; White's c3 then flanks it diagonally.
+        (.reversi, ["19"], "18"),
+        (.mancala, ["0"], "7"),
+        (.dotsAndBoxes, ["0"], "1"),
+    ])
+    func legalMove(gameType: GameType, moves: [String], move: String) {
+        #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
     }
 
     @Test("An occupied cell is illegal")
@@ -83,6 +118,10 @@ struct GameTypeTests {
     @Test("A move that decodes but is off the board is illegal", arguments: [
         (GameType.ticTacToe, "9"),
         (.connectFour, "7"),
+        (.gomoku, "225"),
+        (.reversi, "64"),
+        (.mancala, "14"),
+        (.dotsAndBoxes, "40"),
     ])
     func outOfRangeMoveIsIllegal(gameType: GameType, move: String) {
         #expect(!gameType.isLegal(payload: payload(gameType, moves: []), move: move))
@@ -111,8 +150,32 @@ struct GameTypeTests {
         (.ticTacToe, ["4", "0"]),
         (.connectFour, []),
         (.connectFour, ["3", "3"]),
+        (.gomoku, []),
+        (.gomoku, ["112"]),
     ])
     func unscoredGameHasNoScoreline(gameType: GameType, moves: [String]) {
+        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == nil)
+    }
+
+    @Test("Scored games put P1's score first", arguments: [
+        (GameType.reversi, [String](), "Black 2 – White 2"),
+        // d3 flips d4: Black 19, 27, 28, 35; White 36.
+        (.reversi, ["19"], "Black 4 – White 1"),
+        (.mancala, [], "0 – 0"),
+        (.mancala, ["2"], "1 – 0"),
+        (.dotsAndBoxes, [], "0 – 0"),
+        (.dotsAndBoxes, ["0", "4", "20", "21"], "0 – 1"),
+    ])
+    func scoredGameScoreline(gameType: GameType, moves: [String], expected: String) {
+        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == expected)
+    }
+
+    @Test("A tampered history has no scoreline", arguments: [
+        (GameType.reversi, ["0"]),
+        (.mancala, ["7"]),
+        (.dotsAndBoxes, ["0", "0"]),
+    ])
+    func tamperedHistoryHasNoScoreline(gameType: GameType, moves: [String]) {
         #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == nil)
     }
 

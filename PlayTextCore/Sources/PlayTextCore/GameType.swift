@@ -13,8 +13,12 @@
 import Foundation
 
 public enum GameType: String, CaseIterable, Identifiable, Sendable {
-    case ticTacToe   = "ttt"
-    case connectFour = "c4"
+    case ticTacToe    = "ttt"
+    case connectFour  = "c4"
+    case gomoku       = "gmk"
+    case reversi      = "rev"
+    case mancala      = "man"
+    case dotsAndBoxes = "dab"
 
     // Declared here, not in the extension: conforming an imported type to an
     // imported protocol is a compiler warning.
@@ -22,15 +26,20 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .ticTacToe:   return "Tic-Tac-Toe"
-        case .connectFour: return "Connect Four"
+        case .ticTacToe:    return "Tic-Tac-Toe"
+        case .connectFour:  return "Connect Four"
+        case .gomoku:       return "Gomoku"
+        case .reversi:      return "Reversi"
+        case .mancala:      return "Mancala"
+        case .dotsAndBoxes: return "Dots & Boxes"
         }
     }
 
     /// How many seats a table may have. Route rejects payloads outside it.
     public var seatCount: ClosedRange<Int> {
         switch self {
-        case .ticTacToe, .connectFour: return 2...2
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes:
+            return 2...2
         }
     }
 
@@ -79,6 +88,18 @@ extension GameType {
         case .connectFour:
             guard let engine = ConnectFourEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .gomoku:
+            guard let engine = GomokuEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .reversi:
+            guard let engine = ReversiEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .mancala:
+            guard let engine = MancalaEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .dotsAndBoxes:
+            guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
@@ -87,8 +108,17 @@ extension GameType {
     /// pass payloads whose snapshot exists.
     public func scoreline(payload: GamePayload) -> String? {
         switch self {
-        case .ticTacToe, .connectFour:
+        case .ticTacToe, .connectFour, .gomoku:
             return nil
+        case .reversi:
+            guard let engine = ReversiEngine.replay(payload.m) else { return nil }
+            return "Black \(engine.discCount(for: 1)) – White \(engine.discCount(for: 2))"
+        case .mancala:
+            guard let engine = MancalaEngine.replay(payload.m) else { return nil }
+            return "\(engine.store(for: 1)) – \(engine.store(for: 2))"
+        case .dotsAndBoxes:
+            guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
+            return "\(engine.score(for: 1)) – \(engine.score(for: 2))"
         }
     }
 
@@ -104,6 +134,22 @@ extension GameType {
             guard let decoded = ConnectFourEngine.decodeMove(move),
                   let engine = ConnectFourEngine.replay(payload.m) else { return false }
             return engine.isLegal(decoded)
+        case .gomoku:
+            guard let decoded = GomokuEngine.decodeMove(move),
+                  let engine = GomokuEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        case .reversi:
+            guard let decoded = ReversiEngine.decodeMove(move),
+                  let engine = ReversiEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        case .mancala:
+            guard let decoded = MancalaEngine.decodeMove(move),
+                  let engine = MancalaEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        case .dotsAndBoxes:
+            guard let decoded = DotsAndBoxesEngine.decodeMove(move),
+                  let engine = DotsAndBoxesEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
         }
     }
 
@@ -111,7 +157,7 @@ extension GameType {
     /// uses this hook to strip history for 8-Ball.
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
         switch self {
-        case .ticTacToe, .connectFour:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes:
             var next = payload
             next.m.append(newMove)
             return next

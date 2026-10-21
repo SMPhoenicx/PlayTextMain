@@ -176,8 +176,12 @@ final class GameViewController: UIViewController {
 
     private func makeScene(size: CGSize) -> GameSceneProtocol {
         switch gameType {
-        case .ticTacToe:   return TicTacToeScene(size: size)
-        case .connectFour: return ConnectFourScene(size: size)
+        case .ticTacToe:    return TicTacToeScene(size: size)
+        case .connectFour:  return ConnectFourScene(size: size)
+        case .gomoku:       return GomokuScene(size: size)
+        case .reversi:      return ReversiScene(size: size)
+        case .mancala:      return MancalaScene(size: size)
+        case .dotsAndBoxes: return DotsAndBoxesScene(size: size)
         }
     }
 

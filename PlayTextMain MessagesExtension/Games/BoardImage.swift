@@ -23,6 +23,18 @@ enum BoardImage {
         case .connectFour:
             let engine = ConnectFourEngine.replay(moves) ?? ConnectFourEngine()
             return ConnectFourRenderer.image(for: engine, size: size)
+        case .gomoku:
+            let engine = GomokuEngine.replay(moves) ?? GomokuEngine()
+            return GomokuRenderer.image(for: engine, size: size)
+        case .reversi:
+            let engine = ReversiEngine.replay(moves) ?? ReversiEngine()
+            return ReversiRenderer.image(for: engine, size: size)
+        case .mancala:
+            let engine = MancalaEngine.replay(moves) ?? MancalaEngine()
+            return MancalaRenderer.image(for: engine, size: size)
+        case .dotsAndBoxes:
+            let engine = DotsAndBoxesEngine.replay(moves) ?? DotsAndBoxesEngine()
+            return DotsAndBoxesRenderer.image(for: engine, size: size)
         }
     }
 }

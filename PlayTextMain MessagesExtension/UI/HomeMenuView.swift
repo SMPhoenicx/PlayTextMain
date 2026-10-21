@@ -92,8 +92,12 @@ private struct GameTileArt: View {
 
     var body: some View {
         switch game {
-        case .ticTacToe:   TicTacToeMini()
-        case .connectFour: ConnectFourMini()
+        case .ticTacToe:    TicTacToeMini()
+        case .connectFour:  ConnectFourMini()
+        case .gomoku:       GomokuMini()
+        case .reversi:      ReversiMini()
+        case .mancala:      MancalaMini()
+        case .dotsAndBoxes: DotsAndBoxesMini()
         }
     }
 }
@@ -154,6 +158,161 @@ private struct ConnectFourMini: View {
                         Circle()
                             .fill(Self.pieces[row][col] ?? Color.white.opacity(0.35))
                     }
+                }
+            }
+        }
+    }
+}
+
+private struct GomokuMini: View {
+    /// Stones on a 5×5 corner of the board: four black in a diagonal, white
+    /// blocking the far end.
+    /// Points are (col, row) on the grid lines; true = black.
+    private static let stones: [(Int, Int, Bool)] = [
+        (0, 4, true), (1, 3, true), (2, 2, true), (3, 1, true),
+        (2, 3, false), (3, 2, false), (4, 0, false)
+    ]
+
+    var body: some View {
+        Canvas { context, size in
+            // Four gaps plus a stone radius (0.42 step) on each side, so edge
+            // stones aren't clipped by the canvas.
+            let step = size.width / 4.84
+            let r = step * 0.42
+            func point(_ i: Int) -> CGFloat { r + CGFloat(i) * step }
+
+            var grid = Path()
+            for i in 0...4 {
+                grid.move(to: CGPoint(x: point(i), y: point(0)))
+                grid.addLine(to: CGPoint(x: point(i), y: point(4)))
+                grid.move(to: CGPoint(x: point(0), y: point(i)))
+                grid.addLine(to: CGPoint(x: point(4), y: point(i)))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.6)), lineWidth: 1.5)
+
+            for (col, row, isBlack) in Self.stones {
+                let rect = CGRect(x: point(col) - r, y: point(row) - r,
+                                  width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: rect),
+                             with: .color(isBlack ? .black.opacity(0.85) : .white))
+            }
+        }
+    }
+}
+
+private struct ReversiMini: View {
+    /// The center of a board a few moves in. Rows top-to-bottom; true = black.
+    private static let discs: [[Bool?]] = [
+        [nil,   nil,   nil,   nil],
+        [nil,   false, true,  nil],
+        [true,  true,  true,  nil],
+        [nil,   nil,   false, nil]
+    ]
+
+    var body: some View {
+        Grid(horizontalSpacing: 3, verticalSpacing: 3) {
+            ForEach(0..<4) { row in
+                GridRow {
+                    ForEach(0..<4) { col in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(.white.opacity(0.2))
+                            .overlay {
+                                if let isBlack = Self.discs[row][col] {
+                                    Circle()
+                                        .fill(isBlack ? Color.black.opacity(0.85) : .white)
+                                        .padding(2)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct MancalaMini: View {
+    /// Stones per pit, top row then bottom row.
+    private static let pitStones: [[Int]] = [[2, 0, 3], [1, 3, 2]]
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let gap = w * 0.04
+            let storeWidth = w * 0.14
+            // Stores, three pits and the four gaps between them fill the width.
+            let pit = (w - 2 * storeWidth - 4 * gap) / 3
+            let socket = GraphicsContext.Shading.color(.white.opacity(0.35))
+
+            let boardHeight = pit * 2 + gap
+            let top = (size.height - boardHeight) / 2
+            for x in [0, w - storeWidth] {
+                let store = CGRect(x: x, y: top, width: storeWidth, height: boardHeight)
+                context.fill(Path(roundedRect: store, cornerRadius: storeWidth / 2), with: socket)
+            }
+
+            let stone = pit * 0.14
+            for row in 0..<2 {
+                for col in 0..<3 {
+                    let rect = CGRect(x: storeWidth + gap + CGFloat(col) * (pit + gap),
+                                      y: top + CGFloat(row) * (pit + gap),
+                                      width: pit, height: pit)
+                    context.fill(Path(ellipseIn: rect), with: socket)
+                    for offset in Self.stoneOffsets(Self.pitStones[row][col]) {
+                        let c = CGPoint(x: rect.midX + offset.x * pit, y: rect.midY + offset.y * pit)
+                        context.fill(Path(ellipseIn: CGRect(x: c.x - stone, y: c.y - stone,
+                                                            width: stone * 2, height: stone * 2)),
+                                     with: .color(.white))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stone centers as fractions of the pit diameter. At most three, placed
+    /// so every stone stays inside its pit.
+    private static func stoneOffsets(_ count: Int) -> [CGPoint] {
+        switch min(count, 3) {
+        case 1:  return [.zero]
+        case 2:  return [CGPoint(x: -0.18, y: 0), CGPoint(x: 0.18, y: 0)]
+        case 3:  return [CGPoint(x: -0.18, y: 0.12), CGPoint(x: 0.18, y: 0.12), CGPoint(x: 0, y: -0.18)]
+        default: return []
+        }
+    }
+}
+
+private struct DotsAndBoxesMini: View {
+    var body: some View {
+        Canvas { context, size in
+            // Inset by a dot radius so edge dots aren't clipped by the canvas.
+            let r: CGFloat = 3.5
+            let step = (size.width - r * 2) / 3
+            func dot(_ col: Int, _ row: Int) -> CGPoint {
+                CGPoint(x: r + CGFloat(col) * step, y: r + CGFloat(row) * step)
+            }
+
+            // One claimed box, top-left.
+            context.fill(Path(CGRect(origin: dot(0, 0), size: CGSize(width: step, height: step))),
+                         with: .color(.white.opacity(0.3)))
+
+            // Its four edges plus a few more drawn lines.
+            let edges: [((Int, Int), (Int, Int))] = [
+                ((0, 0), (1, 0)), ((0, 1), (1, 1)), ((0, 0), (0, 1)), ((1, 0), (1, 1)),
+                ((1, 0), (2, 0)), ((2, 1), (2, 2)), ((1, 2), (2, 2)), ((0, 2), (0, 3)),
+                ((2, 3), (3, 3))
+            ]
+            var lines = Path()
+            for (a, b) in edges {
+                lines.move(to: dot(a.0, a.1))
+                lines.addLine(to: dot(b.0, b.1))
+            }
+            context.stroke(lines, with: .color(.white),
+                           style: StrokeStyle(lineWidth: 3, lineCap: .round))
+
+            for row in 0...3 {
+                for col in 0...3 {
+                    let c = dot(col, row)
+                    context.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                                 with: .color(.white))
                 }
             }
         }
