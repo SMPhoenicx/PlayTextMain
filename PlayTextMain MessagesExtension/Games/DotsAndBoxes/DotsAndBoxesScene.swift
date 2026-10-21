@@ -50,33 +50,46 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     }
 
     /// Draw the real state, then the previewed edge translucent and pulsing.
-    func renderPreview(realMoves: [String], previewMove: String) {
+    /// Each box it would complete pops in at full opacity once the edge has
+    /// appeared, and holds.
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = DotsAndBoxesEngine.replay(realMoves) ?? DotsAndBoxesEngine()
         redraw()
         guard let index = DotsAndBoxesEngine.decodeMove(previewMove),
               engine.isLegal(index), let edge = Edge(index: index),
               let player = engine.currentPlayerNumber, spacing > 0 else { return }
 
-        // Reduce Motion: fade in at full length; the opacity pulse still marks
-        // it as unconfirmed.
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let node = edgeNode(edge, player: player)
-        node.alpha = 0
         boardLayer.addChild(node)
-
-        let fadeIn = SKAction.fadeAlpha(to: 0.55, duration: 0.15)
-        let appear: SKAction
-        if reduceMotion {
-            appear = fadeIn
-        } else {
-            setLength(of: node, along: edge, to: 0.3)
-            appear = .group([fadeIn, lengthen(along: edge, duration: 0.18)])
-        }
         let pulse = SKAction.repeatForever(.sequence([
             .fadeAlpha(to: 0.35, duration: 0.55),
             .fadeAlpha(to: 0.55, duration: 0.55)
         ]))
-        node.run(.sequence([appear, pulse]))
+        if animated {
+            node.alpha = 0
+            setLength(of: node, along: edge, to: 0.3)
+            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15),
+                                        lengthen(along: edge, duration: 0.18)]),
+                                pulse]))
+        } else {
+            node.alpha = 0.55
+            node.run(pulse)
+        }
+
+        var preview = engine
+        preview.apply(index)
+        let side = DotsAndBoxesEngine.boxesPerSide
+        let completed = (0..<side * side).filter {
+            engine.boxOwner(row: $0 / side, col: $0 % side) == nil
+                && preview.boxOwner(row: $0 / side, col: $0 % side) != nil
+        }
+        for (step, boxIndex) in completed.enumerated() {
+            let box = boxNode(boxRect(row: boxIndex / side, col: boxIndex % side), owner: player)
+            // Under the edges and dots, like the boxes `redraw` draws first.
+            box.zPosition = -1
+            boardLayer.addChild(box)
+            if animated { popIn(box, after: 0.18 + 0.12 * Double(step)) }
+        }
     }
 
     func relayout() { redraw() }
@@ -215,6 +228,20 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         return action
     }
 
+    /// Grow from 0.3 with a slight overshoot. The node must be drawn around
+    /// its own origin so the scale pivots on its center.
+    private func popIn(_ node: SKNode, after delay: TimeInterval) {
+        node.alpha = 0
+        node.setScale(0.3)
+        let grow = SKAction.scale(to: 1.08, duration: 0.16)
+        grow.timingMode = .easeOut
+        let settle = SKAction.scale(to: 1.0, duration: 0.06)
+        settle.timingMode = .easeIn
+        node.run(.sequence([.wait(forDuration: delay),
+                            .group([.fadeIn(withDuration: 0.12), grow]),
+                            settle]))
+    }
+
     // MARK: - Pieces
 
     /// A claimed edge, positioned at its midpoint and drawn around its origin.
@@ -238,11 +265,14 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         return node
     }
 
-    /// A completed box: low-alpha fill plus the owner's glyph.
+    /// A completed box: low-alpha fill plus the owner's glyph, positioned at
+    /// the box center and drawn around its origin so it can pop in.
     private func boxNode(_ rect: CGRect, owner: Int) -> SKNode {
         // ASSET: box fill / owner badge art
         let node = SKNode()
-        let fill = SKShapeNode(rect: rect)
+        node.position = CGPoint(x: rect.midX, y: rect.midY)
+        let fill = SKShapeNode(rect: CGRect(x: -rect.width / 2, y: -rect.height / 2,
+                                            width: rect.width, height: rect.height))
         fill.fillColor = GameType.dotsAndBoxes.markColor(for: owner).withAlphaComponent(0.18)
         fill.strokeColor = .clear
         node.addChild(fill)
@@ -252,7 +282,6 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         glyph.fontColor = GameType.dotsAndBoxes.markColor(for: owner)
         glyph.verticalAlignmentMode = .center
         glyph.horizontalAlignmentMode = .center
-        glyph.position = CGPoint(x: rect.midX, y: rect.midY)
         node.addChild(glyph)
         return node
     }

@@ -20,6 +20,9 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     private var engine = ReversiEngine()
     private let boardLayer = SKNode()
+    /// Disc node per occupied cell, rebuilt by `redraw`, so a preview can flip
+    /// the real discs in place.
+    private var discNodes: [Int: SKShapeNode] = [:]
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -45,29 +48,46 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     }
 
     /// Draw the real state without legal-move dots, then the previewed disc
-    /// translucent and pulsing.
-    func renderPreview(realMoves: [String], previewMove: String) {
+    /// translucent and pulsing. The discs it would flip turn over at full
+    /// opacity, nearest first, once the disc has appeared, and hold.
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = ReversiEngine.replay(realMoves) ?? ReversiEngine()
         redraw(showsLegalMoves: false)
         guard let cell = ReversiEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber,
               boardRect.width > 0 else { return }
 
-        // Reduce Motion: fade in at full size; the opacity pulse still marks it
-        // as unconfirmed.
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let node = discNode(for: player, in: cellRect(cell))
-        node.alpha = 0
-        node.setScale(reduceMotion ? 1.0 : 0.3)
         boardLayer.addChild(node)
-
-        let fadeIn = SKAction.fadeAlpha(to: 0.55, duration: 0.15)
-        let appear = reduceMotion ? fadeIn : .group([fadeIn, .scale(to: 1.0, duration: 0.18)])
         let pulse = SKAction.repeatForever(.sequence([
             .fadeAlpha(to: 0.35, duration: 0.55),
             .fadeAlpha(to: 0.55, duration: 0.55)
         ]))
-        node.run(.sequence([appear, pulse]))
+        if animated {
+            node.alpha = 0
+            node.setScale(0.3)
+            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15),
+                                        .scale(to: 1.0, duration: 0.18)]),
+                                pulse]))
+        } else {
+            node.alpha = 0.55
+            node.run(pulse)
+        }
+
+        var preview = engine
+        preview.apply(cell)
+        let flipped = preview.flippedByLastMove.sorted {
+            (ringDistance($0, cell), $0) < (ringDistance($1, cell), $1)
+        }
+        for (step, index) in flipped.enumerated() {
+            guard let disc = discNodes[index] else { continue }
+            if animated {
+                flip(disc, from: player == 1 ? 2 : 1, to: player,
+                     after: 0.18 + 0.12 * Double(step))
+            } else {
+                styleDisc(disc, for: player)
+            }
+        }
     }
 
     func relayout() { redraw() }
@@ -108,6 +128,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     /// until the flips finish.
     private func redraw(showsLegalMoves: Bool = true, animatingPlacedCell placed: Int? = nil) {
         boardLayer.removeAllChildren()
+        discNodes = [:]
         guard boardRect.width > 0 else { return }
 
         let felt = SKShapeNode(rect: boardRect, cornerRadius: cellSide * 0.15)
@@ -134,6 +155,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
             guard let player else { continue }
             let disc = discNode(for: player, in: cellRect(index))
             boardLayer.addChild(disc)
+            discNodes[index] = disc
             if index == placed {
                 popIn(disc)
             } else if let placed, flipped.contains(index) {

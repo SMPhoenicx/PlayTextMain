@@ -28,7 +28,11 @@ protocol GameSceneProtocol: SKScene {
 
     /// Render the real history plus one unconfirmed preview move (Part A),
     /// drawn distinctly (translucent, pulsing) so "unconfirmed" reads visually.
-    func renderPreview(realMoves: [String], previewMove: String)
+    /// Its consequences (flips, sowing, completed boxes) show at full opacity
+    /// and hold. `animated: false` draws that same end state with no appear or
+    /// consequence animation (resize, Reduce Motion); the pulse stays, because
+    /// it's what marks the piece as unconfirmed.
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool)
 
     /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
     func move(atScenePoint point: CGPoint) -> String?
@@ -41,10 +45,5 @@ extension GameSceneProtocol {
     /// Static render convenience.
     func render(moves: [String]) {
         render(moves: moves, animatingLastMove: false)
-    }
-
-    /// Fallback preview: just append and re-render (no distinct styling).
-    func renderPreview(realMoves: [String], previewMove: String) {
-        render(moves: realMoves + [previewMove])
     }
 }

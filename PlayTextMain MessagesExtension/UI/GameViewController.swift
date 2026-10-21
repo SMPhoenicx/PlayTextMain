@@ -195,9 +195,10 @@ final class GameViewController: UIViewController {
             lastLayoutSize = skView.bounds.size
             scene.size = skView.bounds.size
             scene.relayout()
-            // Re-apply the current mode so a preview survives a resize.
+            // Re-apply the current mode so a preview survives a resize, in its
+            // end state: a resize never replays the consequences.
             if case .previewing(let move) = mode {
-                scene.renderPreview(realMoves: moves, previewMove: move)
+                scene.renderPreview(realMoves: moves, previewMove: move, animated: false)
             }
         }
 
@@ -269,10 +270,16 @@ final class GameViewController: UIViewController {
     }
 
     /// Enter preview mode for a validated move (owner calls this).
-    func showPreview(move: String) {
+    /// `scoreline` is the would-be payload's (real history plus this move), so
+    /// the status matches the consequences the preview shows.
+    func showPreview(move: String, scoreline: String?) {
         mode = .previewing(move: move)
-        scene?.renderPreview(realMoves: moves, previewMove: move)
-        setStatus("Send your move")
+        scene?.renderPreview(realMoves: moves, previewMove: move, animated: !reduceMotion)
+        if let scoreline {
+            setStatus("Send your move · \(scoreline)")
+        } else {
+            setStatus("Send your move")
+        }
         refreshButtons()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -313,6 +320,9 @@ final class GameViewController: UIViewController {
     @objc private func sendTapped() {
         guard case .previewing(let move) = mode else { return }
         mode = .sending
+        // The committed board, statically: the preview already showed the
+        // consequences, so only the placed piece's alpha changes.
+        scene?.render(moves: moves + [move])
         refreshButtons()
         setStatus("Sending…")
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -365,7 +375,8 @@ final class GameViewController: UIViewController {
     }
 
     /// The status for the real, last-sent state. Preview and sending statuses
-    /// are set directly and skip the scoreline, which describes the real board.
+    /// are set directly: the preview carries the would-be scoreline, sending
+    /// none.
     private func liveStatusSentence() -> String {
         switch displayOutcome {
         case .won(let winner):

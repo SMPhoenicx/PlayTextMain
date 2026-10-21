@@ -36,26 +36,28 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     /// Draw the real state, then the previewed mark translucent + pulsing so
     /// "unconfirmed" reads visually (spec Part A/C).
-    func renderPreview(realMoves: [String], previewMove: String) {
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = TicTacToeEngine.replay(realMoves) ?? TicTacToeEngine()
         redraw()
         guard let cell = TicTacToeEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
 
-        // Reduce Motion: fade in at full size; the opacity pulse still marks it
-        // as unconfirmed.
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let node = markNode(for: player, in: frame(forCell: cell))
-        node.alpha = 0
-        node.setScale(reduceMotion ? 1.0 : 0.3)
         boardLayer.addChild(node)
 
-        let fadeIn = SKAction.fadeAlpha(to: 0.55, duration: 0.15)
-        let appear = reduceMotion ? fadeIn : .group([fadeIn, .scale(to: 1.0, duration: 0.18)])
         let pulse = SKAction.repeatForever(.sequence([
             .fadeAlpha(to: 0.35, duration: 0.55),
             .fadeAlpha(to: 0.6, duration: 0.55)
         ]))
+        guard animated else {
+            node.alpha = 0.55
+            node.run(pulse)
+            return
+        }
+        node.alpha = 0
+        node.setScale(0.3)
+        let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15),
+                                     .scale(to: 1.0, duration: 0.18)])
         node.run(.sequence([appear, pulse]))
     }
 

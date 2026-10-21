@@ -222,12 +222,16 @@ class MessagesViewController: MSMessagesAppViewController {
         return myNumber
     }
 
-    /// Tap → validate → show the local preview (no message staged yet).
+    /// Tap → validate → show the local preview (no message staged yet). The
+    /// would-be payload is built the same way `sendMove` builds it, so the
+    /// preview's scoreline is the one the bubble will carry.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              gameVC: GameViewController) {
         guard validate(move, gameType: gameType, payload: payload, role: role) != nil else { return }
-        gameVC.showPreview(move: move)
+        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
+        let wouldBe = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
+        gameVC.showPreview(move: move, scoreline: gameType.scoreline(payload: wouldBe))
     }
 
     /// Send → re-validate (defensive) → claim seat if joining → build the message

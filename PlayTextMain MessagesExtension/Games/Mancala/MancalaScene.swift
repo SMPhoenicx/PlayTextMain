@@ -15,6 +15,7 @@
 //
 //  Animations are presentation-only: the sowing replay ends in a static
 //  `redraw()`, which is also where captures and the end-of-game sweep appear.
+//  A preview's sowing ends on the same counts its non-animated render draws.
 //
 
 import SpriteKit
@@ -51,28 +52,72 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         animateSowing(from: origin, prior: prior)
     }
 
-    /// Draw the real state, then a translucent, pulsing highlight over the
-    /// chosen pit in the mover's color.
-    func renderPreview(realMoves: [String], previewMove: String) {
+    /// Draw a translucent, pulsing highlight over the chosen pit in the
+    /// mover's color. The pit shows 0 at once; its stones then sow around the
+    /// board, and a capture or end-of-game sweep lands in the stores in one
+    /// final step, with the win ring if the move ends the game. The counts hold
+    /// at the would-be board.
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = MancalaEngine.replay(realMoves) ?? MancalaEngine()
-        redraw()
         guard let pit = MancalaEngine.decodeMove(previewMove),
               engine.isLegal(pit), let player = engine.currentPlayerNumber,
-              boardRect.width > 0 else { return }
+              boardRect.width > 0 else {
+            redraw()
+            return
+        }
+        var preview = engine
+        preview.apply(pit)
+        let finalCounts = (0..<14).map(preview.stones(inPit:))
+
+        var counts = (0..<14).map(engine.stones(inPit:))
+        counts[pit] = 0
+        redraw(counts: animated ? counts : finalCounts)
 
         let rect = capsuleRect(pit)
         let overlay = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
         overlay.fillColor = GameType.mancala.markColor(for: player)
         overlay.strokeColor = .clear
-        overlay.alpha = 0
         boardLayer.addChild(overlay)
-
-        // No scale on the appear, so Reduce Motion needs no separate path.
         let pulse = SKAction.repeatForever(.sequence([
             .fadeAlpha(to: 0.35, duration: 0.55),
             .fadeAlpha(to: 0.55, duration: 0.55)
         ]))
+        var ring: SKNode?
+        if case .won(let winner) = preview.outcome {
+            let node = storeRing(for: winner)
+            boardLayer.addChild(node)
+            ring = node
+        }
+        guard animated else {
+            overlay.alpha = 0.55
+            overlay.run(pulse)
+            return
+        }
+        overlay.alpha = 0
         overlay.run(.sequence([.fadeAlpha(to: 0.55, duration: 0.15), pulse]))
+        ring?.alpha = 0
+
+        var steps: [SKAction] = [.wait(forDuration: 0.15)]
+        for sown in preview.lastSowingPath {
+            counts[sown] += 1
+            steps.append(.wait(forDuration: 0.12))
+            steps.append(tick(sown, to: counts[sown]))
+        }
+        // Captures and the sweep: every count that still differs moves at
+        // once, and the win ring shows with them.
+        let settled = (0..<14).filter { counts[$0] != finalCounts[$0] }
+        var finalStep = settled.map { tick($0, to: finalCounts[$0]) }
+        if let ring {
+            finalStep.append(.run { [weak ring] in ring?.run(.fadeIn(withDuration: 0.15)) })
+        }
+        if !finalStep.isEmpty {
+            steps.append(.wait(forDuration: 0.3))
+            steps.append(.group(finalStep))
+        }
+
+        let sower = SKNode()
+        boardLayer.addChild(sower)
+        sower.run(.sequence(steps))
     }
 
     func relayout() { redraw() }
@@ -130,7 +175,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     // MARK: - Drawing
 
     /// Full redraw. `counts` overrides the engine's stone counts while sowing
-    /// is replayed; the winner's store is outlined only in the static state.
+    /// is replayed or previewed; the winner's store is outlined only in the
+    /// static state (a preview adds its own ring).
     private func redraw(counts: [Int]? = nil) {
         boardLayer.removeAllChildren()
         countLabels = [:]
@@ -157,11 +203,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
             countLabels[index] = label
 
             if isStore, owner == winner {
-                let ring = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-                ring.fillColor = .clear
-                ring.strokeColor = .systemGreen
-                ring.lineWidth = max(2, columnWidth * 0.07)
-                boardLayer.addChild(ring)
+                boardLayer.addChild(storeRing(for: owner))
             }
 
             if !isStore {
@@ -186,14 +228,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         var steps: [SKAction] = []
         for pit in engine.lastSowingPath {
             counts[pit] += 1
-            let text = "\(counts[pit])"
             steps.append(.wait(forDuration: 0.12))
-            steps.append(.run { [weak self] in
-                guard let label = self?.countLabels[pit] else { return }
-                label.text = text
-                label.run(.sequence([.scale(to: 1.12, duration: 0.06),
-                                     .scale(to: 1.0, duration: 0.06)]))
-            })
+            steps.append(tick(pit, to: counts[pit]))
         }
         // A beat on the last stone before captures snap in. Skipped on a
         // game-ending move: a winning send dismisses the extension 1.5 s after
@@ -208,6 +244,18 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         sower.run(.sequence(steps))
     }
 
+    /// Set a position's count label and give it a small pop. Ticks run on a
+    /// child of `boardLayer`, so a redraw cancels them along with the labels
+    /// they would update.
+    private func tick(_ index: Int, to count: Int) -> SKAction {
+        .run { [weak self] in
+            guard let label = self?.countLabels[index] else { return }
+            label.text = "\(count)"
+            label.run(.sequence([.scale(to: 1.12, duration: 0.06),
+                                 .scale(to: 1.0, duration: 0.06)]))
+        }
+    }
+
     // MARK: - Pieces
 
     private func pitNode(in rect: CGRect, owner: Int) -> SKShapeNode {
@@ -217,6 +265,16 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         node.strokeColor = GameType.mancala.markColor(for: owner).withAlphaComponent(0.6)
         node.lineWidth = max(1, columnWidth * 0.03)
         return node
+    }
+
+    /// The green outline on the winner's store.
+    private func storeRing(for player: Int) -> SKShapeNode {
+        let rect = capsuleRect(MancalaEngine.storeIndex(for: player))
+        let ring = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
+        ring.fillColor = .clear
+        ring.strokeColor = .systemGreen
+        ring.lineWidth = max(2, columnWidth * 0.07)
+        return ring
     }
 
     private func countLabel(_ count: Int, in rect: CGRect, isStore: Bool) -> SKLabelNode {

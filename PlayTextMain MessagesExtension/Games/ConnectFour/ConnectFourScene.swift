@@ -60,7 +60,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     /// Drop the previewed piece with the same fall animation, but translucent
     /// and pulsing so "unconfirmed" reads visually (spec Part C).
-    func renderPreview(realMoves: [String], previewMove: String) {
+    func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = ConnectFourEngine.replay(realMoves) ?? ConnectFourEngine()
         redraw()
         guard let col = ConnectFourEngine.decodeMove(previewMove),
@@ -74,13 +74,13 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             .fadeAlpha(to: 0.4, duration: 0.55),
             .fadeAlpha(to: 0.65, duration: 0.55)
         ]))
-        // Reduce Motion: no fall. The opacity pulse stays — it isn't motion,
+        // Not animated: no fall. The opacity pulse stays — it isn't motion,
         // and it's what tells a preview apart from a committed piece.
-        if UIAccessibility.isReduceMotionEnabled {
+        guard animated else {
             let node = pieceNode(for: player, in: cellRect(col: col, row: row))
-            node.alpha = 0
+            node.alpha = 0.55
             boardLayer.addChild(node)
-            node.run(.sequence([.fadeAlpha(to: 0.55, duration: 0.15), pulse]))
+            node.run(pulse)
             return
         }
         animateDrop(player: player, col: col, row: row, alpha: 0.55, then: pulse)
