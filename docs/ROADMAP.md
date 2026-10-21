@@ -25,7 +25,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | Phase | New capability (only this) | Why at this point |
 |---|---|---|
 | 3 | Payload v2 (`p` seats, `m` string moves, `s` seed, `su` setup, `c` config), `snapshot(payload:)` dispatch, `GameEngine` move codecs, `playerToMove`, `PlayerRole` over seats, `DecodeResult` | Nothing has shipped, so the final wire format can replace v1 with no compatibility code. Later phases become data changes, not migrations. |
-| 4 | `scoreline` hook | Extra turns and forced passes prove engine-owned turn order. |
+| 4 | `scoreline` hook; move feel: consequence previews, self-sending winning moves, staying open after send (Part F) | Extra turns and forced passes prove engine-owned turn order. Two-phone testing showed the flow needed GamePigeon-level feel before more games. |
 | 5 | Two-tap select → destination, `viewpoint` (board flips for P2), `clearSelection` | Moves with a source and a destination. |
 | 6 | Settings, sound, rules text | Shipping requirements. |
 | 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes is the easy case. |

@@ -40,7 +40,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 ```
 - **Margins:** 16 pt horizontal for chrome. The board's `SKView` is edge to edge, and boards inset themselves about 5% inside the scene. Copy the existing vertical constraints.
 - **Never add chrome per game.** Scores go through `scoreline` into the status line and caption. Overlays (suit picker, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
-- **Compact** = home menu and waiting states only. **Expanded** = boards. A tapped game bubble requests expanded. Never render a playable board in compact.
+- **Compact** = home menu and waiting-to-send states only. **Expanded** = boards, including the sent state and its waiting overlay. A tapped game bubble requests expanded. Never render a playable board in compact.
 - **Secondary full screens** (placement, join, settings): plain UIKit, same margins, a `.title2` bold title top-left, and one primary action pinned at the bottom.
 
 ## 5. Buttons
@@ -51,12 +51,15 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - a counterclockwise arrow: rematch (check availability at the target)
   - `paperplane`: send a move, or waiting to send
   - `gearshape`: settings
-- **Which buttons show is a pure function of display state:** previewing shows Undo and Send; sending shows none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Send and Undo).
+- **Which buttons show is a pure function of display state:** previewing shows Undo and Send; sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Send and Undo).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
-- **The core flow:** propose → preview → Send (`conversation.send`) → `dismiss()`. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` instead. No move is sent from a raw tap.
-- **Preview look:** alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
+- **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`.
+- **Winning moves send themselves:** a tap that wins for the mover skips the preview, plays the celebration and sends. Every other move, including drawing or losing final moves, goes through Send.
+- **Sent state:** the committed board stays up. With the opponent to move, a waiting overlay card ("Sent" / "Waiting for the other player…") covers the board, which ignores taps. If the mover goes again, the board stays live with no overlay. If the game is over, Rematch shows.
+- **Preview look:** the placed piece is at alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
+- **Previews show consequences:** what the move does (flips, sowing, completed boxes, captures) plays once at full opacity and holds, so the player sees the result before Send. A resize redraws that end state without replaying it.
 - **Only four input modes exist:**
   - single tap
   - two-tap select → destination (selection highlight plus legal-destination dots; any invalid tap clears)
@@ -77,12 +80,13 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   | Entrance replay | starts 0.45 s after stable layout |
   | Win-line reveal | 0.4 s after the mark lands |
   | Confetti | about 1 s emit, cleaned up after 4 s |
-  | Winning move: win plays, then send | about 1.5 s after Send is tapped |
+  | Winning move: win plays, then send | about 1.5 s after the placing tap |
+  | Preview consequences | about 0.12 s per step, starting after the placed piece's appear |
 
 - **Easing:** easeOut in, easeIn settling, at most 12% overshoot on landings.
 - **Entrance rule:** opening a game replays the opponent's newest move, so the user sees what happened instead of finding a changed board.
-- **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation. On the winning move, the celebration plays before the move is sent.
-- **Reduce Motion:** skip entrance, drop and confetti animations and render statically.
+- **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation. On the winning move, the celebration plays before the move sends itself.
+- **Reduce Motion:** skip entrance, drop, preview-consequence and confetti animations and render statically.
 
 ## 8. Haptics and sound
 
@@ -109,7 +113,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 
 ## 10. Copy voice
 - Sentence case, plain verbs, short.
-- **Status line:** one line, second person, present tense. Examples: "Your move." · "Waiting for the other player…" · "Send your move" · "Sending…" · "You won! 🎉" · "You lost — rematch?" · "Spectating — you're not in this game."
+- **Status line:** one line, second person, present tense. Examples: "Your move." · "Waiting for the other player…" · "Send your move" (plus the would-be scoreline in preview) · "Sending…" · "You won! 🎉" · "You lost — rematch?" · "Spectating — you're not in this game."
 - **Errors** say what happened and what to do, without apologizing: "This game needs a newer version of the app." · "This game can't be loaded." · "This game is too long to continue."
 - **Buttons** name the result ("Send", "Join", "Done"), and the same action has the same name everywhere.
 - **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix.
@@ -133,7 +137,8 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - Setup (placement)
 - Live, your turn
 - Live, their turn
-- Previewing
+- Previewing (with consequences)
+- Sent, waiting for the opponent (overlay), and sent with an extra turn (live)
 - Spectator (no hidden information)
 - Won, lost or draw, with rematch
 - Can't be loaded
