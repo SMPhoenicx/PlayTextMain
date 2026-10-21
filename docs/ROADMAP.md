@@ -9,8 +9,8 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 1 | Proof of concept | Done |
 | 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
 | 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (two-player; group-chat spectator check deferred) |
-| 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Next |
-| 5 | Checkers, Chess | |
+| 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Done, verified on devices |
+| 5 | Checkers, Chess | Next |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |
 | 7 | Sea Battle | |
 | 8 | Crazy 8 (3–6 players) | |
