@@ -113,9 +113,9 @@ Also test that the same seed gives the same order and different seeds give diffe
 - **Layout:** your hand is a fanned row of rounded-rect cards with rank and suit text (`// ASSET: card faces and back`). The discard and stock sit in the center. Opponents are seat badges with card-count chips.
 - **Playing an 8:** tap a hand card to propose it. For an 8, show a four-suit picker overlay first, then propose `p:8X:S`.
 - **Drawing:** tap the stock, which is enabled only when `canDraw`. The drawn card animates face up into your hand.
-  - If it's playable, the preview offers it lifted above the discard. Confirm plays it (`dp:...`); the gray "Keep" action stages `d`.
+  - If it's playable, the preview offers it lifted above the discard. Confirm plays it (`dp:...`); the secondary "Keep" action stages `d`.
   - If it isn't playable, the preview shows it in your hand and Confirm stages `d`.
-  - These map onto the existing Confirm and Undo slots; the gray button label is the only per-state text change.
+  - These map onto the existing Send and Undo slots. Since Phase 4.5, the secondary slot is an icon-only `PressableButton`: pick an SF Symbol plus an accessibility label ("Keep") for this state instead of a text title.
 - **Bubble:** the top discard plus seat count chips. Never hand contents.
 
 ## Acceptance

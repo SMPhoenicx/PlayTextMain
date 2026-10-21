@@ -1,6 +1,6 @@
 # PlayText roadmap
 
-Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. Placeholder art throughout; the art pass is separate work.
+Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. From Phase 4.5 on, every game is drawn in the final flat, geometric look (`Theme` + `PieceArt`); only chess piece silhouettes and the app icon still wait for real art.
 
 ## Status
 
@@ -10,7 +10,8 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
 | 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (two-player; group-chat spectator check deferred) |
 | 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Done, verified on devices |
-| 5 | Checkers, Chess | Next |
+| 4.5 | **Visual foundation:** Theme, PieceArt, branded chrome; the 6 shipped games restyled (no new games) | Next |
+| 5 | Checkers, Chess | |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |
 | 7 | Sea Battle | |
 | 8 | Crazy 8 (3–6 players) | |
@@ -26,6 +27,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 |---|---|---|
 | 3 | Payload v2 (`p` seats, `m` string moves, `s` seed, `su` setup, `c` config), `snapshot(payload:)` dispatch, `GameEngine` move codecs, `playerToMove`, `PlayerRole` over seats, `DecodeResult` | Nothing has shipped, so the final wire format can replace v1 with no compatibility code. Later phases become data changes, not migrations. |
 | 4 | `scoreline` hook; move feel: consequence previews, self-sending winning moves, staying open after send (Part F) | Extra turns and forced passes prove engine-owned turn order. Two-phone testing showed the flow needed GamePigeon-level feel before more games. |
+| 4.5 | `PlayTextUI` package (UIKit layer between Core and the extension); `Theme` tokens (OKLCH, light/dark) + `PieceArt` drawing/texture cache; `ChromeModel` (chrome as a pure function); `scores` replaces `scoreline`; `PressableButton`; optional live bubbles | Before more games, so every new game is born on the final look instead of being restyled later. |
 | 5 | Two-tap select → destination, `viewpoint` (board flips for P2), `clearSelection` | Moves with a source and a destination. |
 | 6 | Settings, sound, rules text | Shipping requirements. |
 | 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes is the easy case. |
@@ -51,6 +53,7 @@ Each one reuses an existing family and goes through `/add-game`.
   - For physics and skill games, a 2.5D look (top-down with shadows, scale for height, subtle perspective on the table) gets most of the feel.
   - Revisit RealityKit only for a future game that truly needs 3D, as a separate decision.
 - **No server.** The payload is the whole game. A motivated user can decode it and see hidden information, and GamePigeon has the same property. Hidden information is hidden at the UI layer: the screen and bubble never show it.
+- **Flat geometric art, not realism.** GamePigeon owns realism. Flat shapes set PlayText apart, scale cleanly as the extension resizes, render crisply into ≤300 pt bubbles, get dark mode almost for free, and let motion carry the personality. Each new game costs a hue and a few shapes, not an art budget.
 - **Recorded outcomes for physics.** The sender's simulation result is authoritative. The receiver's animation is cosmetic and snaps to the recorded state. A small visual correction is better than games that silently diverge.
 - **Enum registry, no type erasure.** Exhaustive switches turn "forgot to wire the new game" into a compile error.
 - **Turn-based only.** Live real-time play would need both people in the extension at once, which Messages can't promise. Skill games play a local round and send the result.

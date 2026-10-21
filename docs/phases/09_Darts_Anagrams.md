@@ -67,7 +67,7 @@ Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
 - **Round:** after 3 darts the scene calls `onRoundComplete`. The preview shows the 3 darts and the round score. Confirm stages; Undo replays the whole round.
 - **Entrance:** the opponent's last 3 darts land one after another.
 
-**Scoreline:** "180 – 145".
+**Scores:** ("180", "145").
 
 ## Part C — Anagrams (`ana`)
 
@@ -121,7 +121,7 @@ Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
 - The bubble shows only the 6 letters, and the caption is "Anagrams — your turn!"
 - Reveal both scores only when the game is over.
 
-**Scoreline:** "1200 – ?" until revealed.
+**Scores:** ("1200", "?") until revealed.
 
 ## Acceptance
 

@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=Figtree:wght@400;500;600;700&amp;family=Geist:wght@300;400;500;600&amp;display=swap" rel="stylesheet"><style>body{margin:0;background:oklch(0.9 0.006 80);font-family:Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased;--bg:oklch(0.975 0.007 80);--sf:oklch(0.997 0.003 80);--sf2:oklch(0.935 0.01 80);--ink:oklch(0.24 0.025 275);--ink2:oklch(0.5 0.02 275);--ln:oklch(0.88 0.012 80);--br:oklch(0.62 0.19 32);--brd:oklch(0.5 0.17 32);--gb:oklch(0.93 0.035 250);--gl:oklch(0.8 0.05 250);--rv:oklch(0.58 0.12 155);--rc:oklch(0.66 0.13 155);--felt:oklch(0.58 0.1 200);--rail:oklch(0.42 0.07 215);--ga:oklch(0.76 0.15 135);--gc:oklch(0.72 0.15 135);--gw:oklch(0.5 0.1 140);--kbg:oklch(0.06 0 0);--ks1:oklch(0.19 0.003 270);--ks2:oklch(0.26 0.004 270);--kink:oklch(0.98 0 0);--kmut:oklch(0.64 0.005 270);--kln:oklch(0.3 0.004 270)}a{color:oklch(0.5 0.17 32)}a:hover{color:oklch(0.42 0.15 32)}</style></helmet>
+<section id="t2" style="padding:48px 56px 64px;border-bottom:1px solid rgba(0,0,0,.1)">
+<div style="display:flex;gap:48px;align-items:flex-start;margin-bottom:40px;max-width:1500px">
+<div style="flex:none;width:420px">
+<div style="display:flex;align-items:center;gap:8px"><a href="#t2" style="font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 8px;background:oklch(0.14 0 0);color:#fff;border-radius:5px;text-decoration:none">2</a><span style="font:600 11px ui-monospace,Menlo,monospace;color:oklch(0.45 0 0);letter-spacing:.06em">MINIMAL · OFFSUIT-INSPIRED</span></div>
+<h1 style="margin:10px 0 0;font:500 44px/1 Geist;letter-spacing:-.035em;color:oklch(0.14 0 0)">Nothing but the game.</h1>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;font:400 14px/1.5 Geist;color:oklch(0.35 0 0);text-wrap:pretty">
+<div><b style="color:oklch(0.14 0 0);font-weight:600">Two marks, one accent.</b> You are always ink (white on black, black on white). Opponents are always red. Green only ever means a win. Every game in the catalog follows this, so the color is the turn system.</div>
+<div><b style="color:oklch(0.14 0 0);font-weight:600">No status line.</b> The ringed avatar is whose turn it is. The 55%-alpha piece is your unconfirmed move. A thin red ring marks their last move. Text appears only when it carries information the board can't, like hole and par.</div>
+<div><b style="color:oklch(0.14 0 0);font-weight:600">Spec impact.</b> This drops 08 §3's statusLabel and §1's yellow last-move highlight. Accessibility labels still need the full sentence. One font (Geist) and gray, rounded-rect buttons with a single ink-filled primary.</div>
+</div>
+</div>
+<sc-for list="{{ modesK }}" as="m" hint-placeholder-count="1">
+<div style="{{ m.vars }}">
+<div style="display:flex;flex-direction:column;gap:14px;margin-bottom:56px">
+<div style="display:flex;align-items:center;gap:10px"><span style="font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 8px;background:oklch(0.14 0 0);color:#fff;border-radius:5px">{{ m.name }}</span></div>
+<div style="display:flex;gap:32px;align-items:flex-start">
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">01 · Home (compact)</div>
+<div data-screen-label="K Home compact" style="width:390px;height:330px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:18px 18px 14px">
+<span style="font:500 22px/1 Geist;letter-spacing:-.03em;color:var(--kink)">playtext</span>
+<div style="width:34px;height:34px;border-radius:50%;background:var(--ks1);display:grid;place-items:center;font:400 16px Geist;color:var(--kmut)">⚙︎</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px 10px;padding:0 16px">
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center"><div style="display:grid;grid-template-columns:repeat(3,12px);gap:8px"><div style="width:12px;height:12px;border-radius:50%;background:var(--kink)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kln)"></div><div style="width:12px;height:12px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kln)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kink)"></div><div style="width:12px;height:12px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kln)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kln)"></div><div style="width:12px;height:12px;border-radius:50%;background:var(--kink)"></div></div></div><span style="font:400 12px Geist;color:var(--kmut)">Gomoku</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center"><div style="display:grid;grid-template-columns:repeat(2,26px);gap:6px"><div style="width:26px;height:26px;border-radius:50%;background:var(--kink)"></div><div style="width:26px;height:26px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:26px;height:26px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:26px;height:26px;border-radius:50%;background:var(--kink)"></div></div></div><span style="font:400 12px Geist;color:var(--kmut)">Reversi</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);position:relative"><div style="position:absolute;left:26px;top:24px;width:38px;height:54px;border-radius:7px;background:repeating-linear-gradient(-45deg,oklch(0.2 0 0) 0 3px,#fff 3px 7px);box-shadow:inset 0 0 0 3px #fff;transform:rotate(-10deg)"></div><div style="position:absolute;left:46px;top:28px;width:38px;height:54px;border-radius:7px;background:#fff;transform:rotate(7deg);padding:5px 6px;box-sizing:border-box;font:500 17px/1 Geist;color:oklch(0.64 0.21 25)">8</div></div><span style="font:400 12px Geist;color:var(--kmut)">Crazy 8</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:flex;align-items:center;justify-content:center;gap:4px"><div style="width:26px;height:30px;border-radius:8px;background:var(--kink);display:grid;place-items:center;font:500 15px Geist;color:var(--kbg)">W</div><div style="width:26px;height:30px;border-radius:8px;background:var(--kink);display:grid;place-items:center;font:500 15px Geist;color:var(--kbg)">O</div><div style="width:26px;height:30px;border-radius:8px;background:var(--ks2);display:grid;place-items:center;font:500 15px Geist;color:var(--kmut)">R</div></div><span style="font:400 12px Geist;color:var(--kmut)">Anagrams</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center"><div style="width:50px;height:50px;border-radius:50%;background:oklch(0.1 0 0);box-shadow:inset 0 0 0 1.5px oklch(0.35 0 0);display:grid;place-items:center"><div style="width:22px;height:22px;border-radius:50%;background:#fff;display:grid;place-items:center;font:600 12px/1 Geist;color:oklch(0.1 0 0)">8</div></div></div><span style="font:400 12px Geist;color:var(--kmut)">8-Ball</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);position:relative"><div style="position:absolute;left:36px;top:64px;width:22px;height:22px;border-radius:50%;background:var(--kbg)"></div><div style="position:absolute;left:46px;top:26px;width:1.5px;height:48px;background:var(--kink)"></div><div style="position:absolute;left:47.5px;top:26px;width:20px;height:14px;background:oklch(0.64 0.21 25);clip-path:polygon(0 0,100% 50%,0 100%)"></div><div style="position:absolute;left:72px;top:76px;width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px var(--kln)"></div></div><span style="font:400 12px Geist;color:var(--kmut)">Mini Golf</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center;font:400 46px/1 serif;color:var(--kink)">♞</div><span style="font:400 12px Geist;color:var(--kmut)">Chess</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center"><div style="display:grid;grid-template-columns:repeat(3,16px);gap:6px"><div style="width:16px;height:16px;border-radius:50%;background:var(--ks2)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--ks2)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--ks2)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--ks2)"></div><div style="width:16px;height:16px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--ks2)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--kink)"></div><div style="width:16px;height:16px;border-radius:50%;background:oklch(0.64 0.21 25)"></div><div style="width:16px;height:16px;border-radius:50%;background:var(--kink)"></div></div></div><span style="font:400 12px Geist;color:var(--kmut)">Connect Four</span></div>
+<div style="display:flex;flex-direction:column;gap:7px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:24px;background:var(--ks1);display:grid;place-items:center"><div style="width:60px;height:60px;background-image:radial-gradient(circle,var(--kln) 1.5px,transparent 2px);background-size:12px 12px;position:relative"><div style="position:absolute;left:2px;top:14px;width:44px;height:8px;border-radius:4px;background:var(--kink)"></div><div style="position:absolute;left:38px;top:38px;width:8px;height:8px;border-radius:50%;background:oklch(0.64 0.21 25)"></div></div></div><span style="font:400 12px Geist;color:var(--kmut)">Sea Battle</span></div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">02 · Gomoku · previewing</div>
+<div data-screen-label="K Gomoku previewing" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:center;gap:44px;padding:28px 16px 0">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px var(--kink)">S<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:var(--kink);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">You</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px;opacity:.5"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink)">M<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:oklch(0.64 0.21 25);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">Maya</span></div>
+</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:358px;border-radius:26px;background:var(--ks1);display:grid;place-items:center">
+<div style="width:330px;height:330px;position:relative;background-image:radial-gradient(circle,var(--kln) 1.6px,transparent 2.2px);background-size:22px 22px">
+<div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(15,22px);grid-auto-rows:22px">
+<sc-for list="{{ gmkPreviewK }}" as="c" hint-placeholder-count="0"><div style="display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 24px"><div style="width:58px;height:58px;border-radius:18px;background:var(--ks1);display:grid;place-items:center;font:400 22px Geist;color:var(--kink)">↺</div><div style="flex:1;height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Confirm</div></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">03 · Reversi · your move</div>
+<div data-screen-label="K Reversi" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:center;gap:44px;padding:28px 16px 0">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px var(--kink)">S<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:var(--kink);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">You</span><span style="font:300 28px/1 Geist;letter-spacing:-.03em;color:var(--kink)">9</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px;opacity:.5"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink)">M<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:oklch(0.64 0.21 25);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">Maya</span><span style="font:300 28px/1 Geist;letter-spacing:-.03em;color:var(--kink)">6</span></div>
+</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="display:grid;grid-template-columns:repeat(8,40px);grid-auto-rows:40px;gap:4px">
+<sc-for list="{{ revK }}" as="c" hint-placeholder-count="0"><div style="border-radius:10px;background:var(--ks1);display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+<div style="height:106px"></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">04 · Crazy 8 · previewing</div>
+<div data-screen-label="K Crazy 8" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-around;padding:28px 20px 0">
+<sc-for list="{{ seatsK }}" as="s" hint-placeholder-count="4"><div style="{{ s.wrap }}"><div style="{{ s.av }}">{{ s.i }}</div><span style="font:500 12px Geist;color:var(--kink)">{{ s.name }}</span><span style="font:300 20px/1 Geist;color:var(--kink)">{{ s.n }}</span></div></sc-for>
+</div>
+<div style="flex:1;position:relative">
+<div style="position:absolute;left:0;right:0;top:60px;display:flex;justify-content:center;align-items:center;gap:30px">
+<div style="width:84px;height:120px;border-radius:14px;background:repeating-linear-gradient(-45deg,oklch(0.2 0 0) 0 5px,#fff 5px 11px);box-shadow:inset 0 0 0 6px #fff,0 0 0 1px var(--kln)"></div>
+<div style="position:relative;width:84px;height:120px">
+<div style="position:absolute;inset:0;border-radius:14px;background:#fff;box-shadow:0 0 0 1px var(--kln);padding:10px 11px;box-sizing:border-box"><div style="font:500 26px/1 Geist;color:oklch(0.64 0.21 25)">5</div><div style="font:400 18px/1 Geist;color:oklch(0.64 0.21 25);margin-top:3px">♥</div></div>
+<div style="position:absolute;inset:0;border-radius:14px;background:#fff;box-shadow:0 0 0 1px var(--kln),0 10px 24px rgba(0,0,0,.3);transform:translate(14px,-12px) rotate(6deg);opacity:.55;padding:10px 11px;box-sizing:border-box"><div style="font:500 26px/1 Geist;color:oklch(0.64 0.21 25)">7</div><div style="font:400 18px/1 Geist;color:oklch(0.64 0.21 25);margin-top:3px">♥</div></div>
+</div>
+</div>
+<div style="position:absolute;left:16px;right:16px;bottom:26px;height:150px">
+<sc-for list="{{ handK }}" as="c" hint-placeholder-count="0"><div style="{{ c.st }}"><div style="{{ c.rk }}">{{ c.r }}</div><div style="{{ c.su }}">{{ c.s }}</div></div></sc-for>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 24px"><div style="width:58px;height:58px;border-radius:18px;background:var(--ks1);display:grid;place-items:center;font:400 22px Geist;color:var(--kink)">↺</div><div style="flex:1;height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Play 7♥</div></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">05 · Anagrams · live round</div>
+<div data-screen-label="K Anagrams" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="height:2px;margin:20px 24px 0;background:var(--ks2);border-radius:1px"><div style="width:63%;height:100%;background:var(--kink);border-radius:1px"></div></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:28px 24px 0"><span style="font:300 64px/1 Geist;letter-spacing:-.05em;color:var(--kink)">2,000</span><span style="font:400 17px Geist;color:var(--kmut)">0:38</span></div>
+<div style="padding:12px 24px 0;font:400 14px/1.6 Geist;color:var(--kmut)">rain · neat · rate · tine · ante</div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:40px">
+<div style="display:flex;gap:7px"><sc-for list="{{ slotsK }}" as="t" hint-placeholder-count="6"><div style="{{ t.st }}">{{ t.l }}</div></sc-for></div>
+<div style="display:flex;gap:7px"><sc-for list="{{ rackK }}" as="t" hint-placeholder-count="6"><div style="{{ t.st }}">{{ t.l }}</div></sc-for></div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 24px"><div style="width:58px;height:58px;border-radius:18px;background:var(--ks1);display:grid;place-items:center;font:400 22px Geist;color:var(--kink)">↺</div><div style="flex:1;height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Enter</div></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">06 · 8-Ball · aiming</div>
+<div data-screen-label="K 8-Ball" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:center;gap:44px;padding:28px 16px 0">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px var(--kink)">S<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:oklch(0.62 0.005 270);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">You</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px;opacity:.5"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink)">M<div style="position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:oklch(0.64 0.21 25);box-shadow:0 0 0 2.5px var(--kbg)"></div></div><span style="font:500 12px Geist;color:var(--kink)">Maya</span></div>
+</div>
+<div style="flex:1;display:flex;align-items:center;justify-content:center;gap:14px">
+<div style="padding:12px;border-radius:26px;background:var(--ks1)">
+<div style="width:280px;height:460px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--kln);position:relative;overflow:hidden">
+<sc-for list="{{ pocketsK }}" as="p" hint-placeholder-count="0"><div style="{{ p }}"></div></sc-for>
+<div style="{{ poolK.obj }}"></div>
+<div style="{{ poolK.aim }}"></div>
+<div style="{{ poolK.ghost }}"></div>
+<sc-for list="{{ ballsK }}" as="b" hint-placeholder-count="0"><div style="{{ b.st }}"><span style="{{ b.dot }}">{{ b.n }}</span></div></sc-for>
+<div style="{{ poolK.cue }}"></div>
+<div style="{{ poolK.stick }}"></div>
+</div>
+</div>
+<div style="width:4px;height:200px;border-radius:2px;background:var(--ks2);display:flex;flex-direction:column;justify-content:flex-end"><div style="height:64%;border-radius:2px;background:var(--kink)"></div></div>
+</div>
+<div style="height:40px"></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">07 · Mini Golf · aiming</div>
+<div data-screen-label="K Mini Golf" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:center;gap:44px;padding:28px 16px 0">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px var(--kink)">S</div><span style="font:500 12px Geist;color:var(--kink)">You</span><span style="font:300 20px/1 Geist;color:var(--kink)">+1</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px;opacity:.5"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink)">M</div><span style="font:500 12px Geist;color:var(--kink)">Maya</span><span style="font:300 20px/1 Geist;color:var(--kink)">E</span></div>
+</div>
+<div style="padding:14px 0 0;text-align:center;font:400 13px Geist;color:var(--kmut)">Hole 3 · Par 3</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:500px;position:relative">
+<div style="position:absolute;inset:0;background:var(--kln);clip-path:polygon(28px 30px,330px 30px,330px 476px,190px 476px,190px 210px,28px 210px)"></div>
+<div style="position:absolute;inset:0;background:var(--ks1);clip-path:polygon(29.5px 31.5px,328.5px 31.5px,328.5px 474.5px,191.5px 474.5px,191.5px 208.5px,29.5px 208.5px)"></div>
+<div style="position:absolute;left:268px;top:300px;width:60px;height:14px;border-radius:7px 0 0 7px;background:var(--ks2)"></div>
+<div style="position:absolute;left:220px;top:92px;width:32px;height:32px;border-radius:50%;border:1.5px solid var(--kmut);box-sizing:border-box"></div>
+<div style="position:absolute;left:80px;top:112px;width:24px;height:24px;border-radius:50%;background:var(--kbg)"></div>
+<div style="position:absolute;left:91px;top:70px;width:1.5px;height:54px;background:var(--kink)"></div>
+<div style="position:absolute;left:92.5px;top:70px;width:24px;height:16px;background:oklch(0.64 0.21 25);clip-path:polygon(0 0,100% 50%,0 100%)"></div>
+<sc-for list="{{ golfDotsK }}" as="d" hint-placeholder-count="0"><div style="{{ d }}"></div></sc-for>
+<div style="{{ golfK.pull }}"></div>
+<div style="position:absolute;left:236px;top:446px;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--kmut);box-sizing:border-box"></div>
+<div style="position:absolute;left:252px;top:392px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px var(--kln)"></div>
+</div>
+</div>
+<div style="height:40px"></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">08 · Won · Gomoku</div>
+<div data-screen-label="K Won" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="display:flex;justify-content:center;gap:44px;padding:28px 16px 0">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px oklch(0.78 0.19 150)">S</div><span style="font:500 12px Geist;color:var(--kink)">You</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px;opacity:.5"><div style="position:relative;width:44px;height:44px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 17px Geist;color:var(--kink)">M</div><span style="font:500 12px Geist;color:var(--kink)">Maya</span></div>
+</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:358px;border-radius:26px;background:var(--ks1);display:grid;place-items:center">
+<div style="width:330px;height:330px;position:relative;background-image:radial-gradient(circle,var(--kln) 1.6px,transparent 2.2px);background-size:22px 22px">
+<div style="position:absolute;left:231px;top:97.5px;width:124.5px;height:3px;border-radius:2px;background:oklch(0.78 0.19 150);transform-origin:0 50%;transform:rotate(135deg)"></div>
+<div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(15,22px);grid-auto-rows:22px">
+<sc-for list="{{ gmkWonK }}" as="c" hint-placeholder-count="0"><div style="display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+</div>
+</div>
+<div style="margin:0 16px 24px;padding:26px 20px 20px;border-radius:28px;background:var(--ks1);display:flex;flex-direction:column;align-items:center;gap:4px">
+<span style="font:400 17px Geist;color:var(--kmut)">Win</span>
+<span style="font:400 56px/1.05 Geist;letter-spacing:-.04em;color:oklch(0.78 0.19 150)">13 moves</span>
+<div style="align-self:stretch;margin-top:18px;height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Rematch</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">09 · Lost · Mini Golf</div>
+<div data-screen-label="K Lost" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:48px;padding:0 24px">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px;opacity:.5"><div style="width:56px;height:56px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 20px Geist;color:var(--kink)">S</div><span style="font:300 88px/1 Geist;letter-spacing:-.05em;color:var(--kink)">28</span><span style="font:400 14px Geist;color:var(--kmut)">You · +3</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:56px;height:56px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 20px Geist;color:var(--kink);box-shadow:0 0 0 2px var(--kbg),0 0 0 3.5px oklch(0.78 0.19 150)">M</div><span style="font:300 88px/1 Geist;letter-spacing:-.05em;color:oklch(0.78 0.19 150)">24</span><span style="font:400 14px Geist;color:var(--kmut)">Maya · −1</span></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<sc-for list="{{ scoreK }}" as="row" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:44px repeat(9,minmax(0,1fr)) 30px;align-items:center;height:34px"><span style="font:400 12px Geist;color:var(--kmut)">{{ row.label }}</span><sc-for list="{{ row.cells }}" as="c" hint-placeholder-count="9"><span style="{{ c.st }}">{{ c.v }}</span></sc-for><span style="text-align:right;font:500 14px Geist;color:var(--kink)">{{ row.tot }}</span></div></sc-for>
+</div>
+</div>
+<div style="padding:8px 16px 24px"><div style="height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Rematch</div></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">10 · Join · Crazy 8</div>
+<div data-screen-label="K Join" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="padding:40px 24px 0;display:flex;flex-direction:column;gap:6px"><span style="font:500 40px/1 Geist;letter-spacing:-.04em;color:var(--kink)">Crazy 8</span><span style="font:400 15px Geist;color:var(--kmut)">2 of 4 players</span></div>
+<div style="flex:1;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:40px 16px;padding:0 24px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:72px;height:72px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 26px Geist;color:var(--kink)">M</div><span style="font:500 14px Geist;color:var(--kink)">Maya</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:72px;height:72px;border-radius:50%;background:var(--ks2);display:grid;place-items:center;font:500 26px Geist;color:var(--kink)">J</div><span style="font:500 14px Geist;color:var(--kink)">Jordan</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:72px;height:72px;border-radius:50%;border:1.5px solid var(--kink);box-sizing:border-box;display:grid;place-items:center;font:300 30px Geist;color:var(--kink)">+</div><span style="font:500 14px Geist;color:var(--kink)">You</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:72px;height:72px;border-radius:50%;border:1.5px dashed var(--kln);box-sizing:border-box"></div><span style="font:400 14px Geist;color:var(--kmut)">Open</span></div>
+</div>
+<div style="padding:8px 16px 24px"><div style="height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Join</div></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Geist;color:oklch(0.4 0 0)">11 · Settings</div>
+<div data-screen-label="K Settings" style="width:390px;height:760px;border-radius:28px;background:var(--kbg);overflow:hidden;box-shadow:0 0 0 1px var(--kln),0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column">
+<div style="padding:40px 24px 0;font:500 40px/1 Geist;letter-spacing:-.04em;color:var(--kink)">Settings</div>
+<div style="margin:28px 16px 0;border-radius:22px;background:var(--ks1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--kln)"><span style="font:400 16px Geist;color:var(--kink)">Sound</span><div style="width:48px;height:28px;border-radius:14px;background:var(--kink);position:relative"><div style="position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--kbg)"></div></div></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px"><span style="font:400 16px Geist;color:var(--kink)">Haptics</span><div style="width:48px;height:28px;border-radius:14px;background:var(--kink);position:relative"><div style="position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--kbg)"></div></div></div>
+</div>
+<div style="padding:28px 24px 10px;font:400 13px Geist;color:var(--kmut)">How to play</div>
+<div style="margin:0 16px;border-radius:22px;background:var(--ks1);display:flex;flex-direction:column">
+<div style="display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-bottom:1px solid var(--kln)"><div style="display:flex;justify-content:space-between"><span style="font:500 16px Geist;color:var(--kink)">Gomoku</span><span style="font:400 16px Geist;color:var(--kmut)">−</span></div><span style="font:400 14px/1.5 Geist;color:var(--kmut);text-wrap:pretty">Place stones. Five or more in a row wins.</span></div>
+<sc-for list="{{ rulesK }}" as="g" hint-placeholder-count="5"><div style="display:flex;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--kln)"><span style="font:400 16px Geist;color:var(--kink)">{{ g.name }}</span><span style="font:400 16px Geist;color:var(--kmut)">+</span></div></sc-for>
+</div>
+<div style="flex:1"></div>
+<div style="padding:8px 16px 24px"><div style="height:58px;border-radius:18px;background:var(--kink);display:grid;place-items:center;font:500 17px Geist;color:var(--kbg)">Done</div></div>
+</div>
+</div>
+
+</div>
+</div>
+</div>
+</sc-for>
+<p style="margin:0;font:12px/1.5 Geist;color:oklch(0.45 0 0)">Try next: "animate the entrance replay and preview pulse" · "add darts + cup pong in this style (2.5D)" · "show the message bubbles in a thread"</p>
+</section>
+<section id="t1" style="padding:48px 56px 64px">
+<div style="display:flex;gap:48px;align-items:flex-start;margin-bottom:40px;max-width:1500px">
+<div style="flex:none;width:420px">
+<div style="font:600 11px ui-monospace,Menlo,monospace;color:oklch(0.45 0.02 275);letter-spacing:.06em">PLAYTEXT · ART DIRECTION V1</div>
+<h1 style="margin:10px 0 0;font:800 44px/1 'Bricolage Grotesque';letter-spacing:-.02em;color:oklch(0.24 0.025 275)">Flat, geometric, pressable.</h1>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;font:400 14px/1.5 Figtree;color:oklch(0.35 0.02 275);text-wrap:pretty">
+<div><b style="color:oklch(0.24 0.025 275)">Why flat over realism.</b> GamePigeon owns realism. Flat shapes set PlayText apart, scale cleanly as the extension resizes, render crisply into ≤300pt bubbles, get dark mode almost for free, and let motion carry the personality. Each new game costs a few shapes, not an art budget.</div>
+<div><b style="color:oklch(0.24 0.025 275)">System.</b> Bricolage Grotesque for display, Figtree for UI. Coral brand. Each game gets one accent at the same lightness and chroma, varied by hue. The signature is a 4pt "pressable" bottom edge on buttons, tiles, and letter tiles, so it looks like it squishes on tap.</div>
+<div><b style="color:oklch(0.24 0.025 275)">Spec deviations to flag.</b> You asked for fully branded chrome, so this breaks 08_UIUX_Reference §1–2 (custom fonts, non-system colors). Screen anatomy, button rules, the 0.55-alpha preview language, the reserved colors (green win, yellow last move) and copy voice all still follow the spec.</div>
+</div>
+</div>
+<sc-for list="{{ modes }}" as="m" hint-placeholder-count="1">
+<div style="{{ m.vars }}">
+<div style="display:flex;flex-direction:column;gap:14px;margin-bottom:56px">
+<div style="display:flex;align-items:center;gap:10px"><span style="font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 8px;background:oklch(0.24 0.025 275);color:#fff;border-radius:5px">{{ m.name }}</span><span style="font:400 12px Figtree;color:oklch(0.45 0.02 275)">Static frames · extension panel at 390pt wide</span></div>
+<div style="display:flex;gap:32px;align-items:flex-start">
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">01 · Home menu (compact)</div>
+<div data-screen-label="Home compact" style="width:390px;height:330px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 16px 12px">
+<div style="display:flex;align-items:center;gap:8px"><div style="width:26px;height:26px;border-radius:8px;background:var(--br);box-shadow:0 3px 0 var(--brd);display:grid;place-items:center"><div style="width:10px;height:10px;border-radius:50%;background:#fff"></div></div><span style="font:800 24px/1 'Bricolage Grotesque';letter-spacing:-.02em;color:var(--ink)">PlayText</span></div>
+<div style="width:36px;height:36px;border-radius:12px;background:var(--sf2);display:grid;place-items:center;font:600 18px Figtree;color:var(--ink2)">⚙︎</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px 13px;padding:4px 16px 0">
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.72 0.13 250);box-shadow:0 4px 0 oklch(0.6 0.13 250);position:relative;display:grid;place-items:center"><div style="width:64px;height:64px;border-radius:10px;background-color:rgba(255,255,255,.28);background-image:linear-gradient(rgba(255,255,255,.55) 1.5px,transparent 1.5px),linear-gradient(90deg,rgba(255,255,255,.55) 1.5px,transparent 1.5px);background-size:16px 16px;background-position:7px 7px;position:relative"><div style="position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:oklch(0.3 0.06 260)"></div><div style="position:absolute;left:18px;top:18px;width:12px;height:12px;border-radius:50%;background:oklch(0.3 0.06 260)"></div><div style="position:absolute;left:34px;top:34px;width:12px;height:12px;border-radius:50%;background:oklch(0.3 0.06 260)"></div><div style="position:absolute;left:34px;top:18px;width:12px;height:12px;border-radius:50%;background:#fff"></div><div style="position:absolute;left:50px;top:34px;width:12px;height:12px;border-radius:50%;background:#fff"></div></div></div><span style="font:600 13px Figtree;color:var(--ink)">Gomoku</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.72 0.13 150);box-shadow:0 4px 0 oklch(0.6 0.13 150);display:grid;place-items:center"><div style="display:grid;grid-template-columns:repeat(2,30px);gap:6px"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.26 0.03 275)"></div><div style="width:30px;height:30px;border-radius:50%;background:#fff"></div><div style="width:30px;height:30px;border-radius:50%;background:#fff"></div><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.26 0.03 275)"></div></div></div><span style="font:600 13px Figtree;color:var(--ink)">Reversi</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.72 0.13 20);box-shadow:0 4px 0 oklch(0.6 0.13 20);position:relative"><div style="position:absolute;left:24px;top:24px;width:40px;height:56px;border-radius:7px;background:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,rgba(255,255,255,.15) 4px 8px);transform:rotate(-12deg)"></div><div style="position:absolute;left:44px;top:26px;width:40px;height:56px;border-radius:7px;background:#fff;transform:rotate(8deg);display:grid;place-items:center;font:800 30px/1 'Bricolage Grotesque';color:oklch(0.6 0.2 25)">8</div></div><span style="font:600 13px Figtree;color:var(--ink)">Crazy 8</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.8 0.13 85);box-shadow:0 4px 0 oklch(0.68 0.13 80);display:flex;align-items:center;justify-content:center;gap:4px"><div style="width:26px;height:30px;border-radius:7px;background:#fff;display:grid;place-items:center;font:800 17px 'Bricolage Grotesque';color:oklch(0.3 0.05 70);transform:rotate(-6deg) translateY(4px)">W</div><div style="width:26px;height:30px;border-radius:7px;background:#fff;display:grid;place-items:center;font:800 17px 'Bricolage Grotesque';color:oklch(0.3 0.05 70)">O</div><div style="width:26px;height:30px;border-radius:7px;background:#fff;display:grid;place-items:center;font:800 17px 'Bricolage Grotesque';color:oklch(0.3 0.05 70);transform:rotate(7deg) translateY(-3px)">R</div></div><span style="font:600 13px Figtree;color:var(--ink)">Anagrams</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.72 0.11 205);box-shadow:0 4px 0 oklch(0.6 0.11 205);display:grid;place-items:center"><div style="width:56px;height:56px;border-radius:50%;background:oklch(0.2 0.01 275);display:grid;place-items:center;box-shadow:inset -5px -6px 0 rgba(0,0,0,.25)"><div style="width:24px;height:24px;border-radius:50%;background:#fff;display:grid;place-items:center;font:800 14px/1 'Bricolage Grotesque';color:oklch(0.2 0.01 275)">8</div></div></div><span style="font:600 13px Figtree;color:var(--ink)">8-Ball</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.75 0.14 135);box-shadow:0 4px 0 oklch(0.62 0.14 135);position:relative"><div style="position:absolute;left:34px;top:66px;width:28px;height:12px;border-radius:50%;background:oklch(0.3 0.05 140)"></div><div style="position:absolute;left:47px;top:26px;width:2.5px;height:46px;background:#fff;border-radius:2px"></div><div style="position:absolute;left:49px;top:26px;width:22px;height:16px;background:var(--br);clip-path:polygon(0 0,100% 50%,0 100%)"></div><div style="position:absolute;left:72px;top:76px;width:12px;height:12px;border-radius:50%;background:#fff"></div></div><span style="font:600 13px Figtree;color:var(--ink)">Mini Golf</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.68 0.13 300);box-shadow:0 4px 0 oklch(0.56 0.13 300);display:grid;place-items:center"><div style="width:64px;height:64px;border-radius:10px;background:repeating-conic-gradient(rgba(255,255,255,.35) 0 25%,transparent 0 50%) 0 0/32px 32px;display:grid;place-items:center;font:400 44px/1 serif;color:#fff">♞</div></div><span style="font:600 13px Figtree;color:var(--ink)">Chess</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.74 0.14 55);box-shadow:0 4px 0 oklch(0.62 0.14 55);display:grid;place-items:center"><div style="display:grid;grid-template-columns:repeat(3,17px);gap:5px"><div style="width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.16)"></div><div style="width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.16)"></div><div style="width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.16)"></div><div style="width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.16)"></div><div style="width:17px;height:17px;border-radius:50%;background:#fff"></div><div style="width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.16)"></div><div style="width:17px;height:17px;border-radius:50%;background:oklch(0.3 0.06 260)"></div><div style="width:17px;height:17px;border-radius:50%;background:#fff"></div><div style="width:17px;height:17px;border-radius:50%;background:oklch(0.3 0.06 260)"></div></div></div><span style="font:600 13px Figtree;color:var(--ink)">Connect Four</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center"><div style="width:100%;aspect-ratio:1;border-radius:22px;background:oklch(0.66 0.12 235);box-shadow:0 4px 0 oklch(0.55 0.12 235);display:grid;place-items:center"><div style="width:64px;height:64px;border-radius:10px;background-color:rgba(255,255,255,.18);background-image:linear-gradient(rgba(255,255,255,.4) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.4) 1px,transparent 1px);background-size:16px 16px;position:relative"><div style="position:absolute;left:4px;top:20px;width:40px;height:10px;border-radius:6px;background:#fff"></div><div style="position:absolute;left:42px;top:42px;width:10px;height:10px;border-radius:50%;background:var(--br)"></div></div></div><span style="font:600 13px Figtree;color:var(--ink)">Sea Battle</span></div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">02 · Gomoku · previewing</div>
+<div data-screen-label="Gomoku previewing" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.6 0.16 255 / .18);box-shadow:inset 0 0 0 2px oklch(0.6 0.16 255)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.6 0.16 255);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You</span><div style="margin-left:auto;width:14px;height:14px;border-radius:50%;background:oklch(0.6 0.16 255)"></div></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.68 0.17 32);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><div style="margin-left:auto;width:14px;height:14px;border-radius:50%;background:oklch(0.68 0.17 32)"></div></div>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">Confirm your move</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">Five in a row wins</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:358px;border-radius:20px;background:var(--gb);display:grid;place-items:center">
+<div style="width:330px;height:330px;position:relative">
+<div style="position:absolute;left:11px;top:11px;width:308px;height:308px;background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:22px 22px;border-right:1px solid var(--gl);border-bottom:1px solid var(--gl);box-sizing:content-box"></div>
+<div style="position:absolute;left:150px;top:150px;width:8px;height:8px;border-radius:50%;background:var(--gl)"></div>
+<div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(15,22px);grid-auto-rows:22px">
+<sc-for list="{{ gmkPreview }}" as="c" hint-placeholder-count="0"><div style="display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--sf2);box-shadow:0 4px 0 var(--ln);display:flex;align-items:center;justify-content:center;gap:6px;font:600 17px Figtree;color:var(--ink)"><span>↺</span>Undo</div>
+<div style="flex:1.4;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>✓</span>Confirm</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">03 · Reversi · your move</div>
+<div data-screen-label="Reversi my turn" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.62 0.12 155 / .2);box-shadow:inset 0 0 0 2px oklch(0.58 0.12 155)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.26 0.03 275);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You</span><span style="margin-left:auto;font:700 17px 'Bricolage Grotesque';color:var(--ink)">9</span></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.97 0.01 85);box-shadow:inset 0 0 0 1.5px var(--ln);color:oklch(0.26 0.03 275);display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><span style="margin-left:auto;font:700 17px 'Bricolage Grotesque';color:var(--ink)">6</span></div>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">Your move.</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">4 moves available · tap a dot</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="padding:10px;border-radius:22px;background:var(--rv);box-shadow:0 5px 0 oklch(0.4 0.08 155)">
+<div style="display:grid;grid-template-columns:repeat(8,38px);grid-auto-rows:38px;gap:4px">
+<sc-for list="{{ rev }}" as="c" hint-placeholder-count="0"><div style="border-radius:9px;background:var(--rc);display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+</div>
+<div style="padding:8px 16px 22px;height:54px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px Figtree;color:var(--ink2)"><div style="width:14px;height:14px;border-radius:4px;background:oklch(0.9 0.14 95)"></div>Maya's last move</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">04 · Crazy 8 · 4 seats · previewing</div>
+<div data-screen-label="Crazy 8 previewing" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;gap:8px;padding:16px 16px 0">
+<sc-for list="{{ seats }}" as="s" hint-placeholder-count="4"><div style="{{ s.st }}"><div style="{{ s.av }}">{{ s.i }}</div><span style="font:600 13px Figtree;color:var(--ink)">{{ s.name }}</span><span style="font:500 11px Figtree;color:var(--ink2)">{{ s.cards }}</span></div></sc-for>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">Confirm your move</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">Match 5♥ by suit or rank · 8s are wild</div>
+<div style="flex:1;position:relative">
+<div style="position:absolute;left:0;right:0;top:34px;display:flex;justify-content:center;align-items:center;gap:34px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><div style="position:relative;width:88px;height:124px"><div style="position:absolute;left:4px;top:6px;width:88px;height:124px;border-radius:12px;background:var(--brd)"></div><div style="position:absolute;inset:0;border-radius:12px;background:repeating-linear-gradient(45deg,var(--br) 0 8px,oklch(0.67 0.18 32) 8px 16px);box-shadow:inset 0 0 0 5px oklch(0.98 0.01 85);display:grid;place-items:center"><div style="width:34px;height:34px;border-radius:10px;background:oklch(0.98 0.01 85);display:grid;place-items:center"><div style="width:12px;height:12px;border-radius:50%;background:var(--br)"></div></div></div></div><span style="font:600 12px Figtree;color:var(--ink2)">Draw · 31</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><div style="position:relative;width:88px;height:124px"><div style="position:absolute;inset:0;border-radius:12px;background:oklch(0.99 0.004 85);box-shadow:0 0 0 1px rgba(0,0,0,.08),0 4px 0 rgba(0,0,0,.08);transform:rotate(-6deg);padding:9px 10px;box-sizing:border-box"><div style="font:800 24px/1 'Bricolage Grotesque';color:oklch(0.6 0.2 25)">5</div><div style="font:400 18px/1 Figtree;color:oklch(0.6 0.2 25)">♥</div></div><div style="position:absolute;inset:0;border-radius:12px;background:oklch(0.99 0.004 85);box-shadow:0 0 0 2px var(--br);transform:translate(16px,-10px) rotate(5deg);opacity:.55;padding:9px 10px;box-sizing:border-box"><div style="font:800 24px/1 'Bricolage Grotesque';color:oklch(0.6 0.2 25)">7</div><div style="font:400 18px/1 Figtree;color:oklch(0.6 0.2 25)">♥</div><div style="position:absolute;right:12px;bottom:10px;font:400 40px/1 Figtree;color:oklch(0.6 0.2 25)">♥</div></div></div><span style="font:600 12px Figtree;color:var(--ink2)">Discard</span></div>
+</div>
+<div style="position:absolute;left:50%;top:186px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--sf2);font:600 12px Figtree;color:var(--ink2)"><span style="font-size:14px">↻</span>Clockwise</div>
+<div style="position:absolute;left:16px;right:16px;bottom:22px;height:150px">
+<sc-for list="{{ hand }}" as="c" hint-placeholder-count="0"><div style="{{ c.st }}"><div style="{{ c.rk }}">{{ c.r }}</div><div style="{{ c.su }}">{{ c.s }}</div><div style="{{ c.big }}">{{ c.s }}</div></div></sc-for>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--sf2);box-shadow:0 4px 0 var(--ln);display:flex;align-items:center;justify-content:center;gap:6px;font:600 17px Figtree;color:var(--ink)"><span>↺</span>Undo</div>
+<div style="flex:1.4;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>✓</span>Confirm</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">05 · Anagrams · live round</div>
+<div data-screen-label="Anagrams round" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:18px 16px 0">
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font:600 12px Figtree;color:var(--ink2);letter-spacing:.04em">SCORE</span><span style="font:800 34px/1 'Bricolage Grotesque';letter-spacing:-.02em;color:var(--ink)">2,000</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;align-items:flex-end"><span style="font:600 12px Figtree;color:var(--ink2);letter-spacing:.04em">TIME</span><span style="font:800 34px/1 'Bricolage Grotesque';letter-spacing:-.02em;color:var(--ink)">0:38</span></div>
+</div>
+<div style="margin:12px 16px 0;height:10px;border-radius:5px;background:var(--sf2);overflow:hidden"><div style="width:63%;height:100%;border-radius:5px;background:oklch(0.8 0.14 85)"></div></div>
+<div style="padding:12px 16px 0;font:500 14px Figtree;color:var(--ink2)">Same six letters as Maya · beat 2,400</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;padding:16px 16px 0">
+<sc-for list="{{ found }}" as="w" hint-placeholder-count="5"><div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:var(--sf2);font:700 13px Figtree;letter-spacing:.06em;color:var(--ink)">{{ w.w }}<span style="font:500 11px Figtree;letter-spacing:0;color:var(--ink2)">{{ w.p }}</span></div></sc-for>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:44px">
+<div style="display:flex;gap:7px">
+<sc-for list="{{ slots }}" as="t" hint-placeholder-count="6"><div style="{{ t.st }}">{{ t.l }}</div></sc-for>
+</div>
+<div style="display:flex;gap:7px">
+<sc-for list="{{ rack }}" as="t" hint-placeholder-count="6"><div style="{{ t.st }}">{{ t.l }}</div></sc-for>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--sf2);box-shadow:0 4px 0 var(--ln);display:flex;align-items:center;justify-content:center;gap:6px;font:600 17px Figtree;color:var(--ink)"><span>↺</span>Clear</div>
+<div style="flex:1.4;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>✓</span>Enter</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">06 · 8-Ball · aiming</div>
+<div data-screen-label="8-Ball aiming" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.6 0.1 205 / .2);box-shadow:inset 0 0 0 2px oklch(0.58 0.1 205)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.58 0.1 205);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You</span><span style="margin-left:auto;font:500 12px Figtree;color:var(--ink2)">Solids</span></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.68 0.17 32);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><span style="margin-left:auto;font:500 12px Figtree;color:var(--ink2)">Stripes</span></div>
+</div>
+<div style="display:flex;align-items:flex-end;justify-content:space-between;padding:14px 16px 0">
+<div style="font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">Pull back to shoot</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px 16px 0"><span style="font:600 12px Figtree;color:var(--ink2)">Power</span><div style="flex:1;height:10px;border-radius:5px;background:var(--sf2);overflow:hidden"><div style="width:64%;height:100%;border-radius:5px;background:linear-gradient(90deg,oklch(0.75 0.14 150),oklch(0.8 0.15 85),var(--br))"></div></div><span style="font:700 13px Figtree;color:var(--ink)">64%</span></div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="padding:12px;border-radius:26px;background:var(--rail);box-shadow:0 5px 0 rgba(0,0,0,.2)">
+<div style="width:280px;height:460px;border-radius:14px;background:var(--felt);position:relative;overflow:hidden">
+<div style="position:absolute;left:0;right:0;top:345px;height:1px;background:rgba(255,255,255,.18)"></div>
+<sc-for list="{{ pockets }}" as="p" hint-placeholder-count="0"><div style="{{ p }}"></div></sc-for>
+<div style="{{ pool.obj }}"></div>
+<div style="{{ pool.aim }}"></div>
+<div style="{{ pool.ghost }}"></div>
+<sc-for list="{{ balls }}" as="b" hint-placeholder-count="0"><div style="{{ b.st }}"><div style="{{ b.dot }}">{{ b.n }}</div></div></sc-for>
+<div style="{{ pool.cue }}"></div>
+<div style="{{ pool.stick }}"></div>
+</div>
+</div>
+</div>
+<div style="height:22px"></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">07 · Mini Golf · aiming</div>
+<div data-screen-label="Mini Golf aiming" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.7 0.14 135 / .22);box-shadow:inset 0 0 0 2px oklch(0.62 0.14 135)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.62 0.14 135);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You</span><span style="margin-left:auto;font:700 15px 'Bricolage Grotesque';color:var(--ink)">+1</span></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.68 0.17 32);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><span style="margin-left:auto;font:700 15px 'Bricolage Grotesque';color:var(--ink)">E</span></div>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">Drag back to aim</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">Hole 3 of 9 · par 3 · stroke 1</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:500px;border-radius:22px;background:var(--sf2);position:relative;overflow:hidden">
+<div style="position:absolute;inset:0;background:var(--gw);clip-path:polygon(28px 30px,330px 30px,330px 476px,190px 476px,190px 210px,28px 210px)"></div>
+<div style="position:absolute;inset:0;background:repeating-linear-gradient(0deg,var(--ga) 0 34px,var(--gc) 34px 68px);clip-path:polygon(38px 40px,320px 40px,320px 466px,200px 466px,200px 200px,38px 200px)"></div>
+<div style="position:absolute;left:268px;top:300px;width:52px;height:18px;border-radius:9px 0 0 9px;background:var(--gw);box-shadow:0 4px 0 rgba(0,0,0,.18)"></div>
+<div style="position:absolute;left:220px;top:92px;width:32px;height:32px;border-radius:50%;background:var(--br);box-shadow:inset 0 0 0 7px oklch(0.98 0.01 85),0 4px 0 rgba(0,0,0,.18)"></div>
+<div style="position:absolute;left:80px;top:112px;width:26px;height:26px;border-radius:50%;background:oklch(0.22 0.03 140);box-shadow:inset 0 3px 0 rgba(0,0,0,.35)"></div>
+<div style="position:absolute;left:92px;top:68px;width:3px;height:56px;border-radius:2px;background:oklch(0.98 0.01 85)"></div>
+<div style="position:absolute;left:95px;top:68px;width:28px;height:20px;background:var(--br);clip-path:polygon(0 0,100% 50%,0 100%)"></div>
+<sc-for list="{{ golfDots }}" as="d" hint-placeholder-count="0"><div style="{{ d }}"></div></sc-for>
+<div style="{{ golf.pull }}"></div>
+<div style="position:absolute;left:236px;top:446px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.35);box-shadow:inset 0 0 0 2px rgba(255,255,255,.8)"></div>
+<div style="position:absolute;left:252px;top:392px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.2)"></div>
+</div>
+</div>
+<div style="height:22px"></div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">08 · Won · Gomoku</div>
+<div data-screen-label="Won" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column;position:relative">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.72 0.17 150 / .2);box-shadow:inset 0 0 0 2px oklch(0.64 0.17 150)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.6 0.16 255);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You 🏆</span><div style="margin-left:auto;width:14px;height:14px;border-radius:50%;background:oklch(0.6 0.16 255)"></div></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.68 0.17 32);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><div style="margin-left:auto;width:14px;height:14px;border-radius:50%;background:oklch(0.68 0.17 32)"></div></div>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">You won! 🎉</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">Five on the diagonal in 13 moves</div>
+<div style="flex:1;display:grid;place-items:center">
+<div style="width:358px;height:358px;border-radius:20px;background:var(--gb);display:grid;place-items:center">
+<div style="width:330px;height:330px;position:relative">
+<div style="position:absolute;left:11px;top:11px;width:308px;height:308px;background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:22px 22px;border-right:1px solid var(--gl);border-bottom:1px solid var(--gl);box-sizing:content-box"></div>
+<div style="position:absolute;left:241px;top:84px;width:153px;height:10px;border-radius:5px;background:oklch(0.72 0.17 150 / .55);transform-origin:0 50%;transform:rotate(135deg)"></div>
+<div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(15,22px);grid-auto-rows:22px">
+<sc-for list="{{ gmkWon }}" as="c" hint-placeholder-count="0"><div style="display:grid;place-items:center"><div style="{{ c.st }}"></div></div></sc-for>
+</div>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>⟲</span>Rematch</div>
+</div>
+<div style="position:absolute;inset:0;pointer-events:none">
+<sc-for list="{{ confetti }}" as="p" hint-placeholder-count="0"><div style="{{ p }}"></div></sc-for>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">09 · Lost · Mini Golf scorecard</div>
+<div data-screen-label="Lost" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:8px;padding:16px 16px 0">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:var(--sf2)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.62 0.14 135);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">S</div><span style="font:600 15px Figtree;color:var(--ink)">You</span></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;background:oklch(0.72 0.17 150 / .2);box-shadow:inset 0 0 0 2px oklch(0.64 0.17 150)"><div style="width:30px;height:30px;border-radius:50%;background:oklch(0.68 0.17 32);color:#fff;display:grid;place-items:center;font:700 14px 'Bricolage Grotesque'">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya 🏆</span></div>
+</div>
+<div style="padding:14px 16px 0;font:700 26px/1.1 'Bricolage Grotesque';letter-spacing:-.015em;color:var(--ink)">You lost — rematch?</div>
+<div style="padding:4px 16px 0;font:500 14px Figtree;color:var(--ink2)">9 holes · par 25</div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 16px">
+<div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:22px 20px;border-radius:22px;background:var(--sf);box-shadow:0 0 0 1px var(--ln)">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font:600 13px Figtree;color:var(--ink2)">You</span><span style="font:800 56px/1 'Bricolage Grotesque';letter-spacing:-.03em;color:var(--ink)">28</span><span style="font:600 13px Figtree;color:var(--ink2)">+3</span></div>
+<span style="font:500 13px Figtree;color:var(--ink2)">vs</span>
+<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span style="font:600 13px Figtree;color:var(--ink2)">Maya</span><span style="font:800 56px/1 'Bricolage Grotesque';letter-spacing:-.03em;color:oklch(0.55 0.16 150)">24</span><span style="font:600 13px Figtree;color:var(--ink2)">−1</span></div>
+</div>
+<div style="border-radius:18px;background:var(--sf);box-shadow:0 0 0 1px var(--ln);padding:8px 10px;display:flex;flex-direction:column">
+<sc-for list="{{ score }}" as="row" hint-placeholder-count="4"><div style="display:grid;grid-template-columns:46px repeat(9,minmax(0,1fr)) 34px;align-items:center;height:36px;border-bottom:1px solid var(--ln)"><span style="font:600 12px Figtree;color:var(--ink2)">{{ row.label }}</span><sc-for list="{{ row.cells }}" as="c" hint-placeholder-count="9"><div style="display:grid;place-items:center"><span style="{{ c.st }}">{{ c.v }}</span></div></sc-for><span style="text-align:right;font:800 14px 'Bricolage Grotesque';color:var(--ink)">{{ row.tot }}</span></div></sc-for>
+</div>
+</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>⟲</span>Rematch</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">10 · Join · Crazy 8 (N-seat)</div>
+<div data-screen-label="Join" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:14px;padding:22px 16px 0">
+<div style="width:60px;height:60px;border-radius:18px;background:oklch(0.72 0.13 20);box-shadow:0 4px 0 oklch(0.6 0.13 20);position:relative;flex:none"><div style="position:absolute;left:12px;top:12px;width:24px;height:34px;border-radius:5px;background:rgba(255,255,255,.3);transform:rotate(-12deg)"></div><div style="position:absolute;left:24px;top:13px;width:24px;height:34px;border-radius:5px;background:#fff;transform:rotate(8deg);display:grid;place-items:center;font:800 18px/1 'Bricolage Grotesque';color:oklch(0.6 0.2 25)">8</div></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font:800 28px/1.05 'Bricolage Grotesque';letter-spacing:-.02em;color:var(--ink)">Crazy 8</span><span style="font:500 14px Figtree;color:var(--ink2)">Maya started a game · 2 of 4 players</span></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:24px 16px 0">
+<div style="height:140px;border-radius:22px;background:var(--sf);box-shadow:0 0 0 1px var(--ln);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px"><div style="width:52px;height:52px;border-radius:50%;background:oklch(0.68 0.17 32);display:grid;place-items:center;font:700 22px 'Bricolage Grotesque';color:#fff">M</div><span style="font:600 15px Figtree;color:var(--ink)">Maya</span><span style="font:500 12px Figtree;color:var(--ink2)">Seat 1 · host</span></div>
+<div style="height:140px;border-radius:22px;background:var(--sf);box-shadow:0 0 0 1px var(--ln);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px"><div style="width:52px;height:52px;border-radius:50%;background:oklch(0.6 0.16 255);display:grid;place-items:center;font:700 22px 'Bricolage Grotesque';color:#fff">J</div><span style="font:600 15px Figtree;color:var(--ink)">Jordan</span><span style="font:500 12px Figtree;color:var(--ink2)">Seat 2</span></div>
+<div style="height:140px;border-radius:22px;background:oklch(0.62 0.19 32 / .1);box-shadow:inset 0 0 0 2px var(--br);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px"><div style="width:52px;height:52px;border-radius:50%;border:2px dashed var(--br);box-sizing:border-box;display:grid;place-items:center;font:700 24px Figtree;color:var(--br)">+</div><span style="font:600 15px Figtree;color:var(--ink)">Your seat</span><span style="font:500 12px Figtree;color:var(--ink2)">Seat 3</span></div>
+<div style="height:140px;border-radius:22px;border:2px dashed var(--ln);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px"><div style="width:52px;height:52px;border-radius:50%;background:var(--sf2)"></div><span style="font:600 15px Figtree;color:var(--ink2)">Open</span><span style="font:500 12px Figtree;color:var(--ink2)">Seat 4</span></div>
+</div>
+<div style="margin:20px 16px 0;padding:16px 18px;border-radius:18px;background:var(--sf2);display:flex;flex-direction:column;gap:6px">
+<span style="font:700 15px Figtree;color:var(--ink)">How to play</span>
+<span style="font:400 14px/1.45 Figtree;color:var(--ink2);text-wrap:pretty">Match the top card by suit or rank. Play an 8 to pick a new suit. Can't play? Draw. First to empty your hand wins.</span>
+</div>
+<div style="flex:1"></div>
+<div style="padding:0 16px 8px;text-align:center;font:500 13px Figtree;color:var(--ink2)">The game starts when Maya deals</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff">Join</div>
+</div>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;flex:none">
+<div style="font:500 12px Figtree;color:oklch(0.4 0.02 275)">11 · Settings + rules</div>
+<div data-screen-label="Settings" style="width:390px;height:760px;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.1);display:flex;flex-direction:column">
+<div style="padding:22px 16px 0;font:800 28px/1.05 'Bricolage Grotesque';letter-spacing:-.02em;color:var(--ink)">Settings</div>
+<div style="margin:18px 16px 0;border-radius:18px;background:var(--sf);box-shadow:0 0 0 1px var(--ln);display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--ln)"><span style="font:600 16px Figtree;color:var(--ink)">Sound</span><div style="width:51px;height:31px;border-radius:16px;background:var(--br);position:relative"><div style="position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2)"></div></div></div>
+<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px"><span style="font:600 16px Figtree;color:var(--ink)">Haptics</span><div style="width:51px;height:31px;border-radius:16px;background:var(--br);position:relative"><div style="position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2)"></div></div></div>
+</div>
+<div style="padding:22px 16px 8px;font:600 12px Figtree;letter-spacing:.05em;color:var(--ink2)">HOW TO PLAY</div>
+<div style="margin:0 16px;border-radius:18px;background:var(--sf);box-shadow:0 0 0 1px var(--ln);display:flex;flex-direction:column;overflow:hidden">
+<div style="display:flex;flex-direction:column;gap:10px;padding:12px 16px 16px;border-bottom:1px solid var(--ln);background:oklch(0.72 0.13 250 / .1)">
+<div style="display:flex;align-items:center;gap:12px"><div style="width:34px;height:34px;border-radius:10px;background:oklch(0.72 0.13 250);display:grid;place-items:center"><div style="width:12px;height:12px;border-radius:50%;background:#fff"></div></div><span style="flex:1;font:600 16px Figtree;color:var(--ink)">Gomoku</span><span style="font:600 18px Figtree;color:var(--ink2);transform:rotate(90deg)">›</span></div>
+<span style="font:400 14px/1.45 Figtree;color:var(--ink2);text-wrap:pretty">Take turns placing stones on the grid. Get five or more in a row, across, down, or diagonal, to win.</span>
+</div>
+<sc-for list="{{ rules }}" as="g" hint-placeholder-count="5"><div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--ln)"><div style="{{ g.tile }}"><div style="width:12px;height:12px;border-radius:50%;background:#fff"></div></div><span style="flex:1;font:600 16px Figtree;color:var(--ink)">{{ g.name }}</span><span style="font:600 18px Figtree;color:var(--ink2)">›</span></div></sc-for>
+</div>
+<div style="flex:1"></div>
+<div style="padding:0 16px 8px;text-align:center;font:500 12px Figtree;color:var(--ink2)">PlayText 1.0</div>
+<div style="display:flex;gap:10px;padding:8px 16px 22px">
+<div style="flex:1;height:54px;border-radius:16px;background:var(--br);box-shadow:0 4px 0 var(--brd);display:flex;align-items:center;justify-content:center;gap:6px;font:700 17px Figtree;color:#fff"><span>✓</span>Done</div>
+</div>
+</div>
+</div>
+
+</div>
+</div>
+</div>
+</sc-for>
+<p style="margin:0;font:12px/1.5 Figtree;color:oklch(0.45 0.02 275)">Try next: "animate the preview pulse + entrance replays" · "show the message bubbles for these games" · "do a realism comparison for 8-Ball so I can decide"</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const B = 'oklch(0.6 0.16 255)', C = 'oklch(0.68 0.17 32)', GREEN = 'oklch(0.72 0.18 150)', YEL = 'oklch(0.9 0.14 95)';
+    const stone = (bg, x) => Object.assign({ width: 18, height: 18, borderRadius: '50%', background: bg, boxShadow: 'inset 0 -2px 0 rgba(0,0,0,.18)' }, x || {});
+    const p1 = [[7,7],[6,8],[8,8],[5,9],[8,6],[6,6]], p2 = [[7,8],[8,7],[6,7],[8,9],[9,8],[5,7]];
+    const win = [[4,10],[5,9],[6,8],[7,7],[8,6]].map(([r,c]) => r*15+c);
+    const gmk = (won) => {
+      const m = {}; p1.forEach(([r,c]) => m[r*15+c] = 1); p2.forEach(([r,c]) => m[r*15+c] = 2);
+      return Array.from({ length: 225 }, (_, i) => {
+        let st = { display: 'none' };
+        if (m[i] === 1) st = stone(B);
+        if (m[i] === 2) st = stone(C);
+        if (i === 4*15+10) st = won ? stone(B) : stone(B, { opacity: .55, boxShadow: '0 0 0 2px var(--gb), 0 0 0 4px ' + B });
+        if (!won && i === 5*15+7) st.boxShadow = 'inset 0 -2px 0 rgba(0,0,0,.18), 0 0 0 3px ' + YEL;
+        if (won && win.includes(i)) st.boxShadow = '0 0 0 2px var(--gb), 0 0 0 4.5px ' + GREEN;
+        return { st };
+      });
+    };
+    const rows = ['........','...W....','..WWB...','..BWBB..','..BBWB..','...WB...','....B...','........'];
+    const legal = [1*8+2, 0*8+3, 2*8+1, 1*8+4];
+    const rev = [];
+    rows.forEach((row, r) => row.split('').forEach((ch, c) => {
+      const i = r*8+c; let st = { display: 'none' };
+      const disc = (bg) => ({ width: 30, height: 30, borderRadius: '50%', background: bg, boxShadow: 'inset 0 -3px 0 rgba(0,0,0,.2)' });
+      if (ch === 'B') st = disc('oklch(0.26 0.03 275)');
+      if (ch === 'W') st = disc('oklch(0.97 0.01 85)');
+      if (i === 1*8+3) st.boxShadow = 'inset 0 -3px 0 rgba(0,0,0,.2), 0 0 0 3px ' + YEL;
+      if (legal.includes(i)) st = { width: 11, height: 11, borderRadius: '50%', background: 'rgba(0,0,0,.28)' };
+      rev.push({ st });
+    }));
+    const seat = (name, i, color, cards, active) => ({
+      name, i, cards,
+      st: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '10px 4px 8px', borderRadius: 16, background: active ? 'oklch(0.72 0.13 20 / .18)' : 'var(--sf2)', boxShadow: active ? 'inset 0 0 0 2px oklch(0.64 0.15 20)' : 'none' },
+      av: { width: 32, height: 32, borderRadius: '50%', background: color, color: '#fff', display: 'grid', placeItems: 'center', font: "700 14px 'Bricolage Grotesque'" }
+    });
+    const seats = [seat('You', 'S', 'oklch(0.64 0.15 20)', '7 cards', true), seat('Maya', 'M', C, '5 cards'), seat('Jordan', 'J', B, '3 cards'), seat('Priya', 'P', 'oklch(0.62 0.14 300)', '6 cards')];
+    const RED = 'oklch(0.6 0.2 25)', BLK = 'oklch(0.25 0.03 275)';
+    const cards = [['8','♣'],['7','♥'],['K','♥'],['3','♠'],['10','♦'],['7','♠'],['Q','♣']];
+    const hand = cards.map(([r, s], i) => {
+      const k = i - 3, sel = i === 1, col = (s === '♥' || s === '♦') ? RED : BLK;
+      return {
+        r, s,
+        st: { position: 'absolute', left: 179 - 34 + k*42, bottom: 0, width: 68, height: 96, borderRadius: 11, background: 'oklch(0.99 0.004 85)', boxShadow: sel ? '0 0 0 3px var(--br), 0 4px 0 rgba(0,0,0,.12)' : '0 0 0 1px rgba(0,0,0,.08), 0 4px 0 rgba(0,0,0,.1)', transformOrigin: '50% 100%', transform: `translateY(${k*k*3 + (sel ? -30 : 0)}px) rotate(${k*6}deg)`, padding: '7px 8px', boxSizing: 'border-box', opacity: sel ? .55 : 1 },
+        rk: { font: "800 19px/1 'Bricolage Grotesque'", color: r === '8' ? 'var(--br)' : col },
+        su: { font: '400 14px/1 Figtree', color: col, marginTop: 2 },
+        big: { position: 'absolute', right: 8, bottom: 6, font: '400 30px/1 Figtree', color: col }
+      };
+    });
+    const tile = (l, used) => ({ l, st: { width: 48, height: 56, borderRadius: 12, background: 'oklch(0.85 0.13 85)', boxShadow: '0 4px 0 oklch(0.68 0.13 75)', display: 'grid', placeItems: 'center', font: "800 26px/1 'Bricolage Grotesque'", color: 'oklch(0.28 0.05 70)', opacity: used ? .28 : 1 } });
+    const slot = (l) => l ? tile(l) : { l: '', st: { width: 48, height: 56, borderRadius: 12, border: '2px dashed var(--ln)', boxSizing: 'border-box' } };
+    const slots = ['T','R','A','I','',''].map(slot);
+    const rack = [['T',1],['N',0],['R',1],['E',0],['A',1],['I',1]].map(([l,u]) => tile(l, u));
+    const found = [['RAIN','400'],['NEAT','400'],['RATE','400'],['TINE','400'],['ANTE','400']].map(([w,p]) => ({ w, p }));
+    const pockets = [[0,0],[280,0],[0,230],[280,230],[0,460],[280,460]].map(([x,y]) => ({ position: 'absolute', left: x-14, top: y-14, width: 28, height: 28, borderRadius: '50%', background: 'oklch(0.16 0.01 275)' }));
+    const BC = { 1: 'oklch(0.85 0.16 90)', 2: 'oklch(0.55 0.17 260)', 3: 'oklch(0.6 0.2 25)', 4: 'oklch(0.5 0.15 310)', 5: 'oklch(0.7 0.17 55)', 6: 'oklch(0.6 0.14 150)', 8: 'oklch(0.2 0.01 275)' };
+    const bl = [[1,190,140],[2,80,110],[3,112,185],[5,215,240],[8,150,95],[9,55,280],[11,230,80],[12,195,310],[14,95,60],[6,40,400]];
+    const balls = bl.map(([n,x,y]) => {
+      const c = BC[n > 8 ? n-8 : n];
+      return { n, st: { position: 'absolute', left: x-10, top: y-10, width: 20, height: 20, borderRadius: '50%', background: n > 8 ? `linear-gradient(#fff 0 26%, ${c} 26% 74%, #fff 74%)` : c, boxShadow: 'inset -2px -3px 0 rgba(0,0,0,.2)', display: 'grid', placeItems: 'center' }, dot: { width: 10, height: 10, borderRadius: '50%', background: '#fff', font: "800 7px/10px 'Bricolage Grotesque'", textAlign: 'center', color: 'oklch(0.2 0.01 275)' } };
+    });
+    const line = (x1, y1, x2, y2, extra) => {
+      const len = Math.hypot(x2-x1, y2-y1), a = Math.atan2(y2-y1, x2-x1) * 180 / Math.PI;
+      return Object.assign({ position: 'absolute', left: x1, top: y1, width: len, height: 0, borderTop: '2px dashed rgba(255,255,255,.85)', transformOrigin: '0 0', transform: `rotate(${a}deg)` }, extra || {});
+    };
+    const cx = 140, cy = 370, tx = 112, ty = 185;
+    const d = Math.hypot(tx-cx, ty-cy), ux = (tx-cx)/d, uy = (ty-cy)/d;
+    const gx = tx - ux*20, gy = ty - uy*20;
+    const od = Math.hypot(tx, ty), ox = -tx/od, oy = -ty/od;
+    const ang = Math.atan2(-uy, -ux) * 180 / Math.PI;
+    const pool = {
+      aim: line(cx, cy, gx, gy),
+      obj: line(tx, ty, tx + ox*80, ty + oy*80, { borderTop: '2px dotted rgba(255,255,255,.5)' }),
+      ghost: { position: 'absolute', left: gx-10, top: gy-10, width: 20, height: 20, borderRadius: '50%', border: '2px dashed rgba(255,255,255,.85)', boxSizing: 'border-box' },
+      cue: { position: 'absolute', left: cx-10, top: cy-10, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: 'inset -2px -3px 0 rgba(0,0,0,.12)' },
+      stick: { position: 'absolute', left: cx - ux*34, top: cy - uy*34 - 4, width: 300, height: 8, borderRadius: 4, transformOrigin: '0 50%', transform: `rotate(${ang}deg)`, background: 'linear-gradient(90deg, oklch(0.96 0.01 85) 0 9px, oklch(0.55 0.13 250) 9px 14px, oklch(0.8 0.1 70) 14px 70%, oklch(0.35 0.05 40) 70%)' }
+    };
+    const bx = 260, by = 400;
+    const golfDots = Array.from({ length: 7 }, (_, i) => { const t = (i+1) * 20; const x = bx - 0.18*t, y = by - 0.984*t, s = 8 - i*0.6; return { position: 'absolute', left: x - s/2, top: y - s/2, width: s, height: s, borderRadius: '50%', background: '#fff', opacity: 1 - i*0.1 }; });
+    const golf = { pull: line(bx, by, 258, 468, { borderTop: '3px solid rgba(255,255,255,.9)' }) };
+    const pieces = ['oklch(0.72 0.13 250)', 'oklch(0.72 0.13 20)', 'oklch(0.8 0.13 85)', 'oklch(0.72 0.13 150)', 'oklch(0.68 0.13 300)', 'oklch(0.72 0.11 205)'];
+    const confetti = Array.from({ length: 30 }, (_, i) => {
+      const x = (i * 97 + 23) % 380, y = i % 3 === 0 ? 4 + ((i * 7) % 18) : 140 + ((i * 53) % 190), r = (i * 47) % 180, w = i % 3 === 0 ? 10 : 7, h = i % 3 === 0 ? 10 : 14;
+      return { position: 'absolute', left: x, top: y, width: w, height: h, borderRadius: i % 4 === 0 ? '50%' : 2, background: pieces[i % pieces.length], transform: `rotate(${r}deg)`, opacity: .9 };
+    });
+    const par = [2,3,3,2,4,3,2,3,3], you = [2,4,3,3,4,3,2,4,3], maya = [2,3,2,2,4,3,2,3,3];
+    const cell = (v, p) => ({ v, st: { width: 24, height: 24, display: 'grid', placeItems: 'center', borderRadius: '50%', font: "700 14px 'Bricolage Grotesque'", color: 'var(--ink)', background: p == null ? 'transparent' : v < p ? 'oklch(0.72 0.17 150 / .25)' : v > p ? 'var(--sf2)' : 'transparent' } });
+    const plain = (v) => ({ v, st: { font: '600 12px Figtree', color: 'var(--ink2)' } });
+    const score = [
+      { label: 'Hole', cells: par.map((_, i) => plain(i+1)), tot: '' },
+      { label: 'Par', cells: par.map(plain), tot: 25 },
+      { label: 'You', cells: you.map((v, i) => cell(v, par[i])), tot: 28 },
+      { label: 'Maya', cells: maya.map((v, i) => cell(v, par[i])), tot: 24 }
+    ];
+    const rules = [['Reversi',150],['Crazy 8',20],['Anagrams',85],['8-Ball',205],['Mini Golf',135]].map(([name, h]) => ({ name, tile: { width: 34, height: 34, borderRadius: 10, background: `oklch(0.72 0.13 ${h})`, display: 'grid', placeItems: 'center' } }));
+    const modes = [
+      { name: 'Light', vars: {} },
+      { name: 'Dark', vars: { '--bg': 'oklch(0.18 0.015 275)', '--sf': 'oklch(0.235 0.018 275)', '--sf2': 'oklch(0.28 0.02 275)', '--ink': 'oklch(0.96 0.006 80)', '--ink2': 'oklch(0.74 0.015 275)', '--ln': 'oklch(0.34 0.02 275)', '--gb': 'oklch(0.3 0.05 255)', '--gl': 'oklch(0.42 0.06 255)', '--rv': 'oklch(0.42 0.09 155)', '--rc': 'oklch(0.49 0.1 155)', '--felt': 'oklch(0.46 0.08 205)', '--rail': 'oklch(0.3 0.04 230)', '--ga': 'oklch(0.56 0.12 140)', '--gc': 'oklch(0.52 0.12 140)', '--gw': 'oklch(0.36 0.07 145)' } }
+    ];
+    const KR = 'oklch(0.64 0.21 25)', KG = 'oklch(0.78 0.19 150)';
+    const kst = (bg, x) => Object.assign({ width: 18, height: 18, borderRadius: '50%', background: bg }, x || {});
+    const gmkK = (won) => {
+      const m = {}; p1.forEach(([r,c]) => m[r*15+c] = 1); p2.forEach(([r,c]) => m[r*15+c] = 2);
+      return Array.from({ length: 225 }, (_, i) => {
+        let st = { display: 'none' };
+        if (m[i] === 1) st = kst('var(--kink)');
+        if (m[i] === 2) st = kst(KR);
+        if (i === 4*15+10) st = kst('var(--kink)', won ? {} : { opacity: .55 });
+        if (!won && i === 5*15+7) st.boxShadow = '0 0 0 2px var(--ks1), 0 0 0 3.5px ' + KR;
+        if (won && win.includes(i)) st = kst(KG);
+        return { st };
+      });
+    };
+    const revK = [];
+    rows.forEach((row, r) => row.split('').forEach((ch, c) => {
+      const i = r*8+c; let st = { display: 'none' };
+      const disc = (bg) => ({ width: 28, height: 28, borderRadius: '50%', background: bg });
+      if (ch === 'B') st = disc('var(--kink)');
+      if (ch === 'W') st = disc(KR);
+      if (i === 1*8+3) st.boxShadow = '0 0 0 2px var(--ks1), 0 0 0 3.5px ' + KR;
+      if (legal.includes(i)) st = { width: 8, height: 8, borderRadius: '50%', background: 'var(--kmut)', opacity: .7 };
+      revK.push({ st });
+    }));
+    const kav = (active, mark) => ({ position: 'relative', width: 44, height: 44, borderRadius: '50%', background: 'var(--ks2)', display: 'grid', placeItems: 'center', font: '500 17px Geist', color: 'var(--kink)', boxShadow: active ? '0 0 0 2px var(--kbg), 0 0 0 3.5px var(--kink)' : 'none' });
+    const seatsK = [['You','S',7,true],['Maya','M',5],['Jordan','J',3],['Priya','P',6]].map(([name, i, n, a]) => ({ name, i, n, av: kav(a), wrap: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, opacity: a ? 1 : .5 } }));
+    const KB = 'oklch(0.16 0 0)';
+    const handK = cards.map(([r, s], i) => {
+      const k = i - 3, sel = i === 1, col = (s === '♥' || s === '♦') ? KR : KB;
+      return { r, s,
+        st: { position: 'absolute', left: 179 - 36 + k*40, bottom: 0, width: 72, height: 102, borderRadius: 14, background: '#fff', boxShadow: '0 0 0 1px var(--kln), 0 6px 16px rgba(0,0,0,.25)', transformOrigin: '50% 100%', transform: `translateY(${k*k*2.5 + (sel ? -34 : 0)}px) rotate(${k*5}deg)`, padding: '9px 10px', boxSizing: 'border-box' },
+        rk: { font: '500 24px/1 Geist', color: col },
+        su: { font: '400 16px/1 Geist', color: col, marginTop: 3 },
+        big: { display: 'none' } };
+    });
+    const ktile = (l, used) => ({ l, st: { width: 50, height: 58, borderRadius: 14, background: used ? 'var(--ks1)' : 'var(--kink)', display: 'grid', placeItems: 'center', font: '500 26px/1 Geist', color: used ? 'var(--kmut)' : 'var(--kbg)' } });
+    const slotsK = ['T','R','A','I','',''].map(l => l ? ktile(l) : { l: '', st: { width: 50, height: 58, borderRadius: 14, border: '1.5px dashed var(--kln)', boxSizing: 'border-box' } });
+    const rackK = [['T',1],['N',0],['R',1],['E',0],['A',1],['I',1]].map(([l,u]) => ktile(l, u));
+    const pocketsK = pockets.map(p => Object.assign({}, p, { width: 26, height: 26, left: p.left + 1, top: p.top + 1, background: 'var(--kbg)' }));
+    const ballsK = bl.map(([n,x,y]) => {
+      const bg = n === 8 ? 'oklch(0.1 0 0)' : n > 8 ? KR : 'oklch(0.62 0.005 270)';
+      return { n, st: { position: 'absolute', left: x-10, top: y-10, width: 20, height: 20, borderRadius: '50%', background: bg, boxShadow: n === 8 ? 'inset 0 0 0 1.5px oklch(0.4 0 0)' : 'none', display: 'grid', placeItems: 'center' }, dot: { font: '600 9px/1 Geist', color: '#fff' } };
+    });
+    const kline = (a, b, c, d2, x) => line(a, b, c, d2, Object.assign({ borderTop: '1.5px dashed var(--kink)', opacity: .7 }, x || {}));
+    const poolK = {
+      aim: kline(cx, cy, gx, gy),
+      obj: kline(tx, ty, tx + ox*80, ty + oy*80, { opacity: .35 }),
+      ghost: { position: 'absolute', left: gx-10, top: gy-10, width: 20, height: 20, borderRadius: '50%', border: '1.5px dashed var(--kink)', opacity: .7, boxSizing: 'border-box' },
+      cue: { position: 'absolute', left: cx-10, top: cy-10, width: 20, height: 20, borderRadius: '50%', background: '#fff', boxShadow: '0 0 0 1px var(--kln)' },
+      stick: { position: 'absolute', left: cx - ux*34, top: cy - uy*34 - 2, width: 300, height: 4, borderRadius: 2, transformOrigin: '0 50%', transform: `rotate(${ang}deg)`, background: 'var(--kmut)' }
+    };
+    const golfDotsK = golfDots.map((d, i) => Object.assign({}, d, { background: 'var(--kink)', width: 5, height: 5, left: d.left + d.width/2 - 2.5, top: d.top + d.height/2 - 2.5 }));
+    const golfK = { pull: line(bx, by, 258, 468, { borderTop: '1.5px solid var(--kmut)' }) };
+    const kc = (v, p) => ({ v, st: { font: '500 14px Geist', color: p == null ? 'var(--kmut)' : v < p ? KG : 'var(--kink)' } });
+    const scoreK = [
+      { label: '', cells: par.map((_, i) => ({ v: i+1, st: { font: '400 11px Geist', color: 'var(--kmut)' } })), tot: '' },
+      { label: 'You', cells: you.map((v, i) => kc(v, par[i])), tot: 28 },
+      { label: 'Maya', cells: maya.map((v, i) => kc(v, par[i])), tot: 24 }
+    ];
+    const rulesK = ['Reversi','Crazy 8','Anagrams','8-Ball','Mini Golf'].map(name => ({ name }));
+    const modesK = [
+      { name: 'Dark', vars: {} },
+      { name: 'Light', vars: { '--kbg': 'oklch(0.99 0 0)', '--ks1': 'oklch(0.955 0.002 270)', '--ks2': 'oklch(0.91 0.003 270)', '--kink': 'oklch(0.14 0 0)', '--kmut': 'oklch(0.5 0.005 270)', '--kln': 'oklch(0.87 0.003 270)' } }
+    ];
+    return { modesK, gmkPreviewK: gmkK(false), gmkWonK: gmkK(true), revK, seatsK, handK, slotsK, rackK, pocketsK, ballsK, poolK, golfDotsK, golfK, scoreK, rulesK, modes, gmkPreview: gmk(false), gmkWon: gmk(true), rev, seats, hand, slots, rack, found, pockets, balls, pool, golfDots, golf, confetti, score, rules };
+  }
+}
+</script>
+</body>
+</html>

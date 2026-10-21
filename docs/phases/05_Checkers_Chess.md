@@ -7,6 +7,12 @@
 - a `viewpoint` property on scenes (the board drawn from the local player's side)
 - `clearSelection()`
 - `String`-based move types for these two engines
+- the Phase 4.5 reserved appearance (see `04_5_VisualFoundation.md`, "Reserved for Phase 5"):
+  - the `.squares` board style
+  - `PieceKind.checker(king:)` and `.chess(ChessGlyph)`
+  - the chs/chk rows in `GameType+Appearance`, plus `accentChroma` (checkers is the first game off 0.13)
+  - one Core hook, `GameType.accessibilityNote(payload:) -> String?` ("Check." for chess, nil otherwise), and a matching `ChromeModel` input that appends it to the accessibility summary
+  - **case order:** declare `chess` before `checkers` in `GameType`, even though Checkers is built first (the home-grid hue-adjacency test fails in Phase 9 otherwise)
 
 Nothing else. Dispatch stays enum plus switch. Associated types are fine because every switch branch knows its concrete engine.
 
@@ -79,7 +85,7 @@ American checkers (English draughts), 8×8, dark squares only.
 - **Engine state beyond the board:** `playerToMove`, four castling rights, the en passant square, the halfmove clock. All of it is derived by replay; none of it goes in the payload.
 - **Exposes:** `pieceAt(_:)`, `legalMoves()`, `legalDestinations(from:) -> [Int]`, `isInCheck(player:)`, `kingSquare(of:)`, `lastMove`.
 - **Outcome:** checkmate is a win; stalemate, the fifty-move rule and insufficient material are draws.
-- **Scoreline:** "Check!" when the side to move is in check.
+- **Scores:** none (`scores(payload:)` returns nil). Check isn't a score: the scene tints the king's square `danger`, and `accessibilityNote(payload:)` puts "Check." in the accessibility summary.
 - **Tests, in this order:**
   1. Codec round trip and malformed rejection.
   2. A test-only `init(testBoard:toMove:castling:epSquare:)`.
@@ -95,18 +101,25 @@ American checkers (English draughts), 8×8, dark squares only.
   5. The illegal-history gate: moving into check, moving the wrong player's piece, malformed strings.
   6. Worst-case size test: 300 plies of 5-character moves, under 4,900 characters.
 
-## Part D — Scenes and renderers (placeholder)
+## Part D — Scenes and renderers (on the Phase 4.5 Theme)
 
-- **Board:** alternating `.systemGray5` and `.systemGray3` squares (`// ASSET: board texture`).
-- **Pieces:**
-  - Chess uses Unicode glyphs (♔♕♖♗♘♙ / ♚♛♜♝♞♟) as `SKLabelNode`s.
-  - Checkers uses filled circles, and kings get a "♛" overlay.
-  - Both come from one piece factory (`// ASSET: piece sprites`).
-- **Highlights:** selection tint, legal-destination dots, a faint yellow last-move highlight on both squares, and a red tint on a king in check.
+- **Board:** a `.squares` slab, two tints of the accent (L 0.86 / 0.70, C 0.06). Chess hue 300; checkers hue 60 at chroma 0.10.
+- **Marks:**
+  - Chess: P1 (White, moves first) = `markCream` with a `line` hairline; P2 (Black) = `markDark`. Pills use the accent, as Reversi's do.
+  - Checkers: the default `markP1` / `markP2`.
+- **Pieces,** both from one piece factory through `PieceArt`:
+  - Chess: `PieceKind.chess(ChessGlyph)` draws the Unicode glyph (♔♕♖♗♘♙ / ♚♛♜♝♞♟) as the placeholder. Mark it `// ASSET: chess piece silhouettes ×6, two colors, flat`.
+  - Checkers: `PieceKind.checker(king:)`, a flat checker. Kings get a small white crown dot, not a ♛ glyph.
+- **Highlights:**
+  - selection: the accent at L 0.78 on the square
+  - legal-destination dots: `ink` @ 25%
+  - last move: both squares filled `lastMove` @ 45%
+  - check: the king's square tinted `danger`
 - **Motion:** a piece slides in 0.18 s and a captured piece fades. Multi-jumps animate one segment at a time.
 - **Perspective:** flip coordinates when `viewpoint == 2`.
 - **Preview:** the moved piece appears translucent and pulsing at its destination, and any captured piece is dimmed.
-- **Renderers:** Core Graphics, glyph-based, last-move highlight, P1's perspective, at most 300 pt.
+- **Renderers:** Core Graphics through `PieceArt.draw`, last-move highlight, P1's perspective, light traits for the sent image, at most 300 pt.
+- **Home tiles:** chess and checkers `GameTileArt` minis in the same shapes and hues.
 
 ## Acceptance
 

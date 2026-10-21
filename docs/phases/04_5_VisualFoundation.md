@@ -1,0 +1,431 @@
+# Phase 4.5 — Visual Foundation (Theme, chrome, restyle)
+
+**Ships:** no new games. The 6 shipped games (ttt, c4, gmk, rev, man, dab) move from placeholder visuals to the final PlayText look: flat, geometric, colorful, minimal text.
+
+**Prerequisite:** Phase 4 accepted (done).
+
+**Visual reference:** `docs/design/PlayText_Mockups.html`, section `#t1` "Art Direction V1". Where this doc and the mockups disagree, this doc wins (the mockups still show status lines that this phase removes, and say "Confirm" where the app says "Send").
+
+Order: Part A → B (tests first) → C → D → E → F (live bubbles, optional). Part G is not a separate session: it's the registry checklist that B, C, D and E each tick off as they touch those sites. One Part per session, one commit per Part.
+
+---
+
+## Differences from the handoff spec
+
+The handoff was written against the design tool's docs, not this repo. These decisions replace it where they differ:
+
+- **6 games, not 8.** Chess and Checkers are still Phase 5. Their hues, the `.squares` board style, `PieceKind.checker` / `.chess` and the chess "Check!" note are in "Reserved for Phase 5" below. Don't add them now.
+- **`PlayTextUI` package instead of `Core/Theme/`.** PlayTextCore stays Foundation-only. A sibling local package, `PlayTextUI/` (iOS 18 only, UIKit / Core Graphics / SpriteKit allowed, no Messages), depends on `../PlayTextCore` and has its own test target. It's a separate package rather than a second target in PlayTextCore because `swift test` on macOS builds every target, and a UIKit target would break the Core test run.
+- **Fonts are package resources,** not `UIAppFonts` entries. They're registered in code from `Bundle.module`.
+- **Hook name:** the code's hook is `scoreline(payload:)`, not `scoreline(moves:)`. It becomes `scores(payload:)`.
+- **The primary move button stays "Send".** The handoff's "Confirm" predates in-app send (CLAUDE.md invariant 6, UIUX §6 and §10). The accessibility sentence stays "Send your move".
+- **The chrome table includes the code's `sending` and `sent` modes** (D.2).
+- **UIUX section numbers** below are `docs/UIUX.md`'s (one higher than the handoff's `08_UIUX_Reference`).
+- **`BoardImage.make` gains a `traits:` parameter.** The handoff's G5 said "unchanged signature", which contradicted its own C.3.
+- **`scores` returns a `Scores` struct,** not a tuple, so `ChromeModel` can be `Equatable`.
+- **`markKind(for:)` is per player,** because Tic-Tac-Toe is X / O.
+- **Reversi pills use the board accent, not the disc color.** A cream or near-black pill disappears against the background (this matches the mockup's Reversi frame).
+- **The live-bubble route goes in `route()`,** because the code routes from `didBecomeActive`, `didSelect` and `willTransition` and has no `willBecomeActive`. `contentSizeThatFits` is on `MessagesViewController`.
+- **Dropped:**
+  - the invalid-tap `danger` flash: legality is checked in `MessagesViewController`, scenes don't validate, and dead taps stay deliberate no-ops
+  - the home-menu gear (settings is Phase 6, and a gear that does nothing would be a silent dead tap)
+  - the `join` / `done` button mappings (no such buttons exist yet)
+  - `accentChroma` (every shipped game uses 0.13; checkers adds it in Phase 5)
+- **Mancala stone jitter** uses a fixed offset pattern instead of a seeded RNG, because `SplitMix64` doesn't exist in Core yet.
+- **The F.4 legacy check is Phase 3–4 messages,** because v1 payloads already don't decode.
+
+## Allowed changes
+
+- **New package `PlayTextUI`:** `Theme`, `Theme+Play`, `OKLCH`, `PieceArt`, `ChromeModel`, the bundled fonts, and their tests.
+- **Moved into `PlayTextUI`** (a file move plus `public`, no logic change in the same commit):
+  - `GameType+Appearance.swift` (Part B), so the registry and hue tests can see it
+  - `BoardImage` and the 6 renderers (Part C), so the static-image test and Part F can use them
+- **Core:** `GameType.scoreline(payload:)` → `scores(payload:)` and its tests. No engine, payload, or wire-format changes.
+- **Extension:**
+  - `PressableButton` (new)
+  - `GameSceneProtocol.applyTheme(_:)`
+  - restyles of `TurnHeaderView`, `GameViewController`'s chrome, `HomeMenuView`/`GameTileArt`, `InfoViewController`, `ConfettiView`, the toast, the sent overlay card
+  - each scene's piece factory and slab drawing
+  - Part F's `TranscriptBubbleViewController` and the `.transcript` route
+- **Move-flow methods** (`setDisplay`, `update`, `showPreview`, `showSent`, `sendTapped`, `playWinningMove`, `startNewGame`, `sendMove`) may change their score parameter (`String?` → `Scores?`), pass `traits:` to `BoardImage.make`, and route chrome through `ChromeModel`. No change to the flow, its ordering, or what gets sent.
+- **`MessageComposer`:** only F.1's layout change.
+- **Not allowed:** `GamePayload`, engines, the wire format, registry shape. No theme switching, persistence or settings UI.
+
+## Reserved for Phase 5 (record only, don't build)
+
+| Game | Hue | Board style | Marks (p1 / p2) |
+|---|---|---|---|
+| chs | 300 | `.squares` | cream `markCream` (P1 = White, moves first) / dark `markDark` |
+| chk | 60 (chroma 0.10, adds `accentChroma`) | `.squares` | default |
+
+- `.squares` board: two tints of the accent (L 0.86 / 0.70, C 0.06).
+- `PieceKind.checker(king: Bool)`: the checker plus a small `onAccent` crown dot (no ♛ glyph).
+- `PieceKind.chess(ChessGlyph)`: Unicode glyph placeholder drawn through `PieceArt`, marked `// ASSET: chess piece silhouettes ×6, two colors, flat`.
+- Chess "Check!" isn't a score. It's shown on the board (`danger` king square) and spoken in the accessibility summary.
+- Other reserved hues: sea 235 · c8x 20 · drt 270 · ana 85 · 8bl 205 · mgf 135.
+- **Declare `chess` before `checkers` in `GameType`,** even though Checkers is built first. With checkers first, chs 300 sits above drt 270 (30°) and the adjacency test fails in Phase 9.
+
+---
+
+## Part A — Spec edits (docs only)
+
+Update `docs/UIUX.md` so later phases inherit the new rules (replace, don't append): §2 Color, §3 Typography, §4 Anatomy, §5 Buttons, §10 Copy, §11 Placeholders, plus the stance, §1, §7, §9 and §12 where they contradict. Add the 4.5 row to `docs/ROADMAP.md`. Move Phase 5's Part D onto Theme. Update `CLAUDE.md` and `.claude/rules/ui.md` for the new layer. Fix the later-phase specs where they'd now contradict UIUX (8-Ball felt color, Crazy 8's text-labeled "Keep" button, "Scoreline:" strings → per-seat scores). The `/add-game` skill is updated with the Part G checklist, when the registry sites actually change.
+
+---
+
+## Part B — Theme (tests before UI)
+
+### B.1 Files
+
+```
+PlayTextUI/Package.swift                         // iOS 18, depends on ../PlayTextCore
+PlayTextUI/Sources/PlayTextUI/Theme/Theme.swift        // struct Theme, token enums, Theme.current
+PlayTextUI/Sources/PlayTextUI/Theme/Theme+Play.swift   // the only theme this phase ("play")
+PlayTextUI/Sources/PlayTextUI/Theme/OKLCH.swift        // UIColor(oklchL:c:h:alpha:) + the pure conversion
+PlayTextUI/Sources/PlayTextUI/Theme/Fonts/             // Bricolage Grotesque Bold/ExtraBold, Figtree Regular/Medium/SemiBold/Bold, OFL-BricolageGrotesque.txt, OFL-Figtree.txt
+PlayTextUI/Sources/PlayTextUI/GameType+Appearance.swift  // moved from the extension's UI/
+PlayTextUI/Tests/PlayTextUITests/
+```
+
+Add the package to the Xcode project and link `PlayTextUI` into the Messages extension.
+
+`Theme` is a value type of tokens. `Theme.current` is a static `let` returning `.play`. **Don't build theme switching, persistence, or settings UI.** A second theme ("mono", the mockups' `#t2` "Offsuit" section) is a future phase. The only requirement now is that nothing reads a color, font, or radius except through `Theme`. In this doc, `Theme.x` is shorthand for `Theme.current.x`.
+
+### B.2 OKLCH helper
+
+All tokens are authored in OKLCH, so accents share lightness and chroma and a new game only picks a hue. Implement the standard OKLab → linear sRGB → gamma sRGB conversion, clamped to [0, 1]. Keep the math a pure function (`(L, C, h) -> (r, g, b)`) so it's testable without UIKit. The hex values below are the expected output (±1 per channel) and are the unit-test fixtures. They've been checked against a reference implementation.
+
+### B.3 Tokens — `Theme+Play`
+
+Every color is a dynamic `UIColor { trait in … }` with light and dark values.
+
+| Token | Light (OKLCH → hex) | Dark (OKLCH → hex) | Use |
+|---|---|---|---|
+| `background` | 0.975 0.007 80 → `#F9F6F2` | 0.18 0.015 275 → `#101118` | extension background |
+| `surface` | 0.997 0.003 80 → `#FFFEFC` | 0.235 0.018 275 → `#1B1E27` | cards, overlay card |
+| `surfaceSunken` | 0.935 0.01 80 → `#EDE9E2` | 0.28 0.02 275 → `#262833` | inactive pill, icon button, empty slots |
+| `ink` | 0.24 0.025 275 → `#1C1E2B` | 0.96 0.006 80 → `#F4F1ED` | primary text |
+| `inkMuted` | 0.5 0.02 275 → `#60636F` | 0.74 0.015 275 → `#A8AAB5` | secondary text, "vs" |
+| `line` | 0.88 0.012 80 → `#DCD7CF` | 0.34 0.02 275 → `#353743` | hairlines, icon-button ledge |
+| `brand` | 0.62 0.19 32 → `#E14C33` | same | primary button, toggles |
+| `brandLedge` | 0.50 0.17 32 → `#AF2D18` | same | primary button ledge |
+| `win` | 0.72 0.17 150 → `#3FC168` | same | win rings and lines, winner pill |
+| `lastMove` | 0.90 0.14 95 → `#FBDD67` | same | last-move ring |
+| `danger` | 0.60 0.20 25 → `#DE3B3D` | same | check (Phase 5) |
+| `markP1` | 0.60 0.16 255 → `#3280DD` | same | default P1 piece color |
+| `markP2` | 0.68 0.17 32 → `#EE6951` | same | default P2 piece color |
+| `markDark` | 0.26 0.03 275 → `#202333` | same | Reversi P1 disc |
+| `markCream` | 0.97 0.01 85 → `#F8F5EE` | same | Reversi P2 disc (with a `line` hairline) |
+| `onAccent` | 1 0 0 → `#FFFFFF` | same | text on `brand`, marks inside avatars, tile minis |
+| `hint` | 0 0 0 @ 28% → black @ 28% | same | Reversi legal-move dots |
+
+Text on `brand` is `onAccent`, at least 17 pt semibold.
+
+**Metrics:** `radius.button 16`, `radius.tile 22`, `radius.board 20`, `radius.card 22`, `radius.icon 12` (gear-sized squares), `radius.badge 8` (logo mark), `radius.cell 9` (Reversi cells), `ledge 4` (buttons, tiles), `boardLedge 5` (solid boards only), `margin 16`, `buttonHeight 54`.
+
+**Type ramp** (`Theme.font(.x)` → scaled with `UIFontMetrics(forTextStyle:)`):
+
+| Ramp | Font | Weight | Size | Text style |
+|---|---|---|---|---|
+| `.wordmark` | Bricolage Grotesque | 800 | 24 | title2 |
+| `.title` | Bricolage Grotesque | 800 | 28 | title1 |
+| `.result` | Bricolage Grotesque | 700 | 26 | title2 |
+| `.score` | Bricolage Grotesque | 700 | 17 | headline |
+| `.pill` | Figtree | 600 | 15 | subheadline |
+| `.button` | Figtree | 700 | 17 | headline |
+| `.caption` | Figtree | 500 | 13 | footnote |
+| `.body` | Figtree | 400 | 14 | callout |
+| `.tileName` | Figtree | 600 | 13 | footnote |
+
+**Scene text** isn't Dynamic Type scaled (UIUX §3: it's sized from board metrics). Scenes use `Theme.sceneFont(_ ramp:, size:)`, which takes the ramp's family and weight at a size the scene computes.
+
+**Fonts:** bundle the static OFL files (from Google Fonts) as `.process` resources in `PlayTextUI`, about 400 KB in total:
+- `BricolageGrotesque-Bold.ttf`, `BricolageGrotesque-ExtraBold.ttf`
+- `Figtree-Regular.ttf`, `-Medium.ttf`, `-SemiBold.ttf`, `-Bold.ttf`
+- the two license files, renamed `OFL-BricolageGrotesque.txt` and `OFL-Figtree.txt` (`.process` flattens resources, so two `OFL.txt` files would collide)
+
+`UIFont(name:)` needs PostScript names. Read them from the registered fonts (`CTFontManagerCreateFontDescriptorsFromURL`) instead of guessing, since Bricolage's statics come in optical-size variants.
+
+Register them once (a lazy static) with `CTFontManagerRegisterFontsForURL(_, .process, _)` from `Bundle.module`. If a registration fails, or `UIFont(name:size:)` returns nil, `Theme.font` returns the system font of the same weight and size. It never crashes. Log a registration failure once in DEBUG.
+
+### B.4 Per-game appearance — replaces `tileGradientColors`
+
+`GameType+Appearance.swift` (now in `PlayTextUI`) stays the single home of per-game identity, and reads hues through `Theme`:
+
+```swift
+var accentHue: Double          // OKLCH hue; tile = (0.72, 0.13, hue), tile ledge = (0.60, 0.13, hue)
+var boardStyle: BoardStyle     // .tint | .solid  (.squares arrives in Phase 5)
+var marks: (p1: UIColor, p2: UIColor)  // piece colors; default (Theme.markP1, Theme.markP2)
+var pillColor: (p1: UIColor, p2: UIColor)  // header pill + avatar; = marks unless a mark is low-contrast
+func markKind(for player: Int) -> PieceKind  // replaces markGlyph (Part G)
+```
+
+| Game | Hue | Board style | Marks (p1 / p2) |
+|---|---|---|---|
+| ttt | 340 | `.tint` | default |
+| c4 | 55 | `.solid` | default |
+| gmk | 250 | `.tint` (dot and line grid) | default |
+| rev | 150 | `.solid` (cells) | `markDark` / `markCream`; pills use the accent (0.58, 0.12, 150) for both seats, with the disc as the avatar |
+| man | 110 | `.solid` (pits) | default (pit ownership + pills); the stones themselves are drawn in accent shades |
+| dab | 180 | `.tint` | default |
+
+- **`.tint` board:** accent at L 0.93 C 0.035 (light) / L 0.30 C 0.05 (dark). Grid lines at L 0.80 C 0.05 / L 0.42 C 0.06.
+- **`.solid` board:** accent at L 0.58 C 0.12 (light) / L 0.42 C 0.09 (dark). Cells +0.08 L. `boardLedge` underneath.
+
+The home grid is 3 columns in registry order. **Check:** vertically and horizontally adjacent tiles differ in hue by at least 40° (circular distance). The current 6 pass, and so do all 6 + reserved in registry order. A unit test asserts it over `GameType.allCases`.
+
+### B.5 Tests (write first, in `PlayTextUITests`)
+
+1. **OKLCH fixtures:** every token above matches its hex within ±1/255 per channel, light and dark.
+2. Every `GameType` resolves an accent, a board style, marks and a mark kind (exhaustive switch, **no `default:`**).
+3. Tile adjacency hue test (B.4).
+4. `Theme.font` returns a non-nil font for every ramp entry, and returns the system fallback when the font name is bogus.
+
+---
+
+## Part C — PieceArt (one drawing source for scenes, bubbles, tiles)
+
+### C.1 Contract
+
+```swift
+enum PieceKind: Hashable { case stone, disc, mancalaStone, xMark, oMark, dot }
+enum PieceArt {
+    /// Pure CG. Used directly by bubble renderers.
+    static func draw(_ kind: PieceKind, color: UIColor, in rect: CGRect, ctx: CGContext)
+    /// Cached SKTexture for scenes. Key = (kind, resolved RGBA, pointSize, screen scale).
+    static func texture(_ kind: PieceKind, color: UIColor, pointSize: CGFloat, traits: UITraitCollection) -> SKTexture
+    static func purge()   // call from GameViewController teardown + didReceiveMemoryWarning
+}
+```
+
+- **Flat style:** a solid fill, plus a darker crescent at the bottom about 9% of the diameter (2 pt equivalent) in the base color at L −0.12. No gradients, no gloss, no outlines, except that the cream mark (Reversi P2) gets a hairline `line` stroke so it reads on light boards.
+- **Scenes:** pieces become `SKSpriteNode(texture: PieceArt.texture(…))`, replacing the per-scene `SKShapeNode` circles. Grids and boards may stay `SKShapeNode`, colored from `Theme`.
+- **Renderers:** call `PieceArt.draw` directly. This makes UIUX §2's "board pieces, header pill glyphs, and bubble image must agree" structural, not a convention.
+- **Move `BoardImage` and the 6 renderers into `PlayTextUI`.** Do it as a file move plus `public` in its own step, before restyling.
+
+### C.2 Dynamic colors in SpriteKit (required fix)
+
+`SKShapeNode.fillColor` and textures **don't** track dynamic `UIColor`s. Every scene resolves colors against the view's traits:
+
+- `GameSceneProtocol` gains `func applyTheme(_ traits: UITraitCollection)`, which stores the traits for the scene's next draw. The protocol has no state to re-render from, so there's no default re-render.
+- `GameViewController` calls it at wiring time, and from a trait-change registration (`registerForTraitChanges([UITraitUserInterfaceStyle.self], handler:)`, iOS 17+). After `applyTheme` it re-renders the current mode exactly like `viewDidLayoutSubviews` does: `render`, then `renderPreview(…, animated: false)` when previewing. That way a mode toggle mid-preview keeps the preview that Send would commit.
+- Inside scenes, always use `Theme.x.resolvedColor(with: traits)`.
+
+### C.3 Renderers take traits explicitly
+
+`BoardImage.make(…, traits: UITraitCollection)`. Two callers:
+- **The static fallback image** (the sent `MSMessageTemplateLayout` image) always uses `UITraitCollection(userInterfaceStyle: .light)`. The sender draws it once, and everyone sees it.
+- **The live bubble** (Part F) uses the viewer's own traits.
+- Renderers build a `UIGraphicsImageRendererFormat(for: traits)` and resolve every color with `resolvedColor(with: traits)` before `setFill`/`setStroke`. A dynamic color left unresolved would follow `UITraitCollection.current` instead.
+- Bytes still differ between 2x and 3x screens, so the guarantee is "same phone, light vs dark", not "any two phones".
+
+### C.4 Tests
+
+- The texture cache returns the same instance for an identical key, and a different instance after a style change.
+- Renderer output is at most 300×300 pt for every game.
+- **Static path:** the PNG data for the same payload is byte-identical when produced under light and dark `UITraitCollection.current`.
+- The caption builder (game caption + score suffix, today a `private` helper in `MessagesViewController`) moves to `PlayTextUI` as a pure function, with tests, including Reversi's new "12 – 9" format.
+- The Mancala jitter offsets are deterministic (same pit and count → same offsets).
+
+---
+
+## Part D — Chrome restyle
+
+### D.1 Screen anatomy (replaces UIUX §4 diagram)
+
+```
+┌──────────────────────────────┐
+│  TurnHeaderView              │  16 pt top
+│  [statusLabel — conditional] │
+│         BOARD (slab)         │  fills remaining space
+│  [icon] [ Primary        ]   │  buttons, 22 pt bottom
+└──────────────────────────────┘
+```
+
+### D.2 The status line becomes conditional
+
+Make chrome a **pure function** in `PlayTextUI` (unit-tested), so `refreshChrome` decides nothing ad hoc:
+
+```swift
+struct ChromeModel: Equatable {
+    var header: HeaderModel          // [SeatModel], active seat, winner seat, scores
+    var status: String?              // nil = hidden
+    var buttons: [ButtonKind]        // .undo, .send, .rematch
+    var accessibilitySummary: String // ALWAYS the full sentence (UIUX §12)
+}
+static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
+                   currentPlayer: Int?, scores: Scores?, game: GameType) -> ChromeModel
+// my seat comes from role.playerNumber, so it can't disagree with the role
+```
+
+`BoardMode` (today nested in `GameViewController`) moves to `PlayTextUI` with it, unchanged.
+
+| Display state | `status` shown | Buttons | `accessibilitySummary` (today's sentence) |
+|---|---|---|---|
+| live – my turn (seated or join candidate) | nil | none | "Your move." / "Your move — tap to join!" |
+| live – their turn | nil | none | "Waiting for the other player…" |
+| previewing | nil | undo + send | "Send your move" |
+| sending | nil | none | "Sending…" |
+| sending a winning move (celebration) | "You won! 🎉" | none | "You won!" — the caller passes the would-be outcome, so the winner pill shows too |
+| sent (waiting overlay) | nil (the overlay card keeps its "Sent" / "Waiting for the other player…" text) | none | "Sent. Waiting for the other player…" |
+| won | "You won! 🎉" | rematch | same |
+| lost / draw | "You lost — rematch?" / "It's a draw." | rematch (if I played) | same |
+| spectator, live | "Spectating" | none | "Spectating — you're not in this game." |
+| spectator, over | "Player N won." / "It's a draw." | none | same |
+| can't be loaded / needs newer version | existing copy (`InfoViewController`, not `ChromeModel`) | none | same |
+
+- The accessibility summary is prefixed with the game name and includes the scores when present (for example "Reversi. Your move. You 12, Them 9."). It feeds the `SKView` label. Removing visible text must not remove VoiceOver information.
+- The preview's would-be scores show in the header pills, replacing today's "Send your move · 12 – 9".
+- **Tests:** one per `ChromeModel` row above (every row except the `InfoViewController` one), plus "accessibilitySummary is never empty" across every mode × outcome × role.
+
+### D.3 TurnHeaderView
+
+- Two pills with "vs" between them. Each pill holds:
+  - a 30 pt avatar circle filled with that seat's `pillColor`, containing the mark (`PieceArt`, `onAccent`). For Reversi, the avatar is the disc itself (cream with a `line` hairline).
+  - the label "You" / "Them" (`.pill`)
+  - an optional trailing score (`.score`)
+- Names come in a later phase, set in settings. For now, `SeatModel.label: String` defaults to "You" / "Them", and to "Player 1" / "Player 2" for spectators (as today), in the pills and in the accessibility summary. Size pills for a 12-character name (min scale 0.7) so names drop in without layout changes. Don't add names to the payload.
+- **Pill states:**
+  - **Active:** `pillColor` @ 18% fill + 2 pt `pillColor` inner stroke.
+  - **Inactive:** `surfaceSunken`.
+  - **Winner:** `win` @ 20% fill + `win` stroke + " 🏆" suffix.
+- **Scores move here.** `GameType.scoreline(payload:) -> String?` becomes `scores(payload:) -> Scores?`, where `Scores` is a small `Equatable, Sendable` struct in Core (`p1: String`, `p2: String`). The caption suffix is built from it as "12 – 9" (Reversi drops "Black … White"). Update `GameTypeTests` and the caption tests.
+- `HeaderModel` takes `[SeatModel]` now, so the N-seat layout (Phase 8, Crazy 8) only adds layout.
+
+### D.4 PressableButton (extension, `UI/PressableButton.swift`)
+
+- A `UIButton` subclass configured with `UIButton.Configuration.plain()` and a custom background. Under it sits a ledge layer offset by `ledge` (4 pt), in `brandLedge` or `line`.
+- **On highlight:** translate the content down 4 pt and hide the ledge (0.08 s easeOut). On release, restore it (0.12 s, ≤ 12% overshoot). Haptics are unchanged (UIUX §8).
+- **Kinds:**
+  - `.primary(title:)`: `brand` fill, `onAccent` `.button` text, height 54, flex 1.
+  - `.icon(symbol:label:)`: `surfaceSunken` fill, 54×54, SF Symbol in `ink`. `accessibilityLabel` is required (enforce with a precondition).
+- **Mapping:**
+  - undo = `.icon("arrow.uturn.backward", "Undo")`
+  - send = `.primary("Send")`
+  - rematch = `.primary("Rematch")`
+- The disable-on-tap guard is unchanged.
+
+### D.5 Board slab
+
+`GameViewController` places the `SKView` with a clear background. Each scene draws its own slab (rounded rect, `radius.board`, board style from B.4) and keeps its ~5% self-inset. No per-game chrome is added outside the scene.
+
+### D.6 Home menu (SwiftUI)
+
+- **Header:** a 26 pt `brand` rounded square (`radius.badge`, `onAccent` 10 pt dot, 3 pt `brandLedge` ledge) + "PlayText" in `.wordmark`. No gear until Phase 6 adds settings (then: 36 pt `surfaceSunken` square, `radius.icon`, `gearshape`).
+- **Grid:** 3 columns, gaps of 14 vertical / 13 horizontal, 16 pt margins.
+- **Tile:** square, `radius.tile`, accent fill, a 4 pt ledge in the ledge tone. The `GameTileArt` mini illustration is in `onAccent` / `markDark` / accent shades, with the name below in `.tileName` `ink`.
+- Minis are flat shapes only, match each game's `PieceArt`, and use the scene's hues.
+- **Press state:** the same squish as `PressableButton` (scale 0.97 + ledge hide).
+
+### D.7 Secondary screens, overlay, toasts
+
+- **`InfoViewController`** (today: waiting to send, can't be loaded, needs a newer version): title top-left in `.title`, the message on a `surface` card (r 22, 1 pt `line` border). No button, because none of these has an action today. Join and settings screens arrive in Phases 6 and 8 with their own `.primary`.
+- **Sent overlay card:** `surface` card, r 22, 1 pt `line` border, `.result` + `.body` text.
+- **Toast:** an `ink` capsule with `background`-colored `.caption` text, shown for at least 2 s.
+- **Confetti:**
+  - Recolor to the 6 shipped games' tile colors: (0.72, 0.13, hue) for hues 340, 55, 250, 150, 110, 180.
+  - Limit the emitter region to the board area + the top 20 pt, so it never covers result text.
+  - The Reduce Motion check is unchanged.
+
+---
+
+## Part E — Restyle the 6 scenes + 6 renderers
+
+For each game, edit **only** its piece factory and slab drawing, plus the renderer's draw block. If anything else needs touching, the structure is wrong: stop and flag it.
+
+| Game | Scene | Renderer |
+|---|---|---|
+| ttt | `.tint` slab, 3×3 lines in grid tone; X/O via `PieceArt.xMark/oMark` | same |
+| c4 | `.solid` slab with `background`-colored holes; discs are `stone` in marks | same |
+| gmk | `.tint` slab; 15×15 lines + center star point; `stone` at 82% of the cell | same |
+| rev | `.solid` slab, cells `radius.cell` with 4 pt gaps; `disc`; legal hints = 11 pt `hint` dots | same, no hints |
+| man | `.solid` slab; pits = `background` @ 25% circles; stores = capsules; count label in `Theme.sceneFont(.score, size:)` + up to 12 `mancalaStone`s, jittered by a fixed offset pattern derived from the pit index and stone number (deterministic so redraws don't shuffle; no system RNG, and no new RNG type for this) | counts only |
+| dab | `.tint` slab; dots `ink`; claimed edges in mark colors, 4 pt round caps; boxes = mark @ 22% | same |
+
+**Shared highlight vocabulary (all scenes and renderers):**
+- **Last move:** a 3 pt `lastMove` ring around the piece.
+- **Win:** a 2 pt `background` gap + a 2.5 pt `win` ring on each winning piece, plus a `win` @ 55% 10 pt capsule under the line (ttt, c4, gmk).
+- **Preview:** unchanged (alpha 0.55 pulsing 0.55 ↔ 0.35, 0.55 s legs).
+
+**Motion pass** (presentation-only, settles to static; with Reduce Motion on, the landing pop, flip, sow pop and press squish are skipped):
+- **Stone/disc landing:** scale 0.3 → 1.06 → 1.0 (0.18 s).
+- **c4 drop:** easeIn + 6% squash on landing.
+- **Reversi flip:** scaleX 1 → 0 → 1 with the color swap at 0 (0.22 s), staggered 0.04 s by distance from the placed disc. Keep Phase 4's preview behavior of flipping all preview discs at once.
+- **Mancala sow:** 0.12 s per pit, with a small pop on each count change.
+
+---
+
+## Part F — Live bubbles (each viewer sees their own mode)
+
+Do this last; it's independent of D–E. If any acceptance item here fails on device, ship 4.5 without it (the static light fallback is already correct) and flag it.
+
+### F.1 Mechanism
+
+- Send `MSMessageLiveLayout(alternateLayout: templateLayout)` instead of the bare template layout. The existing template (light image + caption) becomes `alternateLayout`, which Messages uses wherever live rendering isn't available (notifications, Mac, older contexts). This is the one `MessageComposer` change allowed, and it touches only the layout it builds.
+- For each visible bubble, Messages launches the extension in `.transcript` presentation style. At the top of `route()` (before the `lastSent` logic), when `presentationStyle == .transcript`, show a new lightweight `TranscriptBubbleViewController` and return: no scene, no `SKView`, no move flow, no identity work. `route()` runs from `didBecomeActive`, `didSelect` and `willTransition`, so a check anywhere else would be overwritten by `showGame`.
+
+### F.2 TranscriptBubbleViewController
+
+- Decode `conversation.selectedMessage.url` → replay → `BoardImage.make(…, traits: view.traitCollection)` into a `UIImageView`. The theme comes from `Theme.current`, so a future theme setting applies to bubbles automatically.
+- Live layouts show no system caption, so draw one in the view: a caption bar under the image (`surface` background, `.pill` text = the existing caption string, including the score suffix).
+- Re-render on a trait change (the user toggles light/dark mode with the thread open).
+- `MessagesViewController.contentSizeThatFits(_:)` (Messages calls it on the root controller, not the child) returns the transcript child's size: width ≤ 300 pt, height = image + caption bar.
+- A corrupt or unknown-version payload renders the existing small "can't be loaded" / "needs a newer version" card. It never crashes, and the decode path has no force-unwraps. Every visible bubble now decodes and replays an untrusted payload without a tap.
+
+### F.3 Constraints
+
+- Many transcript instances can exist at once (one per visible bubble). Target < 15 MB and < 50 ms per render, measured with the worst-case payload (Gomoku's 225 moves).
+  - Create no textures (`PieceArt.draw` CG path only), and don't build `PieceArt` caches in transcript mode.
+- Tapping a live bubble must still open the expanded game exactly as today. Verify on device whether the tap reaches `didSelect` as before, or lands in the transcript instance, which would then have to call `requestPresentationStyle(.expanded)`.
+- Session reuse is unchanged: live layouts update in place exactly like template layouts.
+- Confirm `MSMessageLiveLayout` and `contentSizeThatFits` signatures with the language server.
+
+### F.4 Acceptance
+
+- The same game thread, viewed on a light-mode and a dark-mode device, shows each device's own palette. Toggling the mode with the thread open recolors the bubbles.
+- Notification and Mac previews show the light fallback image + caption.
+- Scrolling a thread with 30+ game bubbles stays smooth, with no extension memory-termination in the console.
+- All Phase 3–4 messages (sent with template layouts) still display and open.
+
+---
+
+## Part G — Registry checklist
+
+No new cases. Touch every site that reads appearance:
+1. `GameType+Appearance`: remove `tileGradientColors`; add `accentHue` / `boardStyle` / `marks` / `pillColor` (B.4).
+2. `markGlyph` → `markKind(for:)`; `markColor(for:)` → `marks`.
+3. `scoreline` → `scores` (D.3), with the caption builder updated. Find every caller with a grep for `scoreline` (today: `MessagesViewController`, `GameViewController`, the Reversi scene and renderer, `GameTypeTests`).
+4. `GameTileArt`: all 6 minis restyled.
+5. `BoardImage.make`: renderers use `PieceArt` + explicit traits.
+6. `GameViewController.makeScene`: also calls `applyTheme`.
+7. Update `.claude/skills/add-game/SKILL.md`: the registry-site list, plus steps 5–6 (scenes on `Theme`/`PieceArt` with `applyTheme`, renderers with explicit traits).
+8. Update the header comment in `PlayTextCore/.../GameType.swift` (visual members now live in `PlayTextUI`), and delete the unused `GameType+Symbol.swift` `symbolName`.
+
+Every other switch stays as is. No `default:`.
+
+---
+
+## Out of scope (don't build)
+
+Theme switching / settings UI (and the gear), the mono theme, sound, the app icon, chess and checkers (Phase 5), the N-seat header layout, any Phase 6+ screen. Don't touch `GamePayload`, engines, or the move-flow methods.
+
+## Tests to run
+
+- Core: `swift test` in `PlayTextCore/`.
+- UI: `xcodebuild test -scheme PlayTextUI -destination 'platform=iOS Simulator,name=iPhone 16'` from `PlayTextUI/` (any installed iOS 18+ simulator works).
+
+## Acceptance criteria
+
+- All Part B/C/D tests green; all existing Core suites green.
+- `grep` finds no `.systemBlue` / `.systemGray*` / `.systemGreen` / `.label` / `.secondaryLabel` / `.white` / `.black` etc. anywhere in `PlayTextUI/` or `PlayTextMain MessagesExtension/` (including the toast in `MessagesViewController` and `MainInterface.storyboard`), and no hex or RGB literals outside `Theme+Play.swift`.
+- **On device, light and dark, every game renders every applicable state from UIUX §13.**
+  - Live states show no status text.
+  - Previewing shows icon-Undo + Send.
+  - A winning tap shows "You won! 🎉" and the winner pill during the celebration.
+  - Won/lost show the result line + Rematch.
+  - The header ring always marks the mover, including Mancala/D&B extra turns and Reversi forced passes, and it's clearly visible for Reversi in both modes.
+- Toggling dark mode with a game open recolors the scene with no stale `SKShapeNode` colors.
+- The static fallback image for the same move is byte-identical when sent from the same phone in light and in dark mode (live bubbles: see F.4).
+- VoiceOver reads the full status sentence in every state, even though the text is hidden.
+- At Dynamic Type AX3, pills and buttons reflow (min scale 0.7) with no truncation.
+- Extension memory with any game open is no higher than end-of-Phase-4 + 10 MB (fonts + texture cache), and `PieceArt.purge()` runs on teardown.

@@ -2,56 +2,72 @@
 
 Binding for every phase. Phase specs say what to build; this says how it looks, moves, sounds and reads. If a phase spec conflicts with this sheet, follow the spec and flag the conflict to Suman.
 
-**Stance:** a native-feeling mini-game arcade inside a conversation. Personality comes from motion, haptics and per-game color, not custom chrome. Everything outside the board uses stock system components and semantic colors, so final art drops onto a neutral, correct foundation. **The board is the hero; the chrome stays quiet.**
+**Stance:** a mini-game arcade inside a conversation with its own look: flat, geometric, colorful, minimal text. Personality comes from per-game color, a "pressable" 4 pt ledge on buttons and tiles, motion and haptics. All chrome is drawn from `Theme` tokens (Phase 4.5), so a future theme swaps the whole look without touching logic. **The board is the hero; the chrome stays quiet.** Visual reference: `docs/design/PlayText_Mockups.html`, section `#t1`.
 
 ## 1. Platform baseline
-- Deployment target is iOS 18 unless Phase 3 decides otherwise. Built with the current Xcode SDK, stock UIKit controls automatically take on the iOS 26 Liquid Glass look on iOS 26 devices.
-- Use standard `UIButton.Configuration` styles (`.filled()`, `.gray()`). If you adopt a glass-specific style, confirm its API name in the SDK with the language server and gate it with `#available(iOS 26, *)`, falling back to the standard style.
+- Deployment target is iOS 18.
+- Buttons are `PressableButton` (§5), not stock `UIButton.Configuration` styles, so they don't take on the iOS 26 Liquid Glass look. That's intentional.
 - Confirm every SF Symbol used exists at the deployment target (SF Symbols app, availability column).
+- Theme, `PieceArt`, renderers and `ChromeModel` live in the `PlayTextUI` package (UIKit / Core Graphics / SpriteKit, no Messages), between PlayTextCore and the extension.
 
 ## 2. Color
-- **Semantic system colors only** (`.systemBackground`, `.label`, `.secondaryLabel`, `.secondarySystemFill`, `.systemBlue`, …). No hex, no fixed RGB, so dark mode is free. When a game needs a color with no semantic equivalent (felt green, wood), use the closest `.systemX` and mark the line `// ASSET: final color`.
-- **Per-game identity lives only in `GameType+Appearance.swift`:** tile gradient, mark glyphs, mark colors. Scene pieces, header pills and bubble images all pull from it and must agree.
-- **Tile gradients:** two `.systemX` colors, top-leading to bottom-trailing. No two adjacent menu tiles share a dominant hue.
+- **All colors come from `Theme` tokens** (dynamic light/dark, authored in OKLCH). No hex or RGB literals outside `Theme+Play.swift`. No `.systemX` / `.label`-style colors in chrome, scenes or renderers.
+- **SpriteKit doesn't track dynamic colors.** Scenes resolve every token with `resolvedColor(with: traits)` and redraw in `applyTheme(_:)`.
+- **Per-game identity lives only in `GameType+Appearance.swift`** (in `PlayTextUI`): `accentHue`, `boardStyle` (`.tint` / `.solid`, and `.squares` from Phase 5), `marks`, `pillColor`, `markKind(for:)`. Scene pieces, header pills, home tiles and bubble images all pull from it, and from `PieceArt`, so they agree by construction.
+- **A new game picks a hue.**
+  - The tile is OKLCH (0.72, 0.13, hue), with a ledge of (0.60, 0.13, hue).
+  - Home-grid tiles that touch vertically or horizontally (3 columns, registry order) differ by at least 40° of hue. A unit test enforces it.
+  - Reserved hues are listed in `docs/phases/04_5_VisualFoundation.md`.
 - **Reserved meanings (never repurpose):**
-  - green: win or success
-  - red tint: danger, check, or an invalid flash
-  - faint yellow: the last-move highlight
-  - the mover's mark color at about 18% alpha: the active-turn pill
+  - `win` green: win or success
+  - `danger` red tint: check, or an invalid flash
+  - `lastMove` yellow: the last-move ring
+  - the mover's `pillColor` at 18% fill with a 2 pt stroke: the active-turn pill
 
 ## 3. Typography
-- Chrome uses `preferredFont(forTextStyle:)`. Dynamic Type must reflow: `adjustsFontSizeToFitWidth` with `minimumScaleFactor` of at least 0.7, never truncation.
-- **Styles:**
-  - `.title2` bold: menu and screen titles
-  - `.headline`: info screens
-  - `.subheadline`: status line and pills
-  - `.footnote`: meta text
-- In scenes, text is scenery. Size it from board metrics so boards scale as the extension resizes.
-- No custom fonts until the art pass.
+- **Two typefaces,** bundled in `PlayTextUI`: **Bricolage Grotesque** (display) and **Figtree** (UI). Chrome gets fonts only through `Theme.font(_:)`, which scales with `UIFontMetrics(forTextStyle:)` and falls back to the system font if a font fails to load.
+- **Dynamic Type is mandatory:** `adjustsFontSizeToFitWidth` with a `minimumScaleFactor` of at least 0.7, never truncation.
+- **Ramp:**
+
+  | Ramp | Font, weight, size | Scales as | Use |
+  |---|---|---|---|
+  | `.wordmark` | Bricolage 800, 24 | title2 | "PlayText" on the home menu |
+  | `.title` | Bricolage 800, 28 | title1 | secondary-screen titles |
+  | `.result` | Bricolage 700, 26 | title2 | the result/status line, overlay title |
+  | `.score` | Bricolage 700, 17 | headline | pill scores |
+  | `.pill` | Figtree 600, 15 | subheadline | pill labels, bubble caption bar |
+  | `.button` | Figtree 700, 17 | headline | button titles |
+  | `.caption` | Figtree 500, 13 | footnote | toasts, meta text |
+  | `.body` | Figtree 400, 14 | callout | rules and info text |
+  | `.tileName` | Figtree 600, 13 | footnote | home-tile names |
+
+- In scenes, text is scenery. Size it from board metrics so boards scale as the extension resizes, using `Theme.sceneFont(_:size:)` (the ramp's family and weight, not Dynamic Type scaled).
 
 ## 4. Screen anatomy (every game)
 ```
 ┌──────────────────────────────┐
-│  TurnHeaderView (pills)      │  identity + whose turn
-│  statusLabel (1 line)        │  the single sentence of truth
-│         BOARD (SKView)       │  fills remaining space
-│  [Undo]  [Send]/[Rematch]    │  contextual buttons
+│  TurnHeaderView              │  16 pt top: pills = identity + whose turn + scores
+│  [statusLabel — conditional] │  only when the board can't say it
+│         BOARD (slab)         │  fills remaining space
+│  [icon] [ Primary        ]   │  buttons, 22 pt bottom
 └──────────────────────────────┘
 ```
-- **Margins:** 16 pt horizontal for chrome. The board's `SKView` is edge to edge, and boards inset themselves about 5% inside the scene. Copy the existing vertical constraints.
-- **Never add chrome per game.** Scores go through `scoreline` into the status line and caption. Overlays (suit picker, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
+- **The header is the turn signal.** The active pill (the mover's `pillColor` at 18% + 2 pt stroke) says whose turn it is; the winner pill (`win` at 20% + stroke + " 🏆") says who won.
+- **The status line is conditional.** It's hidden in live, previewing, sending and sent states, and shown for results, spectating and errors. `ChromeModel` decides, per the table in `docs/phases/04_5_VisualFoundation.md` D.2. The full sentence always goes to accessibility (§12).
+- **Margins:** 16 pt horizontal for chrome. The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (rounded rect, `radius.board`, the game's board style) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
+- **Never add chrome per game.** Scores go through `scores(payload:)` into the header pills and the caption suffix. Overlays (suit picker, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
 - **Compact** = home menu and waiting-to-send states only. **Expanded** = boards, including the sent state and its waiting overlay. A tapped game bubble requests expanded. Never render a playable board in compact.
-- **Secondary full screens** (placement, join, settings): plain UIKit, same margins, a `.title2` bold title top-left, and one primary action pinned at the bottom.
+- **Secondary full screens** (info and error screens today; placement, join and settings later): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
 
 ## 5. Buttons
-- **Styles:** `.filled` is the one primary action (Send, Rematch, Done, Join). `.gray` is the safe escape (Undo, Cancel). Never two filled buttons at once.
-- **Symbols:** every button has an SF Symbol plus a title, `imagePadding` 6. The symbol vocabulary is fixed:
-  - `checkmark`: done or confirm (non-move actions)
+- **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7).
+- **Kinds:**
+  - `.primary(title:)`: `brand` fill, white `.button` title, no symbol, height 54, flexes to fill. It's the one primary action (Send, Rematch, Done, Join). Never two primaries at once.
+  - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.
+- **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
-  - a counterclockwise arrow: rematch (check availability at the target)
-  - `paperplane`: send a move, or waiting to send
-  - `gearshape`: settings
-- **Which buttons show is a pure function of display state:** previewing shows Undo and Send; sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Send and Undo).
+  - `gearshape`: settings (home menu)
+- **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Undo and Send; sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
@@ -82,11 +98,13 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   | Confetti | about 1 s emit, cleaned up after 4 s |
   | Winning move: win plays, then send | about 1.5 s after the placing tap |
   | Preview consequences | about 0.12 s per step, starting after the placed piece's appear |
+  | Button/tile press | 0.08 s down (easeOut), 0.12 s release (≤ 12% overshoot) |
+  | Piece landing | scale 0.3 → 1.06 → 1.0 over 0.18 s |
 
 - **Easing:** easeOut in, easeIn settling, at most 12% overshoot on landings.
 - **Entrance rule:** opening a game replays the opponent's newest move, so the user sees what happened instead of finding a changed board.
 - **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation. On the winning move, the celebration plays before the move sends itself.
-- **Reduce Motion:** skip entrance, drop, preview-consequence and confetti animations and render statically.
+- **Reduce Motion:** skip entrance, drop, landing-pop, flip, sow-pop, preview-consequence, press-squish and confetti animations and render statically.
 
 ## 8. Haptics and sound
 
@@ -101,32 +119,38 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 No other haptics. Sounds respect the settings toggle and the silent switch.
 
 ## 9. Message bubbles (the storefront)
-- **Content:** the image is a Core Graphics board snapshot, at most 300×300 pt, never a scene screenshot. The caption is the state sentence, and `summaryText` and `accessibilityLabel` equal the caption.
+- **Content:** the image is a Core Graphics board snapshot, at most 300×300 pt, never a scene screenshot. Pieces are drawn with `PieceArt.draw`. The caption is the state sentence, and `summaryText` and `accessibilityLabel` equal the caption.
+- **The sent image is always rendered with light traits**, because the sender draws it once and everyone sees it. It's byte-identical from a light- or dark-mode device. A live bubble (Phase 4.5 Part F) re-renders with the viewer's own traits.
 - **Caption grammar:**
   - "*Game* — tap to play!" (invite)
   - "*Game* — your move!"
   - "*Game* — game over!" or "*Game* — it's a draw!"
   - "*Game* — 2 of 4 players, tap to join!"
-  - plus the optional `scoreline` suffix
+  - plus the optional score suffix, built from `scores(payload:)` ("12 – 9")
 - **Perspective and secrecy:** bubbles render from P1's perspective, show win highlights, and never show hidden information. A bubble shows at most what a spectator may see.
 - **Sessions:** replies reuse the tapped message's session, so the bubble updates in place. Only new games and rematches create sessions.
 
 ## 10. Copy voice
 - Sentence case, plain verbs, short.
-- **Status line:** one line, second person, present tense. Examples: "Your move." · "Waiting for the other player…" · "Send your move" (plus the would-be scoreline in preview) · "Sending…" · "You won! 🎉" · "You lost — rematch?" · "Spectating — you're not in this game."
+- **Show text only when the board can't say it.** Whose turn it is, the score and the preview are shown by the header and the board, not by a sentence.
+- **Status sentences still exist:** one line, second person, present tense. Every state's full sentence goes into the accessibility summary. Only results, spectating and errors also show it on screen.
+  - Accessibility only: "Your move." · "Your move — tap to join!" · "Waiting for the other player…" · "Send your move" · "Sending…"
+  - Also visible: "You won! 🎉" · "You lost — rematch?" · "It's a draw." · "Spectating"
 - **Errors** say what happened and what to do, without apologizing: "This game needs a newer version of the app." · "This game can't be loaded." · "This game is too long to continue."
 - **Buttons** name the result ("Send", "Join", "Done"), and the same action has the same name everywhere.
 - **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix.
 - **Rules text:** at most 120 words per game, imperative.
 
 ## 11. Placeholder assets
-- Allowed: SF Symbols, `SKShapeNode` and Core Graphics shapes, Unicode glyph pieces, system colors, programmatic tile art in `GameTileArt`. All are fine for TestFlight.
-- Mark every swap point `// ASSET: <final art needed>`, for example `// ASSET: red checker piece sprite, ~120pt`. Phase 6 collects them into `docs/ASSET_MANIFEST.md`.
-- Art must be swappable without logic changes. Piece drawing lives in one factory per scene and one draw block per renderer.
+- **The flat look is the shipping art, not a placeholder.** Pieces are `PieceArt` kinds. Scenes use `PieceArt.texture`, while renderers and tiles use `PieceArt.draw`. Boards, grids and slabs are `SKShapeNode` / Core Graphics shapes colored from `Theme`, and home tiles are programmatic `GameTileArt` minis in the same shapes and hues.
+- **Flat style:** a solid fill plus a darker bottom crescent (about 9% of the diameter, L −0.12). No gradients, gloss or outlines; the one exception is a hairline `line` stroke on cream marks.
+- **`// ASSET: <final art needed>` only where real art is still expected:** today, chess piece silhouettes and the app icon. Later phases add their own (sounds, card faces, dartboard, table layouts). Phase 6 collects them into `docs/ASSET_MANIFEST.md`.
+- Art must be swappable without logic changes. Piece drawing lives in one factory per scene and one draw block per renderer, both going through `PieceArt`.
 
 ## 12. Accessibility baseline
-- Every control has a label; symbol-only buttons get an explicit `accessibilityLabel`.
-- The `SKView` gets a summary label, refreshed with the chrome ("Chess. Your move. You are White.").
+- Every control has a label; icon buttons get an explicit `accessibilityLabel` (enforced by `PressableButton`).
+- The `SKView` label is `ChromeModel.accessibilitySummary`, refreshed with the chrome and never empty ("Reversi. Your move. You 12, Them 9."). Hiding visible text must never remove VoiceOver information.
+- At Dynamic Type AX3, pills and buttons reflow (min scale 0.7) with no truncation.
 - Toasts stay at least 2 s.
 - Color is never the only signal: pills say "You" or "Them" and 🏆, and win cells get rings or lines.
 

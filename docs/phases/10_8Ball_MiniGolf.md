@@ -76,13 +76,13 @@ The worst case becomes a ball settling a hair off and then correcting, instead o
 - a 60-shot worst-case size test
 
 **Scene (2.5D placeholder):**
-- **Table:** a top-down table built from segment geometry. Felt is `.systemGreen` (`// ASSET:`). Balls are flat circles with number labels and a soft drop shadow, which gives depth without 3D.
+- **Table:** a top-down table built from segment geometry. Felt is a Theme color from the game's accent (`// ASSET: table layout`). Balls are flat circles with number labels and a soft drop shadow, which gives depth without 3D.
 - **Aiming:** use `usesLocalRound` input. Drag from the cue ball to set the angle; drag distance is power. Show a guide ray with a first-contact preview (one raycast).
 - **Shooting:** release simulates locally. Your shot animates from its events, then the settled table appears as the preview. Confirm stages; Undo restores the position before the shot.
 - **Ball in hand:** tap to place, validated (on the table, no overlap).
 - **Entrance:** re-simulate the opponent's inputs for the animation, then snap to the recorded positions.
 
-**Scoreline:** "Solids 3 left – Stripes 5 left".
+**Scores:** ("Solids 3", "Stripes 5") in the pills; the caption suffix is "Solids 3 – Stripes 5".
 
 ## Part D — Mini Golf (`mgf`)
 
@@ -102,7 +102,7 @@ The worst case becomes a ball settling a hair off and then correcting, instead o
   - a local multi-putt hole, then confirm
   - a scorecard overlay between holes
   - the opponent's hole replays when opened
-- **Scoreline:** "+2 – E thru 4".
+- **Scores:** ("+2", "E") in the pills; "thru 4" goes in the accessibility summary.
 
 ## Acceptance
 

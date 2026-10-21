@@ -3,17 +3,18 @@
 <!-- Install at the repo root and commit. Fill <Scheme> and <Simulator> below.
      HTML comments are stripped before Claude reads this file. -->
 
-PlayText is a GamePigeon-style collection of turn-based games that runs entirely inside Messages as a standalone iMessage app: no Home Screen app, no server, no accounts. Each game's full state travels inside the message bubble. Visuals are 2D SpriteKit with placeholder assets until the art pass.
+PlayText is a GamePigeon-style collection of turn-based games that runs entirely inside Messages as a standalone iMessage app: no Home Screen app, no server, no accounts. Each game's full state travels inside the message bubble. Visuals are 2D SpriteKit in a flat, geometric look drawn entirely from `Theme` tokens and `PieceArt` (Phase 4.5).
 
 ## Docs: read the relevant one before starting work
 - `docs/ROADMAP.md`: phase order and status. Work one phase at a time, in order.
 - `docs/phases/NN_*.md`: the current phase's spec. Its "Allowed changes" list is a hard boundary.
 - `docs/UIUX.md`: binding rules for anything visible (layout, motion, haptics, copy, states).
 - `docs/PAYLOAD_POLICY.md`: wire-format rules. Read before touching `GamePayload`.
+- `docs/design/PlayText_Mockups.html`: visual reference (section `#t1`). The phase spec and `docs/UIUX.md` win where they disagree.
 
 ## Building and testing
 - I run every build and test myself. Don't run `swift test`, `xcodebuild` or the `test-runner` subagent, and don't claim tests pass. This replaces the global "build the project and run the tests" rule for this repo.
-- Still write tests. Engine tests go in `PlayTextCore/Tests/PlayTextCoreTests`.
+- Still write tests. Engine tests go in `PlayTextCore/Tests/PlayTextCoreTests` (`swift test`). Theme, `PieceArt`, renderer and `ChromeModel` tests go in `PlayTextUI/Tests/PlayTextUITests` (run on an iOS simulator).
 - Done means the code and the phase's acceptance tests are written. End each Part by telling me which tests to run and exactly what to check on two phones.
 
 ## Architecture invariants
@@ -21,7 +22,7 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
 2. **Replay is the anti-tamper gate.** State is always `replay(payload)`. Any move that fails to decode or is illegal makes replay return nil, and the user sees the "can't be loaded" screen.
 3. **Identity is `PlayerIdentity.token`**, stored in the App Group. Never put `MSConversation` participant UUIDs in payloads: they are scoped to one device.
 4. **The registry is the `GameType` enum plus exhaustive switches.** No `default:` in registry switches and no existentials (`any GameEngine`). The compile errors from a new case are how wiring stays complete. Use the `/add-game` skill.
-5. **Layers:** Core engines (pure Swift, Foundation only, in `PlayTextCore`) → scenes (render and hit-test only) → `GameViewController` (engine-agnostic chrome) → `MessagesViewController` (routing, validation, sending and staging).
+5. **Layers:** Core engines (pure Swift, Foundation only, in `PlayTextCore`) → `PlayTextUI` (Theme, `PieceArt`, `GameType+Appearance`, bubble renderers, `ChromeModel`; UIKit, Core Graphics and SpriteKit allowed, no Messages) → scenes (render and hit-test only) → `GameViewController` (engine-agnostic chrome) → `MessagesViewController` (routing, validation, sending and staging).
 6. **Move flow is propose → preview → Send → `conversation.send` → stay open in the sent state.** The in-app Send button is the user's send; there is no second Send in the compose field. The one exception: a move that wins for the mover sends itself from the placing tap, after the celebration. Every other move needs Send. If `send` fails, fall back to `insert` (staged) and `dismiss()`. Invites from the menu and rematches are staged. Never call `requestPresentationStyle(.compact)` after sending or staging.
 7. **Turn order is engine state** (`playerToMove`), never `moves.count % 2`.
 8. **Seats:** the creator takes the last seat, joiners fill from seat 0, and seat 0 moves first.
@@ -44,8 +45,8 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
   - replay equals incremental application
   - tampered histories returning nil
   - worst-case payload size
-- **Placeholder assets only:** SF Symbols, `SKShapeNode`, Core Graphics shapes, Unicode glyphs, system colors. Mark every swap point `// ASSET: <final art needed>`. Keep piece drawing in one factory per scene and one draw block per renderer, so art can be swapped without touching logic.
-- Per-game colors and glyphs live only in `GameType+Appearance.swift`.
+- **Theme only:** colors, fonts and radii come only from `Theme` (no hex/RGB literals outside `Theme+Play.swift`, no `.systemX` or `.label` colors). Pieces come only from `PieceArt`. Mark `// ASSET: <final art needed>` only where real art is still expected (today: chess silhouettes, app icon; later phases add their own). Keep piece drawing in one factory per scene and one draw block per renderer, so art can be swapped without touching logic.
+- Per-game hues, board styles and marks live only in `GameType+Appearance.swift`.
 - Add a new abstraction only when the current phase spec allows it.
 
 ## Workflow
