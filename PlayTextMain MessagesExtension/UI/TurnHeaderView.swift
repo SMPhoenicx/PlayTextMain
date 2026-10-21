@@ -10,6 +10,7 @@
 
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class TurnHeaderView: UIView {
 

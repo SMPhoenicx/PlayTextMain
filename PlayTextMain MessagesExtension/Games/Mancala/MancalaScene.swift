@@ -21,6 +21,7 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class MancalaScene: SKScene, GameSceneProtocol {
 

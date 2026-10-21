@@ -13,6 +13,7 @@
 
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 enum DotsAndBoxesRenderer {
 

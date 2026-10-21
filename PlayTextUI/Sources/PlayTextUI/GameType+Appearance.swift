@@ -1,6 +1,6 @@
 //
 //  GameType+Appearance.swift
-//  PlayTextMain MessagesExtension
+//  PlayTextUI
 //
 //  UI-layer visual identity per game (tile gradient, mark glyphs/colors).
 //  Deliberately an extension in UI/, NOT in Core/GameType.swift, so the game
@@ -11,7 +11,7 @@
 import UIKit
 import PlayTextCore
 
-extension GameType {
+public extension GameType {
 
     /// Home-menu tile gradient (top-leading → bottom-trailing).
     var tileGradientColors: [UIColor] {

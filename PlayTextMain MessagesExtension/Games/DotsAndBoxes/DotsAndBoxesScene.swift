@@ -14,6 +14,7 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 

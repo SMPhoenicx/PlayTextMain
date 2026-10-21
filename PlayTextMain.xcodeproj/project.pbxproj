@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		695ACAB53086B2F900A2F80C /* PlayTextCore in Frameworks */ = {isa = PBXBuildFile; productRef = 695ACAB43086B2F900A2F80C /* PlayTextCore */; };
+		695ACAB83086B2F900A2F80C /* PlayTextUI in Frameworks */ = {isa = PBXBuildFile; productRef = 695ACAB73086B2F900A2F80C /* PlayTextUI */; };
 		699CFA8A2F07B37B00684A1C /* PlayTextMain MessagesExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 699CFA892F07B37B00684A1C /* PlayTextMain MessagesExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		699CFA8F2F07B37B00684A1C /* Messages.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 699CFA8E2F07B37B00684A1C /* Messages.framework */; };
 /* End PBXBuildFile section */
@@ -80,6 +81,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				695ACAB53086B2F900A2F80C /* PlayTextCore in Frameworks */,
+				695ACAB83086B2F900A2F80C /* PlayTextUI in Frameworks */,
 				699CFA8F2F07B37B00684A1C /* Messages.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -166,6 +168,7 @@
 			name = "PlayTextMain MessagesExtension";
 			packageProductDependencies = (
 				695ACAB43086B2F900A2F80C /* PlayTextCore */,
+				695ACAB73086B2F900A2F80C /* PlayTextUI */,
 			);
 			productName = "PlayTextMain MessagesExtension";
 			productReference = 699CFA892F07B37B00684A1C /* PlayTextMain MessagesExtension.appex */;
@@ -225,6 +228,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				695ACAB33086B2F900A2F80C /* XCLocalSwiftPackageReference "PlayTextCore" */,
+				695ACAB63086B2F900A2F80C /* XCLocalSwiftPackageReference "PlayTextUI" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 699CFA812F07B37800684A1C /* Products */;
@@ -587,12 +591,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = PlayTextCore;
 		};
+		695ACAB63086B2F900A2F80C /* XCLocalSwiftPackageReference "PlayTextUI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = PlayTextUI;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		695ACAB43086B2F900A2F80C /* PlayTextCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PlayTextCore;
+		};
+		695ACAB73086B2F900A2F80C /* PlayTextUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PlayTextUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

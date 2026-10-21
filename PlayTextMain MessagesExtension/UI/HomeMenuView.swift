@@ -15,6 +15,7 @@
 import SwiftUI
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 struct HomeMenuView: View {
     let onSelectGame: (GameType) -> Void
