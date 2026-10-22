@@ -15,7 +15,9 @@ import PlayTextCore
 /// one local, unconfirmed move. Sending = Send was tapped, or a winning tap
 /// is celebrating before it sends itself: no buttons, no taps (the
 /// double-send guard). Sent = the move went out and the opponent is to move:
-/// the committed board under a waiting overlay, no buttons, no taps.
+/// the committed board under a waiting overlay, no buttons, no taps. A live
+/// board can also be waiting (`ChromeModel.waitingTitle`): an opened bubble
+/// on the opponent's turn.
 public enum BoardMode: Equatable, Sendable {
     case live
     case previewing(move: String)
@@ -50,6 +52,10 @@ public struct ChromeModel: Equatable, Sendable {
     /// Always the full sentence, prefixed with the game name and followed by
     /// the scores, e.g. "Reversi. Your move. You 12, Them 9."
     public var accessibilitySummary: String
+    /// The title of the overlay that dims and blocks the board while I wait
+    /// for the opponent; nil hides it. "Sent" right after my send, "Their
+    /// turn" when I open the game on their turn (my own invite included).
+    public var waitingTitle: String?
 
     /// My seat comes from `role.playerNumber`, so it can't disagree with the
     /// role. While a winning move celebrates, the caller passes `.sending`
@@ -76,7 +82,25 @@ public struct ChromeModel: Equatable, Sendable {
         }
 
         return ChromeModel(header: HeaderModel(seats: seats), status: state.status,
-                           buttons: state.buttons, accessibilitySummary: summary)
+                           buttons: state.buttons, accessibilitySummary: summary,
+                           waitingTitle: waitingTitle(mode: mode, outcome: outcome, role: role,
+                                                      currentPlayer: currentPlayer))
+    }
+
+    /// Only a seated player waits: a join candidate isn't in the game yet, and
+    /// a spectator has nothing to wait for.
+    private static func waitingTitle(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
+                                     currentPlayer: Int?) -> String? {
+        switch mode {
+        case .sent:
+            return "Sent"
+        case .previewing, .sending:
+            return nil
+        case .live:
+            guard case .seated = role, outcome == .inProgress,
+                  currentPlayer != role.playerNumber else { return nil }
+            return "Their turn"
+        }
     }
 
     private static func label(seat: Int, me: Int?) -> String {

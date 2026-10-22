@@ -73,7 +73,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 ## 6. Interaction vocabulary
 - **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`.
 - **Winning moves send themselves:** a tap that wins for the mover skips the preview, plays the celebration and sends. Every other move, including drawing or losing final moves, goes through Send.
-- **Sent state:** the committed board stays up. With the opponent to move, a waiting overlay card ("Sent" / "Waiting for the other player…") covers the board, which ignores taps. If the mover goes again, the board stays live with no overlay. If the game is over, Rematch shows.
+- **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the mover goes again, the board stays live with no overlay. If the game is over, Rematch shows.
+- **Waiting overlay:** shown whenever a seated player is waiting on the opponent, both right after Send and when opening a bubble on the opponent's turn (including your own invite before anyone joins). The board is dimmed with `scrim` under a `surface` card: `.title` "Sent" (just sent) or "Their turn" (opened), over `.body` "Waiting for the other player…". `ChromeModel.waitingTitle` decides; join candidates and spectators never get it.
 - **Preview look:** the placed piece is at alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
 - **Previews show consequences:** what the move does (flips, sowing, completed boxes, captures) plays once at full opacity and holds, so the player sees the result before Send. A resize redraws that end state without replaying it.
 - **Only four input modes exist:**

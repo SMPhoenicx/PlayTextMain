@@ -29,6 +29,10 @@ extension Theme {
         markCream:     oklch(0.97, 0.01, 85),
         onAccent:      oklch(1, 0, 0),
         hint:          UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.28),
+        // Darker in dark mode: the boards there are already dark, so a light
+        // dim wouldn't read.
+        scrim:         .dynamic(light: UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.22),
+                                dark: UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.45)),
         accents: Accents(
             tile:       AccentShade(l: 0.72, c: 0.13),
             tileLedge:  AccentShade(l: 0.60, c: 0.13),

@@ -34,6 +34,16 @@ struct ThemeTests {
         #expect(abs(hint.a - 0.28) < 1e-6)
     }
 
+    @Test("scrim is translucent black, heavier in dark mode", arguments: [
+        (UIUserInterfaceStyle.light, 0.22), (.dark, 0.45),
+    ])
+    func scrim(style: UIUserInterfaceStyle, alpha: Double) {
+        let scrim = resolve(Theme.play.scrim, style)
+
+        #expect(scrim.r == 0 && scrim.g == 0 && scrim.b == 0)
+        #expect(abs(scrim.a - alpha) < 1e-6)
+    }
+
     @Test("Theme.current is the play theme")
     func currentIsPlay() {
         let current = resolve(Theme.current.brand, .light)

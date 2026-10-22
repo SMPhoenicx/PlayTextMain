@@ -98,6 +98,33 @@ struct ChromeModelTests {
         #expect(model.status == nil)
         #expect(model.buttons.isEmpty)
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Sent. Waiting for the other player…")
+        #expect(model.waitingTitle == "Sent")
+    }
+
+    // MARK: - Waiting overlay
+
+    // Opening a bubble on the opponent's turn (including your own invite
+    // before anyone joins) blocks the board just like right after a send.
+    @Test("Live, their turn, seated: the waiting overlay says \"Their turn\"")
+    func waitingWhenOpenedOnTheirTurn() {
+        let model = chrome(role: .seated(1), currentPlayer: 1)
+
+        #expect(model.waitingTitle == "Their turn")
+    }
+
+    @Test("No waiting overlay unless I'm seated and the opponent is to move", arguments: [
+        (BoardMode.live, GameOutcome.inProgress, PlayerRole.seated(0), 1 as Int?),       // my turn
+        (.live, .inProgress, .joinCandidate(1), 1),                                     // not in the game yet
+        (.live, .inProgress, .spectator, 1),
+        (.live, .won(by: 1), .seated(1), nil),                                          // game over
+        (.live, .draw, .seated(1), nil),
+        (.previewing(move: "4"), .inProgress, .seated(0), 1),
+        (.sending, .inProgress, .seated(0), 1),
+    ])
+    func noWaitingOverlay(mode: BoardMode, outcome: GameOutcome, role: PlayerRole, currentPlayer: Int?) {
+        let model = chrome(mode, outcome: outcome, role: role, currentPlayer: currentPlayer)
+
+        #expect(model.waitingTitle == nil)
     }
 
     @Test("Won: the result shows, with Rematch")

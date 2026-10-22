@@ -45,6 +45,8 @@ public struct Theme: Sendable {
     public let markCream: UIColor
     public let onAccent: UIColor
     public let hint: UIColor
+    /// Dims the board under the waiting overlay.
+    public let scrim: UIColor
 
     /// Shades a game's hue is drawn in. Read through the per-hue methods below.
     let accents: Accents

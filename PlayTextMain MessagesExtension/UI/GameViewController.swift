@@ -11,7 +11,7 @@
 //  `onSendMove`; after a successful send the owner calls `showSent`. The
 //  Rematch button on a finished game reports up via `onRematch`. Even "dead"
 //  taps are routed up so the user gets toast feedback instead of an
-//  unresponsive board; only sending and the sent overlay ignore taps.
+//  unresponsive board; only sending and the waiting overlay ignore taps.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -68,7 +68,10 @@ final class GameViewController: UIViewController {
     private let sendButton = PressableButton(.primary(title: "Send"))
     private let rematchButton = PressableButton(.primary(title: "Rematch"))
     private let buttonStack = UIStackView()
-    private let sentOverlay = CardView()
+    /// Dims and blocks the board while I wait for the opponent, with a card
+    /// on top. Shown exactly when `ChromeModel.waitingTitle` is set.
+    private let waitingOverlay = UIView()
+    private let waitingTitle = UILabel()
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
@@ -147,7 +150,7 @@ final class GameViewController: UIViewController {
         buttonStack.addArrangedSubview(sendButton)
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
-        setupSentOverlay()
+        setupWaitingOverlay()
 
         let margin = theme.metrics.margin
         let buttonRowHeight = buttonStack.heightAnchor.constraint(equalToConstant: theme.metrics.buttonHeight)
@@ -183,15 +186,15 @@ final class GameViewController: UIViewController {
         skView.addGestureRecognizer(tap)
     }
 
-    /// The "Sent" card centered over the board. It holds no state: it shows
-    /// exactly while `mode == .sent`.
-    private func setupSentOverlay() {
+    /// The scrim over the board and the card centered on it. It holds no
+    /// state: `refreshChrome` shows it exactly while `ChromeModel` says I'm waiting.
+    private func setupWaitingOverlay() {
         let theme = Theme.current
-        let title = UILabel()
-        title.text = "Sent"
-        title.font = Theme.font(.result)
-        title.adjustsFontForContentSizeCategory = true
-        title.textColor = theme.ink
+        waitingTitle.font = Theme.font(.title)
+        waitingTitle.adjustsFontForContentSizeCategory = true
+        waitingTitle.adjustsFontSizeToFitWidth = true
+        waitingTitle.minimumScaleFactor = 0.7
+        waitingTitle.textColor = theme.ink
 
         let subtitle = UILabel()
         subtitle.text = "Waiting for the other player…"
@@ -201,28 +204,39 @@ final class GameViewController: UIViewController {
         subtitle.adjustsFontSizeToFitWidth = true
         subtitle.minimumScaleFactor = 0.7
 
-        let stack = UIStackView(arrangedSubviews: [title, subtitle])
+        let stack = UIStackView(arrangedSubviews: [waitingTitle, subtitle])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 4
+        stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
-        sentOverlay.addSubview(stack)
 
-        sentOverlay.isHidden = true
-        sentOverlay.alpha = 0
-        sentOverlay.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(sentOverlay)
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+
+        // A dynamic color, so UIKit re-resolves it on a light/dark change.
+        waitingOverlay.backgroundColor = theme.scrim
+        waitingOverlay.isHidden = true
+        waitingOverlay.alpha = 0
+        waitingOverlay.translatesAutoresizingMaskIntoConstraints = false
+        waitingOverlay.addSubview(card)
+        view.addSubview(waitingOverlay)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: sentOverlay.topAnchor, constant: 18),
-            stack.bottomAnchor.constraint(equalTo: sentOverlay.bottomAnchor, constant: -18),
-            stack.leadingAnchor.constraint(equalTo: sentOverlay.leadingAnchor, constant: 22),
-            stack.trailingAnchor.constraint(equalTo: sentOverlay.trailingAnchor, constant: -22),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 28),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -28),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -24),
 
-            sentOverlay.centerXAnchor.constraint(equalTo: skView.centerXAnchor),
-            sentOverlay.centerYAnchor.constraint(equalTo: skView.centerYAnchor),
-            sentOverlay.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 32),
-            sentOverlay.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -32)
+            card.centerYAnchor.constraint(equalTo: waitingOverlay.centerYAnchor),
+            card.leadingAnchor.constraint(equalTo: waitingOverlay.leadingAnchor, constant: 40),
+            card.trailingAnchor.constraint(equalTo: waitingOverlay.trailingAnchor, constant: -40),
+
+            // Over the board only: the header stays readable above it.
+            waitingOverlay.topAnchor.constraint(equalTo: skView.topAnchor),
+            waitingOverlay.bottomAnchor.constraint(equalTo: skView.bottomAnchor),
+            waitingOverlay.leadingAnchor.constraint(equalTo: skView.leadingAnchor),
+            waitingOverlay.trailingAnchor.constraint(equalTo: skView.trailingAnchor)
         ])
     }
 
@@ -404,7 +418,7 @@ final class GameViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
-        guard let scene, mode != .sending, mode != .sent else { return }
+        guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
@@ -435,8 +449,8 @@ final class GameViewController: UIViewController {
     // MARK: - Chrome (header + status + buttons)
 
     /// Everything visible around the board comes from `ChromeModel`, a pure
-    /// function of the mode and the shown state. The sent overlay follows the
-    /// mode too, so it refreshes here.
+    /// function of the mode and the shown state. The waiting overlay follows
+    /// it too, so it refreshes here.
     private func refreshChrome() {
         let shown = pending ?? display
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
@@ -448,20 +462,22 @@ final class GameViewController: UIViewController {
         sendButton.isHidden = !chrome.buttons.contains(.send)
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary
-        refreshSentOverlay()
+        refreshWaitingOverlay(title: chrome.waitingTitle)
     }
 
-    /// Fades in on entering `.sent`; hides at once on leaving it.
-    private func refreshSentOverlay() {
-        let shouldShow = mode == .sent
-        let isShown = !sentOverlay.isHidden
+    /// Fades in when waiting starts; hides at once when it ends. Unhidden
+    /// before the fade, so taps are blocked from the start.
+    private func refreshWaitingOverlay(title: String?) {
+        if let title { waitingTitle.text = title }
+        let shouldShow = title != nil
+        let isShown = !waitingOverlay.isHidden
         guard shouldShow != isShown else { return }
         if shouldShow {
-            sentOverlay.isHidden = false
-            UIView.animate(withDuration: 0.2) { self.sentOverlay.alpha = 1 }
+            waitingOverlay.isHidden = false
+            UIView.animate(withDuration: 0.2) { self.waitingOverlay.alpha = 1 }
         } else {
-            sentOverlay.isHidden = true
-            sentOverlay.alpha = 0
+            waitingOverlay.isHidden = true
+            waitingOverlay.alpha = 0
         }
     }
 
