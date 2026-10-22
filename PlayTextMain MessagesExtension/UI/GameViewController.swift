@@ -9,13 +9,15 @@
 //  `onProposeMove`, and the owner (MessagesViewController) runs all
 //  seat/turn/move validation, then calls `commitLocally` for a move that keeps
 //  the turn, `showPreview` for one that passes it, or `playWinningMove` for
-//  one that wins for the mover. Moves committed locally form the `chain`,
-//  which the owner sends together with the move that passes the turn. Send
-//  reports up via `onSendMove`; after a successful send the owner calls
-//  `showSent`. The Rematch button on a finished game reports up via
-//  `onRematch`. Even "dead" taps are routed up so the user gets toast
-//  feedback instead of an unresponsive board; only sending and the waiting
-//  overlay ignore taps.
+//  one that wins for the mover. In a game that doesn't preview (D&B,
+//  Mancala) a move that passes the turn goes to `playSendingMove` instead:
+//  the tap is the Send. Moves committed locally form the `chain`, which the
+//  owner sends together with the move that passes the turn. Send (button or
+//  sending tap) reports up via `onSendMove`; after a successful send the
+//  owner calls `showSent`. The Rematch button on a finished game reports up
+//  via `onRematch`. Even "dead" taps are routed up so the user gets toast
+//  feedback instead of an unresponsive board; only a preview (Undo is the
+//  way back), sending and the waiting overlay ignore taps.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -56,9 +58,11 @@ final class GameViewController: UIViewController {
     }
 
     /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
-    /// `showPreview` or `playWinningMove`, by what the move does to the turn.
+    /// `showPreview`, `playSendingMove` or `playWinningMove`, by what the move
+    /// does to the turn and whether the game previews.
     var onProposeMove: ((String) -> Void)?
-    /// Send button → owner sends the message (with the chain), then calls `showSent`.
+    /// Send button or a sending tap → owner sends the message (with the
+    /// chain), then calls `showSent`.
     var onSendMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
@@ -104,6 +108,14 @@ final class GameViewController: UIViewController {
     private var hasPlayedEntrance = false
     private var lastLayoutSize: CGSize = .zero
     private var didCelebrate = false
+    /// When the animation of the move going out settles (media time).
+    /// `showSent` waits it out, so "Sent" never cuts a sowing short.
+    private var outgoingSettles: CFTimeInterval = 0
+    /// The token of a completed send waiting for that animation. The send is
+    /// done, so unlike one in flight, `update` may replace it: clearing this
+    /// cancels the wait.
+    private var settlingSend: Int?
+    private var settleCount = 0
 
     /// Local player's number (seat index + 1), or nil for spectators. A join
     /// candidate counts as the seat it would claim.
@@ -377,7 +389,10 @@ final class GameViewController: UIViewController {
         // A send in flight is not disposable like a preview: keep its board and
         // the tap/button guard until it succeeds (showSent) or fails
         // (revertToLive), or a re-route mid-send would let a second move go out.
-        guard mode != .sending else { return }
+        // A completed send that's only waiting for its animation can go.
+        guard mode != .sending || settlingSend != nil else { return }
+        settlingSend = nil
+        outgoingSettles = 0
         mode = .live
         pending = nil
         links = []
@@ -426,18 +441,44 @@ final class GameViewController: UIViewController {
         mode = .sending
         pending = DisplayState(currentPlayer: nil, outcome: outcome, scores: scores)
         refreshChrome()
-        scene?.render(moves: newMoves, animatingLastMove: !reduceMotion)
+        renderOutgoing(newMoves)
         celebrate()
         // Long enough for the drop, win line and first confetti; short enough
         // to stay inside Messages' "recent touch" window for `send`.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { send() }
     }
 
+    /// The owner calls this for a validated move that passes the turn in a
+    /// game that doesn't preview (D&B, Mancala): the tap is the user's Send.
+    /// It plays the move's consequences and reports up at once, while the
+    /// touch is still fresh for `send`; `showSent` lets the animation finish.
+    /// `scores` are the would-be payload's, as for a preview.
+    func playSendingMove(move: String, scores: Scores?) {
+        // The double-send guard, as after the Send button.
+        mode = .sending
+        let base = turnBase
+        pending = DisplayState(currentPlayer: base.currentPlayer, outcome: base.outcome,
+                               scores: scores)
+        refreshChrome()
+        renderOutgoing(boardMoves + [move])
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onSendMove?(move)
+    }
+
+    /// Animate a move that's going out, and note when it settles.
+    private func renderOutgoing(_ moves: [String]) {
+        scene?.render(moves: moves, animatingLastMove: !reduceMotion)
+        outgoingSettles = CACurrentMediaTime() + (scene?.lastAnimationDuration ?? 0)
+    }
+
     /// After a successful send (Phase 4 F3): show the committed board from the
     /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
     /// no buttons, taps ignored); a finished game is live and shows Rematch.
-    /// A send always carries the whole turn, so it never leaves my turn going. Like `update`, a send in flight keeps its board and
-    /// guard, unless `finishingSend` says this call is that send completing.
+    /// A send always carries the whole turn, so it never leaves my turn going.
+    /// Like `update`, a send in flight keeps its board and guard, unless
+    /// `finishingSend` says this call is that send completing. A move sent
+    /// from its tap may still be animating: the board stays `.sending` until
+    /// it settles, then shows the static board and the overlay.
     /// No entrance or celebration: the user just watched this move land.
     func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
                   outcome: GameOutcome, scores: Scores?, finishingSend: Bool) {
@@ -445,12 +486,31 @@ final class GameViewController: UIViewController {
         self.role = role
         setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
         guard finishingSend || mode != .sending else { return }
+        hasPlayedEntrance = true
         let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
+        let remaining = outgoingSettles - CACurrentMediaTime()
+        guard remaining > 0 else {
+            settleSent(moves: moves, opponentToMove: opponentToMove)
+            return
+        }
+        settleCount += 1
+        let token = settleCount
+        settlingSend = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+            guard let self, self.settlingSend == token else { return }
+            self.settleSent(moves: moves, opponentToMove: opponentToMove)
+        }
+    }
+
+    /// The sent board, statically: waiting on the opponent, or live on a
+    /// finished game.
+    private func settleSent(moves: [String], opponentToMove: Bool) {
+        settlingSend = nil
+        outgoingSettles = 0
         mode = opponentToMove ? .sent : .live
         pending = nil
         // The sent payload carries the chain.
         links = []
-        hasPlayedEntrance = true
         scene?.render(moves: moves)
         refreshChrome()
     }
@@ -460,6 +520,7 @@ final class GameViewController: UIViewController {
     /// validation failure lands here, so the turn so far isn't lost.
     func revertToLive() {
         pending = nil
+        outgoingSettles = 0
         showBoardWithoutPreview()
     }
 
@@ -474,6 +535,9 @@ final class GameViewController: UIViewController {
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
+        // A preview locks the board: Undo is the only way back, Send the only
+        // way forward (Part I.1), so trying moves can't solve the game.
+        if case .previewing = mode { return }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }

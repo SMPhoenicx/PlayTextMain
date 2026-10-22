@@ -18,6 +18,7 @@ Follow this order.
       - `snapshot(payload:)`
       - `isLegal(payload:move:)`
       - `seatCount`
+      - `previewsMoves` (`false` only where trying moves and undoing would solve the game, as in D&B and Mancala; then every tap is final)
       - `hasSetupPhase`
       - `scores(payload:)`
       - `rules`
@@ -28,7 +29,7 @@ Follow this order.
       - `GameViewController.makeScene`
       - `GameTileArt` mini
 5. **Scene:** visuals per `docs/UIUX.md`, with pieces from `PieceArt.texture` (through `BoardNodes.piece`) in one piece factory, on a `BoardNodes.slab`. Implement `applyTheme(_:)` by storing the traits, and resolve every `Theme` color with them. Then add the preview (`BoardNodes.previewPulse`), the entrance animation (`BoardNodes.landingPop`) and the shared highlights: `BoardNodes.lastMoveRing` on the newest piece, and `winRing` plus `winLine` for a win.
-    - **Extra turns come for free:** if the engine keeps `playerToMove` on the mover, `GameType.turnStep` makes that move commit locally, and the turn goes out in one Send. There's nothing to wire in the flow. The scene should replay the whole turn on entrance, as D&B and Mancala do: override `renderBeforeEntrance`, track `shownMoves`, and animate from `firstAnimatedMove`.
+    - **Extra turns come for free:** if the engine keeps `playerToMove` on the mover, `GameType.turnStep` makes that move commit locally, and the turn goes out in one Send (or from the tap that passes the turn, when `previewsMoves` is `false`; `GameType.movePlay(for:)` decides). There's nothing to wire in the flow. A game that doesn't preview should set its scene's `lastAnimationDuration`, so "Sent" waits for the sending tap's animation. The scene should replay the whole turn on entrance, as D&B and Mancala do: override `renderBeforeEntrance`, track `shownMoves`, and animate from `firstAnimatedMove`.
 6. **Bubble renderer:** in `PlayTextUI/Sources/PlayTextUI/Renderers/`. Core Graphics with pieces from `PieceArt.draw` and the slab and highlights from `BoardDrawing`, mirroring the scene's static look. P1's perspective, no hidden information. It takes `traits:` explicitly, builds `UIGraphicsImageRendererFormat(for: traits)` and resolves every color with them.
 7. **States:** walk the States checklist in `docs/UIUX.md` and say which states apply.
 8. **Wrap up:** update the move-encoding table in `docs/PAYLOAD_POLICY.md`. Then tell me which tests to run, and give me a short two-phone test script for this game: invite, join, a turn each way, the special rules, game over, rematch.

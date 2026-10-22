@@ -14,12 +14,12 @@ import PlayTextCore
 /// Live = showing the real, last-sent state. Chaining = a live board with
 /// moves that kept my turn committed locally, waiting to go out with the move
 /// that passes it. Previewing = real state (and any chain) plus one local,
-/// unconfirmed move. Sending = Send was tapped, or a winning tap
-/// is celebrating before it sends itself: no buttons, no taps (the
-/// double-send guard). Sent = the move went out and the opponent is to move:
-/// the committed board under a waiting overlay, no buttons, no taps. A live
-/// board can also be waiting (`ChromeModel.waitingTitle`): an opened bubble
-/// on the opponent's turn.
+/// unconfirmed move. Sending = Send was tapped, a tap in a game that doesn't
+/// preview is sending its turn, or a winning tap is celebrating before it
+/// sends itself: no buttons, no taps (the double-send guard). Sent = the
+/// move went out and the opponent is to move: the committed board under a
+/// waiting overlay, no buttons, no taps. A live board can also be waiting
+/// (`ChromeModel.waitingTitle`): an opened bubble on the opponent's turn.
 public enum BoardMode: Equatable, Sendable {
     case live
     case chaining
@@ -68,7 +68,7 @@ public struct ChromeModel: Equatable, Sendable {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
         let state = displayState(mode: mode, outcome: outcome, role: role,
-                                 currentPlayer: currentPlayer, me: me)
+                                 currentPlayer: currentPlayer, me: me, game: game)
 
         // Two seats until Phase 8 passes the table's size.
         let seats = [1, 2].map { seat in
@@ -114,11 +114,12 @@ public struct ChromeModel: Equatable, Sendable {
     /// The D.2 table. `spoken` is the full sentence; `status` is what also
     /// shows on screen.
     private static func displayState(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                                     currentPlayer: Int?, me: Int?)
+                                     currentPlayer: Int?, me: Int?, game: GameType)
         -> (status: String?, spoken: String, buttons: [ButtonKind]) {
         switch mode {
         case .chaining:
-            return (nil, "Your move again", [.undo])
+            // Where every tap is final, a chained move can't be taken back.
+            return (nil, "Your move again", game.previewsMoves ? [.undo] : [])
         case .previewing:
             return (nil, "Send your move", [.undo, .send])
         case .sending:

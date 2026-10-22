@@ -309,6 +309,30 @@ struct GameTypeTests {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
+    // MARK: - previewsMoves, movePlay(for:)
+
+    // Previews let a player try every pit or edge and undo: in D&B and
+    // Mancala that solves the game, so their taps are final.
+    @Test("Only games where trying moves isn't a solver preview them", arguments: [
+        (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
+        (.mancala, false), (.dotsAndBoxes, false),
+    ])
+    func previewsMoves(gameType: GameType, expected: Bool) {
+        #expect(gameType.previewsMoves == expected)
+    }
+
+    @Test("A tap plays by its turn step and whether the game previews", arguments: [
+        (GameType.reversi, TurnStep.keepsTurn, MovePlay.commit),
+        (.reversi, .passesTurn, .preview),
+        (.reversi, .winsForMover, .celebrateThenSend),
+        (.dotsAndBoxes, .keepsTurn, .commit),
+        (.dotsAndBoxes, .passesTurn, .send),
+        (.dotsAndBoxes, .winsForMover, .celebrateThenSend),
+    ])
+    func movePlay(gameType: GameType, step: TurnStep, expected: MovePlay) {
+        #expect(gameType.movePlay(for: step) == expected)
+    }
+
     // MARK: - preparePayloadForAppend
 
     @Test("Appending adds exactly the new move and keeps every other field",

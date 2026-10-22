@@ -52,13 +52,25 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Waiting for the other player…")
     }
 
-    @Test("Chaining: no status, Undo only, no waiting overlay")
-    func chaining() {
-        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: .dotsAndBoxes)
+    // Every tap is final there, so there's nothing to undo.
+    @Test("Chaining in a game that doesn't preview: no status, no buttons, no waiting overlay",
+          arguments: [GameType.dotsAndBoxes, .mancala])
+    func chainingWithoutPreviews(game: GameType) {
+        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: game)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "\(game.displayName). Your move again.")
+        #expect(model.waitingTitle == nil)
+    }
+
+    @Test("Chaining in Reversi (a forced pass): Undo only")
+    func chainingReversi() {
+        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: .reversi)
 
         #expect(model.status == nil)
         #expect(model.buttons == [.undo])
-        #expect(model.accessibilitySummary == "Dots & Boxes. Your move again.")
+        #expect(model.accessibilitySummary == "Reversi. Your move again.")
         #expect(model.waitingTitle == nil)
     }
 

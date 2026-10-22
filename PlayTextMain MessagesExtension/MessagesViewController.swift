@@ -18,8 +18,10 @@
 //  state (Phase 4 F3). A move that keeps the mover's turn (a box, a store
 //  landing) commits locally on its tap instead, and the turn's moves go out
 //  together with the Send, or the winning tap, of the move that passes it
-//  (Phase 4.5 Part H). A move that wins for the mover skips the preview and
-//  Send: the tap plays the celebration and sends (F2). The in-app Send IS the
+//  (Phase 4.5 Part H). In D&B and Mancala (`GameType.previewsMoves == false`)
+//  every tap is final: the move that passes the turn sends the whole turn
+//  from its tap (Part I). A move that wins for the mover skips the preview
+//  and Send: the tap plays the celebration and sends (F2). The in-app Send IS the
 //  user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
@@ -311,12 +313,13 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    /// Tap → validate → play it by what it does to the turn. A move that keeps
-    /// the turn commits locally; one that passes it shows the local preview
-    /// (no message staged yet); one that wins for the mover skips the preview,
-    /// because the placing tap is the user's send. The would-be payload is
-    /// built the same way `sendMove` builds it, so the scores shown are the
-    /// ones the bubble will carry.
+    /// Tap → validate → play it by what it does to the turn and whether the
+    /// game previews. A move that keeps the turn commits locally; one that
+    /// passes it shows the local preview (no message staged yet), or in a game
+    /// that doesn't preview sends from the tap; one that wins for the mover
+    /// skips the preview, because the placing tap is the user's send. The
+    /// would-be payload is built the same way `sendMove` builds it, so the
+    /// scores shown are the ones the bubble will carry.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
@@ -327,12 +330,15 @@ class MessagesViewController: MSMessagesAppViewController {
               let step = gameType.turnStep(payload: turn, move: move, player: myNumber)
         else { return }
         let scores = gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
-        switch step {
-        case .keepsTurn:
+        switch gameType.movePlay(for: step) {
+        case .commit:
             gameVC.commitLocally(move: move, scores: scores)
-        case .passesTurn:
+        case .preview:
             gameVC.showPreview(move: move, scores: scores)
-        case .winsForMover:
+        case .send:
+            // Reports back through `onSendMove` → `sendMove`, like the Send button.
+            gameVC.playSendingMove(move: move, scores: scores)
+        case .celebrateThenSend:
             sendMove(move, gameType: gameType, payload: payload, role: role,
                      session: session, conversation: conversation, gameVC: gameVC)
         }
@@ -341,7 +347,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
     /// claim seat if joining → build the message from the chain plus this move,
     /// with the reused session → play the win if this move wins → deliver.
-    /// Moves from the Send button never win: `proposeMove` sends those itself.
+    /// Moves from the Send button or a sending tap never win: `proposeMove`
+    /// sends those itself.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,

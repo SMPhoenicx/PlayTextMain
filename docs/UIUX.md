@@ -71,13 +71,15 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
-- **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`. One Send carries the whole turn.
-- **Mid-turn chain:** a move that keeps the mover's turn (a box, a store landing, a forced pass) commits on its tap, with no preview and no Send. Its consequences play at full opacity and stay, with a `.light` haptic. Undo pops the newest chained move, one per tap, after any preview is gone. The chain is disposable like a preview: a re-route or `update()` drops it and the board returns to the last-sent state. A failed send keeps it. The move that passes the turn goes through preview → Send (or wins on its tap) and carries the chain.
-- **Winning moves send themselves:** a tap that wins for the mover skips the preview, plays the celebration and sends. Every other move, including drawing or losing final moves, goes through Send.
+- **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`. One Send carries the whole turn. D&B and Mancala skip the preview (see "Every tap is final").
+- **Mid-turn chain:** a move that keeps the mover's turn (a box, a store landing, a forced pass) commits on its tap, with no preview and no Send. Its consequences play at full opacity and stay, with a `.light` haptic. In games that preview, Undo pops the newest chained move, one per tap, after any preview is gone; in D&B and Mancala a chained move can't be undone. The chain is disposable like a preview: a re-route or `update()` drops it and the board returns to the last-sent state. A failed send keeps it. The move that passes the turn goes through preview → Send (or sends from its tap in D&B and Mancala, or wins on its tap) and carries the chain.
+- **Winning moves send themselves:** a tap that wins for the mover skips the preview, plays the celebration and sends. Every other move, including drawing or losing final moves, goes through Send, except in D&B and Mancala.
+- **Every tap is final in D&B and Mancala** (`GameType.previewsMoves == false`): previewing and undoing there would let a player try every edge or pit before choosing. A move that keeps the turn commits locally with no Undo. The move that passes the turn (a draw or loss for the mover included) plays its consequences and sends the whole turn from the tap, with a `.medium` haptic; "Sent" waits until its animation ends. A win still celebrates, then sends.
 - **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the game is over, Rematch shows. A send carries the whole turn, so it never leaves the mover to move again.
 - **Waiting overlay:** shown whenever a seated player is waiting on the opponent, both right after Send and when opening a bubble on the opponent's turn (including your own invite before anyone joins). The board is dimmed with `scrim` under a `surface` card: `.title` "Sent" (just sent) or "Their turn" (opened), over `.body` "Waiting for the other player…". `ChromeModel.waitingTitle` decides; join candidates and spectators never get it.
 - **Preview look:** the placed piece is at alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
-- **Previews keep the other options visible:** legal-move hints stay up during a preview (except under the previewed piece), and tapping another legal target moves the preview there.
+- **Previews keep the other options visible:** legal-move hints stay up during a preview (except under the previewed piece).
+- **A preview locks the board:** while a move is previewed, board taps are a deliberate no-op. Undo is the only way back, and Send the only way forward.
 - **Previews show consequences:** what the move does (flips, sowing, completed boxes, captures) plays once at full opacity and holds, so the player sees the result before Send. A resize redraws that end state without replaying it.
 - **Only four input modes exist:**
   - single tap
@@ -114,7 +116,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 | Event | Haptic | Sound |
 |---|---|---|
 | Preview shown / selection | `.light` impact | `move` |
-| Send tapped | `.medium` impact | `confirm` |
+| Send tapped, or a sending tap (D&B, Mancala) | `.medium` impact | `confirm` |
 | You won | `.success` notification | `win` |
 | You lost / draw | none | `lose` |
 | Opponent's entrance lands | none | `yourTurnOpen` |
@@ -164,7 +166,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - Setup (placement)
 - Live, your turn
 - Live, their turn
-- Live, mid-turn chain (Undo only)
+- Live, mid-turn chain (Undo only in games that preview; no buttons in D&B and Mancala)
 - Previewing (with consequences)
 - Sent, waiting for the opponent (overlay)
 - Spectator (no hidden information)

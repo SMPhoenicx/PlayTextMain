@@ -37,6 +37,12 @@ protocol GameSceneProtocol: SKScene {
     /// skipping any it already shows (`firstAnimatedMove`).
     func render(moves: [String], animatingLastMove: Bool)
 
+    /// How long the most recent `render(moves:animatingLastMove:)` takes to
+    /// settle into its static board; 0 for a static render. A move sent from
+    /// its tap keeps animating while the send goes out, and `showSent` waits
+    /// this out so "Sent" doesn't cut it short.
+    var lastAnimationDuration: TimeInterval { get }
+
     /// Render the real history plus one unconfirmed preview move (Part A),
     /// drawn distinctly (translucent, pulsing) so "unconfirmed" reads visually.
     /// Its consequences (flips, sowing, completed boxes) show at full opacity
@@ -65,6 +71,11 @@ protocol GameSceneProtocol: SKScene {
 }
 
 extension GameSceneProtocol {
+    /// Only D&B and Mancala report one: their moves that pass the turn send
+    /// from the tap, and nothing else outlasts the send. (A winning tap
+    /// already waits about 1.5 s before sending.)
+    var lastAnimationDuration: TimeInterval { 0 }
+
     /// Static render convenience.
     func render(moves: [String]) {
         render(moves: moves, animatingLastMove: false)

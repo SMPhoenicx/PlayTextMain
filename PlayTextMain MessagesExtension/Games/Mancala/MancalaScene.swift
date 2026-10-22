@@ -2,12 +2,17 @@
 //  MancalaScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of the Kalah board from P1's side, matching the
-//  engine's index diagram:
+//  SpriteKit rendering of the Kalah board from the viewer's side. P1 (and
+//  spectators) see the engine's index diagram; P2 sees it turned 180°, with
+//  their pits 7-12 as the near row:
 //
-//         12 11 10  9  8  7
-//     13                    6
-//          0  1  2  3  4  5
+//         12 11 10  9  8  7               5  4  3  2  1  0
+//     13                    6         6                    13
+//          0  1  2  3  4  5               7  8  9 10 11 12
+//
+//  The flip remaps slots rather than rotating the layer, so labels stay
+//  upright. On my turn my playable pits pulse softly in my color: a turn cue
+//  and a move hint in one.
 //
 //  Input is a single tap on a pit through named `pit-N` hit nodes; the stores
 //  aren't tappable. The scene only draws and hit-tests; it never mutates game
@@ -41,6 +46,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip moves already on screen.
     private var shownMoves: [String] = []
+    private(set) var lastAnimationDuration: TimeInterval = 0
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -56,6 +62,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         engine = replayed ?? MancalaEngine()
         let shown = shownMoves
         shownMoves = moves
+        lastAnimationDuration = 0
         guard animatingLastMove, replayed != nil, boardRect.width > 0 else {
             redraw()
             return
@@ -172,15 +179,27 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         return CGRect(x: (size.width - w) / 2, y: (size.height - h + ledge) / 2, width: w, height: h)
     }
 
+    /// P2 sees the board turned 180°, with their own pits nearest.
+    private var isFlipped: Bool { viewpoint == 2 }
+
+    /// Whether a pit is in the bottom row: the viewer's own side.
+    private func isNearRow(_ index: Int) -> Bool {
+        (index < 7) != isFlipped
+    }
+
     /// The column-by-row slot a board position occupies. Stores span both rows.
     private func slotRect(_ index: Int) -> CGRect {
         let rowHeight = columnWidth * Self.rowHeightRatio
-        let column: Int, row: Int?   // row 0 = bottom (P1), 1 = top (P2), nil = store
+        var column: Int, row: Int?   // P1's view: row 0 = bottom (P1), 1 = top (P2), nil = store
         switch index {
         case 0...5:  column = index + 1; row = 0
         case 6:      column = 7;         row = nil
         case 7...12: column = 13 - index; row = 1
         default:     column = 0;         row = nil
+        }
+        if isFlipped {
+            column = 7 - column
+            row = row.map { 1 - $0 }
         }
         let x = boardRect.minX + CGFloat(column) * columnWidth
         guard let row else {
@@ -203,8 +222,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         }
         let diameter = columnWidth * 0.8
         let edge = columnWidth * 0.08
-        // P1's pits (0-5) are the bottom row, so their middle side is the top.
-        let y = index < 7 ? slot.maxY - edge - diameter : slot.minY + edge
+        // The bottom row's middle side is its top.
+        let y = isNearRow(index) ? slot.maxY - edge - diameter : slot.minY + edge
         return CGRect(x: slot.midX - diameter / 2, y: y, width: diameter, height: diameter)
     }
 
@@ -215,7 +234,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         if Self.isStore(index) {
             return CGPoint(x: bowl.midX, y: bowl.minY + columnWidth * 0.38)
         }
-        let y = index < 7 ? (slot.minY + bowl.minY) / 2 : (bowl.maxY + slot.maxY) / 2
+        let y = isNearRow(index) ? (slot.minY + bowl.minY) / 2 : (bowl.maxY + slot.maxY) / 2
         return CGPoint(x: slot.midX, y: y)
     }
 
@@ -233,8 +252,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     // MARK: - Drawing
 
     /// Full redraw. `counts` overrides the engine's stone counts while sowing
-    /// is replayed or previewed; the winner's store is ringed only in the
-    /// static state (a preview adds its own ring).
+    /// is replayed or previewed; the winner's store is ringed and my turn cue
+    /// drawn only in the static state (a preview adds its own ring).
     private func redraw(counts: [Int]? = nil) {
         boardLayer.removeAllChildren()
         countLabels = [:]
@@ -245,11 +264,16 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
         var winner: Int?
         if counts == nil, case .won(let player) = engine.outcome { winner = player }
+        // Only my own options, like Reversi's hints; nil once the game is over.
+        let cued = counts == nil && engine.currentPlayerNumber == viewpoint
 
         for index in 0..<14 {
             let isStore = Self.isStore(index)
             let owner = index < 7 ? 1 : 2
             boardLayer.addChild(bowlNode(index, owner: owner))
+            if cued, engine.isLegal(index) {
+                boardLayer.addChild(turnCue(index))
+            }
 
             let count = counts?[index] ?? engine.stones(inPit: index)
             let stones = SKNode()
@@ -314,9 +338,13 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         }
         steps.append(.run { [weak self] in self?.redraw() })
 
+        // A sequence lasts the sum of its steps (a `.run` takes none), so this
+        // is exactly when the final redraw lands.
+        let sowing = SKAction.sequence(steps)
+        lastAnimationDuration = sowing.duration
         let sower = SKNode()
         boardLayer.addChild(sower)
-        sower.run(.sequence(steps))
+        sower.run(sowing)
     }
 
     /// Set a position's count label and give it a small pop. Ticks run on a
@@ -344,6 +372,28 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         node.lineWidth = 2
         return node
     }
+
+    /// A soft fill in my color on a pit I can play, under its stones. Slower
+    /// and fainter than the preview pulse, so it never reads as one.
+    private func turnCue(_ index: Int) -> SKShapeNode {
+        let rect = bowlRect(index)
+        let node = SKShapeNode(circleOfRadius: rect.width / 2)
+        node.position = CGPoint(x: rect.midX, y: rect.midY)
+        node.fillColor = mark(for: viewpoint)
+        node.strokeColor = .clear
+        if UIAccessibility.isReduceMotionEnabled {
+            node.alpha = 0.18
+        } else {
+            node.alpha = 0.10
+            node.run(Self.turnCuePulse)
+        }
+        return node
+    }
+
+    private static let turnCuePulse = SKAction.repeatForever(.sequence([
+        .fadeAlpha(to: 0.25, duration: 0.9),
+        .fadeAlpha(to: 0.10, duration: 0.9)
+    ]))
 
     /// Replaces a position's stones with `count` of them (at most
     /// `MancalaStoneLayout.maxStones`; the label carries the rest), in the

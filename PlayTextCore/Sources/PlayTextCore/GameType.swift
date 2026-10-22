@@ -43,6 +43,16 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether a move that passes the turn is previewed for Send. Not in D&B
+    /// or Mancala: trying every edge or pit and undoing would work out the
+    /// move for the player, so every tap there is final.
+    public var previewsMoves: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi: return true
+        case .mancala, .dotsAndBoxes:                    return false
+        }
+    }
+
     /// A new game's invite. Seat policy for every game: the creator takes the
     /// last seat, joiners fill from seat 0, and seat 0 moves first. Only
     /// fixed-size tables exist so far, so it opens `seatCount.lowerBound` seats.
@@ -74,11 +84,16 @@ public struct Scores: Equatable, Sendable {
     }
 }
 
-/// What a legal move does to the mover's turn, which decides how it's played:
-/// a move that keeps the turn commits locally, one that passes it goes through
-/// preview and Send carrying the whole turn, and one that wins sends itself.
+/// What a legal move does to the mover's turn. Together with the game's
+/// `previewsMoves` it decides how the tap plays (`GameType.movePlay(for:)`).
 public enum TurnStep: Equatable, Sendable {
     case keepsTurn, passesTurn, winsForMover
+}
+
+/// How a legal tap plays: commit it locally, preview it for Send, send the
+/// whole turn from the tap, or celebrate the win and then send.
+public enum MovePlay: Equatable, Sendable {
+    case commit, preview, send, celebrateThenSend
 }
 
 // MARK: - Per-game logic dispatch
@@ -186,6 +201,17 @@ extension GameType {
         if after.outcome == .won(by: player) { return .winsForMover }
         if after.outcome == .inProgress, after.currentPlayer == player { return .keepsTurn }
         return .passesTurn
+    }
+
+    /// How a legal tap plays, from what it does to the turn and the game's
+    /// policy. A move that keeps the turn always commits (a Reversi forced
+    /// pass too) and a win always celebrates, then sends.
+    public func movePlay(for step: TurnStep) -> MovePlay {
+        switch step {
+        case .keepsTurn:    return .commit
+        case .passesTurn:   return previewsMoves ? .preview : .send
+        case .winsForMover: return .celebrateThenSend
+        }
     }
 
     /// The payload to send after `newMove`. Every game appends today; Phase 10
