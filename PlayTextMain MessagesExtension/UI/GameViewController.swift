@@ -9,9 +9,9 @@
 //  `onProposeMove`, and the owner (MessagesViewController) runs all
 //  seat/turn/move validation, then calls `commitLocally` for a move that keeps
 //  the turn, `showPreview` for one that passes it, or `playWinningMove` for
-//  one that wins for the mover. In a game that doesn't preview (D&B,
-//  Mancala) a move that passes the turn goes to `playSendingMove` instead:
-//  the tap is the Send. Moves committed locally form the `chain`, which the
+//  one that wins for the mover. In a game that doesn't preview (Mancala) a
+//  move that passes the turn goes to `playSendingMove` instead: the tap is
+//  the Send. Moves committed locally form the `chain`, which the
 //  owner sends together with the move that passes the turn. Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
 //  owner calls `showSent`. The Rematch button on a finished game reports up
@@ -449,7 +449,7 @@ final class GameViewController: UIViewController {
     }
 
     /// The owner calls this for a validated move that passes the turn in a
-    /// game that doesn't preview (D&B, Mancala): the tap is the user's Send.
+    /// game that doesn't preview (Mancala): the tap is the user's Send.
     /// It plays the move's consequences and reports up at once, while the
     /// touch is still fresh for `send`; `showSent` lets the animation finish.
     /// `scores` are the would-be payload's, as for a preview.

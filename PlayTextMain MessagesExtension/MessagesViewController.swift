@@ -18,9 +18,9 @@
 //  state (Phase 4 F3). A move that keeps the mover's turn (a box, a store
 //  landing) commits locally on its tap instead, and the turn's moves go out
 //  together with the Send, or the winning tap, of the move that passes it
-//  (Phase 4.5 Part H). In D&B and Mancala (`GameType.previewsMoves == false`)
-//  every tap is final: the move that passes the turn sends the whole turn
-//  from its tap (Part I). A move that wins for the mover skips the preview
+//  (Phase 4.5 Part H). In D&B and Mancala a chained move is final (no Undo),
+//  and in Mancala (`GameType.previewsMoves == false`) the move that passes the
+//  turn sends the whole turn from its tap (Part I). A move that wins for the mover skips the preview
 //  and Send: the tap plays the celebration and sends (F2). The in-app Send IS the
 //  user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
@@ -316,7 +316,7 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Tap → validate → play it by what it does to the turn and whether the
     /// game previews. A move that keeps the turn commits locally; one that
     /// passes it shows the local preview (no message staged yet), or in a game
-    /// that doesn't preview sends from the tap; one that wins for the mover
+    /// that doesn't preview (Mancala) sends from the tap; one that wins for the mover
     /// skips the preview, because the placing tap is the user's send. The
     /// would-be payload is built the same way `sendMove` builds it, so the
     /// scores shown are the ones the bubble will carry.

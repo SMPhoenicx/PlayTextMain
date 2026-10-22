@@ -309,16 +309,24 @@ struct GameTypeTests {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
-    // MARK: - previewsMoves, movePlay(for:)
+    // MARK: - previewsMoves, undoesChainedMoves, movePlay(for:)
 
-    // Previews let a player try every pit or edge and undo: in D&B and
-    // Mancala that solves the game, so their taps are final.
-    @Test("Only games where trying moves isn't a solver preview them", arguments: [
+    // Previewing every pit's sowing would solve Mancala, so its taps send.
+    @Test("Every game but Mancala previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
-        (.mancala, false), (.dotsAndBoxes, false),
+        (.dotsAndBoxes, true), (.mancala, false),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
+    }
+
+    // A box or a store landing is final; Reversi's forced pass can be undone.
+    @Test("D&B and Mancala can't undo a move that kept the turn", arguments: [
+        (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
+        (.dotsAndBoxes, false), (.mancala, false),
+    ])
+    func undoesChainedMoves(gameType: GameType, expected: Bool) {
+        #expect(gameType.undoesChainedMoves == expected)
     }
 
     @Test("A tap plays by its turn step and whether the game previews", arguments: [
@@ -326,8 +334,11 @@ struct GameTypeTests {
         (.reversi, .passesTurn, .preview),
         (.reversi, .winsForMover, .celebrateThenSend),
         (.dotsAndBoxes, .keepsTurn, .commit),
-        (.dotsAndBoxes, .passesTurn, .send),
+        (.dotsAndBoxes, .passesTurn, .preview),
         (.dotsAndBoxes, .winsForMover, .celebrateThenSend),
+        (.mancala, .keepsTurn, .commit),
+        (.mancala, .passesTurn, .send),
+        (.mancala, .winsForMover, .celebrateThenSend),
     ])
     func movePlay(gameType: GameType, step: TurnStep, expected: MovePlay) {
         #expect(gameType.movePlay(for: step) == expected)

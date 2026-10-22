@@ -32,7 +32,6 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip moves already on screen.
     private var shownMoves: [String] = []
-    private(set) var lastAnimationDuration: TimeInterval = 0
 
     /// Each replayed move's edge grows over this long; its boxes pop as it lands.
     private static let edgeGrow: TimeInterval = 0.18
@@ -53,7 +52,6 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         engine = replayed ?? DotsAndBoxesEngine()
         let shown = shownMoves
         shownMoves = moves
-        lastAnimationDuration = 0
         guard animatingLastMove, replayed != nil else {
             redraw()
             return
@@ -69,26 +67,19 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         var edgeDelays: [Int: TimeInterval] = [:]
         var boxDelays: [Int: TimeInterval] = [:]
         var time: TimeInterval = 0
-        // When the last edge has grown and the last box has popped.
-        var settled: TimeInterval = 0
         // `replayed` succeeded, so every move decodes.
         for edge in moves[start...].compactMap(DotsAndBoxesEngine.decodeMove) {
             let before = state
             state.apply(edge)
             edgeDelays[edge] = time
             time += Self.edgeGrow
-            settled = max(settled, time)
             let closed = (0..<side * side).filter {
                 before.boxOwner(row: $0 / side, col: $0 % side) == nil
                     && state.boxOwner(row: $0 / side, col: $0 % side) != nil
             }
             for box in closed { boxDelays[box] = time }
-            if !closed.isEmpty {
-                settled = max(settled, time + BoardNodes.landingDuration)
-                time += Self.stepGap
-            }
+            if !closed.isEmpty { time += Self.stepGap }
         }
-        lastAnimationDuration = settled
         redraw(edgeDelays: edgeDelays, boxDelays: boxDelays)
     }
 

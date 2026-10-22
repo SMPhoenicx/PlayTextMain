@@ -71,9 +71,9 @@ protocol GameSceneProtocol: SKScene {
 }
 
 extension GameSceneProtocol {
-    /// Only D&B and Mancala report one: their moves that pass the turn send
-    /// from the tap, and nothing else outlasts the send. (A winning tap
-    /// already waits about 1.5 s before sending.)
+    /// Only Mancala reports one: its moves that pass the turn send from the
+    /// tap, and nothing else outlasts the send. (A winning tap already waits
+    /// about 1.5 s before sending.)
     var lastAnimationDuration: TimeInterval { 0 }
 
     /// Static render convenience.

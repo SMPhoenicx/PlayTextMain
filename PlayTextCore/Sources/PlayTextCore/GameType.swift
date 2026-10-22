@@ -43,10 +43,20 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether a move that passes the turn is previewed for Send. Not in D&B
-    /// or Mancala: trying every edge or pit and undoing would work out the
-    /// move for the player, so every tap there is final.
+    /// Whether a move that passes the turn is previewed for Send. Not in
+    /// Mancala: previewing every pit's sowing would work out the move for the
+    /// player, so the tap sends.
     public var previewsMoves: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes: return true
+        case .mancala:                                                   return false
+        }
+    }
+
+    /// Whether Undo can take back a move that kept the turn. Not in D&B or
+    /// Mancala: closing a box or landing in the store is final, so trying
+    /// moves and undoing can't solve the game.
+    public var undoesChainedMoves: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi: return true
         case .mancala, .dotsAndBoxes:                    return false
