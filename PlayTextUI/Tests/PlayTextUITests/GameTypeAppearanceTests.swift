@@ -51,6 +51,15 @@ struct GameTypeAppearanceTests {
         #expect(resolve(game.pillColor.p2, .light) == resolve(game.marks.p2, .light))
     }
 
+    // The disc avatar exists because the pills replaced the marks, so the two
+    // must stay in step.
+    @Test("Avatars are the marks themselves exactly where the pills replace the marks",
+          arguments: GameType.allCases)
+    func avatarIsMark(game: GameType) {
+        let pillsReplaceMarks = resolve(game.pillColor.p1, .light) != resolve(game.marks.p1, .light)
+        #expect(game.avatarIsMark == pillsReplaceMarks)
+    }
+
     // The home grid is 3 columns in registry order (B.4).
     @Test("Adjacent home tiles differ in hue by at least 40°")
     func tileAdjacency() {

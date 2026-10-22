@@ -8,8 +8,8 @@
 //  stays Foundation-only. One of the registry's enum+switch sites: extend the
 //  switches when adding a game.
 //
-//  `tileGradientColors`, `markGlyph` and `markColor` are the pre-Theme
-//  look; Phase 4.5 Parts D and E remove them as they restyle their callers.
+//  `markGlyph` and `markColor` are the pre-Theme look; Phase 4.5 Part E
+//  removes them as it restyles the scenes and renderers that still use them.
 //
 
 import UIKit
@@ -74,15 +74,16 @@ public extension GameType {
         }
     }
 
-    /// Home-menu tile gradient (top-leading → bottom-trailing).
-    var tileGradientColors: [UIColor] {
+    /// Whether the header avatars are the marks themselves, instead of the
+    /// mark in `onAccent` on a `pillColor` circle. True where `pillColor`
+    /// replaces the marks (Reversi): the avatar is then the only place the
+    /// pill shows which disc color is whose.
+    var avatarIsMark: Bool {
         switch self {
-        case .ticTacToe:    return [.systemIndigo, .systemPurple]
-        case .connectFour:  return [.systemBlue, .systemTeal]
-        case .gomoku:       return [.systemOrange, .systemBrown]   // ASSET: final color (wood)
-        case .reversi:      return [.systemGreen, .systemMint]     // ASSET: final color (felt)
-        case .mancala:      return [.systemTeal, .systemCyan]
-        case .dotsAndBoxes: return [.systemRed, .systemOrange]
+        case .reversi:
+            return true
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes:
+            return false
         }
     }
 

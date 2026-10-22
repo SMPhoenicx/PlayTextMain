@@ -1,0 +1,139 @@
+//
+//  ChromeModel.swift
+//  PlayTextUI
+//
+//  The game screen's chrome (header pills, status line, buttons and the
+//  VoiceOver sentence) as a pure function of the display state, so
+//  `GameViewController` decides nothing ad hoc and every state is unit-tested.
+//  The status line only shows what the board can't say (results, spectating);
+//  the full sentence always goes to accessibility (UIUX §4, §12).
+//
+
+import PlayTextCore
+
+/// Live = showing the real, last-sent state. Previewing = real state plus
+/// one local, unconfirmed move. Sending = Send was tapped, or a winning tap
+/// is celebrating before it sends itself: no buttons, no taps (the
+/// double-send guard). Sent = the move went out and the opponent is to move:
+/// the committed board under a waiting overlay, no buttons, no taps.
+public enum BoardMode: Equatable, Sendable {
+    case live
+    case previewing(move: String)
+    case sending
+    case sent
+}
+
+public enum ButtonKind: Equatable, Sendable {
+    case undo, send, rematch
+}
+
+/// One seat's header pill. Colors and the mark come from the game's
+/// appearance, not from here, so the model stays `Equatable`.
+public struct SeatModel: Equatable, Sendable {
+    public var label: String
+    public var score: String?
+    public var isActive: Bool
+    public var isWinner: Bool
+}
+
+/// The header's seats in seat order. An array, so the N-seat layout
+/// (Phase 8) only adds layout.
+public struct HeaderModel: Equatable, Sendable {
+    public var seats: [SeatModel]
+}
+
+public struct ChromeModel: Equatable, Sendable {
+    public var header: HeaderModel
+    /// The visible status line; nil hides it.
+    public var status: String?
+    public var buttons: [ButtonKind]
+    /// Always the full sentence, prefixed with the game name and followed by
+    /// the scores, e.g. "Reversi. Your move. You 12, Them 9."
+    public var accessibilitySummary: String
+
+    /// My seat comes from `role.playerNumber`, so it can't disagree with the
+    /// role. While a winning move celebrates, the caller passes `.sending`
+    /// with the would-be outcome, so the winner pill shows too.
+    public static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
+                              currentPlayer: Int?, scores: Scores?, game: GameType) -> ChromeModel {
+        let me = role.playerNumber
+        let winner: Int? = if case .won(let player) = outcome { player } else { nil }
+        let state = displayState(mode: mode, outcome: outcome, role: role,
+                                 currentPlayer: currentPlayer, me: me)
+
+        // Two seats until Phase 8 passes the table's size.
+        let seats = [1, 2].map { seat in
+            SeatModel(label: label(seat: seat, me: me),
+                      score: scores.map { seat == 1 ? $0.p1 : $0.p2 },
+                      isActive: currentPlayer == seat,
+                      isWinner: winner == seat)
+        }
+
+        var summary = "\(game.displayName). \(terminated(state.spoken))"
+        if scores != nil {
+            let scoreText = seats.compactMap { seat in seat.score.map { "\(seat.label) \($0)" } }
+            summary += " \(scoreText.joined(separator: ", "))."
+        }
+
+        return ChromeModel(header: HeaderModel(seats: seats), status: state.status,
+                           buttons: state.buttons, accessibilitySummary: summary)
+    }
+
+    private static func label(seat: Int, me: Int?) -> String {
+        guard let me else { return "Player \(seat)" }
+        return seat == me ? "You" : "Them"
+    }
+
+    /// The D.2 table. `spoken` is the full sentence; `status` is what also
+    /// shows on screen.
+    private static func displayState(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
+                                     currentPlayer: Int?, me: Int?)
+        -> (status: String?, spoken: String, buttons: [ButtonKind]) {
+        switch mode {
+        case .previewing:
+            return (nil, "Send your move", [.undo, .send])
+        case .sending:
+            if let me, outcome == .won(by: me) {
+                return ("You won! 🎉", "You won!", [])
+            }
+            return (nil, "Sending…", [])
+        case .sent:
+            return (nil, "Sent. Waiting for the other player…", [])
+        case .live:
+            break
+        }
+
+        // Rematch is for the players; spectators only watch.
+        let rematch: [ButtonKind] = me == nil ? [] : [.rematch]
+        switch outcome {
+        case .won(let winner):
+            guard let me else { return shown("Player \(winner) won.", []) }
+            return shown(winner == me ? "You won! 🎉" : "You lost — rematch?", rematch)
+        case .draw:
+            return shown("It's a draw.", rematch)
+        case .inProgress:
+            let myTurn = me != nil && currentPlayer == me
+            switch role {
+            case .spectator:
+                return ("Spectating", "Spectating — you're not in this game.", [])
+            case .joinCandidate:
+                return (nil, myTurn ? "Your move — tap to join!" : "Waiting for the other player…", [])
+            case .seated:
+                return (nil, myTurn ? "Your move." : "Waiting for the other player…", [])
+            }
+        }
+    }
+
+    /// A sentence that is both shown and spoken.
+    private static func shown(_ sentence: String, _ buttons: [ButtonKind])
+        -> (status: String?, spoken: String, buttons: [ButtonKind]) {
+        (sentence, sentence, buttons)
+    }
+
+    /// Adds a period where the sentence has no closing mark, so VoiceOver
+    /// pauses before the scores. An emoji counts as closing ("You won! 🎉").
+    private static func terminated(_ sentence: String) -> String {
+        guard let last = sentence.last, !last.isPunctuation, !last.isSymbol else { return sentence }
+        return sentence + "."
+    }
+}

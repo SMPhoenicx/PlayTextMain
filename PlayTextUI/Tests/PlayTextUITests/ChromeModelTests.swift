@@ -1,0 +1,232 @@
+//
+//  ChromeModelTests.swift
+//  PlayTextUITests
+//
+//  The game screen's chrome as a pure function: one test per display state in
+//  the Phase 4.5 D.2 table, plus the header's seats and the accessibility
+//  summary, which must never go silent.
+//
+
+import PlayTextCore
+import Testing
+@testable import PlayTextUI
+
+@Suite("ChromeModel")
+struct ChromeModelTests {
+
+    private func chrome(_ mode: BoardMode = .live, outcome: GameOutcome = .inProgress,
+                        role: PlayerRole = .seated(0), currentPlayer: Int? = 1,
+                        scores: Scores? = nil, game: GameType = .ticTacToe) -> ChromeModel {
+        ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
+                           currentPlayer: currentPlayer, scores: scores, game: game)
+    }
+
+    // MARK: - D.2 rows
+
+    @Test("Live, my turn: no status, no buttons")
+    func liveMyTurn() {
+        let model = chrome(role: .seated(0), currentPlayer: 1)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Your move.")
+    }
+
+    @Test("Live, my turn as a join candidate: no status, no buttons")
+    func liveJoinCandidate() {
+        let model = chrome(role: .joinCandidate(0), currentPlayer: 1)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Your move — tap to join!")
+    }
+
+    @Test("Live, their turn: no status, no buttons", arguments: [
+        PlayerRole.seated(1), .joinCandidate(1),
+    ])
+    func liveTheirTurn(role: PlayerRole) {
+        let model = chrome(role: role, currentPlayer: 1)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Waiting for the other player…")
+    }
+
+    @Test("Previewing: no status, Undo and Send")
+    func previewing() {
+        let model = chrome(.previewing(move: "4"))
+
+        #expect(model.status == nil)
+        #expect(model.buttons == [.undo, .send])
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Send your move.")
+    }
+
+    @Test("Sending: no status, no buttons")
+    func sending() {
+        let model = chrome(.sending)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Sending…")
+    }
+
+    @Test("Sending a winning move: the win shows, with the winner pill")
+    func sendingWinningMove() {
+        let model = chrome(.sending, outcome: .won(by: 1), currentPlayer: nil)
+
+        #expect(model.status == "You won! 🎉")
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. You won!")
+        #expect(model.header.seats.map(\.isWinner) == [true, false])
+    }
+
+    // Only my own win may show while sending; any other outcome is just "Sending…".
+    @Test("Sending a move I don't win shows no result", arguments: [
+        GameOutcome.won(by: 2), .draw, .inProgress,
+    ])
+    func sendingWithoutMyWin(outcome: GameOutcome) {
+        let model = chrome(.sending, outcome: outcome, role: .seated(0))
+
+        #expect(model.status == nil)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Sending…")
+    }
+
+    @Test("Sent: no status, no buttons")
+    func sent() {
+        let model = chrome(.sent, role: .seated(0), currentPlayer: 2)
+
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Sent. Waiting for the other player…")
+    }
+
+    @Test("Won: the result shows, with Rematch")
+    func won() {
+        let model = chrome(outcome: .won(by: 1), role: .seated(0), currentPlayer: nil)
+
+        #expect(model.status == "You won! 🎉")
+        #expect(model.buttons == [.rematch])
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. You won! 🎉")
+    }
+
+    @Test("Lost: the result shows, with Rematch")
+    func lost() {
+        let model = chrome(outcome: .won(by: 2), role: .seated(0), currentPlayer: nil)
+
+        #expect(model.status == "You lost — rematch?")
+        #expect(model.buttons == [.rematch])
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. You lost — rematch?")
+    }
+
+    @Test("Draw: the result shows, with Rematch")
+    func draw() {
+        let model = chrome(outcome: .draw, role: .seated(1), currentPlayer: nil)
+
+        #expect(model.status == "It's a draw.")
+        #expect(model.buttons == [.rematch])
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. It's a draw.")
+    }
+
+    @Test("Spectator, live: \"Spectating\", no buttons")
+    func spectatorLive() {
+        let model = chrome(role: .spectator, currentPlayer: 1)
+
+        #expect(model.status == "Spectating")
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. Spectating — you're not in this game.")
+    }
+
+    @Test("Spectator, over: the result shows, no buttons", arguments: [
+        (GameOutcome.won(by: 2), "Player 2 won."),
+        (.draw, "It's a draw."),
+    ])
+    func spectatorOver(outcome: GameOutcome, sentence: String) {
+        let model = chrome(outcome: outcome, role: .spectator, currentPlayer: nil)
+
+        #expect(model.status == sentence)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe. \(sentence)")
+    }
+
+    // MARK: - Header
+
+    @Test("Seats are \"You\" and \"Them\" from my seat", arguments: [
+        (PlayerRole.seated(0), ["You", "Them"]),
+        (.seated(1), ["Them", "You"]),
+        (.joinCandidate(0), ["You", "Them"]),
+        (.spectator, ["Player 1", "Player 2"]),
+    ])
+    func seatLabels(role: PlayerRole, labels: [String]) {
+        #expect(chrome(role: role).header.seats.map(\.label) == labels)
+    }
+
+    @Test("The mover's pill is active, including on the opponent's turn", arguments: [1, 2])
+    func activeSeat(mover: Int) {
+        let seats = chrome(role: .seated(0), currentPlayer: mover).header.seats
+
+        #expect(seats.map(\.isActive) == [mover == 1, mover == 2])
+        #expect(seats.allSatisfy { !$0.isWinner })
+    }
+
+    @Test("A finished game has no active pill, and only a win has a winner pill", arguments: [
+        (GameOutcome.won(by: 2), [false, true]),
+        (.draw, [false, false]),
+    ])
+    func winnerSeat(outcome: GameOutcome, winners: [Bool]) {
+        let seats = chrome(outcome: outcome, currentPlayer: nil).header.seats
+
+        #expect(seats.map(\.isWinner) == winners)
+        #expect(seats.allSatisfy { !$0.isActive })
+    }
+
+    @Test("Scores go in the pills and the summary")
+    func scores() {
+        let model = chrome(role: .seated(0), currentPlayer: 1,
+                           scores: Scores(p1: "12", p2: "9"), game: .reversi)
+
+        #expect(model.header.seats.map(\.score) == ["12", "9"])
+        #expect(model.accessibilitySummary == "Reversi. Your move. You 12, Them 9.")
+    }
+
+    @Test("A spectator hears the scores by seat")
+    func spectatorScores() {
+        let model = chrome(role: .spectator, scores: Scores(p1: "12", p2: "9"), game: .reversi)
+
+        #expect(model.accessibilitySummary
+                == "Reversi. Spectating — you're not in this game. Player 1 12, Player 2 9.")
+    }
+
+    @Test("The preview's scores read after \"Send your move\"")
+    func previewScores() {
+        let model = chrome(.previewing(move: "19"), role: .seated(0),
+                           scores: Scores(p1: "4", p2: "1"), game: .reversi)
+
+        #expect(model.accessibilitySummary == "Reversi. Send your move. You 4, Them 1.")
+    }
+
+    @Test("Unscored games have no pill scores")
+    func noScores() {
+        #expect(chrome(scores: nil).header.seats.allSatisfy { $0.score == nil })
+    }
+
+    // MARK: - Accessibility
+
+    @Test("The accessibility summary is never empty",
+          arguments: [BoardMode.live, .previewing(move: "0"), .sending, .sent],
+          [GameOutcome.inProgress, .won(by: 1), .won(by: 2), .draw])
+    func summaryNeverEmpty(mode: BoardMode, outcome: GameOutcome) {
+        let roles: [PlayerRole] = [.seated(0), .seated(1), .joinCandidate(0), .joinCandidate(1), .spectator]
+        for role in roles {
+            for currentPlayer in [nil, 1, 2] {
+                for scores in [nil, Scores(p1: "1", p2: "2")] {
+                    let model = chrome(mode, outcome: outcome, role: role,
+                                       currentPlayer: currentPlayer, scores: scores)
+                    let prefix = "Tic-Tac-Toe. "
+                    #expect(model.accessibilitySummary.hasPrefix(prefix))
+                    #expect(model.accessibilitySummary.count > prefix.count,
+                            "\(mode) \(outcome) \(role) \(String(describing: currentPlayer))")
+                }
+            }
+        }
+    }
+}

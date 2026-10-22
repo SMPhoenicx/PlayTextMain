@@ -254,8 +254,8 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         node.strokeColor = .systemGray
     }
 
-    /// Fixed black and white, not `.label`: the scoreline names the sides
-    /// "Black" and "White", so the discs can't swap colors in dark mode.
+    /// Fixed black and white, not `.label`: the discs are the players'
+    /// identity, so they can't swap colors in dark mode.
     private func discColor(for player: Int) -> SKColor {
         player == 1 ? .black : .white   // ASSET: final color
     }

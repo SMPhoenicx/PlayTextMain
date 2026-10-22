@@ -62,6 +62,18 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Each seat's score as display text (seat 1 first). Text rather than Int so
+/// a later game's score needn't be a plain count.
+public struct Scores: Equatable, Sendable {
+    public let p1: String
+    public let p2: String
+
+    public init(p1: String, p2: String) {
+        self.p1 = p1
+        self.p2 = p2
+    }
+}
+
 // MARK: - Per-game logic dispatch
 
 extension GameType {
@@ -103,22 +115,22 @@ extension GameType {
         }
     }
 
-    /// Score text the UI appends to the caption and status line, e.g.
-    /// "Black 12 – White 9". nil for games with no running score. Callers only
-    /// pass payloads whose snapshot exists.
-    public func scoreline(payload: GamePayload) -> String? {
+    /// Each seat's running score, shown in the header pills and as the
+    /// caption's "12 – 9" suffix. nil for games with no running score. Callers
+    /// only pass payloads whose snapshot exists.
+    public func scores(payload: GamePayload) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku:
             return nil
         case .reversi:
             guard let engine = ReversiEngine.replay(payload.m) else { return nil }
-            return "Black \(engine.discCount(for: 1)) – White \(engine.discCount(for: 2))"
+            return Scores(p1: "\(engine.discCount(for: 1))", p2: "\(engine.discCount(for: 2))")
         case .mancala:
             guard let engine = MancalaEngine.replay(payload.m) else { return nil }
-            return "\(engine.store(for: 1)) – \(engine.store(for: 2))"
+            return Scores(p1: "\(engine.store(for: 1))", p2: "\(engine.store(for: 2))")
         case .dotsAndBoxes:
             guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
-            return "\(engine.score(for: 1)) – \(engine.score(for: 2))"
+            return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
         }
     }
 

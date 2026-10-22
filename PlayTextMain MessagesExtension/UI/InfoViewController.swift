@@ -2,19 +2,21 @@
 //  InfoViewController.swift
 //  PlayTextMain MessagesExtension
 //
-//  A simple centered icon + message screen, used for the "waiting to send"
-//  and "corrupt game" states.
+//  A secondary screen (UIUX §4): a title top-left and the message on a
+//  `surface` card. Used for "waiting to send", "can't be loaded" and "needs a
+//  newer version". None of them has an action, so there's no button.
 //
 
 import UIKit
+import PlayTextUI
 
 final class InfoViewController: UIViewController {
 
-    private let symbolName: String
+    private let titleText: String
     private let message: String
 
-    init(symbolName: String, message: String) {
-        self.symbolName = symbolName
+    init(title: String, message: String) {
+        self.titleText = title
         self.message = message
         super.init(nibName: nil, bundle: nil)
     }
@@ -23,32 +25,45 @@ final class InfoViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        let theme = Theme.current
+        view.backgroundColor = theme.background
 
-        let imageView = UIImageView(image: UIImage(systemName: symbolName))
-        imageView.tintColor = .secondaryLabel
-        imageView.contentMode = .scaleAspectFit
-        imageView.preferredSymbolConfiguration = .init(pointSize: 44, weight: .regular)
+        let titleLabel = UILabel()
+        titleLabel.text = titleText
+        titleLabel.font = Theme.font(.title)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = theme.ink
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.7
+        titleLabel.accessibilityTraits = .header
 
-        let label = UILabel()
-        label.text = message
-        label.font = .preferredFont(forTextStyle: .headline)
-        label.textColor = .secondaryLabel
-        label.textAlignment = .center
-        label.numberOfLines = 0
+        let messageLabel = UILabel()
+        messageLabel.text = message
+        messageLabel.font = Theme.font(.body)
+        messageLabel.adjustsFontForContentSizeCategory = true
+        messageLabel.textColor = theme.ink
+        messageLabel.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [imageView, label])
+        let card = CardView()
+        messageLabel.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(messageLabel)
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, card])
         stack.axis = .vertical
-        stack.spacing = 16
-        stack.alignment = .center
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
 
+        let margin = theme.metrics.margin
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24)
+            messageLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: margin),
+            messageLabel.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -margin),
+            messageLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: margin),
+            messageLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -margin),
+
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin)
         ])
     }
 }

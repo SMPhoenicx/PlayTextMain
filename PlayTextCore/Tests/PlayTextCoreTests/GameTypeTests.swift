@@ -141,11 +141,11 @@ struct GameTypeTests {
         #expect(!GameType.ticTacToe.isLegal(payload: tampered, move: "0"))
     }
 
-    // MARK: - scoreline(payload:)
+    // MARK: - scores(payload:)
 
     // Explicit arguments, not `allCases`: scored games (Reversi, Mancala, …)
-    // return text and get their own tests.
-    @Test("Games without a running score have no scoreline", arguments: [
+    // return scores and get their own tests.
+    @Test("Games without a running score have no scores", arguments: [
         (GameType.ticTacToe, [String]()),
         (.ticTacToe, ["4", "0"]),
         (.connectFour, []),
@@ -153,30 +153,30 @@ struct GameTypeTests {
         (.gomoku, []),
         (.gomoku, ["112"]),
     ])
-    func unscoredGameHasNoScoreline(gameType: GameType, moves: [String]) {
-        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == nil)
+    func unscoredGameHasNoScores(gameType: GameType, moves: [String]) {
+        #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
     }
 
-    @Test("Scored games put P1's score first", arguments: [
-        (GameType.reversi, [String](), "Black 2 – White 2"),
+    @Test("Scored games report each seat's score", arguments: [
+        (GameType.reversi, [String](), Scores(p1: "2", p2: "2")),
         // d3 flips d4: Black 19, 27, 28, 35; White 36.
-        (.reversi, ["19"], "Black 4 – White 1"),
-        (.mancala, [], "0 – 0"),
-        (.mancala, ["2"], "1 – 0"),
-        (.dotsAndBoxes, [], "0 – 0"),
-        (.dotsAndBoxes, ["0", "4", "20", "21"], "0 – 1"),
+        (.reversi, ["19"], Scores(p1: "4", p2: "1")),
+        (.mancala, [], Scores(p1: "0", p2: "0")),
+        (.mancala, ["2"], Scores(p1: "1", p2: "0")),
+        (.dotsAndBoxes, [], Scores(p1: "0", p2: "0")),
+        (.dotsAndBoxes, ["0", "4", "20", "21"], Scores(p1: "0", p2: "1")),
     ])
-    func scoredGameScoreline(gameType: GameType, moves: [String], expected: String) {
-        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == expected)
+    func scoredGameScores(gameType: GameType, moves: [String], expected: Scores) {
+        #expect(gameType.scores(payload: payload(gameType, moves: moves)) == expected)
     }
 
-    @Test("A tampered history has no scoreline", arguments: [
+    @Test("A tampered history has no scores", arguments: [
         (GameType.reversi, ["0"]),
         (.mancala, ["7"]),
         (.dotsAndBoxes, ["0", "0"]),
     ])
-    func tamperedHistoryHasNoScoreline(gameType: GameType, moves: [String]) {
-        #expect(gameType.scoreline(payload: payload(gameType, moves: moves)) == nil)
+    func tamperedHistoryHasNoScores(gameType: GameType, moves: [String]) {
+        #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
     }
 
     // MARK: - preparePayloadForAppend

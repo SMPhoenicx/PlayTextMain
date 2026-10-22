@@ -3,8 +3,8 @@
 //  PlayTextMain MessagesExtension
 //
 //  Hosts any game's `GameSceneProtocol` scene, owns the tap gesture
-//  recognizer, and surfaces the turn header + status line plus the Part A
-//  preview UI (Send / Undo). It holds NO authority over game rules: a tap is
+//  recognizer, and shows the chrome `ChromeModel` computes: the turn header,
+//  the conditional status line and the buttons (Undo / Send / Rematch). It holds NO authority over game rules: a tap is
 //  reported up via `onProposeMove`, and the owner (MessagesViewController)
 //  runs all seat/turn/move validation, then calls `showPreview`, or
 //  `playWinningMove` for a move that wins for the mover. Send reports up via
@@ -31,17 +31,11 @@ import PlayTextUI
 
 final class GameViewController: UIViewController {
 
-    /// Live = showing the real, last-sent state. Previewing = real state plus
-    /// one local, unconfirmed move (Part A). Sending = Send was tapped, or a
-    /// winning tap is celebrating before it sends itself: no buttons, no taps
-    /// (the double-send guard).
-    /// Sent = the move went out and the opponent is to move: the committed
-    /// board under a waiting overlay, no buttons, no taps (Phase 4 F3).
-    enum BoardMode: Equatable {
-        case live
-        case previewing(move: String)
-        case sending
-        case sent
+    /// What the chrome describes: whose turn, the outcome and the scores.
+    private struct DisplayState {
+        var currentPlayer: Int?    // whose turn (1/2), nil if over
+        var outcome: GameOutcome
+        var scores: Scores?
     }
 
     // Context for the currently displayed state. Set by the owner before
@@ -59,19 +53,22 @@ final class GameViewController: UIViewController {
     var onRematch: (() -> Void)?
 
     private(set) var mode: BoardMode = .live
-    private var displayCurrentPlayer: Int?     // whose turn (1/2), nil if over
-    private var displayOutcome: GameOutcome = .inProgress
-    private var displayScoreline: String?      // appended to the live status
+    /// The real, last-sent state.
+    private var display = DisplayState(currentPlayer: nil, outcome: .inProgress, scores: nil)
+    /// The would-be state while a move is in flight: the preview's scores, and
+    /// for a winning tap its outcome too. nil once the mode is live or sent
+    /// again. Kept apart from `display` so a failed send can still revert.
+    private var pending: DisplayState?
 
     private let skView = SKView()
     private var scene: GameSceneProtocol?
     private let headerView = TurnHeaderView()
     private let statusLabel = UILabel()
-    private let sendButton = UIButton(configuration: .filled())
-    private let undoButton = UIButton(configuration: .gray())
-    private let rematchButton = UIButton(configuration: .filled())
+    private let undoButton = PressableButton(.icon(symbol: "arrow.uturn.backward", label: "Undo"))
+    private let sendButton = PressableButton(.primary(title: "Send"))
+    private let rematchButton = PressableButton(.primary(title: "Rematch"))
     private let buttonStack = UIStackView()
-    private let sentOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    private let sentOverlay = CardView()
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
@@ -85,16 +82,14 @@ final class GameViewController: UIViewController {
     /// Read live, not cached: the user can toggle it while the extension is open.
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
-    /// Owner sets the display info (turn/outcome/score) it computed from the engine.
-    func setDisplay(currentPlayer: Int?, outcome: GameOutcome, scoreline: String?) {
-        displayCurrentPlayer = currentPlayer
-        displayOutcome = outcome
-        displayScoreline = scoreline
+    /// Owner sets the display info (turn/outcome/scores) it computed from the engine.
+    func setDisplay(currentPlayer: Int?, outcome: GameOutcome, scores: Scores?) {
+        display = DisplayState(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = Theme.current.background
         setupViews()
         setupScene()
         refreshChrome()
@@ -118,45 +113,34 @@ final class GameViewController: UIViewController {
     }
 
     private func setupViews() {
+        let theme = Theme.current
         headerView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerView)
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.textAlignment = .center
-        statusLabel.font = .preferredFont(forTextStyle: .subheadline)
-        statusLabel.textColor = .secondaryLabel
+        statusLabel.font = Theme.font(.result)
+        statusLabel.adjustsFontForContentSizeCategory = true
+        statusLabel.textColor = theme.ink
         statusLabel.adjustsFontSizeToFitWidth = true
+        statusLabel.minimumScaleFactor = 0.7
         statusLabel.numberOfLines = 1
+        // The board's accessibility summary already says it (UIUX §12).
+        statusLabel.isAccessibilityElement = false
         view.addSubview(statusLabel)
 
         skView.translatesAutoresizingMaskIntoConstraints = false
         skView.backgroundColor = .clear
         skView.allowsTransparency = true
+        skView.isAccessibilityElement = true
         view.addSubview(skView)
 
-        var sendConfig = sendButton.configuration
-        sendConfig?.title = "Send"
-        sendConfig?.image = UIImage(systemName: "paperplane")
-        sendConfig?.imagePadding = 6
-        sendButton.configuration = sendConfig
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
-
-        var undoConfig = undoButton.configuration
-        undoConfig?.title = "Undo"
-        undoConfig?.image = UIImage(systemName: "arrow.uturn.backward")
-        undoConfig?.imagePadding = 6
-        undoButton.configuration = undoConfig
         undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
-
-        var rematchConfig = rematchButton.configuration
-        rematchConfig?.title = "Rematch"
-        rematchConfig?.image = UIImage(systemName: "arrow.trianglehead.counterclockwise")
-        rematchConfig?.imagePadding = 6
-        rematchButton.configuration = rematchConfig
         rematchButton.addTarget(self, action: #selector(rematchTapped), for: .touchUpInside)
 
         buttonStack.axis = .horizontal
-        buttonStack.distribution = .fillEqually
+        buttonStack.distribution = .fill
         buttonStack.spacing = 12
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
         buttonStack.addArrangedSubview(undoButton)
@@ -165,23 +149,32 @@ final class GameViewController: UIViewController {
         view.addSubview(buttonStack)
         setupSentOverlay()
 
+        let margin = theme.metrics.margin
+        let buttonRowHeight = buttonStack.heightAnchor.constraint(equalToConstant: theme.metrics.buttonHeight)
+        buttonRowHeight.priority = .defaultLow
         NSLayoutConstraint.activate([
-            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
-            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
 
-            statusLabel.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 6),
-            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            statusLabel.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 8),
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
 
             skView.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 6),
             skView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             skView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
+            // The row keeps its height with no buttons showing, like the
+            // status line keeps its line: if either collapsed, showing it
+            // would resize the board and cut a running animation short.
+            buttonStack.heightAnchor.constraint(greaterThanOrEqualToConstant: theme.metrics.buttonHeight),
+            // Pins the row (not the board) to 54 pt when no button gives it a height.
+            buttonRowHeight,
             buttonStack.topAnchor.constraint(equalTo: skView.bottomAnchor, constant: 8),
-            buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
+            buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+            buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+            buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
         ])
 
         // ONE tap recognizer on the SKView (domain rule #9: never touchesBegan,
@@ -193,41 +186,38 @@ final class GameViewController: UIViewController {
     /// The "Sent" card centered over the board. It holds no state: it shows
     /// exactly while `mode == .sent`.
     private func setupSentOverlay() {
-        let icon = UIImageView(image: UIImage(systemName: "paperplane"))
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .title2)
-        icon.tintColor = .secondaryLabel
-
+        let theme = Theme.current
         let title = UILabel()
         title.text = "Sent"
-        title.font = .preferredFont(forTextStyle: .headline)
-        title.textColor = .label
+        title.font = Theme.font(.result)
+        title.adjustsFontForContentSizeCategory = true
+        title.textColor = theme.ink
 
         let subtitle = UILabel()
         subtitle.text = "Waiting for the other player…"
-        subtitle.font = .preferredFont(forTextStyle: .subheadline)
-        subtitle.textColor = .secondaryLabel
+        subtitle.font = Theme.font(.body)
+        subtitle.adjustsFontForContentSizeCategory = true
+        subtitle.textColor = theme.inkMuted
         subtitle.adjustsFontSizeToFitWidth = true
         subtitle.minimumScaleFactor = 0.7
 
-        let stack = UIStackView(arrangedSubviews: [icon, title, subtitle])
+        let stack = UIStackView(arrangedSubviews: [title, subtitle])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 6
+        stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
-        sentOverlay.contentView.addSubview(stack)
+        sentOverlay.addSubview(stack)
 
-        sentOverlay.layer.cornerRadius = 16
-        sentOverlay.clipsToBounds = true
         sentOverlay.isHidden = true
         sentOverlay.alpha = 0
         sentOverlay.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(sentOverlay)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: sentOverlay.contentView.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: sentOverlay.contentView.bottomAnchor, constant: -16),
-            stack.leadingAnchor.constraint(equalTo: sentOverlay.contentView.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: sentOverlay.contentView.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: sentOverlay.topAnchor, constant: 18),
+            stack.bottomAnchor.constraint(equalTo: sentOverlay.bottomAnchor, constant: -18),
+            stack.leadingAnchor.constraint(equalTo: sentOverlay.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: sentOverlay.trailingAnchor, constant: -22),
 
             sentOverlay.centerXAnchor.constraint(equalTo: skView.centerXAnchor),
             sentOverlay.centerYAnchor.constraint(equalTo: skView.centerYAnchor),
@@ -316,7 +306,7 @@ final class GameViewController: UIViewController {
     /// One-shot confetti + haptic when the local player's win is displayed.
     private func celebrateIfNeeded() {
         guard !didCelebrate, let myNumber,
-              case .won(let winner) = displayOutcome, winner == myNumber else { return }
+              case .won(let winner) = display.outcome, winner == myNumber else { return }
         celebrate()
     }
 
@@ -324,7 +314,7 @@ final class GameViewController: UIViewController {
         didCelebrate = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self else { return }
-            ConfettiView.burst(in: self.view)
+            ConfettiView.burst(in: self.view, over: self.skView.frame)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
     }
@@ -336,18 +326,17 @@ final class GameViewController: UIViewController {
     /// dropped preview is correct and free (spec Part A lifecycle). A new move
     /// in the history gets the entrance animation.
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
-                outcome: GameOutcome, scoreline: String?) {
+                outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
         self.moves = moves
         self.role = role
-        displayCurrentPlayer = currentPlayer
-        displayOutcome = outcome
-        displayScoreline = scoreline
+        setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
         // A send in flight is not disposable like a preview: keep its board and
         // the tap/button guard until it succeeds (showSent) or fails
         // (revertToLive), or a re-route mid-send would let a second move go out.
         guard mode != .sending else { return }
         mode = .live
+        pending = nil
         scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
@@ -355,33 +344,29 @@ final class GameViewController: UIViewController {
     }
 
     /// Enter preview mode for a validated move (owner calls this).
-    /// `scoreline` is the would-be payload's (real history plus this move), so
-    /// the status matches the consequences the preview shows.
-    func showPreview(move: String, scoreline: String?) {
+    /// `scores` are the would-be payload's (real history plus this move), so
+    /// the header pills match the consequences the preview shows.
+    func showPreview(move: String, scores: Scores?) {
         mode = .previewing(move: move)
+        pending = DisplayState(currentPlayer: display.currentPlayer, outcome: display.outcome,
+                               scores: scores)
         scene?.renderPreview(realMoves: moves, previewMove: move, animated: !reduceMotion)
-        if let scoreline {
-            setStatus("Send your move · \(scoreline)")
-        } else {
-            setStatus("Send your move")
-        }
-        refreshButtons()
+        refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     /// The owner calls this when the move wins for the local player, straight
     /// from the placing tap: play the committed board and the celebration,
     /// then `send` once it has had time to land. `moves` and the display state
-    /// stay the last-sent ones, so a failed send can still `revertToLive()`.
-    func playWinningMove(moves newMoves: [String], outcome: GameOutcome,
+    /// stay the last-sent ones, so a failed send can still `revertToLive()`;
+    /// the chrome shows the would-be `outcome` and `scores` meanwhile.
+    func playWinningMove(moves newMoves: [String], outcome: GameOutcome, scores: Scores?,
                          then send: @escaping @MainActor () -> Void) {
         // The double-send guard from the tap: no buttons, board taps ignored.
         mode = .sending
-        refreshButtons()
+        pending = DisplayState(currentPlayer: nil, outcome: outcome, scores: scores)
+        refreshChrome()
         scene?.render(moves: newMoves, animatingLastMove: !reduceMotion)
-        headerView.configure(gameType: gameType, role: role,
-                             currentPlayer: nil, outcome: outcome)
-        setStatus("You won! 🎉")
         celebrate()
         // Long enough for the drop, win line and first confetti; short enough
         // to stay inside Messages' "recent touch" window for `send`.
@@ -395,15 +380,14 @@ final class GameViewController: UIViewController {
     /// guard, unless `finishingSend` says this call is that send completing.
     /// No entrance or celebration: the user just watched this move land.
     func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
-                  outcome: GameOutcome, scoreline: String?, finishingSend: Bool) {
+                  outcome: GameOutcome, scores: Scores?, finishingSend: Bool) {
         self.moves = moves
         self.role = role
-        displayCurrentPlayer = currentPlayer
-        displayOutcome = outcome
-        displayScoreline = scoreline
+        setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
         guard finishingSend || mode != .sending else { return }
         let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
         mode = opponentToMove ? .sent : .live
+        pending = nil
         hasPlayedEntrance = true
         scene?.render(moves: moves)
         refreshChrome()
@@ -412,6 +396,7 @@ final class GameViewController: UIViewController {
     /// Revert the board to the real (last-sent) state and hide the buttons.
     func revertToLive() {
         mode = .live
+        pending = nil
         scene?.render(moves: moves)
         refreshChrome()
     }
@@ -432,8 +417,8 @@ final class GameViewController: UIViewController {
         // The committed board, statically: the preview already showed the
         // consequences, so only the placed piece's alpha changes.
         scene?.render(moves: moves + [move])
-        refreshButtons()
-        setStatus("Sending…")
+        // `pending` keeps the preview's scores in the pills.
+        refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onSendMove?(move)
     }
@@ -449,19 +434,21 @@ final class GameViewController: UIViewController {
 
     // MARK: - Chrome (header + status + buttons)
 
-    /// Which buttons show is a pure function of mode and outcome: previewing
-    /// → Undo/Send; sending and sent → none; live and game over (and I
-    /// played) → Rematch; otherwise none. The sent overlay follows the same
-    /// display state, so it refreshes here too.
-    private func refreshButtons() {
+    /// Everything visible around the board comes from `ChromeModel`, a pure
+    /// function of the mode and the shown state. The sent overlay follows the
+    /// mode too, so it refreshes here.
+    private func refreshChrome() {
+        let shown = pending ?? display
+        let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
+                                        currentPlayer: shown.currentPlayer, scores: shown.scores,
+                                        game: gameType)
+        headerView.configure(header: chrome.header, gameType: gameType)
+        setStatus(chrome.status)
+        undoButton.isHidden = !chrome.buttons.contains(.undo)
+        sendButton.isHidden = !chrome.buttons.contains(.send)
+        rematchButton.isHidden = !chrome.buttons.contains(.rematch)
+        skView.accessibilityLabel = chrome.accessibilitySummary
         refreshSentOverlay()
-        let preview: Bool
-        if case .previewing = mode { preview = true } else { preview = false }
-        let showRematch = mode == .live && displayOutcome != .inProgress && myNumber != nil
-        undoButton.isHidden = !preview
-        sendButton.isHidden = !preview
-        rematchButton.isHidden = !showRematch
-        buttonStack.isHidden = !preview && !showRematch
     }
 
     /// Fades in on entering `.sent`; hides at once on leaving it.
@@ -478,52 +465,14 @@ final class GameViewController: UIViewController {
         }
     }
 
-    private func setStatus(_ text: String) {
-        guard statusLabel.text != text else { return }
+    /// A hidden status is a blank line, not a collapsed one, so the board
+    /// doesn't resize (and cut an animation short) when a result appears.
+    private func setStatus(_ text: String?) {
+        let shown = text ?? " "
+        guard statusLabel.text != shown else { return }
         UIView.transition(with: statusLabel, duration: 0.2,
                           options: .transitionCrossDissolve) {
-            self.statusLabel.text = text
-        }
-    }
-
-    private func refreshChrome() {
-        headerView.configure(gameType: gameType, role: role,
-                             currentPlayer: displayCurrentPlayer, outcome: displayOutcome)
-        refreshButtons()
-
-        let sentence = liveStatusSentence()
-        if let displayScoreline {
-            setStatus("\(sentence) · \(displayScoreline)")
-        } else {
-            setStatus(sentence)
-        }
-    }
-
-    /// The status for the real, last-sent state. Preview and sending statuses
-    /// are set directly: the preview carries the would-be scoreline, sending
-    /// none.
-    private func liveStatusSentence() -> String {
-        switch displayOutcome {
-        case .won(let winner):
-            if let myNumber {
-                return winner == myNumber ? "You won! 🎉" : "You lost — rematch?"
-            }
-            return "Player \(winner) won."
-        case .draw:
-            return "It's a draw."
-        case .inProgress:
-            switch role {
-            case .spectator:
-                return "Spectating — you're not in this game."
-            case .joinCandidate:
-                return displayCurrentPlayer == myNumber
-                    ? "Your move — tap to join!"
-                    : "Waiting for the other player…"
-            case .seated:
-                return displayCurrentPlayer == myNumber
-                    ? "Your move."
-                    : "Waiting for the other player…"
-            }
+            self.statusLabel.text = shown
         }
     }
 }

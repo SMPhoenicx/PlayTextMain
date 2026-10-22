@@ -8,8 +8,8 @@
 //  on "tap to load".
 //
 //  No legal-move dots and no win highlight, matching the scene's settled
-//  board: Reversi has no winning line, and the caption's scoreline carries the
-//  disc count.
+//  board: Reversi has no winning line, and the caption's score suffix carries
+//  the disc count.
 //
 
 import UIKit
@@ -60,7 +60,7 @@ enum ReversiRenderer {
     }
 
     /// Matches the scene's disc factory. Fixed black and white, not `.label`:
-    /// the scoreline names the sides "Black" and "White".
+    /// the discs are the players' identity.
     private static func drawDisc(in rect: CGRect, player: Int, cell: CGFloat, cg: CGContext,
                                  traits: UITraitCollection) {
         // ASSET: black and white disc sprites

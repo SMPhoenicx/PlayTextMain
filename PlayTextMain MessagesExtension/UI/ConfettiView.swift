@@ -3,20 +3,24 @@
 //  PlayTextMain MessagesExtension
 //
 //  A short, self-removing confetti burst (CAEmitterLayer) for the "you won"
-//  celebration. Game-agnostic: overlaid on the game view, never touches the
-//  scene or any state.
+//  celebration. Game-agnostic: overlaid on the board, never touches the
+//  scene or any state. The pieces are the home tiles' colors.
 //
 
 import UIKit
+import PlayTextCore
+import PlayTextUI
 
 final class ConfettiView: UIView {
 
-    /// Adds a confetti overlay to `view`, emits for ~1s, removes itself.
+    /// Adds a confetti overlay over `region` (in `view`'s coordinates; the
+    /// board's frame), emits for ~1s, removes itself. Clipped to the region,
+    /// so it never covers the result line or the buttons.
     /// No-op under Reduce Motion: the status line and haptic still mark the win.
-    static func burst(in view: UIView) {
+    static func burst(in view: UIView, over region: CGRect) {
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let confetti = ConfettiView(frame: view.bounds)
-        confetti.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let confetti = ConfettiView(frame: region)
+        confetti.clipsToBounds = true
         confetti.isUserInteractionEnabled = false
         view.addSubview(confetti)
         confetti.start()
@@ -28,7 +32,7 @@ final class ConfettiView: UIView {
         emitter.emitterPosition = CGPoint(x: bounds.midX, y: -10)
         emitter.emitterShape = .line
         emitter.emitterSize = CGSize(width: bounds.width, height: 1)
-        emitter.emitterCells = ConfettiView.cells()
+        emitter.emitterCells = ConfettiView.cells(traits: traitCollection)
         layer.addSublayer(emitter)
 
         // Stop emitting after a burst; keep the view around long enough for
@@ -47,14 +51,15 @@ final class ConfettiView: UIView {
         emitter.emitterSize = CGSize(width: bounds.width, height: 1)
     }
 
-    private static func cells() -> [CAEmitterCell] {
-        let colors: [UIColor] = [.systemRed, .systemBlue, .systemYellow,
-                                 .systemGreen, .systemPurple, .systemOrange]
+    /// One cell per game's tile color. CAEmitterCell takes CGColors, so each
+    /// is resolved with the view's traits.
+    private static func cells(traits: UITraitCollection) -> [CAEmitterCell] {
+        let colors = GameType.allCases.map { Theme.current.tile(hue: $0.accentHue) }
         let shape = pieceImage()
         return colors.map { color in
             let cell = CAEmitterCell()
             cell.contents = shape.cgImage
-            cell.color = color.cgColor
+            cell.color = color.resolvedColor(with: traits).cgColor
             cell.birthRate = 7
             cell.lifetime = 4
             cell.velocity = 140
@@ -70,11 +75,12 @@ final class ConfettiView: UIView {
         }
     }
 
-    /// A small white rounded rectangle; tinted per-cell via `cell.color`.
+    /// A small white rounded rectangle; `cell.color` multiplies it into each
+    /// tile color, so it must be white (`onAccent`).
     private static func pieceImage() -> UIImage {
         let size = CGSize(width: 12, height: 8)
         return UIGraphicsImageRenderer(size: size).image { ctx in
-            UIColor.white.setFill()
+            Theme.current.onAccent.setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size),
                          cornerRadius: 2).fill()
         }

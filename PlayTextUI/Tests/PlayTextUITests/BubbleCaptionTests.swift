@@ -2,7 +2,7 @@
 //  BubbleCaptionTests.swift
 //  PlayTextUITests
 //
-//  The bubble caption: the game's caption, plus its scoreline for scored games.
+//  The bubble caption: the game's caption, plus "p1 – p2" for scored games.
 //
 
 import PlayTextCore
@@ -28,9 +28,8 @@ struct BubbleCaptionTests {
         #expect(text == "Your move!")
     }
 
-    // Part D replaces Reversi's "Black 4 – White 1" with "4 – 1" (Scores).
     @Test("Scored games append P1's score first", arguments: [
-        (GameType.reversi, ["19"], "Reversi — your move! · Black 4 – White 1"),
+        (GameType.reversi, ["19"], "Reversi — your move! · 4 – 1"),
         (.mancala, ["2"], "Mancala — your move! · 1 – 0"),
         (.dotsAndBoxes, ["0", "4", "20", "21"], "Dots & Boxes — your move! · 0 – 1"),
     ])

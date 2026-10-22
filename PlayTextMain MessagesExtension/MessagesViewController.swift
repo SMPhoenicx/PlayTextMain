@@ -59,6 +59,11 @@ class MessagesViewController: MSMessagesAppViewController {
 
     // MARK: - Lifecycle (selectedMessage is the source of truth on open)
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Theme.current.background
+    }
+
     override func didBecomeActive(with conversation: MSConversation) {
         super.didBecomeActive(with: conversation)
         route(conversation: conversation, style: presentationStyle)
@@ -210,7 +215,7 @@ class MessagesViewController: MSMessagesAppViewController {
                           session: MSSession?, conversation: MSConversation,
                           display: GameDisplay = .opened) {
         let gameVC: GameViewController
-        let scoreline = gameType.scoreline(payload: payload)
+        let scores = gameType.scores(payload: payload)
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
@@ -218,7 +223,7 @@ class MessagesViewController: MSMessagesAppViewController {
             if display == .opened {
                 gameVC.update(moves: payload.m, role: role,
                               currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
-                              scoreline: scoreline)
+                              scores: scores)
             }
         } else {
             gameVC = GameViewController()
@@ -226,13 +231,13 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.moves = payload.m
             gameVC.role = role
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
-                              scoreline: scoreline)
+                              scores: scores)
             setChild(gameVC)
         }
         if display != .opened {
             gameVC.showSent(moves: payload.m, role: role,
                             currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
-                            scoreline: scoreline, finishingSend: display == .finishingSend)
+                            scores: scores, finishingSend: display == .finishingSend)
         }
         displayedSession = session
 
@@ -256,17 +261,17 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     private func showWaitingToSendState() {
-        setChild(InfoViewController(symbolName: "paperplane",
-                                    message: "Waiting to send…\nTap send to make your move."))
+        setChild(InfoViewController(title: "Waiting to send",
+                                    message: "Tap send to make your move."))
     }
 
     private func showCorruptGameState() {
-        setChild(InfoViewController(symbolName: "exclamationmark.triangle",
+        setChild(InfoViewController(title: "Game unavailable",
                                     message: "This game can't be loaded."))
     }
 
     private func showUnsupportedGameState() {
-        setChild(InfoViewController(symbolName: "arrow.up.circle",
+        setChild(InfoViewController(title: "Update needed",
                                     message: "This game needs a newer version of the app."))
     }
 
@@ -295,7 +300,7 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// Tap → validate → show the local preview (no message staged yet). The
     /// would-be payload is built the same way `sendMove` builds it, so the
-    /// preview's scoreline is the one the bubble will carry. A move that wins
+    /// preview's scores are the ones the bubble will carry. A move that wins
     /// for the mover skips the preview: the placing tap is the user's send.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
@@ -309,7 +314,7 @@ class MessagesViewController: MSMessagesAppViewController {
                      session: session, conversation: conversation, gameVC: gameVC)
             return
         }
-        gameVC.showPreview(move: move, scoreline: gameType.scoreline(payload: wouldBe))
+        gameVC.showPreview(move: move, scores: gameType.scores(payload: wouldBe))
     }
 
     /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
@@ -354,7 +359,8 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
         // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
-        gameVC.playWinningMove(moves: newPayload.m, outcome: newSnapshot.outcome) {
+        gameVC.playWinningMove(moves: newPayload.m, outcome: newSnapshot.outcome,
+                               scores: gameType.scores(payload: newPayload)) {
             [weak self, weak gameVC] in
             self?.deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
                           in: conversation, gameVC: gameVC)
@@ -446,14 +452,15 @@ class MessagesViewController: MSMessagesAppViewController {
     // MARK: - Toast
 
     private func showToast(_ text: String) {
+        let theme = Theme.current
         let toast = PaddedLabel()
         toast.text = text
-        toast.font = .preferredFont(forTextStyle: .subheadline)
-        toast.textColor = .white
-        toast.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        toast.font = Theme.font(.caption)
+        toast.adjustsFontForContentSizeCategory = true
+        toast.textColor = theme.background
+        toast.backgroundColor = theme.ink
         toast.numberOfLines = 0
         toast.textAlignment = .center
-        toast.layer.cornerRadius = 12
         toast.clipsToBounds = true
         toast.alpha = 0
         toast.translatesAutoresizingMaskIntoConstraints = false
@@ -466,15 +473,16 @@ class MessagesViewController: MSMessagesAppViewController {
             toast.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24)
         ])
 
+        // Fully shown for 2 s (UIUX §12), plus the fades.
         UIView.animate(withDuration: 0.2, animations: { toast.alpha = 1 }) { _ in
-            UIView.animate(withDuration: 0.3, delay: 1.8, options: [], animations: {
+            UIView.animate(withDuration: 0.3, delay: 2.0, options: [], animations: {
                 toast.alpha = 0
             }, completion: { _ in toast.removeFromSuperview() })
         }
     }
 }
 
-/// A label with internal padding, for the toast.
+/// A capsule label with internal padding, for the toast.
 private final class PaddedLabel: UILabel {
     private let insets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
     override func drawText(in rect: CGRect) {
@@ -484,5 +492,10 @@ private final class PaddedLabel: UILabel {
         let base = super.intrinsicContentSize
         return CGSize(width: base.width + insets.left + insets.right,
                       height: base.height + insets.top + insets.bottom)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // A capsule while it's one line; a wrapped toast keeps the card radius.
+        layer.cornerRadius = min(bounds.height / 2, Theme.current.radius.card)
     }
 }

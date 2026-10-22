@@ -19,11 +19,11 @@ Follow this order.
       - `isLegal(payload:move:)`
       - `seatCount`
       - `hasSetupPhase`
-      - `scoreline(payload:)`
+      - `scores(payload:)`
       - `rules`
       - `preparePayloadForAppend(payload:newMove:)` (identity, except for games that strip history)
     - App side:
-      - `GameType+Appearance` in `PlayTextUI` (`accentHue`, `boardStyle`, `marks`, `pillColor`, `markKind(for:)`; the hue must pass the tile-adjacency test, and the legacy `tileGradientColors`, `markGlyph`, `markColor` stay until Phase 4.5 D/E remove them)
+      - `GameType+Appearance` in `PlayTextUI` (`accentHue`, `boardStyle`, `marks`, `pillColor`, `markKind(for:)`; the hue must pass the tile-adjacency test, and the legacy `markGlyph`, `markColor` stay until Phase 4.5 Part E removes them)
       - `BoardImage.make` in `PlayTextUI`
       - `GameViewController.makeScene`
       - `GameTileArt` mini

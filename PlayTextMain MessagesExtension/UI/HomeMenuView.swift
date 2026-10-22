@@ -2,16 +2,18 @@
 //  HomeMenuView.swift
 //  PlayTextMain MessagesExtension
 //
-//  The SwiftUI home menu shown in the compact presentation style (replaces the
-//  old NewGameViewController). A GamePigeon-style grid: one tile per
-//  `GameType.allCases` with custom mini-board artwork, so adding a game to the
-//  enum adds a tile here for free (the artwork switch in `GameTileArt` is one
-//  of the intended enum+switch dispatch sites).
+//  The SwiftUI home menu shown in the compact presentation style: the
+//  wordmark, then a 3-column grid with one accent tile per
+//  `GameType.allCases` (registry order, which the hue-adjacency test checks)
+//  and mini-board artwork, so adding a game to the enum adds a tile here for
+//  free (the artwork switch in `GameTileArt` is one of the intended
+//  enum+switch dispatch sites).
 //
 //  Hosted in UIKit via `HomeMenuViewController` so MessagesViewController can
 //  swap it in like any other child.
 //
 
+import CoreText
 import SwiftUI
 import UIKit
 import PlayTextCore
@@ -20,94 +22,139 @@ import PlayTextUI
 struct HomeMenuView: View {
     let onSelectGame: (GameType) -> Void
 
-    private let columns = [GridItem(.flexible(), spacing: 14),
-                           GridItem(.flexible(), spacing: 14)]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 13), count: 3)
 
     var body: some View {
+        let theme = Theme.current
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    LogoBadge()
                     Text("PlayText")
-                        .font(.title2.bold())
-                    Text("Challenge a friend to a game")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(Font(Theme.font(.wordmark) as CTFont))
+                        .foregroundStyle(Color(uiColor: theme.ink))
                 }
-                .padding(.horizontal, 4)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
 
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(GameType.allCases) { game in
                         Button {
                             onSelectGame(game)
                         } label: {
-                            GameTile(game: game)
+                            Text(game.displayName)
                         }
-                        .buttonStyle(PressableTileStyle())
+                        .buttonStyle(GameTileStyle(game: game))
                     }
                 }
             }
-            .padding(16)
+            .padding(theme.metrics.margin)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: theme.background))
+    }
+}
+
+/// The logo mark: a `brand` rounded square with an `onAccent` dot, on a ledge.
+private struct LogoBadge: View {
+    var body: some View {
+        let theme = Theme.current
+        let shape = RoundedRectangle(cornerRadius: theme.radius.badge, style: .continuous)
+        ZStack {
+            shape.fill(Color(uiColor: theme.brand))
+            Circle()
+                .fill(Color(uiColor: theme.onAccent))
+                .frame(width: 10, height: 10)
+        }
+        .frame(width: 26, height: 26)
+        .background(shape.fill(Color(uiColor: theme.brandLedge)).offset(y: 3))
+        .accessibilityHidden(true)
     }
 }
 
 // MARK: - Tiles
 
-private struct GameTile: View {
+/// A square accent tile on its ledge, with the button's label (the game name)
+/// underneath. Pressing squishes it like `PressableButton`: the face sinks
+/// onto the ledge and shrinks to 97%.
+private struct GameTileStyle: ButtonStyle {
     let game: GameType
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        VStack(spacing: 12) {
-            GameTileArt(game: game)
-                .frame(width: 60, height: 60)
-            Text(game.displayName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 124)
-        .background(
-            LinearGradient(colors: game.tileGradientColors.map { Color(uiColor: $0) },
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
-    }
-}
-
-private struct PressableTileStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(duration: 0.25), value: configuration.isPressed)
+        let theme = Theme.current
+        let ledge = theme.metrics.ledge
+        let pressed = configuration.isPressed
+        let shape = RoundedRectangle(cornerRadius: theme.radius.tile, style: .continuous)
+
+        return VStack(spacing: 10) {
+            ZStack {
+                shape
+                    .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue)))
+                    .offset(y: ledge)
+                    .opacity(pressed ? 0 : 1)
+                shape
+                    .fill(Color(uiColor: theme.tile(hue: game.accentHue)))
+                    .overlay {
+                        GameTileArt(game: game)
+                            .padding(18)
+                    }
+                    .offset(y: pressed ? ledge : 0)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .scaleEffect(pressed ? 0.97 : 1)
+
+            configuration.label
+                .font(Font(Theme.font(.tileName) as CTFont))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        // Down 0.08 s easeOut; back 0.12 s with a small overshoot (UIUX §7).
+        .animation(reduceMotion ? nil : (pressed ? .easeOut(duration: 0.08)
+                                                 : .spring(duration: 0.12, bounce: 0.1)),
+                   value: pressed)
     }
 }
 
 // MARK: - Mini board artwork (per-game switch site)
 
+/// Flat minis in `onAccent`, `markDark` and accent shades, with pieces from
+/// `PieceArt` so each tile matches its board.
 private struct GameTileArt: View {
     let game: GameType
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        // PieceArt resolves its colors (the cream hairline) against these.
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
         switch game {
-        case .ticTacToe:    TicTacToeMini()
-        case .connectFour:  ConnectFourMini()
-        case .gomoku:       GomokuMini()
-        case .reversi:      ReversiMini()
-        case .mancala:      MancalaMini()
-        case .dotsAndBoxes: DotsAndBoxesMini()
+        case .ticTacToe:    TicTacToeMini(traits: traits)
+        case .connectFour:  ConnectFourMini(traits: traits, hue: game.accentHue)
+        case .gomoku:       GomokuMini(traits: traits)
+        case .reversi:      ReversiMini(traits: traits, hue: game.accentHue)
+        case .mancala:      MancalaMini(traits: traits, hue: game.accentHue)
+        case .dotsAndBoxes: DotsAndBoxesMini(traits: traits, hue: game.accentHue)
+        }
+    }
+}
+
+private extension GraphicsContext {
+    /// A `PieceArt` piece, drawn through Core Graphics like the bubble images.
+    func drawPiece(_ kind: PieceKind, color: UIColor, in rect: CGRect, traits: UITraitCollection) {
+        withCGContext { cg in
+            PieceArt.draw(kind, color: color, in: rect, ctx: cg, traits: traits)
         }
     }
 }
 
 private struct TicTacToeMini: View {
+    let traits: UITraitCollection
+
     var body: some View {
         Canvas { context, size in
+            let theme = Theme.current
             let w = size.width, h = size.height
-            let line = w * 0.06
+            let line = w * 0.05
 
             var grid = Path()
             for i in 1...2 {
@@ -118,47 +165,50 @@ private struct TicTacToeMini: View {
                 grid.move(to: CGPoint(x: 0, y: y))
                 grid.addLine(to: CGPoint(x: w, y: y))
             }
-            context.stroke(grid, with: .color(.white.opacity(0.85)),
+            context.stroke(grid, with: .color(Color(uiColor: theme.onAccent).opacity(0.55)),
                            style: StrokeStyle(lineWidth: line, lineCap: .round))
 
             func cell(_ col: Int, _ row: Int) -> CGRect {
                 CGRect(x: CGFloat(col) * w / 3, y: CGFloat(row) * h / 3,
                        width: w / 3, height: h / 3)
-                    .insetBy(dx: w * 0.08, dy: h * 0.08)
+                    .insetBy(dx: w * 0.07, dy: h * 0.07)
             }
-
-            var x = Path()
-            let c = cell(0, 0)
-            x.move(to: CGPoint(x: c.minX, y: c.minY))
-            x.addLine(to: CGPoint(x: c.maxX, y: c.maxY))
-            x.move(to: CGPoint(x: c.maxX, y: c.minY))
-            x.addLine(to: CGPoint(x: c.minX, y: c.maxY))
-            context.stroke(x, with: .color(.white),
-                           style: StrokeStyle(lineWidth: line, lineCap: .round))
-            context.stroke(Path(ellipseIn: cell(1, 1)), with: .color(.white),
-                           style: StrokeStyle(lineWidth: line))
+            context.drawPiece(.xMark, color: theme.onAccent, in: cell(0, 0), traits: traits)
+            context.drawPiece(.oMark, color: theme.markDark, in: cell(1, 1), traits: traits)
+            context.drawPiece(.xMark, color: theme.onAccent, in: cell(2, 1), traits: traits)
         }
     }
 }
 
 private struct ConnectFourMini: View {
+    let traits: UITraitCollection
+    let hue: Double
+
     /// A small mid-game position so the tile reads as Connect Four at a glance.
-    /// Rows top-to-bottom; nil = empty hole.
-    private static let pieces: [[Color?]] = [
-        [nil,     nil,     nil,     nil],
-        [nil,     .red,    nil,     nil],
-        [nil,     .yellow, .red,    nil],
-        [.yellow, .red,    .yellow, .red]
+    /// Rows top-to-bottom; nil = empty hole, true = player 1.
+    private static let pieces: [[Bool?]] = [
+        [nil,   nil,   nil,   nil],
+        [nil,   true,  nil,   nil],
+        [nil,   false, true,  nil],
+        [false, true,  false, true]
     ]
 
     var body: some View {
-        Grid(horizontalSpacing: 4, verticalSpacing: 4) {
-            ForEach(0..<4) { row in
-                GridRow {
-                    ForEach(0..<4) { col in
-                        Circle()
-                            .fill(Self.pieces[row][col] ?? Color.white.opacity(0.35))
+        Canvas { context, size in
+            let theme = Theme.current
+            let gap = size.width * 0.06
+            let hole = (size.width - 3 * gap) / 4
+            for row in 0..<4 {
+                for col in 0..<4 {
+                    let rect = CGRect(x: CGFloat(col) * (hole + gap), y: CGFloat(row) * (hole + gap),
+                                      width: hole, height: hole)
+                    guard let isP1 = Self.pieces[row][col] else {
+                        context.fill(Path(ellipseIn: rect),
+                                     with: .color(Color(uiColor: theme.tileLedge(hue: hue))))
+                        continue
                     }
+                    context.drawPiece(.stone, color: isP1 ? theme.onAccent : theme.markDark,
+                                      in: rect, traits: traits)
                 }
             }
         }
@@ -166,9 +216,10 @@ private struct ConnectFourMini: View {
 }
 
 private struct GomokuMini: View {
-    /// Stones on a 5×5 corner of the board: four black in a diagonal, white
-    /// blocking the far end.
-    /// Points are (col, row) on the grid lines; true = black.
+    let traits: UITraitCollection
+
+    /// Stones on a 5×5 corner of the board: four dark in a diagonal, light
+    /// blocking the far end. Points are (col, row) on the grid lines; true = dark.
     private static let stones: [(Int, Int, Bool)] = [
         (0, 4, true), (1, 3, true), (2, 2, true), (3, 1, true),
         (2, 3, false), (3, 2, false), (4, 0, false)
@@ -176,6 +227,7 @@ private struct GomokuMini: View {
 
     var body: some View {
         Canvas { context, size in
+            let theme = Theme.current
             // Four gaps plus a stone radius (0.42 step) on each side, so edge
             // stones aren't clipped by the canvas.
             let step = size.width / 4.84
@@ -189,20 +241,23 @@ private struct GomokuMini: View {
                 grid.move(to: CGPoint(x: point(0), y: point(i)))
                 grid.addLine(to: CGPoint(x: point(4), y: point(i)))
             }
-            context.stroke(grid, with: .color(.white.opacity(0.6)), lineWidth: 1.5)
+            context.stroke(grid, with: .color(Color(uiColor: theme.onAccent).opacity(0.55)),
+                           lineWidth: 1.5)
 
-            for (col, row, isBlack) in Self.stones {
-                let rect = CGRect(x: point(col) - r, y: point(row) - r,
-                                  width: r * 2, height: r * 2)
-                context.fill(Path(ellipseIn: rect),
-                             with: .color(isBlack ? .black.opacity(0.85) : .white))
+            for (col, row, isDark) in Self.stones {
+                let rect = CGRect(x: point(col) - r, y: point(row) - r, width: r * 2, height: r * 2)
+                context.drawPiece(.stone, color: isDark ? theme.markDark : theme.onAccent,
+                                  in: rect, traits: traits)
             }
         }
     }
 }
 
 private struct ReversiMini: View {
-    /// The center of a board a few moves in. Rows top-to-bottom; true = black.
+    let traits: UITraitCollection
+    let hue: Double
+
+    /// The center of a board a few moves in. Rows top-to-bottom; true = dark.
     private static let discs: [[Bool?]] = [
         [nil,   nil,   nil,   nil],
         [nil,   false, true,  nil],
@@ -211,20 +266,19 @@ private struct ReversiMini: View {
     ]
 
     var body: some View {
-        Grid(horizontalSpacing: 3, verticalSpacing: 3) {
-            ForEach(0..<4) { row in
-                GridRow {
-                    ForEach(0..<4) { col in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(.white.opacity(0.2))
-                            .overlay {
-                                if let isBlack = Self.discs[row][col] {
-                                    Circle()
-                                        .fill(isBlack ? Color.black.opacity(0.85) : .white)
-                                        .padding(2)
-                                }
-                            }
-                    }
+        Canvas { context, size in
+            let theme = Theme.current
+            let gap = size.width * 0.05
+            let cell = (size.width - 3 * gap) / 4
+            let cellColor = Color(uiColor: theme.tileLedge(hue: hue))
+            for row in 0..<4 {
+                for col in 0..<4 {
+                    let rect = CGRect(x: CGFloat(col) * (cell + gap), y: CGFloat(row) * (cell + gap),
+                                      width: cell, height: cell)
+                    context.fill(Path(roundedRect: rect, cornerRadius: cell * 0.2), with: .color(cellColor))
+                    guard let isDark = Self.discs[row][col] else { continue }
+                    context.drawPiece(.disc, color: isDark ? theme.markDark : theme.markCream,
+                                      in: rect.insetBy(dx: cell * 0.12, dy: cell * 0.12), traits: traits)
                 }
             }
         }
@@ -232,17 +286,21 @@ private struct ReversiMini: View {
 }
 
 private struct MancalaMini: View {
+    let traits: UITraitCollection
+    let hue: Double
+
     /// Stones per pit, top row then bottom row.
     private static let pitStones: [[Int]] = [[2, 0, 3], [1, 3, 2]]
 
     var body: some View {
         Canvas { context, size in
+            let theme = Theme.current
             let w = size.width
             let gap = w * 0.04
             let storeWidth = w * 0.14
             // Stores, three pits and the four gaps between them fill the width.
             let pit = (w - 2 * storeWidth - 4 * gap) / 3
-            let socket = GraphicsContext.Shading.color(.white.opacity(0.35))
+            let socket = GraphicsContext.Shading.color(Color(uiColor: theme.tileLedge(hue: hue)))
 
             let boardHeight = pit * 2 + gap
             let top = (size.height - boardHeight) / 2
@@ -251,7 +309,7 @@ private struct MancalaMini: View {
                 context.fill(Path(roundedRect: store, cornerRadius: storeWidth / 2), with: socket)
             }
 
-            let stone = pit * 0.14
+            let stone = pit * 0.3
             for row in 0..<2 {
                 for col in 0..<3 {
                     let rect = CGRect(x: storeWidth + gap + CGFloat(col) * (pit + gap),
@@ -260,9 +318,10 @@ private struct MancalaMini: View {
                     context.fill(Path(ellipseIn: rect), with: socket)
                     for offset in Self.stoneOffsets(Self.pitStones[row][col]) {
                         let c = CGPoint(x: rect.midX + offset.x * pit, y: rect.midY + offset.y * pit)
-                        context.fill(Path(ellipseIn: CGRect(x: c.x - stone, y: c.y - stone,
-                                                            width: stone * 2, height: stone * 2)),
-                                     with: .color(.white))
+                        context.drawPiece(.mancalaStone, color: theme.onAccent,
+                                          in: CGRect(x: c.x - stone / 2, y: c.y - stone / 2,
+                                                     width: stone, height: stone),
+                                          traits: traits)
                     }
                 }
             }
@@ -282,8 +341,12 @@ private struct MancalaMini: View {
 }
 
 private struct DotsAndBoxesMini: View {
+    let traits: UITraitCollection
+    let hue: Double
+
     var body: some View {
         Canvas { context, size in
+            let theme = Theme.current
             // Inset by a dot radius so edge dots aren't clipped by the canvas.
             let r: CGFloat = 3.5
             let step = (size.width - r * 2) / 3
@@ -293,7 +356,7 @@ private struct DotsAndBoxesMini: View {
 
             // One claimed box, top-left.
             context.fill(Path(CGRect(origin: dot(0, 0), size: CGSize(width: step, height: step))),
-                         with: .color(.white.opacity(0.3)))
+                         with: .color(Color(uiColor: theme.tileLedge(hue: hue))))
 
             // Its four edges plus a few more drawn lines.
             let edges: [((Int, Int), (Int, Int))] = [
@@ -306,14 +369,15 @@ private struct DotsAndBoxesMini: View {
                 lines.move(to: dot(a.0, a.1))
                 lines.addLine(to: dot(b.0, b.1))
             }
-            context.stroke(lines, with: .color(.white),
+            context.stroke(lines, with: .color(Color(uiColor: theme.onAccent)),
                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
 
             for row in 0...3 {
                 for col in 0...3 {
                     let c = dot(col, row)
-                    context.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
-                                 with: .color(.white))
+                    context.drawPiece(.dot, color: theme.markDark,
+                                      in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2),
+                                      traits: traits)
                 }
             }
         }
