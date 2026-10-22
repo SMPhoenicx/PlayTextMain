@@ -396,6 +396,7 @@ final class GameViewController: UIViewController {
         mode = .live
         pending = nil
         links = []
+        scene?.clearSelection()
         scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
@@ -521,6 +522,7 @@ final class GameViewController: UIViewController {
     func revertToLive() {
         pending = nil
         outgoingSettles = 0
+        scene?.clearSelection()
         showBoardWithoutPreview()
     }
 

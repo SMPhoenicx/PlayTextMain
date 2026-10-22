@@ -58,7 +58,15 @@ protocol GameSceneProtocol: SKScene {
     func renderBeforeEntrance(moves: [String])
 
     /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
+    /// Two-tap games (Phase 5) select first: a tap on one of the current
+    /// player's pieces returns nil and draws the selection plus its legal
+    /// destinations; a tap on one of those returns the full move; the selected
+    /// piece again, or any other square, clears the selection and returns nil.
     func move(atScenePoint point: CGPoint) -> String?
+
+    /// Drop any in-progress selection. Selection is presentation-only, so any
+    /// `render(...)` also clears it. Default no-op for one-tap games.
+    func clearSelection()
 
     /// Re-lay-out for the current scene size (Messages resizes the extension).
     func relayout()
@@ -84,6 +92,8 @@ extension GameSceneProtocol {
     func renderBeforeEntrance(moves: [String]) {
         render(moves: Array(moves.dropLast()))
     }
+
+    func clearSelection() {}
 }
 
 // MARK: - Multi-move turns (D&B, Mancala)
