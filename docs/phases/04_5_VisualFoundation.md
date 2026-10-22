@@ -420,7 +420,7 @@ Added after Part E at Suman's request. A move that keeps the mover's turn (a Dot
   - With no preview, Undo pops the last chained move, one per tap.
   - With an empty chain and no preview, there's no Undo (as today).
 - **The chain is disposable, like a preview** (UIUX §6). `update(...)` or a re-route drops it, and the board returns to the last-sent state. `revertToLive()` (a send or validation failure) drops only the preview and keeps the chain.
-- Single-move games (ttt, c4, gmk, rev) never chain. Their moves always pass the turn, so nothing changes for them. Reversi's forced pass isn't a chain either: the opponent can't move, so the mover's next move is a new turn, sent separately as today.
+- Single-move games (ttt, c4, gmk) never chain. Their moves always pass the turn, so nothing changes for them. **Reversi's forced pass chains** (decided in the Part H session, replacing the earlier "isn't a chain" rule): the opponent can't move, so H.2's rule makes it `.keepsTurn`, and the mover's next move goes out with it in one Send. Only H.4's D&B and Mancala replay the whole turn on entrance; Reversi still animates the last move.
 
 ### H.2 Who decides (pure, tested, Core)
 
@@ -469,7 +469,7 @@ The receiver should see what happened, not find three new boxes. When `animating
 - **`turnStep`, per game:**
   - D&B: completing a box is `.keepsTurn`, a plain edge is `.passesTurn`, the last edge of a won game is `.winsForMover`, and a drawn finish is `.passesTurn`.
   - Mancala: a store landing is `.keepsTurn`, a capture is `.passesTurn`, and a game-ending sow is `.winsForMover` or `.passesTurn`.
-  - ttt/c4/gmk/rev: never `.keepsTurn`.
+  - ttt/c4/gmk: never `.keepsTurn`. Reversi: only a move that forces a pass is `.keepsTurn`.
   - An illegal move or the wrong player is nil.
   - Against a payload that already holds chained moves.
 - **`ChromeModel`:** a `.chaining` row, and "accessibilitySummary is never empty" extended to it.
@@ -484,7 +484,7 @@ The receiver should see what happened, not find three new boxes. When `animating
 - **Mancala:** land in your store, sow again, then Send once. The opponent sees both sowings.
 - **Winning in the middle of a chain** (the last box that wins) sends itself, with the whole chain.
 - **Leaving mid-chain** (collapse, or tap another bubble) drops the chain. Reopening shows the last-sent board.
-- **ttt, c4, gmk and rev** behave exactly as before.
+- **ttt, c4 and gmk** behave exactly as before. A Reversi forced pass commits without Send, and Black's next move sends both.
 
 ---
 

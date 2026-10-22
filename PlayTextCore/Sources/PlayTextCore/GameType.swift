@@ -74,6 +74,13 @@ public struct Scores: Equatable, Sendable {
     }
 }
 
+/// What a legal move does to the mover's turn, which decides how it's played:
+/// a move that keeps the turn commits locally, one that passes it goes through
+/// preview and Send carrying the whole turn, and one that wins sends itself.
+public enum TurnStep: Equatable, Sendable {
+    case keepsTurn, passesTurn, winsForMover
+}
+
 // MARK: - Per-game logic dispatch
 
 extension GameType {
@@ -163,6 +170,22 @@ extension GameType {
                   let engine = DotsAndBoxesEngine.replay(payload.m) else { return false }
             return engine.isLegal(decoded)
         }
+    }
+
+    /// How `move` by `player` plays. `payload` already includes this turn's
+    /// chained moves. nil if `move` isn't legal there or it isn't `player`'s
+    /// move. Built on the per-game dispatch above, so any game whose engine
+    /// grants extra turns (a Reversi forced pass included) chains them.
+    /// A finish that's a draw or a loss for the mover passes the turn: only a
+    /// win skips Send.
+    public func turnStep(payload: GamePayload, move: String, player: Int) -> TurnStep? {
+        guard snapshot(payload: payload)?.currentPlayer == player,
+              isLegal(payload: payload, move: move),
+              let after = snapshot(payload: preparePayloadForAppend(payload: payload, newMove: move))
+        else { return nil }
+        if after.outcome == .won(by: player) { return .winsForMover }
+        if after.outcome == .inProgress, after.currentPlayer == player { return .keepsTurn }
+        return .passesTurn
     }
 
     /// The payload to send after `newMove`. Every game appends today; Phase 10

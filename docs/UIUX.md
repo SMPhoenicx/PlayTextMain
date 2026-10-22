@@ -71,9 +71,10 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
-- **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`.
+- **The core flow:** propose → preview → Send (`conversation.send`) → stay open in the sent state. The in-app Send is the only send; the move never waits in the compose field. If `send` fails, stage with `insert` and `dismiss()`. One Send carries the whole turn.
+- **Mid-turn chain:** a move that keeps the mover's turn (a box, a store landing, a forced pass) commits on its tap, with no preview and no Send. Its consequences play at full opacity and stay, with a `.light` haptic. Undo pops the newest chained move, one per tap, after any preview is gone. The chain is disposable like a preview: a re-route or `update()` drops it and the board returns to the last-sent state. A failed send keeps it. The move that passes the turn goes through preview → Send (or wins on its tap) and carries the chain.
 - **Winning moves send themselves:** a tap that wins for the mover skips the preview, plays the celebration and sends. Every other move, including drawing or losing final moves, goes through Send.
-- **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the mover goes again, the board stays live with no overlay. If the game is over, Rematch shows.
+- **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the game is over, Rematch shows. A send carries the whole turn, so it never leaves the mover to move again.
 - **Waiting overlay:** shown whenever a seated player is waiting on the opponent, both right after Send and when opening a bubble on the opponent's turn (including your own invite before anyone joins). The board is dimmed with `scrim` under a `surface` card: `.title` "Sent" (just sent) or "Their turn" (opened), over `.body` "Waiting for the other player…". `ChromeModel.waitingTitle` decides; join candidates and spectators never get it.
 - **Preview look:** the placed piece is at alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
 - **Previews keep the other options visible:** legal-move hints stay up during a preview (except under the previewed piece), and tapping another legal target moves the preview there.
@@ -163,8 +164,9 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - Setup (placement)
 - Live, your turn
 - Live, their turn
+- Live, mid-turn chain (Undo only)
 - Previewing (with consequences)
-- Sent, waiting for the opponent (overlay), and sent with an extra turn (live)
+- Sent, waiting for the opponent (overlay)
 - Spectator (no hidden information)
 - Won, lost or draw, with rematch
 - Can't be loaded

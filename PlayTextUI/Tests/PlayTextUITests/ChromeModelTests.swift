@@ -52,6 +52,24 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Waiting for the other player…")
     }
 
+    @Test("Chaining: no status, Undo only, no waiting overlay")
+    func chaining() {
+        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: .dotsAndBoxes)
+
+        #expect(model.status == nil)
+        #expect(model.buttons == [.undo])
+        #expect(model.accessibilitySummary == "Dots & Boxes. Your move again.")
+        #expect(model.waitingTitle == nil)
+    }
+
+    @Test("A chain's scores read after \"Your move again\"")
+    func chainingScores() {
+        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1,
+                           scores: Scores(p1: "2", p2: "0"), game: .dotsAndBoxes)
+
+        #expect(model.accessibilitySummary == "Dots & Boxes. Your move again. You 2, Them 0.")
+    }
+
     @Test("Previewing: no status, Undo and Send")
     func previewing() {
         let model = chrome(.previewing(move: "4"))
@@ -118,6 +136,7 @@ struct ChromeModelTests {
         (.live, .inProgress, .spectator, 1),
         (.live, .won(by: 1), .seated(1), nil),                                          // game over
         (.live, .draw, .seated(1), nil),
+        (.chaining, .inProgress, .seated(0), 1),
         (.previewing(move: "4"), .inProgress, .seated(0), 1),
         (.sending, .inProgress, .seated(0), 1),
     ])
@@ -239,7 +258,7 @@ struct ChromeModelTests {
     // MARK: - Accessibility
 
     @Test("The accessibility summary is never empty",
-          arguments: [BoardMode.live, .previewing(move: "0"), .sending, .sent],
+          arguments: [BoardMode.live, .chaining, .previewing(move: "0"), .sending, .sent],
           [GameOutcome.inProgress, .won(by: 1), .won(by: 2), .draw])
     func summaryNeverEmpty(mode: BoardMode, outcome: GameOutcome) {
         let roles: [PlayerRole] = [.seated(0), .seated(1), .joinCandidate(0), .joinCandidate(1), .spectator]

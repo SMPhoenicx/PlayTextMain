@@ -2,9 +2,9 @@
 //  GameTypeTests.swift
 //  PlayTextCoreTests
 //
-//  The registry's entry points for MessagesViewController: snapshot, legality
-//  and the append hook (which must reject anything the engines would reject),
-//  plus the invite payload's seat policy.
+//  The registry's entry points for MessagesViewController: snapshot, legality,
+//  the turn-step classifier and the append hook (which must reject anything
+//  the engines would reject), plus the invite payload's seat policy.
 //
 //  The `allCases` tests assume decimal moves and plain appending. A new game
 //  with another move format (or Phase 10's history stripping) must give these
@@ -177,6 +177,136 @@ struct GameTypeTests {
     ])
     func tamperedHistoryHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
+    }
+
+    // MARK: - turnStep(payload:move:player:)
+
+    static func encoded(_ moves: [Int]) -> [String] {
+        moves.map(String.init)
+    }
+
+    /// Ends 4-44 for P2 on P2's own move: the last stone from pit 7 lands in
+    /// empty pit 8 and captures pit 4's 8 stones, which empties P1's side. P2's
+    /// ninth-move sow from pit 8 lands in P2's store, so the finish is mid-chain.
+    static let mancalaMoverWinsGame = ["0", "8", "1", "2", "7", "3", "7", "5", "8", "7"]
+
+    @Test("A box or a store landing keeps the turn", arguments: [
+        // P2's edge 21 closes box (0, 0).
+        (GameType.dotsAndBoxes, ["0", "4", "20"], "21", 2),
+        // Pit 2's four stones end in P1's store.
+        (.mancala, [], "2", 1),
+    ])
+    func extraTurnKeepsTurn(gameType: GameType, moves: [String], move: String, player: Int) {
+        let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
+
+        #expect(step == .keepsTurn)
+    }
+
+    @Test("A move that hands over the turn passes it", arguments: [
+        (GameType.dotsAndBoxes, [String](), "0", 1),      // a plain edge
+        (.mancala, ["4", "7"], "0", 1),                   // a capture into pit 4
+        (.reversi, [], "19", 1),
+        (.ticTacToe, [], "4", 1),
+        (.connectFour, [], "3", 1),
+        (.gomoku, [], "112", 1),
+    ])
+    func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
+        let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
+
+        #expect(step == .passesTurn)
+    }
+
+    // Only a win skips Send; a draw or a loss for the mover goes through it.
+    @Test("A game-ending move that doesn't win for the mover passes the turn", arguments: [
+        // P2's last edge ends 8-8.
+        (GameType.dotsAndBoxes, GameTypeTests.encoded(DotsAndBoxesEngineTests.drawGame), 2),
+        // P2's last edge closes a box, but P1 wins 10-6.
+        (.dotsAndBoxes, GameTypeTests.encoded(DotsAndBoxesEngineTests.p1WinGame), 2),
+        // P2's capture ends 24-24.
+        (.mancala, GameTypeTests.encoded(MancalaEngineTests.drawGame), 2),
+        // P1 empties their own side, and P2's sweep wins 36-12.
+        (.mancala, GameTypeTests.encoded(MancalaEngineTests.p2WinGame), 1),
+        // Black's 60th move, right after White's forced pass, ends 32-32.
+        (.reversi, GameTypeTests.encoded(ReversiEngineTests.drawGame), 1),
+    ])
+    func nonWinningFinishPassesTurn(gameType: GameType, game: [String], player: Int) throws {
+        let last = try #require(game.last)
+
+        let step = gameType.turnStep(payload: payload(gameType, moves: Array(game.dropLast())),
+                                     move: last, player: player)
+
+        #expect(step == .passesTurn)
+    }
+
+    @Test("A move that wins for the mover wins", arguments: [
+        (GameType.dotsAndBoxes, GameTypeTests.encoded(DotsAndBoxesEngineTests.p2WinGame), 2),
+        (.mancala, GameTypeTests.mancalaMoverWinsGame, 2),
+        // Black's 9th move takes White's last disc.
+        (.reversi, GameTypeTests.encoded(ReversiEngineTests.wipeoutGame), 1),
+        (.ticTacToe, ["0", "3", "1", "4", "2"], 1),
+    ])
+    func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
+        let last = try #require(game.last)
+
+        let step = gameType.turnStep(payload: payload(gameType, moves: Array(game.dropLast())),
+                                     move: last, player: player)
+
+        #expect(step == .winsForMover)
+    }
+
+    // The opponent has no reply, so Black moves again: it chains like any
+    // other extra turn.
+    @Test("A Reversi move that forces a pass keeps the turn")
+    func reversiForcedPassKeepsTurn() throws {
+        let game = Self.encoded(ReversiEngineTests.forcedPassGame)
+        let last = try #require(game.last)
+
+        let step = GameType.reversi.turnStep(payload: payload(.reversi, moves: Array(game.dropLast())),
+                                             move: last, player: 1)
+
+        #expect(step == .keepsTurn)
+    }
+
+    @Test("Single-move games never keep the turn",
+          arguments: [GameType.ticTacToe, .connectFour, .gomoku])
+    func singleMoveGamesNeverKeepTurn(gameType: GameType) {
+        let afterOpening = payload(gameType, moves: ["0"])
+        let legal = (0..<225).map(String.init).filter { gameType.isLegal(payload: afterOpening, move: $0) }
+
+        let steps = legal.map { gameType.turnStep(payload: afterOpening, move: $0, player: 2) }
+
+        #expect(!legal.isEmpty)
+        #expect(steps.allSatisfy { $0 == .passesTurn })
+    }
+
+    @Test("A payload that already holds chained moves is classified from its end", arguments: [
+        // P2 has closed boxes on the moves before; edge 25 closes another.
+        (GameType.dotsAndBoxes,
+         GameTypeTests.encoded(Array(DotsAndBoxesEngineTests.p2WinGame.dropLast(2))), "25", 2,
+         TurnStep.keepsTurn),
+        // After a store landing, pit 1's four stones end in pit 5.
+        (.mancala, ["2"], "1", 1, .passesTurn),
+        // After a store landing, P2 captures and wins.
+        (.mancala, Array(GameTypeTests.mancalaMoverWinsGame.dropLast()), "7", 2, .winsForMover),
+    ])
+    func chainedPayload(gameType: GameType, moves: [String], move: String, player: Int,
+                        expected: TurnStep) {
+        let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
+
+        #expect(step == expected)
+    }
+
+    @Test("An illegal move or the wrong player has no turn step", arguments: [
+        (GameType.dotsAndBoxes, [String](), "0", 2),        // P1 is to move
+        (.dotsAndBoxes, ["0"], "0", 2),                     // a drawn edge
+        (.dotsAndBoxes, [], "abc", 1),                      // malformed
+        (.dotsAndBoxes, ["0", "0"], "1", 1),                // tampered history
+        (.mancala, [], "7", 1),                             // P2's pit
+        (.mancala, ["2"], "8", 2),                          // P1 is still to move
+        (.ticTacToe, ["0", "3", "1", "4", "2"], "8", 2),    // the game is over
+    ])
+    func illegalMoveHasNoTurnStep(gameType: GameType, moves: [String], move: String, player: Int) {
+        #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
     // MARK: - preparePayloadForAppend

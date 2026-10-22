@@ -4,14 +4,18 @@
 //
 //  Hosts any game's `GameSceneProtocol` scene, owns the tap gesture
 //  recognizer, and shows the chrome `ChromeModel` computes: the turn header,
-//  the conditional status line and the buttons (Undo / Send / Rematch). It holds NO authority over game rules: a tap is
-//  reported up via `onProposeMove`, and the owner (MessagesViewController)
-//  runs all seat/turn/move validation, then calls `showPreview`, or
-//  `playWinningMove` for a move that wins for the mover. Send reports up via
-//  `onSendMove`; after a successful send the owner calls `showSent`. The
-//  Rematch button on a finished game reports up via `onRematch`. Even "dead"
-//  taps are routed up so the user gets toast feedback instead of an
-//  unresponsive board; only sending and the waiting overlay ignore taps.
+//  the conditional status line and the buttons (Undo / Send / Rematch). It
+//  holds NO authority over game rules: a tap is reported up via
+//  `onProposeMove`, and the owner (MessagesViewController) runs all
+//  seat/turn/move validation, then calls `commitLocally` for a move that keeps
+//  the turn, `showPreview` for one that passes it, or `playWinningMove` for
+//  one that wins for the mover. Moves committed locally form the `chain`,
+//  which the owner sends together with the move that passes the turn. Send
+//  reports up via `onSendMove`; after a successful send the owner calls
+//  `showSent`. The Rematch button on a finished game reports up via
+//  `onRematch`. Even "dead" taps are routed up so the user gets toast
+//  feedback instead of an unresponsive board; only sending and the waiting
+//  overlay ignore taps.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -41,15 +45,19 @@ final class GameViewController: UIViewController {
     // Context for the currently displayed state. Set by the owner before
     // presentation; used to pick the scene, render, and label the chrome.
     var gameType: GameType = .ticTacToe
-    var moves: [String] = []              // real, last-sent history
+    /// The real, last-sent history. A chain only extends the history it was
+    /// built on, so a new one drops it, even mid-send when nothing redraws.
+    var moves: [String] = [] {
+        didSet { if moves != oldValue { links = [] } }
+    }
     var role: PlayerRole = .spectator {
         didSet { scene?.viewpoint = myNumber ?? 1 }
     }
 
-    /// Tap on a cell/column → owner validates → owner calls `showPreview` if
-    /// legal, or `playWinningMove` if it wins.
+    /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
+    /// `showPreview` or `playWinningMove`, by what the move does to the turn.
     var onProposeMove: ((String) -> Void)?
-    /// Send button → owner sends the message, then calls `showSent`.
+    /// Send button → owner sends the message (with the chain), then calls `showSent`.
     var onSendMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
@@ -58,9 +66,25 @@ final class GameViewController: UIViewController {
     /// The real, last-sent state.
     private var display = DisplayState(currentPlayer: nil, outcome: .inProgress, scores: nil)
     /// The would-be state while a move is in flight: the preview's scores, and
-    /// for a winning tap its outcome too. nil once the mode is live or sent
-    /// again. Kept apart from `display` so a failed send can still revert.
+    /// for a winning tap its outcome too. nil once the mode is live, chaining
+    /// or sent again. Kept apart from `display` so a failed send can still revert.
     private var pending: DisplayState?
+    /// This turn's moves that kept my turn, committed locally and not yet
+    /// sent, each with the scores after it so Undo can pop without computing
+    /// anything (the turn and outcome can't change mid-chain). Disposable
+    /// like a preview: `update` and `showSent` drop it, `revertToLive` keeps it.
+    private var links: [(move: String, scores: Scores?)] = []
+
+    /// The moves after `moves` that go out with this turn's Send.
+    var chain: [String] { links.map { $0.move } }
+    /// What the board shows without a preview: the real history plus the chain.
+    private var boardMoves: [String] { moves + chain }
+    /// The state a preview or the next chained move builds on.
+    private var turnBase: DisplayState {
+        guard let last = links.last else { return display }
+        return DisplayState(currentPlayer: display.currentPlayer, outcome: display.outcome,
+                            scores: last.scores)
+    }
 
     private let skView = SKView()
     private var scene: GameSceneProtocol?
@@ -295,7 +319,7 @@ final class GameViewController: UIViewController {
         scene.applyTheme(traitCollection)
         scene.relayout()
         if case .previewing(let move) = mode {
-            scene.renderPreview(realMoves: moves, previewMove: move, animated: false)
+            scene.renderPreview(realMoves: boardMoves, previewMove: move, animated: false)
         }
     }
 
@@ -338,9 +362,9 @@ final class GameViewController: UIViewController {
 
     // MARK: - Owner-driven state
 
-    /// Refresh to the real, last-sent state. Resets any in-flight preview to
-    /// `.live` — route() re-derives everything from the selected message, so a
-    /// dropped preview is correct and free (spec Part A lifecycle). A new move
+    /// Refresh to the real, last-sent state. Resets any in-flight preview and
+    /// the chain to `.live` — route() re-derives everything from the selected
+    /// message, so a dropped preview or chain is correct and free (spec Part A lifecycle). A new move
     /// in the history gets the entrance animation.
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
                 outcome: GameOutcome, scores: Scores?) {
@@ -354,29 +378,46 @@ final class GameViewController: UIViewController {
         guard mode != .sending else { return }
         mode = .live
         pending = nil
+        links = []
         scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
         celebrateIfNeeded()
     }
 
+    /// Commit a validated move that keeps my turn (a box, a store landing)
+    /// without a preview or a button. It plays its consequences at full
+    /// opacity and stays; the turn's Send carries it. `scores` are the
+    /// would-be payload's (real history, the chain, then this move). Turn and
+    /// outcome don't change: the move keeps my turn and the game going.
+    func commitLocally(move: String, scores: Scores?) {
+        links.append((move, scores))
+        mode = .chaining
+        pending = nil
+        scene?.render(moves: boardMoves, animatingLastMove: !reduceMotion)
+        refreshChrome()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
     /// Enter preview mode for a validated move (owner calls this).
-    /// `scores` are the would-be payload's (real history plus this move), so
-    /// the header pills match the consequences the preview shows.
+    /// `scores` are the would-be payload's (real history, the chain, then this
+    /// move), so the header pills match the consequences the preview shows.
     func showPreview(move: String, scores: Scores?) {
         mode = .previewing(move: move)
-        pending = DisplayState(currentPlayer: display.currentPlayer, outcome: display.outcome,
+        let base = turnBase
+        pending = DisplayState(currentPlayer: base.currentPlayer, outcome: base.outcome,
                                scores: scores)
-        scene?.renderPreview(realMoves: moves, previewMove: move, animated: !reduceMotion)
+        scene?.renderPreview(realMoves: boardMoves, previewMove: move, animated: !reduceMotion)
         refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     /// The owner calls this when the move wins for the local player, straight
     /// from the placing tap: play the committed board and the celebration,
-    /// then `send` once it has had time to land. `moves` and the display state
-    /// stay the last-sent ones, so a failed send can still `revertToLive()`;
-    /// the chrome shows the would-be `outcome` and `scores` meanwhile.
+    /// then `send` once it has had time to land. `newMoves` include the chain.
+    /// `moves`, the chain and the display state stay as they were, so a failed
+    /// send can still `revertToLive()`; the chrome shows the would-be
+    /// `outcome` and `scores` meanwhile.
     func playWinningMove(moves newMoves: [String], outcome: GameOutcome, scores: Scores?,
                          then send: @escaping @MainActor () -> Void) {
         // The double-send guard from the tap: no buttons, board taps ignored.
@@ -392,8 +433,8 @@ final class GameViewController: UIViewController {
 
     /// After a successful send (Phase 4 F3): show the committed board from the
     /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
-    /// no buttons, taps ignored); an extra turn is live, and a finished game
-    /// shows Rematch. Like `update`, a send in flight keeps its board and
+    /// no buttons, taps ignored); a finished game is live and shows Rematch.
+    /// A send always carries the whole turn, so it never leaves my turn going. Like `update`, a send in flight keeps its board and
     /// guard, unless `finishingSend` says this call is that send completing.
     /// No entrance or celebration: the user just watched this move land.
     func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
@@ -405,16 +446,25 @@ final class GameViewController: UIViewController {
         let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
         mode = opponentToMove ? .sent : .live
         pending = nil
+        // The sent payload carries the chain.
+        links = []
         hasPlayedEntrance = true
         scene?.render(moves: moves)
         refreshChrome()
     }
 
-    /// Revert the board to the real (last-sent) state and hide the buttons.
+    /// Drop the preview (or a failed send) and go back to the board before
+    /// it: the last-sent state plus the chain, which stays. A send or
+    /// validation failure lands here, so the turn so far isn't lost.
     func revertToLive() {
-        mode = .live
         pending = nil
-        scene?.render(moves: moves)
+        showBoardWithoutPreview()
+    }
+
+    /// The real history plus the chain, live or chaining by whether a chain is left.
+    private func showBoardWithoutPreview() {
+        mode = links.isEmpty ? .live : .chaining
+        scene?.render(moves: boardMoves)
         refreshChrome()
     }
 
@@ -433,15 +483,24 @@ final class GameViewController: UIViewController {
         mode = .sending
         // The committed board, statically: the preview already showed the
         // consequences, so only the placed piece's alpha changes.
-        scene?.render(moves: moves + [move])
+        scene?.render(moves: boardMoves + [move])
         // `pending` keeps the preview's scores in the pills.
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onSendMove?(move)
     }
 
+    /// A preview goes first; with none, the newest chained move goes, one per tap.
     @objc private func undoTapped() {
-        revertToLive()
+        switch mode {
+        case .previewing:
+            revertToLive()
+        case .chaining:
+            _ = links.popLast()
+            showBoardWithoutPreview()
+        case .live, .sending, .sent:
+            return
+        }
     }
 
     @objc private func rematchTapped() {
@@ -455,7 +514,7 @@ final class GameViewController: UIViewController {
     /// function of the mode and the shown state. The waiting overlay follows
     /// it too, so it refreshes here.
     private func refreshChrome() {
-        let shown = pending ?? display
+        let shown = pending ?? turnBase
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
                                         currentPlayer: shown.currentPlayer, scores: shown.scores,
                                         game: gameType)

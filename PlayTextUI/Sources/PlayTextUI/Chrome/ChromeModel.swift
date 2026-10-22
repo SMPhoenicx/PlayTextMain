@@ -11,8 +11,10 @@
 
 import PlayTextCore
 
-/// Live = showing the real, last-sent state. Previewing = real state plus
-/// one local, unconfirmed move. Sending = Send was tapped, or a winning tap
+/// Live = showing the real, last-sent state. Chaining = a live board with
+/// moves that kept my turn committed locally, waiting to go out with the move
+/// that passes it. Previewing = real state (and any chain) plus one local,
+/// unconfirmed move. Sending = Send was tapped, or a winning tap
 /// is celebrating before it sends itself: no buttons, no taps (the
 /// double-send guard). Sent = the move went out and the opponent is to move:
 /// the committed board under a waiting overlay, no buttons, no taps. A live
@@ -20,6 +22,7 @@ import PlayTextCore
 /// on the opponent's turn.
 public enum BoardMode: Equatable, Sendable {
     case live
+    case chaining
     case previewing(move: String)
     case sending
     case sent
@@ -94,7 +97,7 @@ public struct ChromeModel: Equatable, Sendable {
         switch mode {
         case .sent:
             return "Sent"
-        case .previewing, .sending:
+        case .chaining, .previewing, .sending:
             return nil
         case .live:
             guard case .seated = role, outcome == .inProgress,
@@ -114,6 +117,8 @@ public struct ChromeModel: Equatable, Sendable {
                                      currentPlayer: Int?, me: Int?)
         -> (status: String?, spoken: String, buttons: [ButtonKind]) {
         switch mode {
+        case .chaining:
+            return (nil, "Your move again", [.undo])
         case .previewing:
             return (nil, "Send your move", [.undo, .send])
         case .sending:

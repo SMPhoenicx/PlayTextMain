@@ -15,7 +15,10 @@
 //
 //  Move flow (Part G): tap -> proposeMove (validate, show preview) -> Send ->
 //  sendMove -> `send` straight to the thread, then stay open in the sent
-//  state (Phase 4 F3). A move that wins for the mover skips the preview and
+//  state (Phase 4 F3). A move that keeps the mover's turn (a box, a store
+//  landing) commits locally on its tap instead, and the turn's moves go out
+//  together with the Send, or the winning tap, of the move that passes it
+//  (Phase 4.5 Part H). A move that wins for the mover skips the preview and
 //  Send: the tap plays the celebration and sends (F2). The in-app Send IS the
 //  user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
@@ -208,7 +211,7 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     /// `.sent` and `.finishingSend` show the payload as the one this
-    /// extension just sent (the waiting overlay, or a live extra turn) instead
+    /// extension just sent (the waiting overlay, or a finished game) instead
     /// of as an opened bubble.
     private func showGame(gameType: GameType, snapshot: GameType.Snapshot,
                           payload: GamePayload, role: PlayerRole,
@@ -277,9 +280,10 @@ class MessagesViewController: MSMessagesAppViewController {
 
     // MARK: - Move handling (propose -> preview -> send -> sent)
 
-    /// Validates a tapped move against the REAL (last-sent) state. Returns the
-    /// local player's number if they may play `move`, else toasts and returns
-    /// nil. Shared by propose and send so the two paths never fork the rules.
+    /// Validates a tapped move against the turn so far (the last-sent state
+    /// plus the chain). Returns the local player's number if they may play
+    /// `move`, else toasts and returns nil. Shared by propose and send so the
+    /// two paths never fork the rules.
     private func validate(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole) -> Int? {
         // A join candidate plays as the seat it would claim.
@@ -298,40 +302,58 @@ class MessagesViewController: MSMessagesAppViewController {
         return myNumber
     }
 
-    /// Tap → validate → show the local preview (no message staged yet). The
-    /// would-be payload is built the same way `sendMove` builds it, so the
-    /// preview's scores are the ones the bubble will carry. A move that wins
-    /// for the mover skips the preview: the placing tap is the user's send.
+    /// The claimed payload with this turn's chained moves appended, the way
+    /// the Send will carry them. Propose and send both build on it.
+    private func turnPayload(_ payload: GamePayload, chain: [String],
+                             gameType: GameType) -> GamePayload {
+        chain.reduce(payload.claimingOpenSeat(for: PlayerIdentity.token)) {
+            gameType.preparePayloadForAppend(payload: $0, newMove: $1)
+        }
+    }
+
+    /// Tap → validate → play it by what it does to the turn. A move that keeps
+    /// the turn commits locally; one that passes it shows the local preview
+    /// (no message staged yet); one that wins for the mover skips the preview,
+    /// because the placing tap is the user's send. The would-be payload is
+    /// built the same way `sendMove` builds it, so the scores shown are the
+    /// ones the bubble will carry.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
                              gameVC: GameViewController) {
-        guard let myNumber = validate(move, gameType: gameType, payload: payload, role: role) else { return }
-        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
-        let wouldBe = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
-        if gameType.snapshot(payload: wouldBe)?.outcome == .won(by: myNumber) {
+        let turn = turnPayload(payload, chain: gameVC.chain, gameType: gameType)
+        guard let myNumber = validate(move, gameType: gameType, payload: turn, role: role),
+              // validate() just checked turn and legality, so this is never nil.
+              let step = gameType.turnStep(payload: turn, move: move, player: myNumber)
+        else { return }
+        let scores = gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
+        switch step {
+        case .keepsTurn:
+            gameVC.commitLocally(move: move, scores: scores)
+        case .passesTurn:
+            gameVC.showPreview(move: move, scores: scores)
+        case .winsForMover:
             sendMove(move, gameType: gameType, payload: payload, role: role,
                      session: session, conversation: conversation, gameVC: gameVC)
-            return
         }
-        gameVC.showPreview(move: move, scores: gameType.scores(payload: wouldBe))
     }
 
     /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
-    /// claim seat if joining → build the message with the reused session →
-    /// play the win if this move wins → deliver. Moves from the Send button
-    /// never win: `proposeMove` sends those itself.
+    /// claim seat if joining → build the message from the chain plus this move,
+    /// with the reused session → play the win if this move wins → deliver.
+    /// Moves from the Send button never win: `proposeMove` sends those itself.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
                           gameVC: GameViewController) {
-        guard let myNumber = validate(move, gameType: gameType, payload: payload, role: role) else {
+        let turn = turnPayload(payload, chain: gameVC.chain, gameType: gameType)
+        guard let myNumber = validate(move, gameType: gameType, payload: turn, role: role) else {
             gameVC.revertToLive()
             return
         }
 
-        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
-        let newPayload = gameType.preparePayloadForAppend(payload: claimed, newMove: move)
+        // The whole turn in one message: the chain is already in `turn`.
+        let newPayload = gameType.preparePayloadForAppend(payload: turn, newMove: move)
 
         guard let url = newPayload.encodeToURL() else {
             showToast("This game is too long to continue.")
@@ -401,9 +423,9 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    /// The sent payload becomes the current game: the next Send (an extra
-    /// turn) builds on it and reuses its session, so the bubble updates in
-    /// place. `lastSent` covers later re-routes. The screen changes whenever
+    /// The sent payload becomes the current game, with its session, so the
+    /// screen shows it instead of the pre-move message Messages may still
+    /// have selected. `lastSent` covers later re-routes. The screen changes whenever
     /// this game is showing, even on a board rebuilt mid-send from the
     /// pre-move message, which would otherwise stay playable and fork the
     /// game; a different game on screen is left alone.
