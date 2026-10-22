@@ -50,7 +50,8 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
 - Add a new abstraction only when the current phase spec allows it.
 
 ## Workflow
-- **One spec Part per session:** plan mode → implement → `reviewer` subagent → commit (Conventional Commits, one commit per Part) → `/clear`.
+- **One spec Part per session:** plan mode → implement → `reviewer` subagent (when required, below) → commit (Conventional Commits, one commit per Part) → `/clear`.
+- **When to run the reviewer:** it takes about an hour, so only for risky Parts. Run it when a Part touches engines, `GamePayload` or the wire format, routing or the move flow, Messages APIs, concurrency, or new files that only compile in Xcode. Skip it for docs-only Parts and small changes to copy, style or layout with no logic change. Say in the Part summary which one you chose.
 - The specs were written from a description of the Phase 2 code. Where a spec's type or file names differ from the code, follow the code and mention the difference. If a spec is ambiguous or contradicts the code's behavior, stop and ask.
 - When I confirm a phase's acceptance criteria pass, update its status in `docs/ROADMAP.md`.
 
