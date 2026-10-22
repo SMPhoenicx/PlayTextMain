@@ -19,6 +19,7 @@ import PlayTextUI
 final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.ticTacToe
+    var viewpoint = 1
     private var engine = TicTacToeEngine()
     /// The newest mark, for the last-move ring. nil before the first move.
     private var lastCell: Int?

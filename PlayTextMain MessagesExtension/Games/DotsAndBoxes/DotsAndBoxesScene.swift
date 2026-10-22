@@ -21,6 +21,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     private typealias Edge = DotsAndBoxesEngine.Edge
 
     private let game = GameType.dotsAndBoxes
+    var viewpoint = 1
     private var engine = DotsAndBoxesEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.

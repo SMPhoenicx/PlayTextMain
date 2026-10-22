@@ -42,7 +42,9 @@ final class GameViewController: UIViewController {
     // presentation; used to pick the scene, render, and label the chrome.
     var gameType: GameType = .ticTacToe
     var moves: [String] = []              // real, last-sent history
-    var role: PlayerRole = .spectator
+    var role: PlayerRole = .spectator {
+        didSet { scene?.viewpoint = myNumber ?? 1 }
+    }
 
     /// Tap on a cell/column → owner validates → owner calls `showPreview` if
     /// legal, or `playWinningMove` if it wins.
@@ -245,6 +247,7 @@ final class GameViewController: UIViewController {
         let scene = makeScene(size: size)
         scene.scaleMode = .resizeFill
         scene.applyTheme(traitCollection)
+        scene.viewpoint = myNumber ?? 1
         skView.presentScene(scene)
         self.scene = scene
         // Show the PRE-move board until the entrance animation fires (first

@@ -26,6 +26,7 @@ import PlayTextUI
 final class MancalaScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.mancala
+    var viewpoint = 1
     private var engine = MancalaEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.

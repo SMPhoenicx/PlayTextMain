@@ -21,6 +21,7 @@ import PlayTextUI
 final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.connectFour
+    var viewpoint = 1
     private var engine = ConnectFourEngine()
     /// The newest move's column, for the last-move ring. nil before the first
     /// move, or while that move's drop is still falling.

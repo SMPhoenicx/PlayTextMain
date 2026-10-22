@@ -27,8 +27,8 @@ var viewpoint: Int { get set }
 func clearSelection()
 ```
 
-- Every existing scene stores `viewpoint` and ignores it.
-- `GameViewController` sets `scene.viewpoint = myNumber ?? 1` when wiring the scene, and calls `clearSelection()` in `revertToLive()` and `update(...)`.
+- **Already done (post-4.5 fix):** `viewpoint` exists on `GameSceneProtocol`, every scene stores it, and `GameViewController` sets it to `myNumber ?? 1` when wiring the scene and whenever `role` changes. Reversi uses it to draw move hints only for the local mover; the other scenes ignore it until this phase's board flip. This Part only adds `clearSelection()`.
+- `GameViewController` calls `clearSelection()` in `revertToLive()` and `update(...)`.
 - Bubble renderers always draw from P1's perspective.
 
 **Two-tap input:**

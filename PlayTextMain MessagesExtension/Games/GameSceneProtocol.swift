@@ -21,6 +21,12 @@ import SpriteKit
 import UIKit
 
 protocol GameSceneProtocol: SKScene {
+    /// The local player's seat number (1-based), or 1 for spectators: the
+    /// side whose perspective the board is drawn for. Phase 5's board flip
+    /// uses it; Reversi uses it today to show move hints only to their owner.
+    /// Set by the owner before rendering.
+    var viewpoint: Int { get set }
+
     /// Re-render from a replayed move history. The scene replays internally for
     /// drawing (replay is cheap at this scale) and stores no authority. When
     /// `animatingLastMove` is true the newest move gets an entrance animation

@@ -19,6 +19,7 @@ import PlayTextUI
 final class GomokuScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.gomoku
+    var viewpoint = 1
     private var engine = GomokuEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.

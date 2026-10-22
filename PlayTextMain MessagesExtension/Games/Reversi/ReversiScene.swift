@@ -20,6 +20,8 @@ import PlayTextUI
 final class ReversiScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.reversi
+    /// Hints are drawn only when this seat is the one to move.
+    var viewpoint = 1
     private var engine = ReversiEngine()
     /// The newest disc, for the last-move ring. nil before the first move.
     private var lastCell: Int?
@@ -206,7 +208,8 @@ final class ReversiScene: SKScene, GameSceneProtocol {
             if placed != nil { BoardNodes.reveal(ring, after: BoardNodes.landingDuration) }
         }
 
-        guard engine.currentPlayerNumber != nil else { return }
+        // Only the mover's own options: the opponent's would read as yours.
+        guard let mover = engine.currentPlayerNumber, mover == viewpoint else { return }
         let hint = theme.hint.resolvedColor(with: traits)
         for index in engine.legalMoves() where index != hiddenHint {
             let rect = cellRect(index)
