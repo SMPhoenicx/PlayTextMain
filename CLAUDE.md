@@ -13,9 +13,9 @@ PlayText is a GamePigeon-style collection of turn-based games that runs entirely
 - `docs/design/PlayText_Mockups.html`: visual reference (section `#t1`). The phase spec and `docs/UIUX.md` win where they disagree.
 
 ## Building and testing
-- I run every build and test myself. Don't run `swift test`, `xcodebuild` or the `test-runner` subagent, and don't claim tests pass. This replaces the global "build the project and run the tests" rule for this repo.
+- Run `swift test` in `PlayTextCore/` yourself (it's macOS-only, no simulator) and show its output. Don't build or simulate anything else: no `xcodebuild`, no simulator, and no `test-runner` subagent. I build the app and run the `PlayTextUI` tests myself, so don't claim those pass. This replaces the global "build the project and run the tests" rule for this repo.
 - Still write tests. Engine tests go in `PlayTextCore/Tests/PlayTextCoreTests` (`swift test`). Theme, `PieceArt`, renderer and `ChromeModel` tests go in `PlayTextUI/Tests/PlayTextUITests` (run on an iOS simulator).
-- Done means the code and the phase's acceptance tests are written. End each Part by telling me which tests to run and exactly what to check on two phones.
+- Done means the code and the phase's acceptance tests are written, and `swift test` passes. End each Part by telling me which `PlayTextUI` tests to run and exactly what to check on two phones.
 
 ## Architecture invariants
 1. **The message is the database.** `MSMessage.url` carries a `GamePayload` (base64url JSON). No server, no local storage of game state.
