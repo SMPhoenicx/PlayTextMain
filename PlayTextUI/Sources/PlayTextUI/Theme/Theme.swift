@@ -116,6 +116,8 @@ extension Theme {
         let solidBoard: AccentShade
         let solidCell: AccentShade
         let pill: AccentShade
+        let solidLedge: AccentShade
+        let stone: AccentShade
     }
 
     /// Home-menu tile fill.
@@ -141,6 +143,12 @@ extension Theme {
     /// A header pill for marks that would vanish against the background
     /// (Reversi's near-black and cream discs).
     public func accentPill(hue: Double) -> UIColor { accents.pill.color(hue: hue) }
+
+    /// The ledge under a `.solid` board slab.
+    public func solidLedge(hue: Double) -> UIColor { accents.solidLedge.color(hue: hue) }
+
+    /// Loose pieces drawn in the game's own hue (Mancala's stones).
+    public func stone(hue: Double) -> UIColor { accents.stone.color(hue: hue) }
 }
 
 extension UIColor {

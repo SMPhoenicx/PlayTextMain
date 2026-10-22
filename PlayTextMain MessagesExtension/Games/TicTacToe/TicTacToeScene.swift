@@ -14,10 +14,14 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class TicTacToeScene: SKScene, GameSceneProtocol {
 
+    private let game = GameType.ticTacToe
     private var engine = TicTacToeEngine()
+    /// The newest mark, for the last-move ring. nil before the first move.
+    private var lastCell: Int?
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
@@ -33,14 +37,14 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        engine = TicTacToeEngine.replay(moves) ?? TicTacToeEngine()
-        redraw(animatedCell: animatingLastMove ? moves.last.flatMap(TicTacToeEngine.decodeMove) : nil)
+        load(moves)
+        redraw(animatingLastMark: animatingLastMove)
     }
 
     /// Draw the real state, then the previewed mark translucent + pulsing so
     /// "unconfirmed" reads visually (spec Part A/C).
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = TicTacToeEngine.replay(realMoves) ?? TicTacToeEngine()
+        load(realMoves)
         redraw()
         guard let cell = TicTacToeEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
@@ -48,20 +52,16 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         let node = markNode(for: player, in: frame(forCell: cell))
         boardLayer.addChild(node)
 
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.35, duration: 0.55),
-            .fadeAlpha(to: 0.6, duration: 0.55)
-        ]))
         guard animated else {
             node.alpha = 0.55
-            node.run(pulse)
+            node.run(BoardNodes.previewPulse)
             return
         }
         node.alpha = 0
         node.setScale(0.3)
         let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15),
                                      .scale(to: 1.0, duration: 0.18)])
-        node.run(.sequence([appear, pulse]))
+        node.run(.sequence([appear, BoardNodes.previewPulse]))
     }
 
     /// Re-lay-out for the current scene size, keeping the same engine.
@@ -71,9 +71,20 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
+    /// Only a history that replays has a trustworthy last move.
+    private func load(_ moves: [String]) {
+        if let replayed = TicTacToeEngine.replay(moves) {
+            engine = replayed
+            lastCell = moves.last.flatMap(TicTacToeEngine.decodeMove)
+        } else {
+            engine = TicTacToeEngine()
+            lastCell = nil
+        }
+    }
+
     // MARK: - Geometry
 
-    /// The square board rect, centered in the scene with padding.
+    /// The square slab, centered in the scene with padding.
     private var boardRect: CGRect {
         let side = min(size.width, size.height) * 0.9
         return CGRect(x: (size.width - side) / 2,
@@ -81,7 +92,12 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
                       width: side, height: side)
     }
 
-    private var cellSide: CGFloat { boardRect.width / 3 }
+    /// The 3×3 lattice, inset inside the slab so the grid lines don't touch its edge.
+    private var latticeRect: CGRect {
+        boardRect.insetBy(dx: boardRect.width * 0.06, dy: boardRect.width * 0.06)
+    }
+
+    private var cellSide: CGFloat { latticeRect.width / 3 }
 
     /// Frame of cell `index` (0-8, row-major, row 0 at the TOP visually).
     private func frame(forCell index: Int) -> CGRect {
@@ -89,9 +105,27 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         let col = index % 3
         // SpriteKit's y grows upward, so flip the row for top-to-bottom layout.
         let flippedRow = 2 - row
-        return CGRect(x: boardRect.minX + CGFloat(col) * cellSide,
-                      y: boardRect.minY + CGFloat(flippedRow) * cellSide,
+        return CGRect(x: latticeRect.minX + CGFloat(col) * cellSide,
+                      y: latticeRect.minY + CGFloat(flippedRow) * cellSide,
                       width: cellSide, height: cellSide)
+    }
+
+    /// A cell's tap area: its frame, with the edge cells stretched out over
+    /// the slab's border so a tap anywhere on the board lands on a cell.
+    private func hitRect(forCell index: Int) -> CGRect {
+        let cell = frame(forCell: index), board = boardRect
+        let minX = index % 3 == 0 ? board.minX : cell.minX
+        let maxX = index % 3 == 2 ? board.maxX : cell.maxX
+        // Row 0 is the top, so it reaches up to the slab's maxY.
+        let minY = index / 3 == 2 ? board.minY : cell.minY
+        let maxY = index / 3 == 0 ? board.maxY : cell.maxY
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// The rect a mark fills inside its cell.
+    private func markRect(forCell index: Int) -> CGRect {
+        let cell = frame(forCell: index)
+        return cell.insetBy(dx: cell.width * 0.22, dy: cell.width * 0.22)
     }
 
     // MARK: - Hit testing
@@ -109,117 +143,92 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     // MARK: - Drawing
 
-    /// Full static redraw; if `animatedCell` is set, that mark (and the winning
-    /// line, if the game just ended) gets an entrance animation.
-    private func redraw(animatedCell: Int? = nil) {
+    /// Full static redraw. When `animatingLastMark`, the newest mark pops in
+    /// and its highlights (last-move ring, or the win) reveal after it lands.
+    private func redraw(animatingLastMark: Bool = false) {
         boardLayer.removeAllChildren()
         guard boardRect.width > 0 else { return }
 
-        let winning = engine.winningLine
+        let theme = Theme.current
+        let winning = engine.winningLine ?? []
+        let animatedCell = animatingLastMark ? lastCell : nil
 
-        // Cells (named, used for hit testing) + grid background.
+        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
+
+        // Hit areas, one per cell.
         for index in 0..<9 {
-            let rect = frame(forCell: index)
-            let cell = SKShapeNode(rect: rect, cornerRadius: cellSide * 0.06)
-            cell.name = "cell-\(index)"
-            cell.strokeColor = SKColor.label.withAlphaComponent(0.25)
-            cell.lineWidth = 1
-            cell.fillColor = .clear
-            boardLayer.addChild(cell)
-
-            if let player = engine.board[index] {
-                let mark = markNode(for: player, in: rect)
-                boardLayer.addChild(mark)
-                if index == animatedCell {
-                    popIn(mark)
-                }
-            }
+            let rect = hitRect(forCell: index)
+            let hit = SKSpriteNode(color: .clear, size: rect.size)
+            hit.position = CGPoint(x: rect.midX, y: rect.midY)
+            hit.name = "cell-\(index)"
+            boardLayer.addChild(hit)
         }
 
-        // Bold grid lines on top.
         let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = SKColor.label.withAlphaComponent(0.8)
+        grid.strokeColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traits)
         grid.lineWidth = max(2, cellSide * 0.04)
         grid.lineCap = .round
         boardLayer.addChild(grid)
 
-        // Winning line — fades in after the mark lands when animating.
-        if let winning, let first = winning.first, let last = winning.last {
-            let line = SKShapeNode(path: linePath(from: first, to: last))
-            line.strokeColor = SKColor.systemGreen
-            line.lineWidth = max(4, cellSide * 0.10)
-            line.lineCap = .round
-            if animatedCell != nil {
-                line.alpha = 0
-                line.run(.sequence([.wait(forDuration: 0.4),
-                                    .fadeAlpha(to: 0.9, duration: 0.3)]))
-            } else {
-                line.alpha = 0.9
-            }
+        // Highlights wait for the animated mark to land.
+        var highlights: [SKNode] = []
+        if let first = winning.first, let last = winning.last {
+            // Under the marks.
+            let line = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), traits: traits)
             boardLayer.addChild(line)
+            highlights.append(line)
+        }
+
+        for index in 0..<9 {
+            guard let player = engine.board[index] else { continue }
+            let mark = markNode(for: player, in: frame(forCell: index))
+            boardLayer.addChild(mark)
+            if index == animatedCell { BoardNodes.landingPop(mark) }
+        }
+
+        if !winning.isEmpty {
+            let rings = BoardNodes.winRings(around: winning.map(markRect(forCell:)), traits: traits)
+            boardLayer.addChild(rings)
+            highlights.append(rings)
+        }
+        if let lastCell, (0..<9).contains(lastCell), !winning.contains(lastCell) {
+            let ring = BoardNodes.lastMoveRing(around: markRect(forCell: lastCell), traits: traits)
+            boardLayer.addChild(ring)
+            highlights.append(ring)
+        }
+        if animatedCell != nil {
+            let delay = winning.isEmpty ? BoardNodes.landingDuration : BoardNodes.winRevealDelay
+            highlights.forEach { BoardNodes.reveal($0, after: delay) }
         }
     }
 
-    /// Scale-up + fade entrance for a newly placed mark.
-    private func popIn(_ node: SKNode) {
-        node.alpha = 0
-        node.setScale(0.3)
-        let grow = SKAction.scale(to: 1.12, duration: 0.16)
-        grow.timingMode = .easeOut
-        let settle = SKAction.scale(to: 1.0, duration: 0.1)
-        settle.timingMode = .easeIn
-        node.run(.sequence([.group([.fadeIn(withDuration: 0.12), grow]), settle]))
+    private func center(ofCell index: Int) -> CGPoint {
+        let rect = frame(forCell: index)
+        return CGPoint(x: rect.midX, y: rect.midY)
     }
 
     private func gridPath() -> CGPath {
         let path = CGMutablePath()
+        let lattice = latticeRect
         for i in 1...2 {
-            let x = boardRect.minX + cellSide * CGFloat(i)
-            path.move(to: CGPoint(x: x, y: boardRect.minY))
-            path.addLine(to: CGPoint(x: x, y: boardRect.maxY))
-            let y = boardRect.minY + cellSide * CGFloat(i)
-            path.move(to: CGPoint(x: boardRect.minX, y: y))
-            path.addLine(to: CGPoint(x: boardRect.maxX, y: y))
+            let x = lattice.minX + cellSide * CGFloat(i)
+            path.move(to: CGPoint(x: x, y: lattice.minY))
+            path.addLine(to: CGPoint(x: x, y: lattice.maxY))
+            let y = lattice.minY + cellSide * CGFloat(i)
+            path.move(to: CGPoint(x: lattice.minX, y: y))
+            path.addLine(to: CGPoint(x: lattice.maxX, y: y))
         }
         return path
     }
 
-    private func linePath(from startCell: Int, to endCell: Int) -> CGPath {
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: frame(forCell: startCell).midX,
-                              y: frame(forCell: startCell).midY))
-        path.addLine(to: CGPoint(x: frame(forCell: endCell).midX,
-                                 y: frame(forCell: endCell).midY))
-        return path
-    }
+    // MARK: - Pieces
 
-    /// Mark node built around its own origin and positioned at the cell center,
-    /// so scale animations pivot on the mark itself.
+    /// The X or O for `player`, centered in `rect` so scale animations pivot
+    /// on the mark itself.
     private func markNode(for player: Int, in rect: CGRect) -> SKNode {
-        let pad = rect.width * 0.22
-        let half = rect.width / 2 - pad
-        let lineWidth = max(3, rect.width * 0.08)
-
-        let node: SKShapeNode
-        if player == 1 {
-            // X
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: -half, y: -half))
-            path.addLine(to: CGPoint(x: half, y: half))
-            path.move(to: CGPoint(x: -half, y: half))
-            path.addLine(to: CGPoint(x: half, y: -half))
-            node = SKShapeNode(path: path)
-            node.strokeColor = .systemBlue
-            node.lineCap = .round
-        } else {
-            // O
-            node = SKShapeNode(ellipseIn: CGRect(x: -half, y: -half,
-                                                 width: half * 2, height: half * 2))
-            node.strokeColor = .systemRed
-            node.fillColor = .clear
-        }
-        node.lineWidth = lineWidth
-        node.position = CGPoint(x: rect.midX, y: rect.midY)
-        return node
+        BoardNodes.piece(game.markKind(for: player),
+                         color: player == 1 ? game.marks.p1 : game.marks.p2,
+                         diameter: rect.width * 0.56, at: CGPoint(x: rect.midX, y: rect.midY),
+                         traits: traits)
     }
 }

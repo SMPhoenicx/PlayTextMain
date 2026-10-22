@@ -15,17 +15,21 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class ReversiScene: SKScene, GameSceneProtocol {
 
+    private let game = GameType.reversi
     private var engine = ReversiEngine()
+    /// The newest disc, for the last-move ring. nil before the first move.
+    private var lastCell: Int?
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
     /// Disc node per occupied cell, rebuilt by `redraw`, so a preview can flip
     /// the real discs in place.
-    private var discNodes: [Int: SKShapeNode] = [:]
+    private var discNodes: [Int: SKSpriteNode] = [:]
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -37,13 +41,10 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        let replayed = ReversiEngine.replay(moves)
-        engine = replayed ?? ReversiEngine()
-        // A successful replay means the last move decoded and was legal, so
-        // `placed` is an occupied cell and `flippedByLastMove` belongs to it.
-        guard animatingLastMove, replayed != nil,
-              let placed = moves.last.flatMap(ReversiEngine.decodeMove)
-        else {
+        load(moves)
+        // `load` keeps a last move only from a successful replay, so `placed`
+        // is an occupied cell and `flippedByLastMove` belongs to it.
+        guard animatingLastMove, let placed = lastCell else {
             redraw()
             return
         }
@@ -55,27 +56,23 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     /// at full opacity once the disc has appeared, and hold. Together rather
     /// than staggered, so a big capture doesn't take seconds to read.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = ReversiEngine.replay(realMoves) ?? ReversiEngine()
+        load(realMoves)
         redraw(showsLegalMoves: false)
         guard let cell = ReversiEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber,
-              boardRect.width > 0 else { return }
+              cellSide > 0 else { return }
 
         let node = discNode(for: player, in: cellRect(cell))
         boardLayer.addChild(node)
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.35, duration: 0.55),
-            .fadeAlpha(to: 0.55, duration: 0.55)
-        ]))
         if animated {
             node.alpha = 0
             node.setScale(0.3)
             node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15),
                                         .scale(to: 1.0, duration: 0.18)]),
-                                pulse]))
+                                BoardNodes.previewPulse]))
         } else {
             node.alpha = 0.55
-            node.run(pulse)
+            node.run(BoardNodes.previewPulse)
         }
 
         var preview = engine
@@ -94,6 +91,17 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
+    /// Only a history that replays has a trustworthy last move.
+    private func load(_ moves: [String]) {
+        if let replayed = ReversiEngine.replay(moves) {
+            engine = replayed
+            lastCell = moves.last.flatMap(ReversiEngine.decodeMove)
+        } else {
+            engine = ReversiEngine()
+            lastCell = nil
+        }
+    }
+
     func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
@@ -106,46 +114,67 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
+    /// Space between cells.
+    private static let cellGap: CGFloat = 4
+
+    /// The square slab, centered, with room for the ledge below it.
     private var boardRect: CGRect {
-        let side = min(size.width, size.height) * 0.95
-        return CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2,
+        let ledge = Theme.current.metrics.boardLedge
+        let side = max(min(size.width, size.height) * 0.95 - ledge, 0)
+        return CGRect(x: (size.width - side) / 2, y: (size.height - side + ledge) / 2,
                       width: side, height: side)
     }
 
-    private var cellSide: CGFloat { boardRect.width / CGFloat(ReversiEngine.size) }
+    /// The cell grid inside the slab's padding.
+    private var gridRect: CGRect {
+        boardRect.insetBy(dx: boardRect.width * 0.035, dy: boardRect.width * 0.035)
+    }
+
+    private var cellSide: CGFloat {
+        max((gridRect.width - CGFloat(ReversiEngine.size - 1) * Self.cellGap) / CGFloat(ReversiEngine.size), 0)
+    }
+
+    /// Cell plus gap: the distance between neighbouring cells' origins.
+    private var cellPitch: CGFloat { cellSide + Self.cellGap }
 
     /// Frame of cell `index`. Row 0 is the TOP; SpriteKit's y grows up, so rows
     /// count down from `maxY`.
     private func cellRect(_ index: Int) -> CGRect {
         let row = index / ReversiEngine.size, col = index % ReversiEngine.size
-        return CGRect(x: boardRect.minX + CGFloat(col) * cellSide,
-                      y: boardRect.maxY - CGFloat(row + 1) * cellSide,
+        return CGRect(x: gridRect.minX + CGFloat(col) * cellPitch,
+                      y: gridRect.maxY - CGFloat(row) * cellPitch - cellSide,
                       width: cellSide, height: cellSide)
+    }
+
+    /// The disc's own rect inside its cell.
+    private func discRect(_ index: Int) -> CGRect {
+        let cell = cellRect(index)
+        return cell.insetBy(dx: cell.width * 0.1, dy: cell.width * 0.1)
     }
 
     // MARK: - Drawing
 
     /// Full static redraw. With `animatingPlacedCell`, that disc pops in and the
-    /// discs it flipped turn over, staggered outward; legal-move dots wait
-    /// until the flips finish.
+    /// discs it flipped turn over, staggered outward; the last-move ring waits
+    /// for the landing and the legal-move dots for the flips.
     private func redraw(showsLegalMoves: Bool = true, animatingPlacedCell placed: Int? = nil) {
         boardLayer.removeAllChildren()
         discNodes = [:]
-        guard boardRect.width > 0 else { return }
+        guard cellSide > 0 else { return }
 
-        let felt = SKShapeNode(rect: boardRect, cornerRadius: cellSide * 0.15)
-        felt.fillColor = SKColor.systemGreen.withAlphaComponent(0.6)   // ASSET: felt board
-        felt.strokeColor = .clear
-        boardLayer.addChild(felt)
+        let theme = Theme.current
+        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
-        let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = SKColor.label.withAlphaComponent(0.3)
-        grid.lineWidth = max(1, cellSide * 0.03)
-        boardLayer.addChild(grid)
-
+        let cellColor = theme.boardCell(hue: game.accentHue).resolvedColor(with: traits)
         for index in 0..<ReversiEngine.cellCount {
             let rect = cellRect(index)
-            let hit = SKSpriteNode(color: .clear, size: rect.size)
+            let cell = SKShapeNode(rect: rect, cornerRadius: theme.radius.cell)
+            cell.fillColor = cellColor
+            cell.strokeColor = .clear
+            boardLayer.addChild(cell)
+
+            // Pitch-sized, so a tap in a gap still lands on a cell.
+            let hit = SKSpriteNode(color: .clear, size: CGSize(width: cellPitch, height: cellPitch))
             hit.position = CGPoint(x: rect.midX, y: rect.midY)
             hit.name = "cell-\(index)"
             boardLayer.addChild(hit)
@@ -159,21 +188,28 @@ final class ReversiScene: SKScene, GameSceneProtocol {
             boardLayer.addChild(disc)
             discNodes[index] = disc
             if index == placed {
-                popIn(disc)
+                BoardNodes.landingPop(disc)
             } else if let placed, flipped.contains(index) {
                 // Nearer discs turn first, after the placed disc has landed.
-                let delay = 0.26 + 0.06 * Double(ringDistance(index, placed))
+                let delay = BoardNodes.landingDuration + Self.flipStagger * Double(ringDistance(index, placed) - 1)
                 flip(disc, from: player == 1 ? 2 : 1, to: player, after: delay)
-                flipsEnd = max(flipsEnd, delay + 0.2)
+                flipsEnd = max(flipsEnd, delay + Self.flipDuration)
             }
         }
 
-        guard showsLegalMoves, let player = engine.currentPlayerNumber else { return }
+        if let lastCell, (0..<ReversiEngine.cellCount).contains(lastCell) {
+            let ring = BoardNodes.lastMoveRing(around: discRect(lastCell), traits: traits)
+            boardLayer.addChild(ring)
+            if placed != nil { BoardNodes.reveal(ring, after: BoardNodes.landingDuration) }
+        }
+
+        guard showsLegalMoves, engine.currentPlayerNumber != nil else { return }
+        let hint = theme.hint.resolvedColor(with: traits)
         for index in engine.legalMoves() {
             let rect = cellRect(index)
-            let dot = SKShapeNode(circleOfRadius: cellSide * 0.12)
+            let dot = SKShapeNode(circleOfRadius: Self.hintDiameter / 2)
             dot.position = CGPoint(x: rect.midX, y: rect.midY)
-            dot.fillColor = discColor(for: player).withAlphaComponent(0.4)
+            dot.fillColor = hint
             dot.strokeColor = .clear
             boardLayer.addChild(dot)
             if placed != nil {
@@ -184,18 +220,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         }
     }
 
-    private func gridPath() -> CGPath {
-        let path = CGMutablePath()
-        for i in 1..<ReversiEngine.size {
-            let x = boardRect.minX + CGFloat(i) * cellSide
-            path.move(to: CGPoint(x: x, y: boardRect.minY))
-            path.addLine(to: CGPoint(x: x, y: boardRect.maxY))
-            let y = boardRect.minY + CGFloat(i) * cellSide
-            path.move(to: CGPoint(x: boardRect.minX, y: y))
-            path.addLine(to: CGPoint(x: boardRect.maxX, y: y))
-        }
-        return path
-    }
+    private static let hintDiameter: CGFloat = 11
 
     /// Chebyshev distance in cells: every flipped disc lies on a straight or
     /// diagonal line from the placed one.
@@ -206,25 +231,19 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// Scale-up + fade entrance for the placed disc.
-    private func popIn(_ node: SKNode) {
-        node.alpha = 0
-        node.setScale(0.3)
-        let grow = SKAction.scale(to: 1.12, duration: 0.16)
-        grow.timingMode = .easeOut
-        let settle = SKAction.scale(to: 1.0, duration: 0.1)
-        settle.timingMode = .easeIn
-        node.run(.sequence([.group([.fadeIn(withDuration: 0.12), grow]), settle]))
-    }
+    /// One flip: closing edge-on, then opening in the new color.
+    private static let flipDuration: TimeInterval = 0.22
+    /// Delay per ring of distance from the placed disc.
+    private static let flipStagger: TimeInterval = 0.04
 
     /// Show the disc in the old color, squash it edge-on, swap the color, and
     /// open it back up in the new one.
-    private func flip(_ disc: SKShapeNode, from oldPlayer: Int, to newPlayer: Int,
+    private func flip(_ disc: SKSpriteNode, from oldPlayer: Int, to newPlayer: Int,
                       after delay: TimeInterval) {
         styleDisc(disc, for: oldPlayer)
-        let close = SKAction.scaleX(to: 0, duration: 0.1)
+        let close = SKAction.scaleX(to: 0, duration: Self.flipDuration / 2)
         close.timingMode = .easeIn
-        let open = SKAction.scaleX(to: 1, duration: 0.1)
+        let open = SKAction.scaleX(to: 1, duration: Self.flipDuration / 2)
         open.timingMode = .easeOut
         disc.run(.sequence([
             .wait(forDuration: delay),
@@ -239,24 +258,20 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// Disc built around its own origin so scale animations pivot on it.
-    private func discNode(for player: Int, in rect: CGRect) -> SKShapeNode {
-        // ASSET: black and white disc sprites, ~40pt
-        let node = SKShapeNode(circleOfRadius: rect.width * 0.4)
-        node.position = CGPoint(x: rect.midX, y: rect.midY)
-        node.lineWidth = max(1, rect.width * 0.03)
-        styleDisc(node, for: player)
-        return node
+    /// Disc centered in `rect`, so scale animations pivot on it.
+    private func discNode(for player: Int, in rect: CGRect) -> SKSpriteNode {
+        BoardNodes.piece(game.markKind(for: player), color: discColor(for: player),
+                         diameter: rect.width * 0.8, at: CGPoint(x: rect.midX, y: rect.midY),
+                         traits: traits)
     }
 
-    private func styleDisc(_ node: SKShapeNode, for player: Int) {
-        node.fillColor = discColor(for: player)
-        node.strokeColor = .systemGray
+    /// Repaints a disc in `player`'s color, keeping its size.
+    private func styleDisc(_ node: SKSpriteNode, for player: Int) {
+        node.texture = PieceArt.texture(game.markKind(for: player), color: discColor(for: player),
+                                        pointSize: cellSide * 0.8, traits: traits)
     }
 
-    /// Fixed black and white, not `.label`: the discs are the players'
-    /// identity, so they can't swap colors in dark mode.
-    private func discColor(for player: Int) -> SKColor {
-        player == 1 ? .black : .white   // ASSET: final color
+    private func discColor(for player: Int) -> UIColor {
+        player == 1 ? game.marks.p1 : game.marks.p2
     }
 }

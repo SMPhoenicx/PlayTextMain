@@ -23,11 +23,11 @@ Follow this order.
       - `rules`
       - `preparePayloadForAppend(payload:newMove:)` (identity, except for games that strip history)
     - App side:
-      - `GameType+Appearance` in `PlayTextUI` (`accentHue`, `boardStyle`, `marks`, `pillColor`, `markKind(for:)`; the hue must pass the tile-adjacency test, and the legacy `markGlyph`, `markColor` stay until Phase 4.5 Part E removes them)
+      - `GameType+Appearance` in `PlayTextUI` (`accentHue`, `boardStyle`, `marks`, `pillColor`, `markKind(for:)`; the hue must pass the tile-adjacency test)
       - `BoardImage.make` in `PlayTextUI`
       - `GameViewController.makeScene`
       - `GameTileArt` mini
-5. **Scene:** visuals per `docs/UIUX.md`, with pieces from `PieceArt.texture` in one piece factory. Implement `applyTheme(_:)` by storing the traits, and resolve every `Theme` color with them. Then add the preview, the entrance animation and the win highlight.
-6. **Bubble renderer:** in `PlayTextUI/Sources/PlayTextUI/Renderers/`. Core Graphics with pieces from `PieceArt.draw`, P1's perspective, no hidden information. It takes `traits:` explicitly, builds `UIGraphicsImageRendererFormat(for: traits)` and resolves every color with them.
+5. **Scene:** visuals per `docs/UIUX.md`, with pieces from `PieceArt.texture` (through `BoardNodes.piece`) in one piece factory, on a `BoardNodes.slab`. Implement `applyTheme(_:)` by storing the traits, and resolve every `Theme` color with them. Then add the preview (`BoardNodes.previewPulse`), the entrance animation (`BoardNodes.landingPop`) and the shared highlights: `BoardNodes.lastMoveRing` on the newest piece, and `winRing` plus `winLine` for a win.
+6. **Bubble renderer:** in `PlayTextUI/Sources/PlayTextUI/Renderers/`. Core Graphics with pieces from `PieceArt.draw` and the slab and highlights from `BoardDrawing`, mirroring the scene's static look. P1's perspective, no hidden information. It takes `traits:` explicitly, builds `UIGraphicsImageRendererFormat(for: traits)` and resolves every color with them.
 7. **States:** walk the States checklist in `docs/UIUX.md` and say which states apply.
 8. **Wrap up:** update the move-encoding table in `docs/PAYLOAD_POLICY.md`. Then tell me which tests to run, and give me a short two-phone test script for this game: invite, join, a turn each way, the special rules, game over, rematch.

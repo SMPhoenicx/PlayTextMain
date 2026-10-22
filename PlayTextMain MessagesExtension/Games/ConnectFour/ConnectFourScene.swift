@@ -16,10 +16,15 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class ConnectFourScene: SKScene, GameSceneProtocol {
 
+    private let game = GameType.connectFour
     private var engine = ConnectFourEngine()
+    /// The newest move's column, for the last-move ring. nil before the first
+    /// move, or while that move's drop is still falling.
+    private var lastColumn: Int?
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
@@ -35,9 +40,9 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        engine = ConnectFourEngine.replay(moves) ?? ConnectFourEngine()
+        load(moves)
         guard animatingLastMove,
-              let lastCol = moves.last.flatMap(ConnectFourEngine.decodeMove),
+              let lastCol = lastColumn,
               let prior = ConnectFourEngine.replay(Array(moves.dropLast())),
               prior.isLegal(lastCol),     // keeps the grid index below in range
               let row = prior.grid[lastCol].firstIndex(where: { $0 == nil }),
@@ -49,22 +54,25 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
         // Draw the pre-move board, then animate the newest piece falling in.
         // The full engine stays authoritative; the completion redraw shows the
-        // win highlight (if any) once the piece has landed.
+        // highlights once the piece has landed, the win 0.4 s later.
         let full = engine
         engine = prior
+        lastColumn = nil
         redraw()
         engine = full
+        lastColumn = lastCol
 
         let player = prior.currentPlayerNumber ?? 1
+        let delay = full.winningCells == nil ? 0 : BoardNodes.winRevealDelay - BoardNodes.landingDuration
         animateDrop(player: player, col: lastCol, row: row) { [weak self] in
-            self?.redraw()
+            self?.redraw(revealingHighlightsAfter: delay)
         }
     }
 
     /// Drop the previewed piece with the same fall animation, but translucent
     /// and pulsing so "unconfirmed" reads visually (spec Part C).
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = ConnectFourEngine.replay(realMoves) ?? ConnectFourEngine()
+        load(realMoves)
         redraw()
         guard let col = ConnectFourEngine.decodeMove(previewMove),
               engine.isLegal(col),
@@ -73,25 +81,32 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         else { return }
 
         let player = engine.currentPlayerNumber ?? 1
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.4, duration: 0.55),
-            .fadeAlpha(to: 0.65, duration: 0.55)
-        ]))
         // Not animated: no fall. The opacity pulse stays — it isn't motion,
         // and it's what tells a preview apart from a committed piece.
         guard animated else {
             let node = pieceNode(for: player, in: cellRect(col: col, row: row))
             node.alpha = 0.55
             boardLayer.addChild(node)
-            node.run(pulse)
+            node.run(BoardNodes.previewPulse)
             return
         }
-        animateDrop(player: player, col: col, row: row, alpha: 0.55, then: pulse)
+        animateDrop(player: player, col: col, row: row, alpha: 0.55, then: BoardNodes.previewPulse)
     }
 
     func relayout() { redraw() }
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
+
+    /// Only a history that replays has a trustworthy last move.
+    private func load(_ moves: [String]) {
+        if let replayed = ConnectFourEngine.replay(moves) {
+            engine = replayed
+            lastColumn = moves.last.flatMap(ConnectFourEngine.decodeMove)
+        } else {
+            engine = ConnectFourEngine()
+            lastColumn = nil
+        }
+    }
 
     /// Column-based hit-testing: map any tap inside the board to its encoded column.
     func move(atScenePoint point: CGPoint) -> String? {
@@ -106,14 +121,16 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// The board rect, sized to the 7×6 aspect ratio and centered.
+    /// The slab, sized to the 7×6 aspect ratio and centered, with room for
+    /// the ledge below it.
     private var boardRect: CGRect {
-        let avail = CGSize(width: size.width * 0.95, height: size.height * 0.95)
+        let ledge = Theme.current.metrics.boardLedge
+        let avail = CGSize(width: size.width * 0.95, height: size.height * 0.95 - ledge)
         let cell = min(avail.width / CGFloat(ConnectFourEngine.columns),
                        avail.height / CGFloat(ConnectFourEngine.rows))
         let w = cell * CGFloat(ConnectFourEngine.columns)
         let h = cell * CGFloat(ConnectFourEngine.rows)
-        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        return CGRect(x: (size.width - w) / 2, y: (size.height - h + ledge) / 2, width: w, height: h)
     }
 
     private var cellSide: CGFloat { boardRect.width / CGFloat(ConnectFourEngine.columns) }
@@ -128,9 +145,9 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// Fall from just above the board into (col, row), ease-in, then a small
-    /// bounce. `then` runs on the piece after it settles (e.g. preview pulse);
-    /// `completion` runs once, after settling.
+    /// Fall from just above the board into (col, row), ease-in, then a 6%
+    /// squash on landing. `then` runs on the piece after it settles (e.g.
+    /// preview pulse); `completion` runs once, after settling.
     private func animateDrop(player: Int, col: Int, row: Int, alpha: CGFloat = 1,
                              then: SKAction? = nil, completion: (() -> Void)? = nil) {
         let target = cellRect(col: col, row: row)
@@ -144,12 +161,12 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         let fall = SKAction.moveTo(y: target.midY,
                                    duration: 0.1 + 0.045 * Double(distance / cellSide))
         fall.timingMode = .easeIn
-        let bounceUp = SKAction.moveBy(x: 0, y: cellSide * 0.12, duration: 0.09)
-        bounceUp.timingMode = .easeOut
-        let settle = SKAction.moveBy(x: 0, y: -cellSide * 0.12, duration: 0.08)
+        let squash = SKAction.group([.scaleX(to: 1.06, duration: 0.06), .scaleY(to: 0.94, duration: 0.06)])
+        squash.timingMode = .easeOut
+        let settle = SKAction.scale(to: 1.0, duration: 0.08)
         settle.timingMode = .easeIn
 
-        var steps: [SKAction] = [fall, bounceUp, settle]
+        var steps: [SKAction] = [fall, squash, settle]
         if let completion { steps.append(.run(completion)) }
         if let then { steps.append(then) }
         node.run(.sequence(steps))
@@ -157,60 +174,83 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     // MARK: - Drawing
 
-    private func redraw() {
+    /// Full static redraw. With `revealingHighlightsAfter`, the last-move
+    /// ring and win highlights fade in after that delay (a drop just landed).
+    private func redraw(revealingHighlightsAfter delay: TimeInterval? = nil) {
         boardLayer.removeAllChildren()
         guard boardRect.width > 0 else { return }
 
-        // Blue panel.
-        let panel = SKShapeNode(rect: boardRect, cornerRadius: cellSide * 0.25)
-        panel.fillColor = .systemBlue
-        panel.strokeColor = .clear
-        boardLayer.addChild(panel)
+        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
-        let winning = Set((engine.winningCells ?? []).map { "\($0.col)-\($0.row)" })
+        let winning = engine.winningCells ?? []
+        let background = Theme.current.background.resolvedColor(with: traits)
+        for col in 0..<ConnectFourEngine.columns {
+            for row in 0..<ConnectFourEngine.rows where engine.grid[col][row] == nil {
+                let rect = cellRect(col: col, row: row)
+                let hole = SKShapeNode(circleOfRadius: rect.width * 0.36)
+                hole.position = CGPoint(x: rect.midX, y: rect.midY)
+                hole.fillColor = background
+                hole.strokeColor = .clear
+                boardLayer.addChild(hole)
+            }
+        }
+
+        var highlights: [SKNode] = []
+        let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
+        if let start = ends.first, let end = ends.last {
+            let a = cellRect(col: start.col, row: start.row), b = cellRect(col: end.col, row: end.row)
+            // Under the discs.
+            let line = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
+                                          to: CGPoint(x: b.midX, y: b.midY), traits: traits)
+            boardLayer.addChild(line)
+            highlights.append(line)
+        }
 
         for col in 0..<ConnectFourEngine.columns {
             for row in 0..<ConnectFourEngine.rows {
-                let rect = cellRect(col: col, row: row)
-                switch engine.grid[col][row] {
-                case 1?: boardLayer.addChild(pieceNode(for: 1, in: rect))
-                case 2?: boardLayer.addChild(pieceNode(for: 2, in: rect))
-                default:
-                    let hole = SKShapeNode(circleOfRadius: rect.width * 0.36)
-                    hole.position = CGPoint(x: rect.midX, y: rect.midY)
-                    hole.fillColor = .systemBackground
-                    hole.strokeColor = .clear
-                    boardLayer.addChild(hole)
-                }
-
-                if winning.contains("\(col)-\(row)") {
-                    let ring = SKShapeNode(circleOfRadius: rect.width * 0.40)
-                    ring.position = CGPoint(x: rect.midX, y: rect.midY)
-                    ring.fillColor = .clear
-                    ring.strokeColor = .systemGreen
-                    ring.lineWidth = max(2, cellSide * 0.08)
-                    boardLayer.addChild(ring)
-                }
+                guard let player = engine.grid[col][row] else { continue }
+                boardLayer.addChild(pieceNode(for: player, in: cellRect(col: col, row: row)))
             }
+        }
+
+        if !winning.isEmpty {
+            let rings = BoardNodes.winRings(around: winning.map { discRect(col: $0.col, row: $0.row) },
+                                            traits: traits)
+            boardLayer.addChild(rings)
+            highlights.append(rings)
+        }
+        if let lastColumn, (0..<ConnectFourEngine.columns).contains(lastColumn),
+           let row = engine.grid[lastColumn].lastIndex(where: { $0 != nil }),
+           !winning.contains(where: { $0.col == lastColumn && $0.row == row }) {
+            let ring = BoardNodes.lastMoveRing(around: discRect(col: lastColumn, row: row), traits: traits)
+            boardLayer.addChild(ring)
+            highlights.append(ring)
+        }
+        if let delay {
+            highlights.forEach { BoardNodes.reveal($0, after: delay) }
         }
 
         // Full-height invisible column hit-areas (mirrors ttt's cell-name pattern).
         for col in 0..<ConnectFourEngine.columns {
             let rect = CGRect(x: boardRect.minX + CGFloat(col) * cellSide,
                               y: boardRect.minY, width: cellSide, height: boardRect.height)
-            let hit = SKShapeNode(rect: rect)
+            let hit = SKSpriteNode(color: .clear, size: rect.size)
+            hit.position = CGPoint(x: rect.midX, y: rect.midY)
             hit.name = "col-\(col)"
-            hit.fillColor = .clear
-            hit.strokeColor = .clear
             boardLayer.addChild(hit)
         }
     }
 
-    private func pieceNode(for player: Int, in rect: CGRect) -> SKShapeNode {
-        let node = SKShapeNode(circleOfRadius: rect.width * 0.36)
-        node.position = CGPoint(x: rect.midX, y: rect.midY)
-        node.fillColor = player == 1 ? .systemRed : .systemYellow
-        node.strokeColor = .clear
-        return node
+    /// The disc's own rect inside a cell (the hole it fills).
+    private func discRect(col: Int, row: Int) -> CGRect {
+        let cell = cellRect(col: col, row: row)
+        return cell.insetBy(dx: cell.width * 0.14, dy: cell.width * 0.14)
+    }
+
+    private func pieceNode(for player: Int, in rect: CGRect) -> SKSpriteNode {
+        BoardNodes.piece(game.markKind(for: player),
+                         color: player == 1 ? game.marks.p1 : game.marks.p2,
+                         diameter: rect.width * 0.72, at: CGPoint(x: rect.midX, y: rect.midY),
+                         traits: traits)
     }
 }

@@ -25,6 +25,7 @@ import PlayTextUI
 
 final class MancalaScene: SKScene, GameSceneProtocol {
 
+    private let game = GameType.mancala
     private var engine = MancalaEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -32,6 +33,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private let boardLayer = SKNode()
     /// Count label per board position (stores included), rebuilt by `redraw`.
     private var countLabels: [Int: SKLabelNode] = [:]
+    /// The stones shown in each position, rebuilt by `redraw` and on each tick.
+    private var stoneLayers: [Int: SKNode] = [:]
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -77,15 +80,13 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         counts[pit] = 0
         redraw(counts: animated ? counts : finalCounts)
 
-        let rect = capsuleRect(pit)
-        let overlay = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        overlay.fillColor = GameType.mancala.markColor(for: player)
+        let rect = bowlRect(pit)
+        let overlay = SKShapeNode(circleOfRadius: rect.width / 2)
+        overlay.position = CGPoint(x: rect.midX, y: rect.midY)
+        overlay.fillColor = mark(for: player)
         overlay.strokeColor = .clear
         boardLayer.addChild(overlay)
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.35, duration: 0.55),
-            .fadeAlpha(to: 0.55, duration: 0.55)
-        ]))
+        let pulse = BoardNodes.previewPulse
         var ring: SKNode?
         if case .won(let winner) = preview.outcome {
             let node = storeRing(for: winner)
@@ -145,12 +146,15 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private static let rowHeightRatio: CGFloat = 1.4
 
     private var columnWidth: CGFloat {
-        min(size.width * 0.95 / 8, size.height * 0.95 / (2 * Self.rowHeightRatio))
+        let ledge = Theme.current.metrics.boardLedge
+        return max(min(size.width * 0.95 / 8, (size.height * 0.95 - ledge) / (2 * Self.rowHeightRatio)), 0)
     }
 
+    /// The slab, centered, with room for the ledge below it.
     private var boardRect: CGRect {
+        let ledge = Theme.current.metrics.boardLedge
         let w = columnWidth * 8, h = columnWidth * 2 * Self.rowHeightRatio
-        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        return CGRect(x: (size.width - w) / 2, y: (size.height - h + ledge) / 2, width: w, height: h)
     }
 
     /// The column-by-row slot a board position occupies. Stores span both rows.
@@ -171,40 +175,74 @@ final class MancalaScene: SKScene, GameSceneProtocol {
                       width: columnWidth, height: rowHeight)
     }
 
-    /// The visible capsule inside a slot.
-    private func capsuleRect(_ index: Int) -> CGRect {
+    private static func isStore(_ index: Int) -> Bool {
+        index == MancalaEngine.storeIndex(for: 1) || index == MancalaEngine.storeIndex(for: 2)
+    }
+
+    /// The visible bowl: a store's capsule, or a pit's circle pushed toward
+    /// the board's middle so its count label fits on the outer side.
+    private func bowlRect(_ index: Int) -> CGRect {
         let slot = slotRect(index)
-        let insetX = slot.width * 0.12
-        return slot.insetBy(dx: insetX, dy: insetX)
+        guard !Self.isStore(index) else {
+            return slot.insetBy(dx: columnWidth * 0.12, dy: columnWidth * 0.12)
+        }
+        let diameter = columnWidth * 0.8
+        let edge = columnWidth * 0.08
+        // P1's pits (0-5) are the bottom row, so their middle side is the top.
+        let y = index < 7 ? slot.maxY - edge - diameter : slot.minY + edge
+        return CGRect(x: slot.midX - diameter / 2, y: y, width: diameter, height: diameter)
+    }
+
+    /// Where a position's count label sits: below or above a pit (the board's
+    /// outer side), or near the bottom of a store.
+    private func labelCenter(_ index: Int) -> CGPoint {
+        let slot = slotRect(index), bowl = bowlRect(index)
+        if Self.isStore(index) {
+            return CGPoint(x: bowl.midX, y: bowl.minY + columnWidth * 0.38)
+        }
+        let y = index < 7 ? (slot.minY + bowl.minY) / 2 : (bowl.maxY + slot.maxY) / 2
+        return CGPoint(x: slot.midX, y: y)
+    }
+
+    private var stoneDiameter: CGFloat { columnWidth * 0.2 }
+
+    /// The circle a position's stones heap inside: a pit's whole bowl, or a
+    /// store's width just above its label.
+    private func stoneArea(_ index: Int) -> (center: CGPoint, radius: CGFloat) {
+        let bowl = bowlRect(index)
+        let radius = bowl.width / 2 - stoneDiameter * 0.6
+        guard Self.isStore(index) else { return (CGPoint(x: bowl.midX, y: bowl.midY), radius) }
+        return (CGPoint(x: bowl.midX, y: bowl.midY + columnWidth * 0.15), radius)
     }
 
     // MARK: - Drawing
 
     /// Full redraw. `counts` overrides the engine's stone counts while sowing
-    /// is replayed or previewed; the winner's store is outlined only in the
+    /// is replayed or previewed; the winner's store is ringed only in the
     /// static state (a preview adds its own ring).
     private func redraw(counts: [Int]? = nil) {
         boardLayer.removeAllChildren()
         countLabels = [:]
-        guard boardRect.width > 0 else { return }
+        stoneLayers = [:]
+        guard columnWidth > 0 else { return }
 
-        let board = SKShapeNode(rect: boardRect, cornerRadius: columnWidth * 0.5)
-        board.fillColor = SKColor.systemBrown.withAlphaComponent(0.25)   // ASSET: wooden board
-        board.strokeColor = .clear
-        boardLayer.addChild(board)
+        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
         var winner: Int?
         if counts == nil, case .won(let player) = engine.outcome { winner = player }
 
         for index in 0..<14 {
-            let isStore = index == MancalaEngine.storeIndex(for: 1)
-                || index == MancalaEngine.storeIndex(for: 2)
+            let isStore = Self.isStore(index)
             let owner = index < 7 ? 1 : 2
-            let rect = capsuleRect(index)
-            boardLayer.addChild(pitNode(in: rect, owner: owner))
+            boardLayer.addChild(bowlNode(index, owner: owner))
 
             let count = counts?[index] ?? engine.stones(inPit: index)
-            let label = countLabel(count, in: rect, isStore: isStore)
+            let stones = SKNode()
+            boardLayer.addChild(stones)
+            stoneLayers[index] = stones
+            fillStones(index, count: count)
+
+            let label = countLabel(count, at: labelCenter(index), isStore: isStore)
             boardLayer.addChild(label)
             countLabels[index] = label
 
@@ -256,8 +294,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// they would update.
     private func tick(_ index: Int, to count: Int) -> SKAction {
         .run { [weak self] in
-            guard let label = self?.countLabels[index] else { return }
-            label.text = "\(count)"
+            guard let self, let label = self.countLabels[index] else { return }
+            self.setCount(count, on: label, isStore: Self.isStore(index))
+            self.fillStones(index, count: count)
             label.run(.sequence([.scale(to: 1.12, duration: 0.06),
                                  .scale(to: 1.0, duration: 0.06)]))
         }
@@ -265,37 +304,61 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    private func pitNode(in rect: CGRect, owner: Int) -> SKShapeNode {
-        // ASSET: carved pit and store sprites with stone sprites inside
+    /// A pit or store: `background` @ 25%, outlined in its owner's mark so
+    /// whose side is whose still reads.
+    private func bowlNode(_ index: Int, owner: Int) -> SKShapeNode {
+        let rect = bowlRect(index)
         let node = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        node.fillColor = SKColor.systemBackground.withAlphaComponent(0.6)
-        node.strokeColor = GameType.mancala.markColor(for: owner).withAlphaComponent(0.6)
-        node.lineWidth = max(1, columnWidth * 0.03)
+        node.fillColor = Theme.current.background.resolvedColor(with: traits).withAlphaComponent(0.25)
+        node.strokeColor = mark(for: owner)
+        node.lineWidth = 2
         return node
     }
 
-    /// The green outline on the winner's store.
-    private func storeRing(for player: Int) -> SKShapeNode {
-        let rect = capsuleRect(MancalaEngine.storeIndex(for: player))
-        let ring = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        ring.fillColor = .clear
-        ring.strokeColor = .systemGreen
-        ring.lineWidth = max(2, columnWidth * 0.07)
-        return ring
+    /// Replaces a position's stones with `count` of them (at most
+    /// `MancalaStoneLayout.maxStones`; the label carries the rest), in the
+    /// position's fixed pattern so redraws never shuffle them.
+    private func fillStones(_ index: Int, count: Int) {
+        guard let layer = stoneLayers[index] else { return }
+        layer.removeAllChildren()
+        let area = stoneArea(index)
+        let color = Theme.current.stone(hue: game.accentHue)
+        for offset in MancalaStoneLayout.offsets(pit: index, count: count) {
+            let center = CGPoint(x: area.center.x + offset.x * area.radius,
+                                 y: area.center.y + offset.y * area.radius)
+            layer.addChild(BoardNodes.piece(.mancalaStone, color: color, diameter: stoneDiameter,
+                                            at: center, traits: traits))
+        }
     }
 
-    private func countLabel(_ count: Int, in rect: CGRect, isStore: Bool) -> SKLabelNode {
-        let label = SKLabelNode(text: "\(count)")
-        // A named font: the system font's private ".SF…" name falls back to
-        // Times when looked up by name.
-        label.fontName = "HelveticaNeue-Bold"   // ASSET: final font
-        label.fontSize = columnWidth * (isStore ? 0.46 : 0.38)
-        label.fontColor = .label
+    /// The win ring on the winner's store.
+    private func storeRing(for player: Int) -> SKNode {
+        let rect = bowlRect(MancalaEngine.storeIndex(for: player))
+        return BoardNodes.winRings(around: [rect], cornerRadius: rect.width / 2, traits: traits)
+    }
+
+    private func countLabel(_ count: Int, at center: CGPoint, isStore: Bool) -> SKLabelNode {
+        let label = SKLabelNode()
+        setCount(count, on: label, isStore: isStore)
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center
-        label.position = CGPoint(x: rect.midX, y: rect.midY)
+        label.position = center
         // Above the preview overlay, which is added later.
         label.zPosition = 1
         return label
+    }
+
+    /// Attributed text rather than `fontName`: the theme's fallback system
+    /// font has a private ".SF…" name that SpriteKit would resolve to Times.
+    private func setCount(_ count: Int, on label: SKLabelNode, isStore: Bool) {
+        let font = Theme.sceneFont(.score, size: columnWidth * (isStore ? 0.4 : 0.32))
+        label.attributedText = NSAttributedString(string: "\(count)", attributes: [
+            .font: font,
+            .foregroundColor: Theme.current.onAccent.resolvedColor(with: traits),
+        ])
+    }
+
+    private func mark(for player: Int) -> UIColor {
+        (player == 1 ? game.marks.p1 : game.marks.p2).resolvedColor(with: traits)
     }
 }

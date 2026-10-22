@@ -8,9 +8,6 @@
 //  stays Foundation-only. One of the registry's enum+switch sites: extend the
 //  switches when adding a game.
 //
-//  `markGlyph` and `markColor` are the pre-Theme look; Phase 4.5 Part E
-//  removes them as it restyles the scenes and renderers that still use them.
-//
 
 import UIKit
 import PlayTextCore
@@ -84,38 +81,6 @@ public extension GameType {
             return true
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes:
             return false
-        }
-    }
-
-    /// Short glyph for a player's mark, shown in the turn-header pills.
-    func markGlyph(for player: Int) -> String {
-        switch self {
-        case .ticTacToe:                      return player == 1 ? "X" : "O"
-        case .connectFour, .gomoku, .reversi: return "●"
-        case .mancala:                        return "◉"
-        case .dotsAndBoxes:                   return "▢"
-        }
-    }
-
-    /// The mark's color — must match what the scene/renderer draws so the
-    /// header pills visually map to the board.
-    func markColor(for player: Int) -> UIColor {
-        switch self {
-        case .ticTacToe:    return player == 1 ? .systemBlue : .systemRed
-        case .connectFour:  return player == 1 ? .systemRed : .systemYellow
-        // Stands in for the stones (.label / .systemBackground): a
-        // background-colored glyph would vanish on the pill.
-        case .gomoku:       return player == 1 ? .label : .systemGray
-        // Not .label: Reversi discs are fixed black and white, so P1's glyph
-        // must stay the darker of the two in dark mode as well.
-        case .reversi:
-            return UIColor { traits in
-                let isDark = traits.userInterfaceStyle == .dark
-                if player == 1 { return isDark ? .systemGray : .black }   // ASSET: final color
-                return isDark ? .white : .systemGray                      // ASSET: final color
-            }
-        case .mancala:      return player == 1 ? .systemBrown : .systemOrange
-        case .dotsAndBoxes: return player == 1 ? .systemBlue : .systemRed
         }
     }
 }

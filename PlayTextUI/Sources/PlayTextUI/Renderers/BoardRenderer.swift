@@ -15,9 +15,12 @@ import PlayTextCore
 
 enum BoardRenderer {
 
-    /// Renders the board for `engine` at the given point size.
-    static func image(for engine: TicTacToeEngine, size: CGFloat = 300,
+    /// Renders the board for `engine` at the given point size. `lastMove` gets
+    /// the last-move ring unless it's part of the win.
+    static func image(for engine: TicTacToeEngine, lastMove: Int?, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
+        let game = GameType.ticTacToe
+        let theme = Theme.current
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
         let winning = engine.winningLine
@@ -25,72 +28,53 @@ enum BoardRenderer {
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            // Background
-            UIColor.systemBackground.resolvedColor(with: traits).setFill()
+            cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
 
-            let inset: CGFloat = size * 0.08
-            let boardRect = CGRect(x: inset, y: inset,
-                                   width: size - 2 * inset,
-                                   height: size - 2 * inset)
-            let cellSize = boardRect.width / 3
+            // Same proportions as the scene: the lattice sits 6% inside the slab.
+            let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.05, dy: size * 0.05)
+            BoardDrawing.slab(slab, game: game, ctx: cg, traits: traits)
+            let lattice = slab.insetBy(dx: slab.width * 0.06, dy: slab.width * 0.06)
+            let cellSize = lattice.width / 3
 
-            // Grid lines
-            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.8).setStroke()
-            let gridWidth = max(2, size * 0.012)
-            cg.setLineWidth(gridWidth)
+            func cell(_ index: Int) -> CGRect {
+                CGRect(x: lattice.minX + CGFloat(index % 3) * cellSize,
+                       y: lattice.minY + CGFloat(index / 3) * cellSize,
+                       width: cellSize, height: cellSize)
+            }
+            func markRect(_ index: Int) -> CGRect {
+                cell(index).insetBy(dx: cellSize * 0.22, dy: cellSize * 0.22)
+            }
+
+            cg.setStrokeColor(theme.gridLine(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+            cg.setLineWidth(max(2, cellSize * 0.04))
             cg.setLineCap(.round)
             for i in 1...2 {
-                let x = boardRect.minX + cellSize * CGFloat(i)
-                cg.move(to: CGPoint(x: x, y: boardRect.minY))
-                cg.addLine(to: CGPoint(x: x, y: boardRect.maxY))
-                let y = boardRect.minY + cellSize * CGFloat(i)
-                cg.move(to: CGPoint(x: boardRect.minX, y: y))
-                cg.addLine(to: CGPoint(x: boardRect.maxX, y: y))
+                let x = lattice.minX + cellSize * CGFloat(i)
+                cg.move(to: CGPoint(x: x, y: lattice.minY))
+                cg.addLine(to: CGPoint(x: x, y: lattice.maxY))
+                let y = lattice.minY + cellSize * CGFloat(i)
+                cg.move(to: CGPoint(x: lattice.minX, y: y))
+                cg.addLine(to: CGPoint(x: lattice.maxX, y: y))
             }
             cg.strokePath()
 
-            // Marks
-            let markWidth = max(3, size * 0.03)
-            let pad = cellSize * 0.22
-            for index in 0..<9 {
-                guard let player = engine.board[index] else { continue }
-                let row = index / 3
-                let col = index % 3
-                let cell = CGRect(x: boardRect.minX + CGFloat(col) * cellSize,
-                                  y: boardRect.minY + CGFloat(row) * cellSize,
-                                  width: cellSize, height: cellSize)
-                    .insetBy(dx: pad, dy: pad)
-
-                if player == 1 {
-                    UIColor.systemBlue.resolvedColor(with: traits).setStroke()   // X
-                    cg.setLineWidth(markWidth)
-                    cg.setLineCap(.round)
-                    cg.move(to: CGPoint(x: cell.minX, y: cell.minY))
-                    cg.addLine(to: CGPoint(x: cell.maxX, y: cell.maxY))
-                    cg.move(to: CGPoint(x: cell.maxX, y: cell.minY))
-                    cg.addLine(to: CGPoint(x: cell.minX, y: cell.maxY))
-                    cg.strokePath()
-                } else {
-                    UIColor.systemRed.resolvedColor(with: traits).setStroke()    // O
-                    cg.setLineWidth(markWidth)
-                    cg.strokeEllipse(in: cell)
-                }
+            if let winning, let start = winning.first, let end = winning.last {
+                BoardDrawing.winLine(from: CGPoint(x: cell(start).midX, y: cell(start).midY),
+                                     to: CGPoint(x: cell(end).midX, y: cell(end).midY),
+                                     ctx: cg, traits: traits)
             }
 
-            // Winning line strike-through
-            if let winning, let start = winning.first, let end = winning.last {
-                func center(of index: Int) -> CGPoint {
-                    let row = index / 3, col = index % 3
-                    return CGPoint(x: boardRect.minX + (CGFloat(col) + 0.5) * cellSize,
-                                   y: boardRect.minY + (CGFloat(row) + 0.5) * cellSize)
-                }
-                UIColor.systemGreen.resolvedColor(with: traits).withAlphaComponent(0.85).setStroke()
-                cg.setLineWidth(max(4, size * 0.04))
-                cg.setLineCap(.round)
-                cg.move(to: center(of: start))
-                cg.addLine(to: center(of: end))
-                cg.strokePath()
+            for index in 0..<9 {
+                guard let player = engine.board[index] else { continue }
+                PieceArt.draw(game.markKind(for: player),
+                              color: player == 1 ? game.marks.p1 : game.marks.p2,
+                              in: markRect(index), ctx: cg, traits: traits)
+            }
+
+            BoardDrawing.winRings(around: (winning ?? []).map(markRect), ctx: cg, traits: traits)
+            if let lastMove, (0..<9).contains(lastMove), winning?.contains(lastMove) != true {
+                BoardDrawing.lastMoveRing(around: markRect(lastMove), ctx: cg, traits: traits)
             }
         }
     }

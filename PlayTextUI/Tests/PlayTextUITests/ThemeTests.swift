@@ -58,6 +58,8 @@ struct ThemeTests {
         AccentCase(name: "solid cell", color: { $0.boardCell(hue: $1) }, light: (0.66, 0.12), dark: (0.50, 0.09)),
         AccentCase(name: "grid line", color: { $0.gridLine(hue: $1) }, light: (0.80, 0.05), dark: (0.42, 0.06)),
         AccentCase(name: "accent pill", color: { $0.accentPill(hue: $1) }, light: (0.58, 0.12), dark: (0.58, 0.12)),
+        AccentCase(name: "solid ledge", color: { $0.solidLedge(hue: $1) }, light: (0.40, 0.08), dark: (0.30, 0.06)),
+        AccentCase(name: "stone", color: { $0.stone(hue: $1) }, light: (0.88, 0.06), dark: (0.88, 0.06)),
     ]
 
     @Test("Accent shades resolve to their OKLCH levels at a game's hue", arguments: accentCases)

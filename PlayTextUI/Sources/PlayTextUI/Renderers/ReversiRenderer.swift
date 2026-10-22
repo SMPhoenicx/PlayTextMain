@@ -17,8 +17,13 @@ import PlayTextCore
 
 enum ReversiRenderer {
 
-    static func image(for engine: ReversiEngine, size: CGFloat = 300,
+    /// Space between cells, as in the scene.
+    private static let cellGap: CGFloat = 4
+
+    static func image(for engine: ReversiEngine, lastMove: Int?, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
+        let game = GameType.reversi
+        let theme = Theme.current
         let cells = ReversiEngine.size
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -26,48 +31,42 @@ enum ReversiRenderer {
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.resolvedColor(with: traits).setFill()
+            cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
 
-            let margin = size * 0.05
-            let cell = (size - 2 * margin) / CGFloat(cells)
-            let board = CGRect(x: margin, y: margin, width: size - 2 * margin, height: size - 2 * margin)
+            let ledge = theme.metrics.boardLedge
+            let side = size * 0.9 - ledge
+            let slab = CGRect(x: (size - side) / 2, y: (size - side - ledge) / 2, width: side, height: side)
+            BoardDrawing.slab(slab, game: game, ctx: cg, traits: traits)
 
-            UIColor.systemGreen.resolvedColor(with: traits).withAlphaComponent(0.6).setFill()   // ASSET: felt board
-            UIBezierPath(roundedRect: board, cornerRadius: cell * 0.15).fill()
-
-            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.3).setStroke()
-            cg.setLineWidth(max(1, cell * 0.03))
-            for i in 1..<cells {
-                let offset = margin + CGFloat(i) * cell
-                cg.move(to: CGPoint(x: offset, y: board.minY))
-                cg.addLine(to: CGPoint(x: offset, y: board.maxY))
-                cg.move(to: CGPoint(x: board.minX, y: offset))
-                cg.addLine(to: CGPoint(x: board.maxX, y: offset))
-            }
-            cg.strokePath()
-
+            let inner = slab.insetBy(dx: side * 0.035, dy: side * 0.035)
+            let cell = (inner.width - CGFloat(cells - 1) * cellGap) / CGFloat(cells)
             // Row 0 is the top in both the engine and Core Graphics.
+            func cellRect(_ index: Int) -> CGRect {
+                CGRect(x: inner.minX + CGFloat(index % cells) * (cell + cellGap),
+                       y: inner.minY + CGFloat(index / cells) * (cell + cellGap),
+                       width: cell, height: cell)
+            }
+            func discRect(_ index: Int) -> CGRect {
+                cellRect(index).insetBy(dx: cell * 0.1, dy: cell * 0.1)
+            }
+
+            cg.setFillColor(theme.boardCell(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+            for index in 0..<ReversiEngine.cellCount {
+                cg.addPath(UIBezierPath(roundedRect: cellRect(index), cornerRadius: theme.radius.cell).cgPath)
+            }
+            cg.fillPath()
+
             for (index, player) in engine.cells.enumerated() {
                 guard let player else { continue }
-                let slot = CGRect(x: board.minX + CGFloat(index % cells) * cell,
-                                  y: board.minY + CGFloat(index / cells) * cell,
-                                  width: cell, height: cell)
-                drawDisc(in: slot.insetBy(dx: cell * 0.1, dy: cell * 0.1),
-                         player: player, cell: cell, cg: cg, traits: traits)
+                PieceArt.draw(game.markKind(for: player),
+                              color: player == 1 ? game.marks.p1 : game.marks.p2,
+                              in: discRect(index), ctx: cg, traits: traits)
+            }
+
+            if let lastMove, (0..<ReversiEngine.cellCount).contains(lastMove) {
+                BoardDrawing.lastMoveRing(around: discRect(lastMove), ctx: cg, traits: traits)
             }
         }
-    }
-
-    /// Matches the scene's disc factory. Fixed black and white, not `.label`:
-    /// the discs are the players' identity.
-    private static func drawDisc(in rect: CGRect, player: Int, cell: CGFloat, cg: CGContext,
-                                 traits: UITraitCollection) {
-        // ASSET: black and white disc sprites
-        (player == 1 ? UIColor.black : UIColor.white).setFill()   // ASSET: final color
-        UIColor.systemGray.resolvedColor(with: traits).setStroke()
-        cg.setLineWidth(max(1, cell * 0.03))
-        cg.fillEllipse(in: rect)
-        cg.strokeEllipse(in: rect)
     }
 }

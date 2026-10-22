@@ -37,7 +37,10 @@ extension Theme {
             solidBoard: AccentShade(light: (0.58, 0.12), dark: (0.42, 0.09)),
             // Solid-board cells sit +0.08 L above the slab.
             solidCell:  AccentShade(light: (0.66, 0.12), dark: (0.50, 0.09)),
-            pill:       AccentShade(l: 0.58, c: 0.12)
+            pill:       AccentShade(l: 0.58, c: 0.12),
+            solidLedge: AccentShade(light: (0.40, 0.08), dark: (0.30, 0.06)),
+            // Light enough to read on a pit in both modes.
+            stone:      AccentShade(l: 0.88, c: 0.06)
         ),
         radius: Radius(button: 16, tile: 22, board: 20, card: 22, icon: 12, badge: 8, cell: 9),
         metrics: Metrics(ledge: 4, boardLedge: 5, margin: 16, buttonHeight: 54),

@@ -7,7 +7,7 @@
 //  build at every site that needs wiring.
 //
 //  This is the Foundation-only rule half. Visual members live outside Core:
-//  appearance in PlayTextUI, scenes and bubble images in the Messages extension.
+//  appearance and bubble images in PlayTextUI, scenes in the Messages extension.
 //
 
 import Foundation

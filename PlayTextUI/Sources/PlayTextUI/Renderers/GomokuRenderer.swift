@@ -13,68 +13,71 @@ import PlayTextCore
 
 enum GomokuRenderer {
 
-    static func image(for engine: GomokuEngine, size: CGFloat = 300,
+    /// `lastMove` gets the last-move ring unless it's part of the win.
+    static func image(for engine: GomokuEngine, lastMove: Int?, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
+        let game = GameType.gomoku
+        let theme = Theme.current
         let lines = GomokuEngine.size
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
-        let winning = Set(engine.winningCells ?? [])
+        let winning = engine.winningCells ?? []
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.resolvedColor(with: traits).setFill()
+            cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
 
-            // Stones sit on intersections, so the grid is 15 pitches wide with
-            // half a pitch of board around the outer lines, like the scene.
-            let margin = size * 0.03
-            let pitch = (size - 2 * margin) / CGFloat(lines)
+            // Same proportions as the scene. Stones sit on intersections, so
+            // the lattice is 15 pitches wide with half a pitch around the outer
+            // lines.
+            let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.03, dy: size * 0.03)
+            BoardDrawing.slab(slab, game: game, ctx: cg, traits: traits)
+            let lattice = slab.insetBy(dx: slab.width * 0.03, dy: slab.width * 0.03)
+            let pitch = lattice.width / CGFloat(lines)
             func center(of index: Int) -> CGPoint {
-                let row = index / lines, col = index % lines
-                return CGPoint(x: margin + (CGFloat(col) + 0.5) * pitch,
-                               y: margin + (CGFloat(row) + 0.5) * pitch)
+                CGPoint(x: lattice.minX + (CGFloat(index % lines) + 0.5) * pitch,
+                        y: lattice.minY + (CGFloat(index / lines) + 0.5) * pitch)
+            }
+            func stoneRect(_ index: Int) -> CGRect {
+                let c = center(of: index), radius = pitch * 0.41
+                return CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)
             }
 
-            // ASSET: wood board texture behind the grid
-            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.35).setStroke()
-            cg.setLineWidth(max(1, pitch * 0.04))
-            let first = margin + pitch / 2
-            let last = size - margin - pitch / 2
+            let gridColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traits).cgColor
+            cg.setStrokeColor(gridColor)
+            cg.setLineWidth(1)
+            let near = pitch / 2, far = lattice.width - pitch / 2
             for i in 0..<lines {
-                let offset = first + CGFloat(i) * pitch
-                cg.move(to: CGPoint(x: offset, y: first))
-                cg.addLine(to: CGPoint(x: offset, y: last))
-                cg.move(to: CGPoint(x: first, y: offset))
-                cg.addLine(to: CGPoint(x: last, y: offset))
+                let offset = near + CGFloat(i) * pitch
+                cg.move(to: CGPoint(x: lattice.minX + offset, y: lattice.minY + near))
+                cg.addLine(to: CGPoint(x: lattice.minX + offset, y: lattice.minY + far))
+                cg.move(to: CGPoint(x: lattice.minX + near, y: lattice.minY + offset))
+                cg.addLine(to: CGPoint(x: lattice.minX + far, y: lattice.minY + offset))
             }
             cg.strokePath()
 
+            let star = center(of: GomokuEngine.cellCount / 2), starRadius = pitch * 0.18
+            cg.setFillColor(gridColor)
+            cg.fillEllipse(in: CGRect(x: star.x - starRadius, y: star.y - starRadius,
+                                      width: 2 * starRadius, height: 2 * starRadius))
+
+            if let start = winning.min(), let end = winning.max() {
+                BoardDrawing.winLine(from: center(of: start), to: center(of: end), ctx: cg, traits: traits)
+            }
+
             for (index, player) in engine.cells.enumerated() {
                 guard let player else { continue }
-                let c = center(of: index)
-                let radius = pitch * 0.43
-                let stone = CGRect(x: c.x - radius, y: c.y - radius,
-                                   width: 2 * radius, height: 2 * radius)
-                drawStone(in: stone, player: player, pitch: pitch, cg: cg, traits: traits)
+                PieceArt.draw(game.markKind(for: player),
+                              color: player == 1 ? game.marks.p1 : game.marks.p2,
+                              in: stoneRect(index), ctx: cg, traits: traits)
+            }
 
-                if winning.contains(index) {
-                    UIColor.systemGreen.resolvedColor(with: traits).setStroke()
-                    cg.setLineWidth(max(2, pitch * 0.1))
-                    cg.strokeEllipse(in: stone.insetBy(dx: -pitch * 0.05, dy: -pitch * 0.05))
-                }
+            BoardDrawing.winRings(around: winning.map(stoneRect), ctx: cg, traits: traits)
+            if let lastMove, (0..<GomokuEngine.cellCount).contains(lastMove), !winning.contains(lastMove) {
+                BoardDrawing.lastMoveRing(around: stoneRect(lastMove), ctx: cg, traits: traits)
             }
         }
-    }
-
-    /// Matches the scene's stone factory.
-    private static func drawStone(in rect: CGRect, player: Int, pitch: CGFloat, cg: CGContext,
-                                  traits: UITraitCollection) {
-        // ASSET: black and white stone sprites
-        (player == 1 ? UIColor.label : UIColor.systemBackground).resolvedColor(with: traits).setFill()
-        UIColor.label.resolvedColor(with: traits).setStroke()
-        cg.setLineWidth(max(1, pitch * 0.05))
-        cg.fillEllipse(in: rect)
-        cg.strokeEllipse(in: rect)
     }
 }

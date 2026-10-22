@@ -20,6 +20,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     private typealias Edge = DotsAndBoxesEngine.Edge
 
+    private let game = GameType.dotsAndBoxes
     private var engine = DotsAndBoxesEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -65,10 +66,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
         let node = edgeNode(edge, player: player)
         boardLayer.addChild(node)
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.35, duration: 0.55),
-            .fadeAlpha(to: 0.55, duration: 0.55)
-        ]))
+        let pulse = BoardNodes.previewPulse
         if animated {
             node.alpha = 0
             setLength(of: node, along: edge, to: 0.3)
@@ -89,10 +87,11 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         }
         for (step, boxIndex) in completed.enumerated() {
             let box = boxNode(boxRect(row: boxIndex / side, col: boxIndex % side), owner: player)
-            // Under the edges and dots, like the boxes `redraw` draws first.
+            // Under the edges and dots, like the boxes `redraw` draws first,
+            // and above the slab (zPosition -2).
             box.zPosition = -1
             boardLayer.addChild(box)
-            if animated { popIn(box, after: 0.18 + 0.12 * Double(step)) }
+            if animated { BoardNodes.landingPop(box, after: 0.18 + 0.12 * Double(step)) }
         }
     }
 
@@ -127,6 +126,13 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     private var spacing: CGFloat { gridRect.width / CGFloat(DotsAndBoxesEngine.boxesPerSide) }
 
+    /// The slab behind the dots, wider than the grid so the outer edges sit on it.
+    private var slabRect: CGRect {
+        let side = min(size.width, size.height) * 0.95
+        return CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2,
+                      width: side, height: side)
+    }
+
     /// Dot (row, col), row 0 at the TOP; SpriteKit's y grows up.
     private func dot(row: Int, col: Int) -> CGPoint {
         CGPoint(x: gridRect.minX + CGFloat(col) * spacing,
@@ -158,6 +164,11 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     private func redraw(animatingEdge: Int? = nil, completedBoxes: Set<Int> = []) {
         boardLayer.removeAllChildren()
         guard spacing > 0 else { return }
+
+        let slab = BoardNodes.slab(slabRect, game: game, traits: traits)
+        // Below the preview's boxes (zPosition -1), which are added after the edges.
+        slab.zPosition = -2
+        boardLayer.addChild(slab)
 
         let side = DotsAndBoxesEngine.boxesPerSide
         for row in 0..<side {
@@ -203,10 +214,8 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         // which is added after this redraw.
         for row in 0..<Self.dotsPerSide {
             for col in 0..<Self.dotsPerSide {
-                let node = SKShapeNode(circleOfRadius: spacing * 0.07)   // ASSET: dot sprite
-                node.position = dot(row: row, col: col)
-                node.fillColor = .label
-                node.strokeColor = .clear
+                let node = BoardNodes.piece(.dot, color: Theme.current.ink, diameter: spacing * 0.14,
+                                            at: dot(row: row, col: col), traits: traits)
                 node.zPosition = 1
                 boardLayer.addChild(node)
             }
@@ -234,25 +243,10 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         return action
     }
 
-    /// Grow from 0.3 with a slight overshoot. The node must be drawn around
-    /// its own origin so the scale pivots on its center.
-    private func popIn(_ node: SKNode, after delay: TimeInterval) {
-        node.alpha = 0
-        node.setScale(0.3)
-        let grow = SKAction.scale(to: 1.08, duration: 0.16)
-        grow.timingMode = .easeOut
-        let settle = SKAction.scale(to: 1.0, duration: 0.06)
-        settle.timingMode = .easeIn
-        node.run(.sequence([.wait(forDuration: delay),
-                            .group([.fadeIn(withDuration: 0.12), grow]),
-                            settle]))
-    }
-
     // MARK: - Pieces
 
     /// A claimed edge, positioned at its midpoint and drawn around its origin.
     private func edgeNode(_ edge: Edge, player: Int) -> SKShapeNode {
-        // ASSET: drawn-line sprite per player color
         let half = spacing / 2
         let path = CGMutablePath()
         switch edge {
@@ -265,30 +259,24 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         }
         let node = SKShapeNode(path: path)
         node.position = midpoint(edge)
-        node.strokeColor = GameType.dotsAndBoxes.markColor(for: player)
-        node.lineWidth = max(3, spacing * 0.08)
+        node.strokeColor = mark(for: player)
+        node.lineWidth = 4
         node.lineCap = .round
         return node
     }
 
-    /// A completed box: low-alpha fill plus the owner's glyph, positioned at
-    /// the box center and drawn around its origin so it can pop in.
+    /// A completed box: the owner's mark at 22%, positioned at the box center
+    /// and drawn around its origin so it can pop in.
     private func boxNode(_ rect: CGRect, owner: Int) -> SKNode {
-        // ASSET: box fill / owner badge art
-        let node = SKNode()
-        node.position = CGPoint(x: rect.midX, y: rect.midY)
-        let fill = SKShapeNode(rect: CGRect(x: -rect.width / 2, y: -rect.height / 2,
+        let node = SKShapeNode(rect: CGRect(x: -rect.width / 2, y: -rect.height / 2,
                                             width: rect.width, height: rect.height))
-        fill.fillColor = GameType.dotsAndBoxes.markColor(for: owner).withAlphaComponent(0.18)
-        fill.strokeColor = .clear
-        node.addChild(fill)
-
-        let glyph = SKLabelNode(text: GameType.dotsAndBoxes.markGlyph(for: owner))
-        glyph.fontSize = spacing * 0.45
-        glyph.fontColor = GameType.dotsAndBoxes.markColor(for: owner)
-        glyph.verticalAlignmentMode = .center
-        glyph.horizontalAlignmentMode = .center
-        node.addChild(glyph)
+        node.position = CGPoint(x: rect.midX, y: rect.midY)
+        node.fillColor = mark(for: owner).withAlphaComponent(0.22)
+        node.strokeColor = .clear
         return node
+    }
+
+    private func mark(for player: Int) -> UIColor {
+        (player == 1 ? game.marks.p1 : game.marks.p2).resolvedColor(with: traits)
     }
 }

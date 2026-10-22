@@ -14,9 +14,11 @@
 import SpriteKit
 import UIKit
 import PlayTextCore
+import PlayTextUI
 
 final class GomokuScene: SKScene, GameSceneProtocol {
 
+    private let game = GameType.gomoku
     private var engine = GomokuEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -50,20 +52,16 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         let node = stoneNode(for: player, at: center(ofCell: cell))
         boardLayer.addChild(node)
 
-        let pulse = SKAction.repeatForever(.sequence([
-            .fadeAlpha(to: 0.35, duration: 0.55),
-            .fadeAlpha(to: 0.55, duration: 0.55)
-        ]))
         guard animated else {
             node.alpha = 0.55
-            node.run(pulse)
+            node.run(BoardNodes.previewPulse)
             return
         }
         node.alpha = 0
         node.setScale(0.3)
         let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15),
                                      .scale(to: 1.0, duration: 0.18)])
-        node.run(.sequence([appear, pulse]))
+        node.run(.sequence([appear, BoardNodes.previewPulse]))
     }
 
     func relayout() { redraw() }
@@ -94,37 +92,57 @@ final class GomokuScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// Square board, centered. Each intersection owns a `pitch`-sized square, so
-    /// the outer lines sit half a pitch inside the edge.
+    /// The square slab, centered.
     private var boardRect: CGRect {
         let side = min(size.width, size.height) * 0.95
         return CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2,
                       width: side, height: side)
     }
 
-    private var pitch: CGFloat { boardRect.width / CGFloat(GomokuEngine.size) }
+    /// The lattice inside the slab. Each intersection owns a `pitch`-sized
+    /// square, so the outer lines sit half a pitch inside its edge.
+    private var latticeRect: CGRect {
+        boardRect.insetBy(dx: boardRect.width * 0.03, dy: boardRect.width * 0.03)
+    }
+
+    private var pitch: CGFloat { latticeRect.width / CGFloat(GomokuEngine.size) }
 
     /// Center of intersection `index`. Row 0 is the TOP; SpriteKit's y grows
     /// up, so rows count down from `maxY`.
     private func center(ofCell index: Int) -> CGPoint {
         let row = index / GomokuEngine.size, col = index % GomokuEngine.size
-        return CGPoint(x: boardRect.minX + (CGFloat(col) + 0.5) * pitch,
-                       y: boardRect.maxY - (CGFloat(row) + 0.5) * pitch)
+        return CGPoint(x: latticeRect.minX + (CGFloat(col) + 0.5) * pitch,
+                       y: latticeRect.maxY - (CGFloat(row) + 0.5) * pitch)
+    }
+
+    /// The square a stone fills: 82% of the pitch.
+    private func stoneRect(ofCell index: Int) -> CGRect {
+        let c = center(ofCell: index), radius = pitch * 0.41
+        return CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)
     }
 
     // MARK: - Drawing
 
     /// Full static redraw. When `animatingLastStone`, the newest stone pops in
-    /// and the win rings reveal after it lands; the end state is identical.
+    /// and its highlights (last-move ring, or the win) reveal after it lands;
+    /// the end state is identical.
     private func redraw(animatingLastStone: Bool = false) {
         boardLayer.removeAllChildren()
         guard boardRect.width > 0 else { return }
 
-        // ASSET: wood board texture behind the grid
+        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
+
+        let gridColor = Theme.current.gridLine(hue: game.accentHue).resolvedColor(with: traits)
         let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = SKColor.label.withAlphaComponent(0.35)
-        grid.lineWidth = max(1, pitch * 0.04)
+        grid.strokeColor = gridColor
+        grid.lineWidth = 1
         boardLayer.addChild(grid)
+
+        let star = SKShapeNode(circleOfRadius: pitch * 0.18)
+        star.position = center(ofCell: GomokuEngine.cellCount / 2)
+        star.fillColor = gridColor
+        star.strokeColor = .clear
+        boardLayer.addChild(star)
 
         // Clear sprites, not shape nodes: 225 of them batch into one draw call.
         for index in 0..<GomokuEngine.cellCount {
@@ -134,44 +152,45 @@ final class GomokuScene: SKScene, GameSceneProtocol {
             boardLayer.addChild(hit)
         }
 
+        let winning = engine.winningCells ?? []
         let animatedCell = animatingLastStone ? lastCell : nil
+
+        var highlights: [SKNode] = []
+        if let start = winning.min(), let end = winning.max() {
+            // Under the stones.
+            let line = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), traits: traits)
+            boardLayer.addChild(line)
+            highlights.append(line)
+        }
 
         for (index, player) in engine.cells.enumerated() {
             guard let player else { continue }
             let stone = stoneNode(for: player, at: center(ofCell: index))
             boardLayer.addChild(stone)
-            if index == animatedCell { popIn(stone) }
+            if index == animatedCell { BoardNodes.landingPop(stone) }
         }
 
-        // A dot on top of the stone: a halo behind it would barely show past a
-        // stone that nearly fills its intersection.
-        if let lastCell {
-            let marker = SKShapeNode(circleOfRadius: pitch * 0.15)
-            marker.position = center(ofCell: lastCell)
-            marker.fillColor = .systemYellow
-            marker.strokeColor = .clear
-            boardLayer.addChild(marker)
-            if animatedCell != nil { reveal(marker, after: Self.revealDelay) }
+        if !winning.isEmpty {
+            let rings = BoardNodes.winRings(around: winning.map(stoneRect(ofCell:)), traits: traits)
+            boardLayer.addChild(rings)
+            highlights.append(rings)
         }
-
-        for index in engine.winningCells ?? [] {
-            let ring = SKShapeNode(circleOfRadius: pitch * 0.5)
-            ring.position = center(ofCell: index)
-            ring.fillColor = .clear
-            ring.strokeColor = .systemGreen
-            ring.lineWidth = max(2, pitch * 0.1)
+        if let lastCell, (0..<GomokuEngine.cellCount).contains(lastCell), !winning.contains(lastCell) {
+            let ring = BoardNodes.lastMoveRing(around: stoneRect(ofCell: lastCell), traits: traits)
             boardLayer.addChild(ring)
-            if animatedCell != nil { reveal(ring, after: Self.revealDelay) }
+            highlights.append(ring)
+        }
+        if animatedCell != nil {
+            let delay = winning.isEmpty ? BoardNodes.landingDuration : BoardNodes.winRevealDelay
+            highlights.forEach { BoardNodes.reveal($0, after: delay) }
         }
     }
 
-    /// UIUX's win reveal: 0.4 s after the stone lands (`popIn` takes 0.26 s).
-    private static let revealDelay: TimeInterval = 0.26 + 0.4
-
     private func gridPath() -> CGPath {
         let path = CGMutablePath()
-        let first = boardRect.minX + pitch / 2, last = boardRect.maxX - pitch / 2
-        let bottom = boardRect.minY + pitch / 2, top = boardRect.maxY - pitch / 2
+        let lattice = latticeRect
+        let first = lattice.minX + pitch / 2, last = lattice.maxX - pitch / 2
+        let bottom = lattice.minY + pitch / 2, top = lattice.maxY - pitch / 2
         for i in 0..<GomokuEngine.size {
             let x = first + CGFloat(i) * pitch
             path.move(to: CGPoint(x: x, y: bottom))
@@ -183,30 +202,10 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         return path
     }
 
-    /// Scale-up + fade entrance for the newest stone.
-    private func popIn(_ node: SKNode) {
-        node.alpha = 0
-        node.setScale(0.3)
-        let grow = SKAction.scale(to: 1.12, duration: 0.16)
-        grow.timingMode = .easeOut
-        let settle = SKAction.scale(to: 1.0, duration: 0.1)
-        settle.timingMode = .easeIn
-        node.run(.sequence([.group([.fadeIn(withDuration: 0.12), grow]), settle]))
-    }
-
-    private func reveal(_ node: SKNode, after delay: TimeInterval) {
-        node.alpha = 0
-        node.run(.sequence([.wait(forDuration: delay), .fadeIn(withDuration: 0.3)]))
-    }
-
-    /// Stone built around its own origin so scale animations pivot on it.
-    private func stoneNode(for player: Int, at center: CGPoint) -> SKShapeNode {
-        // ASSET: black and white stone sprites, ~40pt
-        let node = SKShapeNode(circleOfRadius: pitch * 0.43)
-        node.position = center
-        node.fillColor = player == 1 ? .label : .systemBackground
-        node.strokeColor = .label
-        node.lineWidth = max(1, pitch * 0.05)
-        return node
+    /// Stone centered on `center`, so scale animations pivot on it.
+    private func stoneNode(for player: Int, at center: CGPoint) -> SKNode {
+        BoardNodes.piece(game.markKind(for: player),
+                         color: player == 1 ? game.marks.p1 : game.marks.p2,
+                         diameter: pitch * 0.82, at: center, traits: traits)
     }
 }
