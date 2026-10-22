@@ -51,14 +51,16 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         redraw(animatingPlacedCell: placed)
     }
 
-    /// Draw the real state without legal-move dots, then the previewed disc
-    /// translucent and pulsing. The discs it would flip all turn over together
+    /// Draw the real state, then the previewed disc translucent and pulsing.
+    /// The other legal-move dots stay, so the player can see (and tap) where
+    /// else the disc could go. The discs it would flip all turn over together
     /// at full opacity once the disc has appeared, and hold. Together rather
     /// than staggered, so a big capture doesn't take seconds to read.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         load(realMoves)
-        redraw(showsLegalMoves: false)
-        guard let cell = ReversiEngine.decodeMove(previewMove),
+        let previewCell = ReversiEngine.decodeMove(previewMove)
+        redraw(hidingHintAt: previewCell)
+        guard let cell = previewCell,
               engine.isLegal(cell), let player = engine.currentPlayerNumber,
               cellSide > 0 else { return }
 
@@ -156,8 +158,9 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     /// Full static redraw. With `animatingPlacedCell`, that disc pops in and the
     /// discs it flipped turn over, staggered outward; the last-move ring waits
-    /// for the landing and the legal-move dots for the flips.
-    private func redraw(showsLegalMoves: Bool = true, animatingPlacedCell placed: Int? = nil) {
+    /// for the landing and the legal-move dots for the flips. `hidingHintAt`
+    /// drops the dot under a previewed disc.
+    private func redraw(hidingHintAt hiddenHint: Int? = nil, animatingPlacedCell placed: Int? = nil) {
         boardLayer.removeAllChildren()
         discNodes = [:]
         guard cellSide > 0 else { return }
@@ -203,9 +206,9 @@ final class ReversiScene: SKScene, GameSceneProtocol {
             if placed != nil { BoardNodes.reveal(ring, after: BoardNodes.landingDuration) }
         }
 
-        guard showsLegalMoves, engine.currentPlayerNumber != nil else { return }
+        guard engine.currentPlayerNumber != nil else { return }
         let hint = theme.hint.resolvedColor(with: traits)
-        for index in engine.legalMoves() {
+        for index in engine.legalMoves() where index != hiddenHint {
             let rect = cellRect(index)
             let dot = SKShapeNode(circleOfRadius: Self.hintDiameter / 2)
             dot.position = CGPoint(x: rect.midX, y: rect.midY)
