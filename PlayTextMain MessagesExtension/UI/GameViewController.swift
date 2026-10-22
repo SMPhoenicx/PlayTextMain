@@ -23,9 +23,10 @@
 //
 //  Entrance animation: on first stable layout the scene renders with the last
 //  move animated (the opponent's move "replays" when you open the game, like
-//  GamePigeon). Until then the scene shows the pre-move board, so the piece is
-//  only ever seen arriving. Animations never carry state — a re-render at any
-//  moment produces the correct static board.
+//  GamePigeon; D&B and Mancala replay the opponent's whole turn). Until then
+//  the scene shows the board from before, so the pieces are only ever seen
+//  arriving. Animations never carry state — a re-render at any moment
+//  produces the correct static board.
 //
 
 import UIKit
@@ -274,9 +275,10 @@ final class GameViewController: UIViewController {
         scene.viewpoint = myNumber ?? 1
         skView.presentScene(scene)
         self.scene = scene
-        // Show the PRE-move board until the entrance animation fires (first
-        // stable layout), so the newest piece is only ever seen arriving.
-        scene.render(moves: Array(moves.dropLast()))
+        // Show the PRE-move board (pre-turn, for multi-move turns) until the
+        // entrance animation fires (first stable layout), so the newest
+        // pieces are only ever seen arriving.
+        scene.renderBeforeEntrance(moves: moves)
     }
 
     private func makeScene(size: CGSize) -> GameSceneProtocol {
@@ -323,10 +325,10 @@ final class GameViewController: UIViewController {
         }
     }
 
-    /// Replay the newest move with an entrance animation once the expand
-    /// transition has (roughly) settled. If the user already started a preview
-    /// or a winning send, the board is current — skip straight to the
-    /// celebration check.
+    /// Replay the newest move (the newest turn, for D&B and Mancala) with an
+    /// entrance animation once the expand transition has (roughly) settled.
+    /// If the user already started a preview, a chain or a winning send, the
+    /// board is current — skip straight to the celebration check.
     /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
         guard !moves.isEmpty else { return }
@@ -364,8 +366,8 @@ final class GameViewController: UIViewController {
 
     /// Refresh to the real, last-sent state. Resets any in-flight preview and
     /// the chain to `.live` — route() re-derives everything from the selected
-    /// message, so a dropped preview or chain is correct and free (spec Part A lifecycle). A new move
-    /// in the history gets the entrance animation.
+    /// message, so a dropped preview or chain is correct and free (spec Part A
+    /// lifecycle). New moves in the history get the entrance animation.
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves

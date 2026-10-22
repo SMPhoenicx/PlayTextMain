@@ -105,7 +105,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   | Piece landing | scale 0.3 → 1.06 → 1.0 over 0.18 s |
 
 - **Easing:** easeOut in, easeIn settling, at most 12% overshoot on landings.
-- **Entrance rule:** opening a game replays the opponent's newest move, so the user sees what happened instead of finding a changed board.
+- **Entrance rule:** opening a game replays the opponent's newest move, so the user sees what happened instead of finding a changed board. In a game with multi-move turns it replays the whole turn in order: each move lands, then about 0.12 s before the next.
 - **Celebration:** the local player's win only, once: confetti plus a success haptic. Losses get honest copy and no animation. On the winning move, the celebration plays before the move sends itself.
 - **Reduce Motion:** skip entrance, drop, landing-pop, flip, sow-pop, preview-consequence, press-squish and confetti animations and render statically.
 

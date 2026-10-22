@@ -9,6 +9,8 @@
 //  draws and hit-tests; it never mutates game state.
 //
 //  Animations are presentation-only and settle into the static `redraw()`.
+//  An animated render replays the newest turn move by move (a turn can close
+//  several boxes before its last edge), skipping moves already on screen.
 //
 
 import SpriteKit
@@ -27,6 +29,14 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
+    /// The history last drawn (the real one under a preview), so an animated
+    /// render can skip moves already on screen.
+    private var shownMoves: [String] = []
+
+    /// Each replayed move's edge grows over this long; its boxes pop as it lands.
+    private static let edgeGrow: TimeInterval = 0.18
+    /// The beat after a move's boxes before the next edge (UIUX §7 sequence step).
+    private static let stepGap: TimeInterval = 0.12
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -40,19 +50,41 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     func render(moves: [String], animatingLastMove: Bool) {
         let replayed = DotsAndBoxesEngine.replay(moves)
         engine = replayed ?? DotsAndBoxesEngine()
-        guard animatingLastMove, replayed != nil,
-              let edge = moves.last.flatMap(DotsAndBoxesEngine.decodeMove),
-              let prior = DotsAndBoxesEngine.replay(Array(moves.dropLast()))
-        else {
+        let shown = shownMoves
+        shownMoves = moves
+        guard animatingLastMove, replayed != nil else {
             redraw()
             return
         }
+        let start = firstAnimatedMove(moves, shown: shown, engine: DotsAndBoxesEngine.self)
+        guard start < moves.count, var state = DotsAndBoxesEngine.replay(Array(moves[..<start])) else {
+            redraw()
+            return
+        }
+
+        // One move after another: its edge grows, then the boxes it closed pop in.
         let side = DotsAndBoxesEngine.boxesPerSide
-        let completed = Set((0..<side * side).filter {
-            prior.boxOwner(row: $0 / side, col: $0 % side) == nil
-                && engine.boxOwner(row: $0 / side, col: $0 % side) != nil
-        })
-        redraw(animatingEdge: edge, completedBoxes: completed)
+        var edgeDelays: [Int: TimeInterval] = [:]
+        var boxDelays: [Int: TimeInterval] = [:]
+        var time: TimeInterval = 0
+        // `replayed` succeeded, so every move decodes.
+        for edge in moves[start...].compactMap(DotsAndBoxesEngine.decodeMove) {
+            let before = state
+            state.apply(edge)
+            edgeDelays[edge] = time
+            time += Self.edgeGrow
+            let closed = (0..<side * side).filter {
+                before.boxOwner(row: $0 / side, col: $0 % side) == nil
+                    && state.boxOwner(row: $0 / side, col: $0 % side) != nil
+            }
+            for box in closed { boxDelays[box] = time }
+            if !closed.isEmpty { time += Self.stepGap }
+        }
+        redraw(edgeDelays: edgeDelays, boxDelays: boxDelays)
+    }
+
+    func renderBeforeEntrance(moves: [String]) {
+        render(moves: Array(moves.prefix(turnStart(of: moves, engine: DotsAndBoxesEngine.self))))
     }
 
     /// Draw the real state, then the previewed edge translucent and pulsing.
@@ -60,6 +92,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     /// appeared, and holds.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = DotsAndBoxesEngine.replay(realMoves) ?? DotsAndBoxesEngine()
+        shownMoves = realMoves
         redraw()
         guard let index = DotsAndBoxesEngine.decodeMove(previewMove),
               engine.isLegal(index), let edge = Edge(index: index),
@@ -160,9 +193,10 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     // MARK: - Drawing
 
-    /// Full static redraw. With `animatingEdge`, that edge grows in from its
-    /// center and the boxes it completed fade in once it lands.
-    private func redraw(animatingEdge: Int? = nil, completedBoxes: Set<Int> = []) {
+    /// Full static redraw. Each edge in `edgeDelays` grows in from its center
+    /// after its delay, and each box in `boxDelays` (row * side + col) pops in
+    /// after its own.
+    private func redraw(edgeDelays: [Int: TimeInterval] = [:], boxDelays: [Int: TimeInterval] = [:]) {
         boardLayer.removeAllChildren()
         guard spacing > 0 else { return }
 
@@ -177,10 +211,8 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
                 guard let owner = engine.boxOwner(row: row, col: col) else { continue }
                 let box = boxNode(boxRect(row: row, col: col), owner: owner)
                 boardLayer.addChild(box)
-                if completedBoxes.contains(row * side + col) {
-                    box.alpha = 0
-                    // 0.4 s after the 0.2 s edge grow lands.
-                    box.run(.sequence([.wait(forDuration: 0.6), .fadeIn(withDuration: 0.3)]))
+                if let delay = boxDelays[row * side + col] {
+                    BoardNodes.landingPop(box, after: delay)
                 }
             }
         }
@@ -193,9 +225,10 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
             if let owner = engine.edgeOwner(index) {
                 let node = edgeNode(edge, player: owner)
                 boardLayer.addChild(node)
-                if index == animatingEdge {
+                if let delay = edgeDelays[index] {
                     setLength(of: node, along: edge, to: 0)
-                    node.run(lengthen(along: edge, duration: 0.2))
+                    node.run(.sequence([.wait(forDuration: delay),
+                                        lengthen(along: edge, duration: Self.edgeGrow)]))
                 }
             } else {
                 let length = spacing * 0.8

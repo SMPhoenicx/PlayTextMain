@@ -11,14 +11,16 @@
 //
 //  Animation contract: `render(moves:animatingLastMove:)` lets the owner ask
 //  for an entrance animation on the newest move (used to replay the opponent's
-//  last move when a game is opened). Animations are presentation-only — every
-//  animated render must settle into exactly the same static state a
+//  last move when a game is opened); games with multi-move turns replay the
+//  newest turn instead (Phase 4.5 H.4). Animations are presentation-only —
+//  every animated render must settle into exactly the same static state a
 //  non-animated render would produce, so an interrupted animation (e.g. a
 //  relayout mid-drop) degrades to the correct board, never a wrong one.
 //
 
 import SpriteKit
 import UIKit
+import PlayTextCore
 
 protocol GameSceneProtocol: SKScene {
     /// The local player's seat number (1-based), or 1 for spectators: the
@@ -30,7 +32,9 @@ protocol GameSceneProtocol: SKScene {
     /// Re-render from a replayed move history. The scene replays internally for
     /// drawing (replay is cheap at this scale) and stores no authority. When
     /// `animatingLastMove` is true the newest move gets an entrance animation
-    /// (drop / pop-in); the rest of the board is drawn statically.
+    /// (drop / pop-in); the rest of the board is drawn statically. A game with
+    /// multi-move turns animates the newest turn's moves in order instead,
+    /// skipping any it already shows (`firstAnimatedMove`).
     func render(moves: [String], animatingLastMove: Bool)
 
     /// Render the real history plus one unconfirmed preview move (Part A),
@@ -40,6 +44,12 @@ protocol GameSceneProtocol: SKScene {
     /// consequence animation (resize, Reduce Motion); the pulse stays, because
     /// it's what marks the piece as unconfirmed.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool)
+
+    /// Draw the board as it was before the move(s) the entrance will replay,
+    /// so they're only ever seen arriving. The default is the board before
+    /// the newest move; a game with multi-move turns draws the board before
+    /// the newest turn.
+    func renderBeforeEntrance(moves: [String])
 
     /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
     func move(atScenePoint point: CGPoint) -> String?
@@ -59,4 +69,38 @@ extension GameSceneProtocol {
     func render(moves: [String]) {
         render(moves: moves, animatingLastMove: false)
     }
+
+    func renderBeforeEntrance(moves: [String]) {
+        render(moves: Array(moves.dropLast()))
+    }
+}
+
+// MARK: - Multi-move turns (D&B, Mancala)
+
+/// Where the newest turn starts: the index of the first move in the trailing
+/// run played by the newest move's mover. `moves.count` for an empty or
+/// invalid history, so there's nothing to animate.
+func turnStart<Engine: GameEngine>(of moves: [String], engine _: Engine.Type) -> Int {
+    var engine = Engine()
+    var movers: [Int] = []
+    for string in moves {
+        guard let move = Engine.decodeMove(string), let mover = engine.currentPlayerNumber,
+              engine.isLegal(move) else { return moves.count }
+        movers.append(mover)
+        engine.apply(move)
+    }
+    guard let newest = movers.last else { return moves.count }
+    return movers.lastIndex(where: { $0 != newest }).map { $0 + 1 } ?? 0
+}
+
+/// The first move an animated render replays: the newest turn's first move,
+/// or the first one not yet on screen when `shown` (what the scene last drew)
+/// already holds part of that turn. So an opened bubble replays the
+/// opponent's whole turn, while a chained move or a winning tap after a chain
+/// animates only itself. `shown == moves` counts as nothing on screen, so the
+/// whole turn replays: an entrance after a full static render relies on it.
+func firstAnimatedMove<Engine: GameEngine>(_ moves: [String], shown: [String],
+                                           engine: Engine.Type) -> Int {
+    let onScreen = shown.count < moves.count && moves.starts(with: shown) ? shown.count : 0
+    return max(turnStart(of: moves, engine: engine), onScreen)
 }

@@ -14,7 +14,9 @@
 //  state.
 //
 //  Animations are presentation-only: the sowing replay ends in a static
-//  `redraw()`, which is also where captures and the end-of-game sweep appear.
+//  `redraw()`, which is also where captures and the end-of-game sweep appear. An animated render replays the newest turn's
+//  sowings in order (a store landing sows again), skipping moves already on
+//  screen.
 //  A preview's sowing ends on the same counts its non-animated render draws.
 //
 
@@ -36,6 +38,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private var countLabels: [Int: SKLabelNode] = [:]
     /// The stones shown in each position, rebuilt by `redraw` and on each tick.
     private var stoneLayers: [Int: SKNode] = [:]
+    /// The history last drawn (the real one under a preview), so an animated
+    /// render can skip moves already on screen.
+    private var shownMoves: [String] = []
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -49,15 +54,23 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     func render(moves: [String], animatingLastMove: Bool) {
         let replayed = MancalaEngine.replay(moves)
         engine = replayed ?? MancalaEngine()
-        guard animatingLastMove, replayed != nil,
-              let origin = moves.last.flatMap(MancalaEngine.decodeMove),
-              let prior = MancalaEngine.replay(Array(moves.dropLast())),
-              boardRect.width > 0
-        else {
+        let shown = shownMoves
+        shownMoves = moves
+        guard animatingLastMove, replayed != nil, boardRect.width > 0 else {
             redraw()
             return
         }
-        animateSowing(from: origin, prior: prior)
+        let start = firstAnimatedMove(moves, shown: shown, engine: MancalaEngine.self)
+        guard start < moves.count, let prior = MancalaEngine.replay(Array(moves[..<start])) else {
+            redraw()
+            return
+        }
+        // `replayed` succeeded, so every move decodes.
+        animateSowing(moves[start...].compactMap(MancalaEngine.decodeMove), from: prior)
+    }
+
+    func renderBeforeEntrance(moves: [String]) {
+        render(moves: Array(moves.prefix(turnStart(of: moves, engine: MancalaEngine.self))))
     }
 
     /// Draw a translucent, pulsing highlight over the chosen pit in the
@@ -67,6 +80,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// at the would-be board.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = MancalaEngine.replay(realMoves) ?? MancalaEngine()
+        shownMoves = realMoves
         guard let pit = MancalaEngine.decodeMove(previewMove),
               engine.isLegal(pit), let player = engine.currentPlayerNumber,
               boardRect.width > 0 else {
@@ -261,20 +275,35 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// Start from the counts before the move with the origin pit emptied, add
-    /// one stone per step along `lastSowingPath`, then settle into the static
-    /// board. The steps run on a child of `boardLayer`, so any redraw cancels
-    /// them.
-    private func animateSowing(from origin: Int, prior: MancalaEngine) {
+    /// Start from the counts before the first move with its origin pit
+    /// emptied, then for each move add one stone per step along its
+    /// `lastSowingPath`, emptying the next origin between moves. Every move
+    /// but the last landed in the mover's store (that's what kept the turn),
+    /// so only the last can capture or sweep: the static board settles that in. The
+    /// steps run on a child of `boardLayer`, so any redraw cancels them.
+    private func animateSowing(_ origins: [Int], from prior: MancalaEngine) {
+        guard let first = origins.first else {
+            redraw()
+            return
+        }
+        var state = prior
         var counts = (0..<14).map(prior.stones(inPit:))
-        counts[origin] = 0
+        counts[first] = 0
         redraw(counts: counts)
 
         var steps: [SKAction] = []
-        for pit in engine.lastSowingPath {
-            counts[pit] += 1
-            steps.append(.wait(forDuration: 0.12))
-            steps.append(tick(pit, to: counts[pit]))
+        for (step, origin) in origins.enumerated() {
+            if step > 0 {
+                counts[origin] = 0
+                steps.append(.wait(forDuration: 0.12))
+                steps.append(tick(origin, to: 0))
+            }
+            state.apply(origin)
+            for pit in state.lastSowingPath {
+                counts[pit] += 1
+                steps.append(.wait(forDuration: 0.12))
+                steps.append(tick(pit, to: counts[pit]))
+            }
         }
         // A beat on the last stone before captures snap in. Skipped on a
         // game-ending move: a winning tap sends about 1.5 s later and then
