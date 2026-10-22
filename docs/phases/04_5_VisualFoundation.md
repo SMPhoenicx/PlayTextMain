@@ -6,7 +6,7 @@
 
 **Visual reference:** `docs/design/PlayText_Mockups.html`, section `#t1` "Art Direction V1". Where this doc and the mockups disagree, this doc wins (the mockups still show status lines that this phase removes, and say "Confirm" where the app says "Send").
 
-Order: Part A → B (tests first) → C → D → E → F (live bubbles, optional). Part G is not a separate session: it's the registry checklist that B, C, D and E each tick off as they touch those sites. One Part per session, one commit per Part.
+Order: Part A → B (tests first) → C → D → E → H (multi-move turns) → F (live bubbles, optional). Part G is not a separate session: it's the registry checklist that B, C, D and E each tick off as they touch those sites. One Part per session, one commit per Part.
 
 ---
 
@@ -405,9 +405,92 @@ Every other switch stays as is. No `default:`.
 
 ---
 
+## Part H — Multi-move turns (one Send per turn)
+
+Added after Part E at Suman's request. A move that keeps the mover's turn (a Dots & Boxes box, a Mancala store landing) should not need its own Send. Like GamePigeon, the whole turn goes out as one message. This changes CLAUDE.md invariant 6 and the move-flow methods. Part H's "Allowed changes" below are the only exception to this phase's move-flow freeze. **No wire-format change:** the payload already carries the full move list, and a turn just appends several moves.
+
+### H.1 The flow (decided: commit on tap)
+
+- **A move that keeps your turn commits locally on its tap.** There's no preview and no button. It plays its consequence animation (the box fills, the sowing runs) at full opacity and stays. Haptic: `.light`, as for a preview.
+- **The move that passes the turn** goes through today's flow: preview → Send. Send delivers **one message holding every move of the turn** (the local chain plus this move). The bubble updates in place, as now.
+- **A winning tap** still sends itself after the celebration. It also carries the chain.
+- **A move that ends the game without a win for the mover** (a draw or loss) is not "keeps your turn". It goes through preview → Send.
+- **Undo:**
+  - While previewing, Undo drops only the preview, back to the chain.
+  - With no preview, Undo pops the last chained move, one per tap.
+  - With an empty chain and no preview, there's no Undo (as today).
+- **The chain is disposable, like a preview** (UIUX §6). `update(...)` or a re-route drops it, and the board returns to the last-sent state. `revertToLive()` (a send or validation failure) drops only the preview and keeps the chain.
+- Single-move games (ttt, c4, gmk, rev) never chain. Their moves always pass the turn, so nothing changes for them. Reversi's forced pass isn't a chain either: the opponent can't move, so the mover's next move is a new turn, sent separately as today.
+
+### H.2 Who decides (pure, tested, Core)
+
+Add a Foundation-only classifier to `GameType` in PlayTextCore, so the rule lives in one tested place instead of in `MessagesViewController`:
+
+```swift
+public enum TurnStep: Equatable, Sendable { case keepsTurn, passesTurn, winsForMover }
+/// `payload` already includes this turn's chained moves. nil if `move` isn't
+/// legal there (or it isn't `player`'s move).
+public func turnStep(payload: GamePayload, move: String, player: Int) -> TurnStep?
+```
+
+The would-be payload goes through `preparePayloadForAppend`. Then:
+- `.winsForMover` if the outcome is `.won(by: player)`
+- `.keepsTurn` if it's in progress and `currentPlayer == player`
+- otherwise `.passesTurn`
+
+### H.3 Wiring
+
+- **`GameViewController`** owns `chain: [String]`, the moves after `moves` that are committed locally and not yet sent. The board, scores and pills always show `moves + chain` (+ the preview).
+  - **New `commitLocally(move:display:)`:** appends the move to `chain` and renders `moves + chain` with the last move animated.
+  - **`onProposeMove` and `onSendMove`:** the owner reads `chain` from the view controller.
+  - **`showSent`:** clears `chain`.
+- **`MessagesViewController.proposeMove`:** validates against `claimed payload + chain`, using the existing `validate`. Then it switches on `turnStep`:
+  - `.keepsTurn` calls `gameVC.commitLocally`
+  - `.passesTurn` calls `showPreview`
+  - `.winsForMover` calls `sendMove`
+- **`sendMove`** builds the message from `claimed payload + chain + move`, with each move appended through `preparePayloadForAppend`. The caption and image are the final state's. The 4,900-character budget check and the toast are unchanged (worst-case size can't grow: same total history).
+- **`ChromeModel`:** a new `BoardMode.chaining` (live board, local moves pending). It has no status line, `buttons == [.undo]` and no waiting overlay. The accessibility sentence is "Your move again." Previewing on top of a chain stays `.previewing` (Undo + Send).
+
+### H.4 Entrance replays the whole turn (D&B, Mancala)
+
+The receiver should see what happened, not find three new boxes. When `animatingLastMove` is true, the D&B and Mancala scenes animate **every trailing move by the same mover** in order: each move's edge grow or sowing, then its boxes or captures, at ≈0.12 s per step (UIUX §7). As always, they settle into the static render. Other scenes are unchanged. If this makes the session too big, split H.4 into its own commit, after H.1–H.3.
+
+### H.5 Allowed changes (Part H only)
+
+- **Core:** `TurnStep` and `GameType.turnStep` plus their tests. No engine or payload changes.
+- **`GameViewController`:** `chain`, `commitLocally`, and the Undo, `showSent` and `revertToLive` changes above.
+- **`MessagesViewController`:** `proposeMove` and `sendMove` as above.
+- **`ChromeModel` / `BoardMode`:** `.chaining`.
+- The D&B and Mancala scenes' entrance animation (H.4).
+- **Docs:** CLAUDE.md invariant 6 ("A move that keeps the mover's turn commits locally on its tap; the turn's moves go out together with the Send, or the winning tap, of the move that passes the turn."), UIUX §6 and §13 (add "mid-turn chain"), and `/add-game` (a new game's extra turns come for free through `turnStep`).
+
+### H.6 Tests
+
+- **`turnStep`, per game:**
+  - D&B: completing a box is `.keepsTurn`, a plain edge is `.passesTurn`, the last edge of a won game is `.winsForMover`, and a drawn finish is `.passesTurn`.
+  - Mancala: a store landing is `.keepsTurn`, a capture is `.passesTurn`, and a game-ending sow is `.winsForMover` or `.passesTurn`.
+  - ttt/c4/gmk/rev: never `.keepsTurn`.
+  - An illegal move or the wrong player is nil.
+  - Against a payload that already holds chained moves.
+- **`ChromeModel`:** a `.chaining` row, and "accessibilitySummary is never empty" extended to it.
+- **Worst-case payload size** tests are unchanged and still pass (same history length).
+
+### H.7 Acceptance (two phones)
+
+- **D&B:**
+  - Complete two boxes in a row with no Send between them, then draw a plain edge, preview it and Send.
+  - The other phone gets one bubble update and sees all three moves replay.
+  - Undo mid-chain pops one box at a time.
+- **Mancala:** land in your store, sow again, then Send once. The opponent sees both sowings.
+- **Winning in the middle of a chain** (the last box that wins) sends itself, with the whole chain.
+- **Leaving mid-chain** (collapse, or tap another bubble) drops the chain. Reopening shows the last-sent board.
+- **ttt, c4, gmk and rev** behave exactly as before.
+
+---
+
 ## Out of scope (don't build)
 
-Theme switching / settings UI (and the gear), the mono theme, sound, the app icon, chess and checkers (Phase 5), the N-seat header layout, any Phase 6+ screen. Don't touch `GamePayload`, engines, or the move-flow methods.
+Theme switching / settings UI (and the gear), the mono theme, sound, the app icon, chess and checkers (Phase 5), the N-seat header layout, any Phase 6+ screen. Don't touch `GamePayload`, engines, or the move-flow methods (Part H's listed changes are the one exception).
 
 ## Tests to run
 
