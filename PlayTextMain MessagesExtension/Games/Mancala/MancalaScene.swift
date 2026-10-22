@@ -26,6 +26,9 @@ import PlayTextUI
 final class MancalaScene: SKScene, GameSceneProtocol {
 
     private var engine = MancalaEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
     /// Count label per board position (stores included), rebuilt by `redraw`.
     private var countLabels: [Int: SKLabelNode] = [:]
@@ -122,6 +125,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     }
 
     func relayout() { redraw() }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {

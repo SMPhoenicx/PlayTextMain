@@ -20,13 +20,14 @@ enum MancalaRenderer {
     /// by two pit rows, each 1.4 columns tall.
     private static let rowHeightRatio: CGFloat = 1.4
 
-    static func image(for engine: MancalaEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: MancalaEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let margin = size * 0.03
         let column = (size - 2 * margin) / 8
         let rowHeight = column * rowHeightRatio
         let board = CGRect(x: margin, y: margin, width: column * 8, height: rowHeight * 2)
         let canvas = CGSize(width: size, height: (board.height + 2 * margin).rounded(.up))
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
         let winner: Int? = {
             if case .won(let player) = engine.outcome { return player }
@@ -54,10 +55,10 @@ enum MancalaRenderer {
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
-            UIColor.systemBrown.withAlphaComponent(0.25).setFill()   // ASSET: wooden board
+            UIColor.systemBrown.resolvedColor(with: traits).withAlphaComponent(0.25).setFill()   // ASSET: wooden board
             UIBezierPath(roundedRect: board, cornerRadius: column * 0.5).fill()
 
             for index in 0..<14 {
@@ -65,12 +66,12 @@ enum MancalaRenderer {
                     || index == MancalaEngine.storeIndex(for: 2)
                 let owner = index < 7 ? 1 : 2
                 let rect = capsuleRect(index)
-                drawPit(in: rect, owner: owner, column: column)
+                drawPit(in: rect, owner: owner, column: column, traits: traits)
                 drawCount(engine.stones(inPit: index), in: rect,
-                          fontSize: column * (isStore ? 0.46 : 0.38))
+                          fontSize: column * (isStore ? 0.46 : 0.38), traits: traits)
 
                 if isStore, owner == winner {
-                    UIColor.systemGreen.setStroke()
+                    UIColor.systemGreen.resolvedColor(with: traits).setStroke()
                     let ring = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
                     ring.lineWidth = max(2, column * 0.07)
                     ring.stroke()
@@ -80,21 +81,22 @@ enum MancalaRenderer {
     }
 
     /// Matches the scene's pit factory.
-    private static func drawPit(in rect: CGRect, owner: Int, column: CGFloat) {
+    private static func drawPit(in rect: CGRect, owner: Int, column: CGFloat, traits: UITraitCollection) {
         // ASSET: carved pit and store sprites with stone sprites inside
         let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
-        UIColor.systemBackground.withAlphaComponent(0.6).setFill()
+        UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.6).setFill()
         path.fill()
-        GameType.mancala.markColor(for: owner).withAlphaComponent(0.6).setStroke()
+        GameType.mancala.markColor(for: owner).resolvedColor(with: traits).withAlphaComponent(0.6).setStroke()
         path.lineWidth = max(1, column * 0.03)
         path.stroke()
     }
 
-    private static func drawCount(_ count: Int, in rect: CGRect, fontSize: CGFloat) {
+    private static func drawCount(_ count: Int, in rect: CGRect, fontSize: CGFloat,
+                                  traits: UITraitCollection) {
         let text = "\(count)" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.boldSystemFont(ofSize: fontSize),   // ASSET: final font
-            .foregroundColor: UIColor.label,
+            .foregroundColor: UIColor.label.resolvedColor(with: traits),
         ]
         let textSize = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),

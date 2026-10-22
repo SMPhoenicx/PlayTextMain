@@ -18,6 +18,9 @@ import PlayTextCore
 final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     private var engine = TicTacToeEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     private var boardLayer = SKNode()
 
     override func didMove(to view: SKView) {
@@ -65,6 +68,8 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     func relayout() {
         redraw()
     }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     // MARK: - Geometry
 

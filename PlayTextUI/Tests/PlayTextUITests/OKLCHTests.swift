@@ -2,10 +2,12 @@
 //  OKLCHTests.swift
 //  PlayTextUITests
 //
-//  The pure OKLCH → sRGB conversion, without UIKit in the loop.
+//  The pure OKLCH ↔ sRGB conversions, without UIKit in the loop (except the
+//  lightness shift, which works on UIColor).
 //
 
 import Testing
+import UIKit
 @testable import PlayTextUI
 
 @Suite("OKLCH")
@@ -34,5 +36,48 @@ struct OKLCHTests {
         }
         #expect(rgb.r == 0)
         #expect(rgb.b == 0)
+    }
+
+    @Test("sRGB → OKLCH → sRGB round-trips every token", arguments: tokenFixtures)
+    func inverseRoundTrips(token: TokenFixture) {
+        for (mode, f) in [("light", token.light), ("dark", token.dark)] {
+            let rgb = OKLCH.srgb(l: f.l, c: f.c, h: f.h)
+            let lch = OKLCH.oklch(r: rgb.r, g: rgb.g, b: rgb.b)
+
+            expectChannels(OKLCH.srgb(l: lch.l, c: lch.c, h: lch.h), match: f.hex, "\(token.name) \(mode)")
+            #expect(abs(lch.l - f.l) < 0.005, "\(token.name) \(mode) L")
+        }
+    }
+
+    @Test("The inverse finds a chromatic token's hue")
+    func inverseHue() {
+        // brand: 0.62 0.19 32.
+        let rgb = OKLCH.srgb(l: 0.62, c: 0.19, h: 32)
+        let lch = OKLCH.oklch(r: rgb.r, g: rgb.g, b: rgb.b)
+
+        #expect(abs(lch.c - 0.19) < 0.005)
+        #expect(abs(lch.h - 32) < 1)
+    }
+
+    @Test("Shifting lightness keeps chroma, hue and alpha")
+    func lightnessShift() {
+        let base = UIColor(oklchL: 0.60, c: 0.16, h: 255, alpha: 0.5)   // markP1 at 50%
+
+        let darker = RGBA8(base.adjustingOKLCHLightness(by: -0.12))
+        let lch = OKLCH.oklch(r: Double(darker.r) / 255, g: Double(darker.g) / 255, b: Double(darker.b) / 255)
+
+        #expect(abs(lch.l - 0.48) < 0.01)
+        #expect(abs(lch.c - 0.16) < 0.01)
+        #expect(abs(lch.h - 255) < 2)
+        #expect(darker.a == 128)
+    }
+
+    @Test("Shifting lightness clamps at black and white")
+    func lightnessShiftClamps() {
+        let nearBlack = RGBA8(UIColor(oklchL: 0.05, c: 0, h: 0).adjustingOKLCHLightness(by: -0.12))
+        let nearWhite = RGBA8(UIColor(oklchL: 0.95, c: 0, h: 0).adjustingOKLCHLightness(by: 0.12))
+
+        #expect([nearBlack.r, nearBlack.g, nearBlack.b] == [0, 0, 0])
+        #expect([nearWhite.r, nearWhite.g, nearWhite.b] == [255, 255, 255])
     }
 }

@@ -18,6 +18,7 @@
 //
 
 import SpriteKit
+import UIKit
 
 protocol GameSceneProtocol: SKScene {
     /// Re-render from a replayed move history. The scene replays internally for
@@ -39,6 +40,12 @@ protocol GameSceneProtocol: SKScene {
 
     /// Re-lay-out for the current scene size (Messages resizes the extension).
     func relayout()
+
+    /// Store the traits that `Theme` colors resolve against on the next draw.
+    /// SpriteKit doesn't track dynamic colors, so the owner calls this when
+    /// wiring the scene and on every light/dark change, then re-renders. It
+    /// doesn't redraw by itself: the scene has no state to re-render from.
+    func applyTheme(_ traits: UITraitCollection)
 }
 
 extension GameSceneProtocol {

@@ -17,25 +17,26 @@ import PlayTextCore
 
 enum ReversiRenderer {
 
-    static func image(for engine: ReversiEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: ReversiEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let cells = ReversiEngine.size
         let canvas = CGSize(width: size, height: size)
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             let margin = size * 0.05
             let cell = (size - 2 * margin) / CGFloat(cells)
             let board = CGRect(x: margin, y: margin, width: size - 2 * margin, height: size - 2 * margin)
 
-            UIColor.systemGreen.withAlphaComponent(0.6).setFill()   // ASSET: felt board
+            UIColor.systemGreen.resolvedColor(with: traits).withAlphaComponent(0.6).setFill()   // ASSET: felt board
             UIBezierPath(roundedRect: board, cornerRadius: cell * 0.15).fill()
 
-            UIColor.label.withAlphaComponent(0.3).setStroke()
+            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.3).setStroke()
             cg.setLineWidth(max(1, cell * 0.03))
             for i in 1..<cells {
                 let offset = margin + CGFloat(i) * cell
@@ -53,17 +54,18 @@ enum ReversiRenderer {
                                   y: board.minY + CGFloat(index / cells) * cell,
                                   width: cell, height: cell)
                 drawDisc(in: slot.insetBy(dx: cell * 0.1, dy: cell * 0.1),
-                         player: player, cell: cell, cg: cg)
+                         player: player, cell: cell, cg: cg, traits: traits)
             }
         }
     }
 
     /// Matches the scene's disc factory. Fixed black and white, not `.label`:
     /// the scoreline names the sides "Black" and "White".
-    private static func drawDisc(in rect: CGRect, player: Int, cell: CGFloat, cg: CGContext) {
+    private static func drawDisc(in rect: CGRect, player: Int, cell: CGFloat, cg: CGContext,
+                                 traits: UITraitCollection) {
         // ASSET: black and white disc sprites
         (player == 1 ? UIColor.black : UIColor.white).setFill()   // ASSET: final color
-        UIColor.systemGray.setStroke()
+        UIColor.systemGray.resolvedColor(with: traits).setStroke()
         cg.setLineWidth(max(1, cell * 0.03))
         cg.fillEllipse(in: rect)
         cg.strokeEllipse(in: rect)

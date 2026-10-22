@@ -190,9 +190,9 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: nil,                       // brand-new game -> fresh session
-            caption: caption("\(gameType.displayName) — tap to play!",
-                             gameType: gameType, payload: payload),
-            boardImage: BoardImage.make(gameType: gameType, moves: []))
+            caption: BubbleCaption.text("\(gameType.displayName) — tap to play!",
+                                        gameType: gameType, payload: payload),
+            boardImage: BoardImage.make(gameType: gameType, moves: [], traits: staticImageTraits))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
                 self?.showToast("Couldn't create game: \(error.localizedDescription)")
@@ -343,9 +343,10 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: session,                    // reuse so the bubble updates in place
-            caption: caption(gameType.caption(for: newSnapshot.outcome),
-                             gameType: gameType, payload: newPayload),
-            boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m))
+            caption: BubbleCaption.text(gameType.caption(for: newSnapshot.outcome),
+                                        gameType: gameType, payload: newPayload),
+            boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m,
+                                        traits: staticImageTraits))
 
         guard newSnapshot.outcome == .won(by: myNumber) else {
             deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
@@ -360,11 +361,13 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    /// The bubble caption plus the game's scoreline, if it has one. Every
-    /// caption goes through here so no game type is special-cased.
-    private func caption(_ base: String, gameType: GameType, payload: GamePayload) -> String {
-        guard let scoreline = gameType.scoreline(payload: payload) else { return base }
-        return "\(base) · \(scoreline)"
+    /// Traits for the sent bubble image: always light, because the sender
+    /// draws it once and everyone sees it. Only the screen scale comes from
+    /// this phone (a bare light collection has none); nothing else of the
+    /// sender's, such as Increase Contrast, reaches the image.
+    private var staticImageTraits: UITraitCollection {
+        let scale = view.traitCollection.displayScale
+        return UITraitCollection(userInterfaceStyle: .light).modifyingTraits { $0.displayScale = scale }
     }
 
     /// Send straight to the thread and stay open on the sent board. If

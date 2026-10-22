@@ -19,6 +19,9 @@ import PlayTextCore
 final class ReversiScene: SKScene, GameSceneProtocol {
 
     private var engine = ReversiEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
     /// Disc node per occupied cell, rebuilt by `redraw`, so a preview can flip
     /// the real discs in place.
@@ -88,6 +91,8 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     }
 
     func relayout() { redraw() }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {

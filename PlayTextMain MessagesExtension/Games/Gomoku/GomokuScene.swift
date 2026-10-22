@@ -18,6 +18,9 @@ import PlayTextCore
 final class GomokuScene: SKScene, GameSceneProtocol {
 
     private var engine = GomokuEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     /// The newest stone, for the last-move highlight. nil before the first move.
     private var lastCell: Int?
     private let boardLayer = SKNode()
@@ -64,6 +67,8 @@ final class GomokuScene: SKScene, GameSceneProtocol {
     }
 
     func relayout() { redraw() }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     func move(atScenePoint point: CGPoint) -> String? {
         for node in nodes(at: point) {

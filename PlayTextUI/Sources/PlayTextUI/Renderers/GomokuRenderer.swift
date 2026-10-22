@@ -13,16 +13,17 @@ import PlayTextCore
 
 enum GomokuRenderer {
 
-    static func image(for engine: GomokuEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: GomokuEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let lines = GomokuEngine.size
         let canvas = CGSize(width: size, height: size)
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
         let winning = Set(engine.winningCells ?? [])
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             // Stones sit on intersections, so the grid is 15 pitches wide with
@@ -36,7 +37,7 @@ enum GomokuRenderer {
             }
 
             // ASSET: wood board texture behind the grid
-            UIColor.label.withAlphaComponent(0.35).setStroke()
+            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.35).setStroke()
             cg.setLineWidth(max(1, pitch * 0.04))
             let first = margin + pitch / 2
             let last = size - margin - pitch / 2
@@ -55,10 +56,10 @@ enum GomokuRenderer {
                 let radius = pitch * 0.43
                 let stone = CGRect(x: c.x - radius, y: c.y - radius,
                                    width: 2 * radius, height: 2 * radius)
-                drawStone(in: stone, player: player, pitch: pitch, cg: cg)
+                drawStone(in: stone, player: player, pitch: pitch, cg: cg, traits: traits)
 
                 if winning.contains(index) {
-                    UIColor.systemGreen.setStroke()
+                    UIColor.systemGreen.resolvedColor(with: traits).setStroke()
                     cg.setLineWidth(max(2, pitch * 0.1))
                     cg.strokeEllipse(in: stone.insetBy(dx: -pitch * 0.05, dy: -pitch * 0.05))
                 }
@@ -67,10 +68,11 @@ enum GomokuRenderer {
     }
 
     /// Matches the scene's stone factory.
-    private static func drawStone(in rect: CGRect, player: Int, pitch: CGFloat, cg: CGContext) {
+    private static func drawStone(in rect: CGRect, player: Int, pitch: CGFloat, cg: CGContext,
+                                  traits: UITraitCollection) {
         // ASSET: black and white stone sprites
-        (player == 1 ? UIColor.label : UIColor.systemBackground).setFill()
-        UIColor.label.setStroke()
+        (player == 1 ? UIColor.label : UIColor.systemBackground).resolvedColor(with: traits).setFill()
+        UIColor.label.resolvedColor(with: traits).setStroke()
         cg.setLineWidth(max(1, pitch * 0.05))
         cg.fillEllipse(in: rect)
         cg.strokeEllipse(in: rect)

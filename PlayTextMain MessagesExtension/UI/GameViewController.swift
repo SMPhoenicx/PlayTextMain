@@ -27,6 +27,7 @@
 import UIKit
 import SpriteKit
 import PlayTextCore
+import PlayTextUI
 
 final class GameViewController: UIViewController {
 
@@ -97,6 +98,23 @@ final class GameViewController: UIViewController {
         setupViews()
         setupScene()
         refreshChrome()
+        // SpriteKit doesn't follow dynamic colors: recolor by redrawing.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            (controller: GameViewController, _: UITraitCollection) in
+            controller.redrawCurrentMode()
+        }
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        // Removed by MessagesViewController: this game's textures go with it.
+        if parent == nil { PieceArt.purge() }
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        // Live sprites keep their own textures; only the cache is dropped.
+        PieceArt.purge()
     }
 
     private func setupViews() {
@@ -222,6 +240,7 @@ final class GameViewController: UIViewController {
         let size = skView.bounds.size == .zero ? CGSize(width: 300, height: 300) : skView.bounds.size
         let scene = makeScene(size: size)
         scene.scaleMode = .resizeFill
+        scene.applyTheme(traitCollection)
         skView.presentScene(scene)
         self.scene = scene
         // Show the PRE-move board until the entrance animation fires (first
@@ -249,17 +268,27 @@ final class GameViewController: UIViewController {
         if skView.bounds.size != lastLayoutSize {
             lastLayoutSize = skView.bounds.size
             scene.size = skView.bounds.size
-            scene.relayout()
-            // Re-apply the current mode so a preview survives a resize, in its
-            // end state: a resize never replays the consequences.
-            if case .previewing(let move) = mode {
-                scene.renderPreview(realMoves: moves, previewMove: move, animated: false)
-            }
+            redrawCurrentMode()
         }
 
         if !hasPlayedEntrance {
             hasPlayedEntrance = true
             playEntrance()
+        }
+    }
+
+    /// Redraw what's on screen for the current size and traits. `relayout`
+    /// redraws the scene's last-rendered board, which is right in every mode
+    /// (including a send in flight); a preview is re-applied in its end state,
+    /// so a resize or a light/dark toggle keeps the move Send would commit and
+    /// never replays its consequences. By first layout the view's traits are
+    /// real, which they may not be yet in `viewDidLoad`.
+    private func redrawCurrentMode() {
+        guard let scene else { return }
+        scene.applyTheme(traitCollection)
+        scene.relayout()
+        if case .previewing(let move) = mode {
+            scene.renderPreview(realMoves: moves, previewMove: move, animated: false)
         }
     }
 

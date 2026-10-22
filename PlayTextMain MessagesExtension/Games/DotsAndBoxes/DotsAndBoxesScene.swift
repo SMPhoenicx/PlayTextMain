@@ -21,6 +21,9 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     private typealias Edge = DotsAndBoxesEngine.Edge
 
     private var engine = DotsAndBoxesEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
 
     override func didMove(to view: SKView) {
@@ -94,6 +97,8 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     }
 
     func relayout() { redraw() }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     /// Hit areas overlap near the dots; the edge whose center is nearest the
     /// tap wins.

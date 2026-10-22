@@ -20,6 +20,9 @@ import PlayTextCore
 final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     private var engine = ConnectFourEngine()
+    /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
+    /// colors. Set by `applyTheme` before the owner's re-render.
+    private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
 
     override func didMove(to view: SKView) {
@@ -87,6 +90,8 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
     }
 
     func relayout() { redraw() }
+
+    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     /// Column-based hit-testing: map any tap inside the board to its encoded column.
     func move(atScenePoint point: CGPoint) -> String? {

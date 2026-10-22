@@ -18,10 +18,11 @@ enum DotsAndBoxesRenderer {
 
     private typealias Edge = DotsAndBoxesEngine.Edge
 
-    static func image(for engine: DotsAndBoxesEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: DotsAndBoxesEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let boxes = DotsAndBoxesEngine.boxesPerSide
         let canvas = CGSize(width: size, height: size)
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
         // A strip above the grid holds the score; the grid is centered below it.
         let margin = size * 0.06
@@ -38,7 +39,7 @@ enum DotsAndBoxesRenderer {
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             for row in 0..<boxes {
@@ -46,7 +47,7 @@ enum DotsAndBoxesRenderer {
                     guard let owner = engine.boxOwner(row: row, col: col) else { continue }
                     let topLeft = dot(row: row, col: col)
                     drawBox(CGRect(origin: topLeft, size: CGSize(width: spacing, height: spacing)),
-                            owner: owner, spacing: spacing, cg: cg)
+                            owner: owner, spacing: spacing, cg: cg, traits: traits)
                 }
             }
 
@@ -59,11 +60,11 @@ enum DotsAndBoxesRenderer {
                 case let .vertical(row, col):
                     from = dot(row: row, col: col); to = dot(row: row + 1, col: col)
                 }
-                drawEdge(from: from, to: to, player: owner, spacing: spacing, cg: cg)
+                drawEdge(from: from, to: to, player: owner, spacing: spacing, cg: cg, traits: traits)
             }
 
             // Dots last, so they cap the line ends.
-            UIColor.label.setFill()   // ASSET: dot sprite
+            UIColor.label.resolvedColor(with: traits).setFill()   // ASSET: dot sprite
             let radius = spacing * 0.07
             for row in 0...boxes {
                 for col in 0...boxes {
@@ -75,16 +76,17 @@ enum DotsAndBoxesRenderer {
 
             drawScore(p1: engine.score(for: 1), p2: engine.score(for: 2),
                       rightEdge: grid.maxX, centerY: margin + scoreStrip / 2,
-                      fontSize: size * 0.07)
+                      fontSize: size * 0.07, traits: traits)
         }
     }
 
     // MARK: - Pieces
 
     /// Matches the scene's edge factory.
-    private static func drawEdge(from: CGPoint, to: CGPoint, player: Int, spacing: CGFloat, cg: CGContext) {
+    private static func drawEdge(from: CGPoint, to: CGPoint, player: Int, spacing: CGFloat, cg: CGContext,
+                                 traits: UITraitCollection) {
         // ASSET: drawn-line sprite per player color
-        GameType.dotsAndBoxes.markColor(for: player).setStroke()
+        GameType.dotsAndBoxes.markColor(for: player).resolvedColor(with: traits).setStroke()
         cg.setLineWidth(max(3, spacing * 0.08))
         cg.setLineCap(.round)
         cg.move(to: from)
@@ -93,27 +95,33 @@ enum DotsAndBoxesRenderer {
     }
 
     /// Matches the scene's box factory: low-alpha fill plus the owner's glyph.
-    private static func drawBox(_ rect: CGRect, owner: Int, spacing: CGFloat, cg: CGContext) {
+    private static func drawBox(_ rect: CGRect, owner: Int, spacing: CGFloat, cg: CGContext,
+                                traits: UITraitCollection) {
+        let mark = GameType.dotsAndBoxes.markColor(for: owner).resolvedColor(with: traits)
         // ASSET: box fill / owner badge art
-        GameType.dotsAndBoxes.markColor(for: owner).withAlphaComponent(0.18).setFill()
+        mark.withAlphaComponent(0.18).setFill()
         cg.fill(rect)
         drawCentered(GameType.dotsAndBoxes.markGlyph(for: owner), in: rect, attributes: [
             .font: UIFont.systemFont(ofSize: spacing * 0.45),
-            .foregroundColor: GameType.dotsAndBoxes.markColor(for: owner),
+            .foregroundColor: mark,
         ])
     }
 
     /// "5 – 3" right-aligned to the grid, each count in its player's color.
-    private static func drawScore(p1: Int, p2: Int, rightEdge: CGFloat, centerY: CGFloat, fontSize: CGFloat) {
+    private static func drawScore(p1: Int, p2: Int, rightEdge: CGFloat, centerY: CGFloat, fontSize: CGFloat,
+                                  traits: UITraitCollection) {
+        func mark(_ player: Int) -> UIColor {
+            GameType.dotsAndBoxes.markColor(for: player).resolvedColor(with: traits)
+        }
         let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .bold)
         let text = NSMutableAttributedString(string: "\(p1)", attributes: [
-            .font: font, .foregroundColor: GameType.dotsAndBoxes.markColor(for: 1),
+            .font: font, .foregroundColor: mark(1),
         ])
         text.append(NSAttributedString(string: " – ", attributes: [
-            .font: font, .foregroundColor: UIColor.secondaryLabel,
+            .font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traits),
         ]))
         text.append(NSAttributedString(string: "\(p2)", attributes: [
-            .font: font, .foregroundColor: GameType.dotsAndBoxes.markColor(for: 2),
+            .font: font, .foregroundColor: mark(2),
         ]))
         let textSize = text.size()
         text.draw(at: CGPoint(x: rightEdge - textSize.width, y: centerY - textSize.height / 2))

@@ -16,16 +16,17 @@ import PlayTextCore
 enum BoardRenderer {
 
     /// Renders the board for `engine` at the given point size.
-    static func image(for engine: TicTacToeEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: TicTacToeEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let canvas = CGSize(width: size, height: size)
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
         let winning = engine.winningLine
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
             // Background
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             let inset: CGFloat = size * 0.08
@@ -35,7 +36,7 @@ enum BoardRenderer {
             let cellSize = boardRect.width / 3
 
             // Grid lines
-            UIColor.label.withAlphaComponent(0.8).setStroke()
+            UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.8).setStroke()
             let gridWidth = max(2, size * 0.012)
             cg.setLineWidth(gridWidth)
             cg.setLineCap(.round)
@@ -62,7 +63,7 @@ enum BoardRenderer {
                     .insetBy(dx: pad, dy: pad)
 
                 if player == 1 {
-                    UIColor.systemBlue.setStroke()   // X
+                    UIColor.systemBlue.resolvedColor(with: traits).setStroke()   // X
                     cg.setLineWidth(markWidth)
                     cg.setLineCap(.round)
                     cg.move(to: CGPoint(x: cell.minX, y: cell.minY))
@@ -71,7 +72,7 @@ enum BoardRenderer {
                     cg.addLine(to: CGPoint(x: cell.minX, y: cell.maxY))
                     cg.strokePath()
                 } else {
-                    UIColor.systemRed.setStroke()    // O
+                    UIColor.systemRed.resolvedColor(with: traits).setStroke()    // O
                     cg.setLineWidth(markWidth)
                     cg.strokeEllipse(in: cell)
                 }
@@ -84,7 +85,7 @@ enum BoardRenderer {
                     return CGPoint(x: boardRect.minX + (CGFloat(col) + 0.5) * cellSize,
                                    y: boardRect.minY + (CGFloat(row) + 0.5) * cellSize)
                 }
-                UIColor.systemGreen.withAlphaComponent(0.85).setStroke()
+                UIColor.systemGreen.resolvedColor(with: traits).withAlphaComponent(0.85).setStroke()
                 cg.setLineWidth(max(4, size * 0.04))
                 cg.setLineCap(.round)
                 cg.move(to: center(of: start))

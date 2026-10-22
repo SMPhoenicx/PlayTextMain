@@ -13,17 +13,18 @@ import PlayTextCore
 
 enum ConnectFourRenderer {
 
-    static func image(for engine: ConnectFourEngine, size: CGFloat = 300) -> UIImage {
+    static func image(for engine: ConnectFourEngine, size: CGFloat = 300,
+                      traits: UITraitCollection) -> UIImage {
         let cols = ConnectFourEngine.columns
         let rows = ConnectFourEngine.rows
         let canvas = CGSize(width: size, height: size)
-        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
         let winning = Set((engine.winningCells ?? []).map { "\($0.col)-\($0.row)" })
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            UIColor.systemBackground.setFill()
+            UIColor.systemBackground.resolvedColor(with: traits).setFill()
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             // Blue panel sized to the 7:6 grid, centered.
@@ -35,7 +36,7 @@ enum ConnectFourRenderer {
             let board = CGRect(x: (size - boardW) / 2, y: (size - boardH) / 2,
                                width: boardW, height: boardH)
 
-            UIColor.systemBlue.setFill()
+            UIColor.systemBlue.resolvedColor(with: traits).setFill()
             UIBezierPath(roundedRect: board, cornerRadius: cell * 0.25).fill()
 
             // Discs. Core Graphics y grows DOWN, and row 0 is the BOTTOM row.
@@ -53,11 +54,11 @@ enum ConnectFourRenderer {
                     case 2?: fill = .systemYellow
                     default: fill = .systemBackground          // empty hole
                     }
-                    fill.setFill()
+                    fill.resolvedColor(with: traits).setFill()
                     cg.fillEllipse(in: slot)
 
                     if winning.contains("\(col)-\(row)") {
-                        UIColor.systemGreen.setStroke()
+                        UIColor.systemGreen.resolvedColor(with: traits).setStroke()
                         cg.setLineWidth(max(3, cell * 0.10))
                         cg.strokeEllipse(in: slot.insetBy(dx: cell * 0.04, dy: cell * 0.04))
                     }
