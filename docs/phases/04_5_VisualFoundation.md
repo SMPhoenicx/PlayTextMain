@@ -6,7 +6,7 @@
 
 **Visual reference:** `docs/design/PlayText_Mockups.html`, section `#t1` "Art Direction V1". Where this doc and the mockups disagree, this doc wins (the mockups still show status lines that this phase removes, and say "Confirm" where the app says "Send").
 
-Order: Part A → B (tests first) → C → D → E → H (multi-move turns) → F (live bubbles, optional). Part G is not a separate session: it's the registry checklist that B, C, D and E each tick off as they touch those sites. One Part per session, one commit per Part.
+Order: Part A → B (tests first) → C → D → E → H (multi-move turns) → I (every tap final in D&B and Mancala; your side in Mancala) → F (live bubbles, optional). Part G is not a separate session: it's the registry checklist that B, C, D and E each tick off as they touch those sites. One Part per session, one commit per Part.
 
 ---
 
@@ -488,9 +488,122 @@ The receiver should see what happened, not find three new boxes. When `animating
 
 ---
 
+## Part I — Every tap is final in D&B and Mancala; your side in Mancala
+
+Added after Part H, from two-phone testing.
+- **Previews read as moves:** in Mancala the preview sows at full opacity, so tapping another pit looked like the board resetting and a second move being made.
+- **Previews act as a solver:** previewing consequences and undoing lets a player try every pit before choosing, which removes the game's point: working out the move in your head.
+- **Your side is hard to see:** in Mancala it isn't clear which side is yours.
+
+Like Part H, Part I's "Allowed changes" are an exception to this phase's move-flow freeze. **No wire-format change.**
+
+### I.1 A preview locks the board (every game)
+
+- While a move is previewed, board taps are a deliberate no-op (UIUX §6 "dead taps"). **Undo is the only way back,** and Send the only way forward.
+- This replaces UIUX §6's "tapping another legal target moves the preview there". Legal-move hints still stay up during a preview.
+- After I.2, previews exist only in ttt, c4, gmk and rev.
+
+### I.2 Every tap is final in D&B and Mancala
+
+- **Registry policy, in Core** (an exhaustive switch, no `default:`): `GameType.previewsMoves: Bool`.
+  - `true` for ttt, c4, gmk and rev.
+  - `false` for man and dab.
+  - It's a new registry site, so add it to `/add-game`.
+- **In a game that doesn't preview,** the tap is the decision:
+  - **Keeps the turn:** commits locally, exactly as in Part H, but there's **no Undo.** `.chaining` shows no buttons.
+  - **Passes the turn** (including a draw or a loss for the mover): plays its consequences and **sends from the tap.** This is a fresh touch, so `send` is called at once, not after the animation. The haptic is `.medium`, as for Send.
+  - **Wins for the mover:** unchanged. It plays the celebration, then sends (invariant 6).
+- **The rule lives in one tested place,** next to `turnStep`:
+
+  ```swift
+  public enum MovePlay: Equatable, Sendable { case commit, preview, send, celebrateThenSend }
+  /// How a legal tap plays, from what it does to the turn and the game's policy.
+  public func movePlay(for step: TurnStep) -> MovePlay
+  ```
+
+  | | `.keepsTurn` | `.passesTurn` | `.winsForMover` |
+  |---|---|---|---|
+  | `previewsMoves == true` | `.commit` | `.preview` | `.celebrateThenSend` |
+  | `previewsMoves == false` | `.commit` | `.send` | `.celebrateThenSend` |
+
+  Reversi's forced pass is still `.commit`, and keeps its Undo (Reversi previews).
+- **The sowing finishes before "Sent".** The send goes out at the tap, but the board keeps animating.
+  - `GameSceneProtocol` gains `var lastAnimationDuration: TimeInterval { get }`: how long the most recent animated render takes to settle. The protocol extension defaults it to 0; D&B and Mancala compute it from the timings they already build.
+  - When the send completes, `showSent` waits out whatever remains of that animation before the static render and the waiting overlay. Without the wait, it would cut the sowing short and cover it with the card.
+  - `.sending` keeps the board and buttons blocked meanwhile, as now.
+- **If `send` fails,** the existing fallback applies: stage and `dismiss()`. If staging also fails, `revertToLive()` keeps the chain. `.chaining` has no Undo here, so the chain stands and the turn can be retried.
+- **Known limit:** the chain lives in memory only (no game state in storage). Collapsing or re-routing mid-chain drops it, as in Part H, so a determined player can still "undo" by leaving and reopening. That's accepted.
+- **Known risk:** a mis-tap on a D&B edge now sends. Edge hit targets stay about 24 pt. Check this in I.7.
+
+### I.3 Your side in Mancala
+
+- **The board flips for player 2.** With `viewpoint == 2`, the scene lays out pits 7–12 as the near (bottom) row, left to right, with store 13 on the right and store 6 on the left. That's the same board turned 180°.
+  - Remap the slot positions rather than rotating the layer, so count labels stay upright.
+  - Hit-testing follows the remap.
+  - Bubble images stay on P1's perspective (UIUX: renderers are P1's perspective).
+  - This takes a little of Phase 5's `viewpoint` board flip early, for Mancala only.
+- **A turn cue on your playable pits,** like GamePigeon's blue flash:
+  - **When:** on your turn, with `engine.currentPlayerNumber == viewpoint` (the same gate as Reversi's hints).
+  - **Which pits:** each non-empty pit you can play gets a soft fill in your mark color.
+  - **Motion:** the fill pulses slowly, alpha 0.10 ↔ 0.25 at 0.9 s per leg. That's slower and fainter than the preview pulse (0.55 ↔ 0.35 at 0.55 s), so it can't be mistaken for one. With Reduce Motion it's a static fill at 0.18.
+  - **What it doubles as:** a move hint, the way Reversi shows hints only to the mover.
+  - Drawn only in the static board, not during a sowing (like the win ring). It isn't drawn on the opponent's pits, or for anyone when the game is over.
+  - **Known gap (same as Reversi today):** spectators have `viewpoint` 1, so they see the cue on player 1's turn.
+- D&B has no sides, so it gets no cue.
+
+### I.4 Chrome
+
+- `ChromeModel`'s `.chaining` buttons become `game.previewsMoves ? [.undo] : []`. The sentence stays "Your move again."
+- `.sending` from a sending tap shows "Sending…" with no buttons, like Send today. Nothing else in the D.2 table changes.
+
+### I.5 Allowed changes (Part I only)
+
+- **Core:** `GameType.previewsMoves`, `MovePlay` and `GameType.movePlay(for:)`, plus their tests. No engine or payload changes.
+- **`ChromeModel`:** the `.chaining` buttons.
+- **`GameSceneProtocol`:** `lastAnimationDuration`, with a default of 0, and D&B and Mancala's values.
+- **`GameViewController`:** the preview tap lock (I.1), a sending-tap path next to `playWinningMove`, and `showSent` waiting for the animation.
+- **`MessagesViewController.proposeMove`:** switch on `movePlay` instead of `turnStep`. `sendMove` is unchanged.
+- **`MancalaScene`:** the flip and the turn cue (I.3).
+- **Docs:**
+  - CLAUDE.md invariant 6 (below)
+  - UIUX §6: the preview lock, and every tap final in D&B and Mancala
+  - UIUX §8: a sending tap is `.medium`
+  - `/add-game`: the `previewsMoves` registry site
+- **Invariant 6's new wording:**
+  > In D&B and Mancala (`GameType.previewsMoves == false`) every tap is final: a move that keeps the turn commits locally, and the move that passes it sends the whole turn from its tap.
+
+### I.6 Tests
+
+- **`previewsMoves`:** the value for every game.
+- **`movePlay(for:)`:** every cell of the table above, for both a previewing game and one that doesn't preview.
+- **`ChromeModel`:**
+  - `.chaining` for D&B and Mancala has no buttons.
+  - `.chaining` for Reversi has `[.undo]`.
+  - `summaryNeverEmpty` still covers `.chaining`.
+- **Existing `turnStep` and payload-size tests** are unchanged.
+
+### I.7 Acceptance (two phones)
+
+- **Mancala:**
+  - Tap a pit that passes the turn. It sows and sends with no button. "Sent" appears only after the sowing ends.
+  - Land in your store: no Undo shows. Sow again, and the turn sends once.
+  - The opponent sees both sowings.
+- **D&B:**
+  - Close two boxes, then a plain edge. That's one bubble update, with no Undo or Send at any point.
+  - Try deliberately for near-miss taps between edges, and note any wrong edge that sends.
+- **Preview lock (ttt, c4, gmk, rev):** while previewing, tapping another cell does nothing. Undo, then tap, to move the preview.
+- **Mancala sides:**
+  - As player 2, your pits are the near row, labels are upright, and taps hit the pit you touched.
+  - The bubble image still shows P1's side at the bottom.
+  - On your turn, your non-empty pits pulse softly in your color, and the opponent's don't.
+  - With Reduce Motion on, the fill is static.
+- **A winning tap** in either game still celebrates and then sends itself.
+
+---
+
 ## Out of scope (don't build)
 
-Theme switching / settings UI (and the gear), the mono theme, sound, the app icon, chess and checkers (Phase 5), the N-seat header layout, any Phase 6+ screen. Don't touch `GamePayload`, engines, or the move-flow methods (Part H's listed changes are the one exception).
+Theme switching / settings UI (and the gear), the mono theme, sound, the app icon, chess and checkers (Phase 5), the N-seat header layout, any Phase 6+ screen. Don't touch `GamePayload`, engines, or the move-flow methods (Part H's and Part I's listed changes are the only exceptions).
 
 ## Tests to run
 
