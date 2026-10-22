@@ -47,4 +47,20 @@ struct BubbleCaptionTests {
 
         #expect(text == "Your move!")
     }
+
+    @Test("A bubble's caption follows its payload", arguments: [
+        (GameType.ticTacToe, [String](), GameOutcome.inProgress, "Tic-Tac-Toe — tap to play!"),
+        (.reversi, [], .inProgress, "Reversi — tap to play! · 2 – 2"),
+        (.reversi, ["19"], .inProgress, "Reversi — your move! · 4 – 1"),
+        // The outcome is passed in, so a won scored game needs no real win.
+        (.reversi, ["19"], .won(by: 1), "Reversi — game over! · 4 – 1"),
+        (.ticTacToe, ["0", "3", "1", "4", "2"], .won(by: 1), "Tic-Tac-Toe — game over!"),
+        (.ticTacToe, ["0", "1", "2", "4", "3", "5", "7", "6", "8"], .draw, "Tic-Tac-Toe — it's a draw!"),
+    ])
+    func forPayload(gameType: GameType, moves: [String], outcome: GameOutcome, expected: String) {
+        let text = BubbleCaption.text(gameType: gameType, payload: payload(gameType, moves: moves),
+                                      outcome: outcome)
+
+        #expect(text == expected)
+    }
 }

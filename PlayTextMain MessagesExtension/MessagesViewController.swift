@@ -27,6 +27,10 @@
 //  can add a note. We never use requestPresentationStyle(.compact) to
 //  "finish" a move — that resizes but does not close.
 //
+//  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
+//  so Messages also runs this controller in `.transcript` style, once per
+//  visible bubble. That instance only draws its bubble.
+//
 
 import UIKit
 import Messages
@@ -92,6 +96,13 @@ class MessagesViewController: MSMessagesAppViewController {
 
     private func route(conversation: MSConversation,
                        style: MSMessagesAppPresentationStyle) {
+        // A live bubble draws itself and nothing else: no identity, no scene,
+        // no move flow. First, so the game routing below can't overwrite it.
+        if style == .transcript {
+            showTranscriptBubble(conversation: conversation)
+            return
+        }
+
         // Any selection but the sent game clears `lastSent`; the check below
         // puts it back for that one.
         let sent = lastSent
@@ -173,6 +184,35 @@ class MessagesViewController: MSMessagesAppViewController {
                  display: display)
     }
 
+    // MARK: - Live bubbles
+
+    /// Messages asks the root controller, and only in `.transcript` style.
+    /// The order against `didBecomeActive` isn't documented, so build the
+    /// bubble here if route() hasn't yet.
+    override func contentSizeThatFits(_ size: CGSize) -> CGSize {
+        // Never replace a game or the menu, whatever Messages does.
+        guard presentationStyle == .transcript else { return super.contentSizeThatFits(size) }
+        if !(currentChild is TranscriptBubbleViewController), let conversation = activeConversation {
+            Self.log.notice("Transcript size asked before route")
+            showTranscriptBubble(conversation: conversation)
+        }
+        guard let bubble = currentChild as? TranscriptBubbleViewController else {
+            return super.contentSizeThatFits(size)
+        }
+        return bubble.contentSize(fitting: size)
+    }
+
+    private func showTranscriptBubble(conversation: MSConversation) {
+        let content = BubbleContent.make(url: conversation.selectedMessage?.url)
+        // Already drawn (contentSizeThatFits can come first): keep it rather
+        // than render the board twice.
+        if let shown = currentChild as? TranscriptBubbleViewController, shown.content == content { return }
+        // Messages opens a new, expanded instance for the tapped message.
+        setChild(TranscriptBubbleViewController(content: content) { [weak self] in
+            self?.requestPresentationStyle(.expanded)
+        })
+    }
+
     // MARK: - Screens
 
     private func showNewGameMenu(conversation: MSConversation) {
@@ -200,8 +240,7 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: nil,                       // brand-new game -> fresh session
-            caption: BubbleCaption.text("\(gameType.displayName) — tap to play!",
-                                        gameType: gameType, payload: payload),
+            caption: BubbleCaption.text(gameType: gameType, payload: payload, outcome: .inProgress),
             boardImage: BoardImage.make(gameType: gameType, moves: [], traits: staticImageTraits))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
@@ -272,12 +311,12 @@ class MessagesViewController: MSMessagesAppViewController {
 
     private func showCorruptGameState() {
         setChild(InfoViewController(title: "Game unavailable",
-                                    message: "This game can't be loaded."))
+                                    message: InfoViewController.corruptMessage))
     }
 
     private func showUnsupportedGameState() {
         setChild(InfoViewController(title: "Update needed",
-                                    message: "This game needs a newer version of the app."))
+                                    message: InfoViewController.unsupportedMessage))
     }
 
     // MARK: - Move handling (propose -> preview -> send -> sent)
@@ -377,8 +416,8 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: session,                    // reuse so the bubble updates in place
-            caption: BubbleCaption.text(gameType.caption(for: newSnapshot.outcome),
-                                        gameType: gameType, payload: newPayload),
+            caption: BubbleCaption.text(gameType: gameType, payload: newPayload,
+                                        outcome: newSnapshot.outcome),
             boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m,
                                         traits: staticImageTraits))
 

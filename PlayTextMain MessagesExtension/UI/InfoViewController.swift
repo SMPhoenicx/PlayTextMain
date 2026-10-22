@@ -12,6 +12,10 @@ import PlayTextUI
 
 final class InfoViewController: UIViewController {
 
+    /// Shared with the live bubble's error card, so the two can't drift.
+    static let corruptMessage = "This game can't be loaded."
+    static let unsupportedMessage = "This game needs a newer version of the app."
+
     private let titleText: String
     private let message: String
 

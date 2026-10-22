@@ -33,7 +33,10 @@ enum MessageComposer {
         let layout = MSMessageTemplateLayout()
         layout.caption = caption                       // e.g. "Tic-Tac-Toe"
         layout.image = boardImage                      // snapshot of the board
-        message.layout = layout
+        // Live: each viewer's extension draws the bubble in their own mode
+        // (Phase 4.5 Part F). The template is the light fallback wherever
+        // live rendering isn't available (notifications, Mac).
+        message.layout = MSMessageLiveLayout(alternateLayout: layout)
 
         message.summaryText = caption                  // conversation-list preview
         message.accessibilityLabel = caption
