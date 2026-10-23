@@ -44,8 +44,27 @@ struct GameTypeAppearanceTests {
         }
     }
 
-    @Test("Pills match the marks for every game except Reversi",
-          arguments: GameType.allCases.filter { $0 != .reversi })
+    @Test("Chess pieces are cream for White (P1) and dark for Black, and both pills use the board accent")
+    func chessColors() {
+        let theme = Theme.current
+        let chess = GameType.chess
+
+        #expect(resolve(chess.marks.p1, .light) == resolve(theme.markCream, .light))
+        #expect(resolve(chess.marks.p2, .light) == resolve(theme.markDark, .light))
+        for pill in [chess.pillColor.p1, chess.pillColor.p2] {
+            #expect(resolve(pill, .light) == resolve(theme.accentPill(hue: 300), .light))
+        }
+    }
+
+    @Test("Only checkers departs from the theme's accent chroma")
+    func accentChroma() {
+        for game in GameType.allCases {
+            #expect(game.accentChroma == (game == .checkers ? 0.10 : nil), "\(game.rawValue)")
+        }
+    }
+
+    @Test("Pills match the marks for every game except Reversi and Chess",
+          arguments: GameType.allCases.filter { $0 != .reversi && $0 != .chess })
     func pillsMatchMarks(game: GameType) {
         #expect(resolve(game.pillColor.p1, .light) == resolve(game.marks.p1, .light))
         #expect(resolve(game.pillColor.p2, .light) == resolve(game.marks.p2, .light))

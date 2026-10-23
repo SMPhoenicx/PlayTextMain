@@ -37,6 +37,8 @@ func clearSelection()
 - Tapping the selected piece again, or an illegal square, clears the selection and returns nil.
 - Selection is presentation-only: any `render(...)` clears it.
 - The scene offers selection for the engine's `currentPlayerNumber`; upstream validation still rejects out-of-turn confirms.
+- Tapping another of the mover's pieces (with a legal move) takes the selection instead of clearing it.
+- **Checkers multi-jumps go a landing at a time** (decided in Part D): the dots show the next landing squares; a tap on one that doesn't finish the chain slides the piece there, dims the pieces jumped so far and shows the next dots. Only the final landing returns the move, so two chains ending on the same square stay distinct.
 
 ## Part B — Checkers (`chk`), build first
 
@@ -108,7 +110,7 @@ American checkers (English draughts), 8×8, dark squares only.
   - Chess: P1 (White, moves first) = `markCream` with a `line` hairline; P2 (Black) = `markDark`. Pills use the accent, as Reversi's do.
   - Checkers: the default `markP1` / `markP2`.
 - **Pieces,** both from one piece factory through `PieceArt`:
-  - Chess: `PieceKind.chess(ChessGlyph)` draws the Unicode glyph (♔♕♖♗♘♙ / ♚♛♜♝♞♟) as the placeholder. Mark it `// ASSET: chess piece silhouettes ×6, two colors, flat`.
+  - Chess: `PieceKind.chess(ChessGlyph)` draws the Unicode glyph (♔♕♖♗♘♙ / ♚♛♜♝♞♟) as the placeholder. Mark it `// ASSET: chess piece silhouettes ×6, two colors, flat`. Every piece is the solid glyph in its mark color; the cream piece also gets the outline glyph over it in `markDark` (decided in Part D: a `line` hairline vanishes on the L 0.86 squares).
   - Checkers: `PieceKind.checker(king:)`, a flat checker. Kings get a small white crown dot, not a ♛ glyph.
 - **Highlights:**
   - selection: the accent at L 0.78 on the square

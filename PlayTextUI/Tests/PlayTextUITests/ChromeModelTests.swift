@@ -16,9 +16,11 @@ struct ChromeModelTests {
 
     private func chrome(_ mode: BoardMode = .live, outcome: GameOutcome = .inProgress,
                         role: PlayerRole = .seated(0), currentPlayer: Int? = 1,
-                        scores: Scores? = nil, game: GameType = .ticTacToe) -> ChromeModel {
+                        scores: Scores? = nil, note: String? = nil,
+                        game: GameType = .ticTacToe) -> ChromeModel {
         ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
-                           currentPlayer: currentPlayer, scores: scores, game: game)
+                           currentPlayer: currentPlayer, scores: scores, accessibilityNote: note,
+                           game: game)
     }
 
     // MARK: - D.2 rows
@@ -268,6 +270,22 @@ struct ChromeModelTests {
     }
 
     // MARK: - Accessibility
+
+    @Test("A note is spoken after the state sentence and not shown")
+    func noteIsSpoken() {
+        let model = chrome(role: .seated(0), currentPlayer: 1, note: "Check.", game: .chess)
+
+        #expect(model.status == nil)
+        #expect(model.accessibilitySummary == "Chess. Your move. Check.")
+    }
+
+    @Test("A note comes before the scores")
+    func noteBeforeScores() {
+        let model = chrome(role: .seated(0), currentPlayer: 1, scores: Scores(p1: "2", p2: "1"),
+                           note: "Check.", game: .chess)
+
+        #expect(model.accessibilitySummary == "Chess. Your move. Check. You 2, Them 1.")
+    }
 
     @Test("The accessibility summary is never empty",
           arguments: [BoardMode.live, .chaining, .previewing(move: "0"), .sending, .sent],

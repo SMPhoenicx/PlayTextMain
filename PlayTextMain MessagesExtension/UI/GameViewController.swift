@@ -116,6 +116,9 @@ final class GameViewController: UIViewController {
     /// cancels the wait.
     private var settlingSend: Int?
     private var settleCount = 0
+    /// The history the board shows while a move goes out, for the
+    /// accessibility note.
+    private var outgoingMoves: [String] = []
 
     /// Local player's number (seat index + 1), or nil for spectators. A join
     /// candidate counts as the seat it would claim.
@@ -301,6 +304,8 @@ final class GameViewController: UIViewController {
         case .reversi:      return ReversiScene(size: size)
         case .mancala:      return MancalaScene(size: size)
         case .dotsAndBoxes: return DotsAndBoxesScene(size: size)
+        case .chess:        return ChessScene(size: size)
+        case .checkers:     return CheckersScene(size: size)
         }
     }
 
@@ -441,8 +446,9 @@ final class GameViewController: UIViewController {
         // The double-send guard from the tap: no buttons, board taps ignored.
         mode = .sending
         pending = DisplayState(currentPlayer: nil, outcome: outcome, scores: scores)
-        refreshChrome()
+        // Before the chrome: the accessibility note reads the outgoing moves.
         renderOutgoing(newMoves)
+        refreshChrome()
         celebrate()
         // Long enough for the drop, win line and first confetti; short enough
         // to stay inside Messages' "recent touch" window for `send`.
@@ -460,14 +466,16 @@ final class GameViewController: UIViewController {
         let base = turnBase
         pending = DisplayState(currentPlayer: base.currentPlayer, outcome: base.outcome,
                                scores: scores)
-        refreshChrome()
+        // Before the chrome: the accessibility note reads the outgoing moves.
         renderOutgoing(boardMoves + [move])
+        refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onSendMove?(move)
     }
 
     /// Animate a move that's going out, and note when it settles.
     private func renderOutgoing(_ moves: [String]) {
+        outgoingMoves = moves
         scene?.render(moves: moves, animatingLastMove: !reduceMotion)
         outgoingSettles = CACurrentMediaTime() + (scene?.lastAnimationDuration ?? 0)
     }
@@ -551,7 +559,8 @@ final class GameViewController: UIViewController {
         mode = .sending
         // The committed board, statically: the preview already showed the
         // consequences, so only the placed piece's alpha changes.
-        scene?.render(moves: boardMoves + [move])
+        outgoingMoves = boardMoves + [move]
+        scene?.render(moves: outgoingMoves)
         // `pending` keeps the preview's scores in the pills.
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -583,9 +592,11 @@ final class GameViewController: UIViewController {
     /// it too, so it refreshes here.
     private func refreshChrome() {
         let shown = pending ?? turnBase
+        // Only `m` matters to the note; seats don't change what the board shows.
+        let note = gameType.accessibilityNote(payload: GamePayload(g: gameType.rawValue, p: [], m: shownMoves))
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
                                         currentPlayer: shown.currentPlayer, scores: shown.scores,
-                                        game: gameType)
+                                        accessibilityNote: note, game: gameType)
         headerView.configure(header: chrome.header, gameType: gameType)
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)
@@ -593,6 +604,16 @@ final class GameViewController: UIViewController {
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary
         refreshWaitingOverlay(title: chrome.waitingTitle)
+    }
+
+    /// The history the board shows: a preview adds its move, and a move
+    /// going out shows the outgoing history.
+    private var shownMoves: [String] {
+        switch mode {
+        case .previewing(let move):   return boardMoves + [move]
+        case .sending:                return outgoingMoves
+        case .live, .chaining, .sent: return boardMoves
+        }
     }
 
     /// Fades in when waiting starts; hides at once when it ends. Unhidden

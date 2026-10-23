@@ -89,11 +89,11 @@ private struct GameTileStyle: ButtonStyle {
         return VStack(spacing: 10) {
             ZStack {
                 shape
-                    .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue)))
+                    .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue, chroma: game.accentChroma)))
                     .offset(y: ledge)
                     .opacity(pressed ? 0 : 1)
                 shape
-                    .fill(Color(uiColor: theme.tile(hue: game.accentHue)))
+                    .fill(Color(uiColor: theme.tile(hue: game.accentHue, chroma: game.accentChroma)))
                     .overlay {
                         GameTileArt(game: game)
                             .padding(18)
@@ -134,6 +134,8 @@ private struct GameTileArt: View {
         case .reversi:      ReversiMini(traits: traits, hue: game.accentHue)
         case .mancala:      MancalaMini(traits: traits, hue: game.accentHue)
         case .dotsAndBoxes: DotsAndBoxesMini(traits: traits, hue: game.accentHue)
+        case .chess:        ChessMini(traits: traits)
+        case .checkers:     CheckersMini(traits: traits, hue: game.accentHue, chroma: game.accentChroma)
         }
     }
 }
@@ -379,6 +381,67 @@ private struct DotsAndBoxesMini: View {
                                       in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2),
                                       traits: traits)
                 }
+            }
+        }
+    }
+}
+
+private struct ChessMini: View {
+    let traits: UITraitCollection
+
+    var body: some View {
+        Canvas { context, size in
+            let theme = Theme.current
+            // A 4×4 corner of the board in translucent onAccent, under a knight.
+            let cell = size.width / 4
+            var light = Path()
+            for row in 0..<4 {
+                for col in 0..<4 where (row + col) % 2 == 0 {
+                    light.addRect(CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell,
+                                         width: cell, height: cell))
+                }
+            }
+            let board = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cell * 0.6)
+            context.clip(to: board)
+            context.fill(light, with: .color(Color(uiColor: theme.onAccent).opacity(0.35)))
+            context.drawPiece(.chess(.knight), color: theme.onAccent,
+                              in: CGRect(origin: .zero, size: size).insetBy(dx: cell * 0.5, dy: cell * 0.5),
+                              traits: traits)
+        }
+    }
+}
+
+private struct CheckersMini: View {
+    let traits: UITraitCollection
+    let hue: Double
+    let chroma: Double?
+
+    /// Pieces on a 4×4 corner's dark squares: (col, row, onAccent rather
+    /// than markDark, king). The king is dark, so its onAccent dot shows.
+    private static let pieces: [(Int, Int, Bool, Bool)] = [
+        (1, 0, false, false), (3, 0, false, false), (2, 1, false, true),
+        (1, 2, true, false), (0, 3, true, false), (2, 3, true, false)
+    ]
+
+    var body: some View {
+        Canvas { context, size in
+            let theme = Theme.current
+            let cell = size.width / 4
+            var dark = Path()
+            for row in 0..<4 {
+                for col in 0..<4 where (row + col) % 2 == 1 {
+                    dark.addRect(CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell,
+                                        width: cell, height: cell))
+                }
+            }
+            let board = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cell * 0.6)
+            context.clip(to: board)
+            context.fill(dark, with: .color(Color(uiColor: theme.tileLedge(hue: hue, chroma: chroma))))
+            for (col, row, isLight, isKing) in Self.pieces {
+                let rect = CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
+                    .insetBy(dx: cell * 0.1, dy: cell * 0.1)
+                context.drawPiece(.checker(king: isKing),
+                                  color: isLight ? theme.onAccent : theme.markDark, in: rect, traits: traits)
             }
         }
     }

@@ -98,7 +98,9 @@ struct PieceArtTests {
     // MARK: - Drawing
 
     @Test("Every kind paints inside its rect and leaves the corners clear",
-          arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot])
+          arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot,
+                      .checker(king: false), .checker(king: true),
+                      .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn)])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 
@@ -141,6 +143,46 @@ struct PieceArtTests {
         #expect(try hairlinePixels(theme.markCream) > 10)
         #expect(try hairlinePixels(theme.markP1) == 0)
         #expect(try hairlinePixels(theme.markDark) == 0)
+    }
+
+    @Test("A king checker has an onAccent crown dot; a man doesn't")
+    func checkerCrownDot() throws {
+        let onAccent = RGBA8(theme.onAccent.resolvedColor(with: traits(.light, scale: 1)))
+        func centerIsCrown(king: Bool) throws -> Bool {
+            let bitmap = try #require(Bitmap(render(.checker(king: king), color: theme.markP1)))
+            let center = bitmap.pixel(x: bitmap.width / 2, y: bitmap.height / 2)
+            return center.a == 255 && center.rgb == [onAccent.r, onAccent.g, onAccent.b]
+        }
+
+        #expect(try centerIsCrown(king: true))
+        #expect(try !centerIsCrown(king: false))
+    }
+
+    // Light mode, where the cream fill and markDark are far apart: the
+    // outline glyph is the only source of dark pixels on a cream piece.
+    @Test("A cream chess piece is outlined in markDark; a dark one is solid")
+    func chessOutline() throws {
+        let light = traits(.light, scale: 2)
+        let dark = RGBA8(theme.markDark.resolvedColor(with: light))
+        func darkPixels(_ color: UIColor) throws -> Int {
+            let bitmap = try #require(Bitmap(render(.chess(.rook), color: color, using: light)))
+            return bitmap.count { pixel in
+                pixel.a == 255 && zip(pixel.rgb, [dark.r, dark.g, dark.b])
+                    .allSatisfy { abs(Int($0) - Int($1)) <= 12 }
+            }
+        }
+        let cream = RGBA8(theme.markCream.resolvedColor(with: light))
+        let creamBitmap = try #require(Bitmap(render(.chess(.rook), color: theme.markCream, using: light)))
+        let creamFill = creamBitmap.count { pixel in
+            pixel.a == 255 && zip(pixel.rgb, [cream.r, cream.g, cream.b])
+                .allSatisfy { abs(Int($0) - Int($1)) <= 12 }
+        }
+
+        let outline = try darkPixels(theme.markCream)
+
+        #expect(outline > 20)
+        #expect(creamFill > outline, "mostly cream fill")
+        #expect(try darkPixels(theme.markP1) == 0, "only cream gets the outline")
     }
 
     /// `kind` drawn into a 60 pt transparent square, at 1× light by default.

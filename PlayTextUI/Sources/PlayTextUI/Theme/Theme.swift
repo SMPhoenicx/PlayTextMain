@@ -15,11 +15,12 @@ import CoreText
 import os
 import UIKit
 
-/// How a game's board slab is drawn. `.squares` arrives with chess and
-/// checkers in Phase 5.
+/// How a game's board slab is drawn. `.squares` is an 8×8 board of two
+/// accent tints (chess, checkers).
 public enum BoardStyle: Sendable {
     case tint
     case solid
+    case squares
 }
 
 public struct Theme: Sendable {
@@ -104,9 +105,11 @@ extension Theme {
             self.init(light: (l, c), dark: (l, c))
         }
 
-        func color(hue: Double) -> UIColor {
-            .dynamic(light: UIColor(oklchL: light.l, c: light.c, h: hue),
-                     dark: UIColor(oklchL: dark.l, c: dark.c, h: hue))
+        /// `chroma` replaces both modes' chroma, for a game off the default
+        /// (`GameType.accentChroma`).
+        func color(hue: Double, chroma: Double? = nil) -> UIColor {
+            .dynamic(light: UIColor(oklchL: light.l, c: chroma ?? light.c, h: hue),
+                     dark: UIColor(oklchL: dark.l, c: chroma ?? dark.c, h: hue))
         }
     }
 
@@ -120,20 +123,37 @@ extension Theme {
         let pill: AccentShade
         let solidLedge: AccentShade
         let stone: AccentShade
+        let squareLight: AccentShade
+        let squareDark: AccentShade
+        let squareSelection: AccentShade
     }
 
-    /// Home-menu tile fill.
-    public func tile(hue: Double) -> UIColor { accents.tile.color(hue: hue) }
+    /// Home-menu tile fill. `chroma` nil keeps the theme's.
+    public func tile(hue: Double, chroma: Double? = nil) -> UIColor {
+        accents.tile.color(hue: hue, chroma: chroma)
+    }
 
-    /// The ledge under a home-menu tile.
-    public func tileLedge(hue: Double) -> UIColor { accents.tileLedge.color(hue: hue) }
+    /// The ledge under a home-menu tile. `chroma` nil keeps the theme's.
+    public func tileLedge(hue: Double, chroma: Double? = nil) -> UIColor {
+        accents.tileLedge.color(hue: hue, chroma: chroma)
+    }
 
-    /// The board slab.
+    /// The board slab. A `.squares` slab is its dark squares; the light ones
+    /// are `boardSquare(hue:)`.
     public func board(_ style: BoardStyle, hue: Double) -> UIColor {
         switch style {
-        case .tint:  return accents.tintBoard.color(hue: hue)
-        case .solid: return accents.solidBoard.color(hue: hue)
+        case .tint:    return accents.tintBoard.color(hue: hue)
+        case .solid:   return accents.solidBoard.color(hue: hue)
+        case .squares: return accents.squareDark.color(hue: hue)
         }
+    }
+
+    /// The light squares on a `.squares` board.
+    public func boardSquare(hue: Double) -> UIColor { accents.squareLight.color(hue: hue) }
+
+    /// A selected square on a `.squares` board. `chroma` nil keeps the theme's.
+    public func squareSelection(hue: Double, chroma: Double? = nil) -> UIColor {
+        accents.squareSelection.color(hue: hue, chroma: chroma)
     }
 
     /// Cells and pits on a `.solid` board.

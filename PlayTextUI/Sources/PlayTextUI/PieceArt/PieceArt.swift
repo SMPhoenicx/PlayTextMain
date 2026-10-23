@@ -9,9 +9,11 @@
 //
 //  Flat style: a solid fill and a darker crescent along the bottom, no
 //  gradients, gloss or outlines. The one outline is a `line` hairline on the
-//  cream mark (Reversi P2), so it reads on light boards.
+//  cream mark (Reversi P2), so it reads on light boards. Chess glyphs are a
+//  placeholder with their own outline (see `drawChessGlyph`).
 //
 
+import CoreText
 import SpriteKit
 import UIKit
 
@@ -22,6 +24,11 @@ public enum PieceArt {
     private static let crescentLightness = -0.12
     /// X and O stroke width as a fraction of the rect's width.
     private static let markStroke: CGFloat = 0.18
+    /// A checker's inner ring: its inset and stroke as fractions of the width.
+    private static let checkerRingInset: CGFloat = 0.2
+    private static let checkerRingStroke: CGFloat = 0.05
+    /// A king's crown dot as a fraction of the checker's width.
+    private static let crownDot: CGFloat = 0.26
 
     /// Draws `kind` filling `rect`, in UIKit (y-down) coordinates. Every color,
     /// `color` included, is resolved with `traits`, never with
@@ -60,7 +67,61 @@ public enum PieceArt {
         case .dot:
             ctx.setFillColor(base.cgColor)
             ctx.fillEllipse(in: rect)
+        case .checker(let king):
+            drawRound(CGPath(ellipseIn: rect, transform: nil), in: rect, base: base,
+                      ctx: ctx, traits: traits)
+            let stroke = rect.width * checkerRingStroke
+            ctx.setStrokeColor(base.adjustingOKLCHLightness(by: crescentLightness).cgColor)
+            ctx.setLineWidth(stroke)
+            ctx.strokeEllipse(in: rect.insetBy(dx: rect.width * checkerRingInset,
+                                               dy: rect.height * checkerRingInset))
+            guard king else { break }
+            let dot = rect.width * crownDot
+            ctx.setFillColor(Theme.current.onAccent.resolvedColor(with: traits).cgColor)
+            ctx.fillEllipse(in: CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2,
+                                       width: dot, height: dot))
+        case .chess(let glyph):
+            drawChessGlyph(glyph, in: rect, base: base, ctx: ctx, traits: traits)
         }
+    }
+
+    // ASSET: chess piece silhouettes ×6, two colors, flat
+    /// The solid Unicode glyph in `base`, scaled to fit and centered on its
+    /// ink. A cream piece gets the outline glyph over it in `markDark`: the
+    /// `line` hairline would vanish on the light squares, and the outline
+    /// glyph adds each piece's inner detail. U+FE0E keeps ♟ out of emoji.
+    private static func drawChessGlyph(_ glyph: ChessGlyph, in rect: CGRect, base: UIColor,
+                                       ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        // The bundled fonts have no chess glyphs; Core Text falls back to a
+        // system font that does.
+        let font = Theme.sceneFont(.body, size: rect.height)
+        func line(_ character: String, _ color: UIColor) -> CTLine {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+            ]
+            return CTLineCreateWithAttributedString(
+                NSAttributedString(string: character + "\u{FE0E}", attributes: attributes))
+        }
+        let solid = line(glyph.solid, base)
+        let ink = CTLineGetBoundsWithOptions(solid, .useGlyphPathBounds)
+        guard ink.width > 0, ink.height > 0 else { return }
+        let scale = min(rect.width * 0.88 / ink.width, rect.height * 0.9 / ink.height)
+
+        ctx.saveGState()
+        // Core Text draws y-up: flip around the rect's center, then center the ink.
+        ctx.translateBy(x: rect.midX, y: rect.midY)
+        ctx.scaleBy(x: scale, y: -scale)
+        ctx.translateBy(x: -ink.midX, y: -ink.midY)
+        ctx.textMatrix = .identity
+        ctx.textPosition = .zero
+        CTLineDraw(solid, ctx)
+        if RGBA8(base) == RGBA8(theme.markCream.resolvedColor(with: traits)) {
+            ctx.textPosition = .zero
+            CTLineDraw(line(glyph.outline, theme.markDark.resolvedColor(with: traits)), ctx)
+        }
+        ctx.restoreGState()
     }
 
     /// Solid fill with the darker crescent: the shape in the base color, then
@@ -138,5 +199,30 @@ public enum PieceArt {
     @MainActor
     public static func purge() {
         cache.removeAll()
+    }
+}
+
+private extension ChessGlyph {
+    var solid: String {
+        switch self {
+        case .king:   return "\u{265A}"
+        case .queen:  return "\u{265B}"
+        case .rook:   return "\u{265C}"
+        case .bishop: return "\u{265D}"
+        case .knight: return "\u{265E}"
+        case .pawn:   return "\u{265F}"
+        }
+    }
+
+    /// Drawn over the solid glyph, so its interior lines show.
+    var outline: String {
+        switch self {
+        case .king:   return "\u{2654}"
+        case .queen:  return "\u{2655}"
+        case .rook:   return "\u{2656}"
+        case .bishop: return "\u{2657}"
+        case .knight: return "\u{2658}"
+        case .pawn:   return "\u{2659}"
+        }
     }
 }

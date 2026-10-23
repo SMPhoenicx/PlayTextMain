@@ -19,6 +19,10 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     case reversi      = "rev"
     case mancala      = "man"
     case dotsAndBoxes = "dab"
+    // Chess before checkers, though checkers was built first: the home grid's
+    // hue-adjacency test needs this order once Phase 9's games join.
+    case chess        = "chs"
+    case checkers     = "chk"
 
     // Declared here, not in the extension: conforming an imported type to an
     // imported protocol is a compiler warning.
@@ -32,13 +36,15 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .reversi:      return "Reversi"
         case .mancala:      return "Mancala"
         case .dotsAndBoxes: return "Dots & Boxes"
+        case .chess:        return "Chess"
+        case .checkers:     return "Checkers"
         }
     }
 
     /// How many seats a table may have. Route rejects payloads outside it.
     public var seatCount: ClosedRange<Int> {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
             return 2...2
         }
     }
@@ -48,18 +54,21 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// player, so the tap sends.
     public var previewsMoves: Bool {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes: return true
-        case .mancala:                                                   return false
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers:
+            return true
+        case .mancala:
+            return false
         }
     }
 
     /// Whether Undo can take back a move that kept the turn. Not in D&B or
     /// Mancala: closing a box or landing in the store is final, so trying
-    /// moves and undoing can't solve the game.
+    /// moves and undoing can't solve the game. Chess and checkers never chain
+    /// (a whole multi-jump is one move), so theirs is moot.
     public var undoesChainedMoves: Bool {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi: return true
-        case .mancala, .dotsAndBoxes:                    return false
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .chess, .checkers: return true
+        case .mancala, .dotsAndBoxes:                                       return false
         }
     }
 
@@ -144,6 +153,12 @@ extension GameType {
         case .dotsAndBoxes:
             guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .chess:
+            guard let engine = ChessEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .checkers:
+            guard let engine = CheckersEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
@@ -152,7 +167,7 @@ extension GameType {
     /// only pass payloads whose snapshot exists.
     public func scores(payload: GamePayload) -> Scores? {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku:
+        case .ticTacToe, .connectFour, .gomoku, .chess, .checkers:
             return nil
         case .reversi:
             guard let engine = ReversiEngine.replay(payload.m) else { return nil }
@@ -163,6 +178,22 @@ extension GameType {
         case .dotsAndBoxes:
             guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
             return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
+        }
+    }
+
+    /// A short sentence for the board's accessibility summary that the
+    /// header can't carry: "Check." while the chess player to move is in
+    /// check (the board tints the king's square). nil otherwise, including at
+    /// mate, whose outcome sentence already says it.
+    public func accessibilityNote(payload: GamePayload) -> String? {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers:
+            return nil
+        case .chess:
+            guard let engine = ChessEngine.replay(payload.m),
+                  let mover = engine.currentPlayerNumber,
+                  engine.isInCheck(player: mover) else { return nil }
+            return "Check."
         }
     }
 
@@ -193,6 +224,14 @@ extension GameType {
         case .dotsAndBoxes:
             guard let decoded = DotsAndBoxesEngine.decodeMove(move),
                   let engine = DotsAndBoxesEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        case .chess:
+            guard let decoded = ChessEngine.decodeMove(move),
+                  let engine = ChessEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
+        case .checkers:
+            guard let decoded = CheckersEngine.decodeMove(move),
+                  let engine = CheckersEngine.replay(payload.m) else { return false }
             return engine.isLegal(decoded)
         }
     }
@@ -228,7 +267,7 @@ extension GameType {
     /// uses this hook to strip history for 8-Ball.
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
             var next = payload
             next.m.append(newMove)
             return next

@@ -84,6 +84,10 @@ struct GameTypeTests {
         (.mancala, ["6"]),          // a store
         (.dotsAndBoxes, ["40"]),
         (.dotsAndBoxes, ["0", "0"]),
+        (.chess, ["e7e5"]),         // Black's pawn on White's turn
+        (.chess, ["e2e4", "e7e5", "e1e3"]),
+        (.checkers, ["9-13"]),      // P2's man on P1's turn
+        (.checkers, ["22:15"]),     // a jump over nothing
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
@@ -99,6 +103,8 @@ struct GameTypeTests {
         (.reversi, ["19"], "18"),
         (.mancala, ["0"], "7"),
         (.dotsAndBoxes, ["0"], "1"),
+        (.chess, ["e2e4"], "e7e5"),
+        (.checkers, ["22-18"], "9-13"),
     ])
     func legalMove(gameType: GameType, moves: [String], move: String) {
         #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
@@ -122,6 +128,8 @@ struct GameTypeTests {
         (.reversi, "64"),
         (.mancala, "14"),
         (.dotsAndBoxes, "40"),
+        (.chess, "e2e9"),
+        (.checkers, "32-28"),
     ])
     func outOfRangeMoveIsIllegal(gameType: GameType, move: String) {
         #expect(!gameType.isLegal(payload: payload(gameType, moves: []), move: move))
@@ -152,6 +160,10 @@ struct GameTypeTests {
         (.connectFour, ["3", "3"]),
         (.gomoku, []),
         (.gomoku, ["112"]),
+        (.chess, []),
+        (.chess, ["e2e4", "d7d5", "e4d5"]),
+        (.checkers, []),
+        (.checkers, CheckersEngineTests.forcedCaptureOpening + ["16:9"]),
     ])
     func unscoredGameHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
@@ -209,6 +221,9 @@ struct GameTypeTests {
         (.ticTacToe, [], "4", 1),
         (.connectFour, [], "3", 1),
         (.gomoku, [], "112", 1),
+        (.chess, [], "e2e4", 1),
+        // A whole multi-jump is one move.
+        (.checkers, Array(CheckersEngineTests.doubleJumpGame.dropLast()), "9:16:25", 2),
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -244,6 +259,9 @@ struct GameTypeTests {
         // Black's 9th move takes White's last disc.
         (.reversi, GameTypeTests.encoded(ReversiEngineTests.wipeoutGame), 1),
         (.ticTacToe, ["0", "3", "1", "4", "2"], 1),
+        (.chess, ChessEngineTests.foolsMate, 2),
+        // P1's last capture leaves P2 nothing.
+        (.checkers, CheckersEngineTests.p1WinGame, 1),
     ])
     func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -304,6 +322,8 @@ struct GameTypeTests {
         (.mancala, [], "7", 1),                             // P2's pit
         (.mancala, ["2"], "8", 2),                          // P1 is still to move
         (.ticTacToe, ["0", "3", "1", "4", "2"], "8", 2),    // the game is over
+        (.chess, [], "e2e4", 2),                            // White is to move
+        (.checkers, CheckersEngineTests.forcedCaptureOpening, "22-18", 1), // skips the capture
     ])
     func illegalMoveHasNoTurnStep(gameType: GameType, moves: [String], move: String, player: Int) {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
@@ -314,7 +334,7 @@ struct GameTypeTests {
     // Previewing every pit's sowing would solve Mancala, so its taps send.
     @Test("Every game but Mancala previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
-        (.dotsAndBoxes, true), (.mancala, false),
+        (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -323,7 +343,7 @@ struct GameTypeTests {
     // A box or a store landing is final; Reversi's forced pass can be undone.
     @Test("D&B and Mancala can't undo a move that kept the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
-        (.dotsAndBoxes, false), (.mancala, false),
+        (.dotsAndBoxes, false), (.mancala, false), (.chess, true), (.checkers, true),
     ])
     func undoesChainedMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.undoesChainedMoves == expected)
@@ -342,6 +362,33 @@ struct GameTypeTests {
     ])
     func movePlay(gameType: GameType, step: TurnStep, expected: MovePlay) {
         #expect(gameType.movePlay(for: step) == expected)
+    }
+
+    // MARK: - accessibilityNote(payload:)
+
+    @Test("Chess notes check for the player to move", arguments: [
+        // Black: the f-pawn's move opens h5-e8 to the queen.
+        ["e2e4", "f7f6", "d1h5"],
+        // White: the bishop on b4 sees e1 through the vacated d2.
+        ["d2d4", "e7e6", "e2e4", "f8b4"],
+    ])
+    func chessCheckNote(moves: [String]) {
+        #expect(GameType.chess.accessibilityNote(payload: payload(.chess, moves: moves)) == "Check.")
+    }
+
+    // Mate's own sentence ("You won!") says it; "Check." would be a stale extra.
+    @Test("No note without check, after mate, or for a tampered history", arguments: [
+        ["e2e4"],
+        ChessEngineTests.foolsMate,
+        ["e2e5"],
+    ])
+    func chessNoNote(moves: [String]) {
+        #expect(GameType.chess.accessibilityNote(payload: payload(.chess, moves: moves)) == nil)
+    }
+
+    @Test("Other games have no note", arguments: GameType.allCases.filter { $0 != .chess })
+    func otherGamesHaveNoNote(gameType: GameType) {
+        #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
     }
 
     // MARK: - preparePayloadForAppend

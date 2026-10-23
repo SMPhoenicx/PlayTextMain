@@ -54,7 +54,7 @@ final class ConfettiView: UIView {
     /// One cell per game's tile color. CAEmitterCell takes CGColors, so each
     /// is resolved with the view's traits.
     private static func cells(traits: UITraitCollection) -> [CAEmitterCell] {
-        let colors = GameType.allCases.map { Theme.current.tile(hue: $0.accentHue) }
+        let colors = GameType.allCases.map { Theme.current.tile(hue: $0.accentHue, chroma: $0.accentChroma) }
         let shape = pieceImage()
         return colors.map { color in
             let cell = CAEmitterCell()

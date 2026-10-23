@@ -25,8 +25,16 @@ enum BoardNodes {
     /// UIUX §7: the win reveal comes 0.4 s after the piece lands.
     static let winRevealDelay: TimeInterval = landingDuration + 0.4
 
+    /// Squares per side of a `.squares` board.
+    static let squaresPerSide = 8
+    /// Fill alphas on a `.squares` board, as in the bubble images.
+    static let lastMoveSquareAlpha: CGFloat = 0.45
+    static let checkSquareAlpha: CGFloat = 0.55
+
     /// The board slab, with the ledge under a `.solid` one. The ledge hangs
-    /// `boardLedge` below `rect`, so leave room.
+    /// `boardLedge` below `rect`, so leave room. A `.squares` slab is the 8×8
+    /// board itself, its light squares where row + col (row 0 at the top) is
+    /// even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
@@ -37,13 +45,54 @@ enum BoardNodes {
             ledge.fillColor = theme.solidLedge(hue: game.accentHue).resolvedColor(with: traits)
             ledge.strokeColor = .clear
             node.addChild(ledge)
-        case .tint:
+        case .tint, .squares:
             break
         }
         let slab = SKShapeNode(rect: rect, cornerRadius: theme.radius.board)
         slab.fillColor = theme.board(game.boardStyle, hue: game.accentHue).resolvedColor(with: traits)
         slab.strokeColor = .clear
         node.addChild(slab)
+
+        guard case .squares = game.boardStyle else { return node }
+        let side = rect.width / CGFloat(squaresPerSide)
+        let light = CGMutablePath()
+        for row in 0..<squaresPerSide {
+            for col in 0..<squaresPerSide where (row + col) % 2 == 0 {
+                // SpriteKit's y grows up, so rows count down from `maxY`.
+                light.addRect(CGRect(x: rect.minX + CGFloat(col) * side,
+                                     y: rect.maxY - CGFloat(row + 1) * side,
+                                     width: side, height: side))
+            }
+        }
+        node.addChild(squareShape(light, color: theme.boardSquare(hue: game.accentHue), board: rect,
+                                  traits: traits))
+        return node
+    }
+
+    /// One square of a `.squares` board filled with `color`, clipped to the
+    /// board's rounded corners so a corner square doesn't poke out.
+    static func squareFill(_ square: CGRect, color: UIColor, board: CGRect,
+                           traits: UITraitCollection) -> SKShapeNode {
+        squareShape(CGPath(rect: square, transform: nil), color: color, board: board, traits: traits)
+    }
+
+    /// A legal-destination dot: `ink` @ 25%, a third of the square, centered.
+    static func destinationDot(in square: CGRect, traits: UITraitCollection) -> SKShapeNode {
+        let dot = SKShapeNode(circleOfRadius: square.width / 6)
+        dot.position = CGPoint(x: square.midX, y: square.midY)
+        dot.fillColor = Theme.current.ink.resolvedColor(with: traits).withAlphaComponent(0.25)
+        dot.strokeColor = .clear
+        return dot
+    }
+
+    private static func squareShape(_ path: CGPath, color: UIColor, board: CGRect,
+                                    traits: UITraitCollection) -> SKShapeNode {
+        // CGPath traps on a radius over half the side (a board before layout).
+        let radius = min(Theme.current.radius.board, board.width / 2, board.height / 2)
+        let rounded = CGPath(roundedRect: board, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let node = SKShapeNode(path: path.intersection(rounded))
+        node.fillColor = color.resolvedColor(with: traits)
+        node.strokeColor = .clear
         return node
     }
 

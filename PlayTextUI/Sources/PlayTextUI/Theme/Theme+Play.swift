@@ -44,7 +44,11 @@ extension Theme {
             pill:       AccentShade(l: 0.58, c: 0.12),
             solidLedge: AccentShade(light: (0.40, 0.08), dark: (0.30, 0.06)),
             // Light enough to read on a pit in both modes.
-            stone:      AccentShade(l: 0.88, c: 0.06)
+            stone:      AccentShade(l: 0.88, c: 0.06),
+            squareLight:     AccentShade(l: 0.86, c: 0.06),
+            squareDark:      AccentShade(l: 0.70, c: 0.06),
+            // Between the two tints, at the tile's chroma, so it reads on either.
+            squareSelection: AccentShade(l: 0.78, c: 0.13)
         ),
         radius: Radius(button: 16, tile: 22, board: 20, card: 22, icon: 12, badge: 8, cell: 9),
         metrics: Metrics(ledge: 4, boardLedge: 5, margin: 16, buttonHeight: 54),

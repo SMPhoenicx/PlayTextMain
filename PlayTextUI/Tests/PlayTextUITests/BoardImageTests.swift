@@ -27,6 +27,12 @@ struct BoardImageTests {
         (.reversi, ["19"]),
         (.mancala, ["2", "0"]),
         (.dotsAndBoxes, ["0", "4", "20", "21"]),
+        // Check, then mate: the danger square, last-move squares, both colors.
+        (.chess, ["e2e4", "f7f6", "d1h5"]),
+        (.chess, ["f2f3", "e7e5", "g2g4", "d8h4"]),
+        // P2's double jump 9:16:25, then a crowned king.
+        (.checkers, ["22-18", "8-12", "25-22", "12-16", "20:13", "9:16:25"]),
+        (.checkers, ["22-18", "9-14", "18:9", "6:13", "21-16", "2-6", "16:9:2"]),
     ]
 
     @Test("Every game's history is legal", arguments: histories)
@@ -81,6 +87,38 @@ struct BoardImageTests {
                                                 traits: traits(.dark, scale: 2)).pngData())
 
         #expect(light != dark)
+    }
+
+    // The size and trait tests can't see a flipped board or swapped square
+    // tints. At 300 pt and 1× the 8×8 board spans 15-285, 33.75 pt a square.
+    @Test("Squares boards draw dark squares where row + col is odd, P1 at the bottom",
+          arguments: [GameType.chess, .checkers])
+    func squaresOrientation(gameType: GameType) throws {
+        let light = traits(.light, scale: 1)
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: gameType, moves: [], traits: light)))
+        func center(row: Int, col: Int) -> Bitmap.Pixel {
+            bitmap.pixel(x: Int(15 + 33.75 * (Double(col) + 0.5)), y: Int(15 + 33.75 * (Double(row) + 0.5)))
+        }
+        func near(_ pixel: Bitmap.Pixel, _ color: UIColor) -> Bool {
+            let want = RGBA8(color.resolvedColor(with: light))
+            return pixel.a == 255 && zip(pixel.rgb, [want.r, want.g, want.b]).allSatisfy { abs(Int($0) - Int($1)) <= 3 }
+        }
+        // Inside the board only: the background around it is close to cream.
+        func p1Pixels(rows: Range<Int>) -> Int {
+            var count = 0
+            for y in rows {
+                for x in 15..<285 where near(bitmap.pixel(x: x, y: y), gameType.marks.p1) { count += 1 }
+            }
+            return count
+        }
+        let theme = Theme.current
+        let hue = gameType.accentHue
+
+        // Screen row 3 is empty at the start in both games (chess's rank 5).
+        #expect(near(center(row: 3, col: 0), theme.board(.squares, hue: hue)), "dark square")
+        #expect(near(center(row: 3, col: 1), theme.boardSquare(hue: hue)), "light square")
+        #expect(p1Pixels(rows: 150..<285) > 200)
+        #expect(p1Pixels(rows: 15..<150) == 0)
     }
 
     // `BoardImage` takes a last move only from a history that replays, so a

@@ -24,6 +24,20 @@ public extension GameType {
         case .reversi:      return 150
         case .mancala:      return 110
         case .dotsAndBoxes: return 180
+        case .chess:        return 300
+        case .checkers:     return 60
+        }
+    }
+
+    /// The accent's chroma where a game departs from the theme's (tiles,
+    /// confetti, the square selection); nil keeps the theme's. Checkers is
+    /// muted so its hue-60 tile reads as wood, not as Connect Four's orange.
+    var accentChroma: Double? {
+        switch self {
+        case .checkers:
+            return 0.10
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess:
+            return nil
         }
     }
 
@@ -31,6 +45,7 @@ public extension GameType {
         switch self {
         case .ticTacToe, .gomoku, .dotsAndBoxes: return .tint
         case .connectFour, .reversi, .mancala:   return .solid
+        case .chess, .checkers:                  return .squares
         }
     }
 
@@ -41,7 +56,10 @@ public extension GameType {
         switch self {
         case .reversi:
             return (theme.markDark, theme.markCream)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes:
+        case .chess:
+            // White moves first.
+            return (theme.markCream, theme.markDark)
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -50,12 +68,12 @@ public extension GameType {
     /// against the background.
     var pillColor: (p1: UIColor, p2: UIColor) {
         switch self {
-        case .reversi:
+        case .reversi, .chess:
             // A near-black or cream pill disappears in one of the two modes,
-            // so both seats use the board accent and the disc is the avatar.
+            // so both seats use the board accent and the piece is the avatar.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
             return marks
         }
     }
@@ -68,18 +86,20 @@ public extension GameType {
         case .reversi:              return .disc
         case .mancala:              return .mancalaStone
         case .dotsAndBoxes:         return .dot
+        case .chess:                return .chess(.king)
+        case .checkers:             return .checker(king: false)
         }
     }
 
     /// Whether the header avatars are the marks themselves, instead of the
     /// mark in `onAccent` on a `pillColor` circle. True where `pillColor`
-    /// replaces the marks (Reversi): the avatar is then the only place the
-    /// pill shows which disc color is whose.
+    /// replaces the marks (Reversi, Chess): the avatar is then the only place
+    /// the pill shows which piece color is whose.
     var avatarIsMark: Bool {
         switch self {
-        case .reversi:
+        case .reversi, .chess:
             return true
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
             return false
         }
     }

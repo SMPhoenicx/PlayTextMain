@@ -53,7 +53,8 @@ public struct ChromeModel: Equatable, Sendable {
     public var status: String?
     public var buttons: [ButtonKind]
     /// Always the full sentence, prefixed with the game name and followed by
-    /// the scores, e.g. "Reversi. Your move. You 12, Them 9."
+    /// any note and the scores, e.g. "Reversi. Your move. You 12, Them 9." or
+    /// "Chess. Your move. Check."
     public var accessibilitySummary: String
     /// The title of the overlay that dims and blocks the board while I wait
     /// for the opponent; nil hides it. "Sent" right after my send, "Their
@@ -63,8 +64,11 @@ public struct ChromeModel: Equatable, Sendable {
     /// My seat comes from `role.playerNumber`, so it can't disagree with the
     /// role. While a winning move celebrates, the caller passes `.sending`
     /// with the would-be outcome, so the winner pill shows too.
+    /// `accessibilityNote` is `GameType.accessibilityNote(payload:)` for the
+    /// board on screen: spoken only, since the board already shows it.
     public static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                              currentPlayer: Int?, scores: Scores?, game: GameType) -> ChromeModel {
+                              currentPlayer: Int?, scores: Scores?, accessibilityNote: String?,
+                              game: GameType) -> ChromeModel {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
         let state = displayState(mode: mode, outcome: outcome, role: role,
@@ -79,6 +83,9 @@ public struct ChromeModel: Equatable, Sendable {
         }
 
         var summary = "\(game.displayName). \(terminated(state.spoken))"
+        if let accessibilityNote {
+            summary += " \(accessibilityNote)"
+        }
         if scores != nil {
             let scoreText = seats.compactMap { seat in seat.score.map { "\(seat.label) \($0)" } }
             summary += " \(scoreText.joined(separator: ", "))."

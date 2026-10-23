@@ -40,6 +40,13 @@ public enum BoardImage {
         case .dotsAndBoxes:
             let engine = DotsAndBoxesEngine.replay(moves) ?? DotsAndBoxesEngine()
             return DotsAndBoxesRenderer.image(for: engine, size: size, traits: traits)
+        case .chess:
+            // The engine keeps its own last move.
+            let engine = ChessEngine.replay(moves) ?? ChessEngine()
+            return ChessRenderer.image(for: engine, size: size, traits: traits)
+        case .checkers:
+            let (engine, last) = replayed(CheckersEngine.self, moves)
+            return CheckersRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
         }
     }
 
@@ -57,8 +64,16 @@ public enum BoardImage {
 /// the scenes: a 300 pt bubble is close to on-screen board scale.
 enum BoardDrawing {
 
+    /// Squares per side of a `.squares` board.
+    static let squaresPerSide = 8
+    /// Fill alphas on a `.squares` board, as in the scenes.
+    static let lastMoveSquareAlpha: CGFloat = 0.45
+    static let checkSquareAlpha: CGFloat = 0.55
+
     /// The board slab, with the ledge under a `.solid` one. `rect` is the slab
-    /// itself; the ledge hangs `boardLedge` below it, so leave room.
+    /// itself; the ledge hangs `boardLedge` below it, so leave room. A
+    /// `.squares` slab is the 8×8 board itself, its light squares where
+    /// row + col (row 0 at the top) is even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let radius = theme.radius.board
@@ -68,12 +83,35 @@ enum BoardDrawing {
             ctx.addPath(UIBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
                                      cornerRadius: radius).cgPath)
             ctx.fillPath()
-        case .tint:
+        case .tint, .squares:
             break
         }
         ctx.setFillColor(theme.board(game.boardStyle, hue: game.accentHue).resolvedColor(with: traits).cgColor)
         ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
         ctx.fillPath()
+
+        guard case .squares = game.boardStyle else { return }
+        let side = rect.width / CGFloat(squaresPerSide)
+        let light = theme.boardSquare(hue: game.accentHue)
+        for row in 0..<squaresPerSide {
+            for col in 0..<squaresPerSide where (row + col) % 2 == 0 {
+                squareFill(CGRect(x: rect.minX + CGFloat(col) * side, y: rect.minY + CGFloat(row) * side,
+                                  width: side, height: side),
+                           color: light, board: rect, ctx: ctx, traits: traits)
+            }
+        }
+    }
+
+    /// Fills one square of a `.squares` board, clipped to the board's rounded
+    /// corners so a corner square doesn't poke out.
+    static func squareFill(_ square: CGRect, color: UIColor, board: CGRect,
+                           ctx: CGContext, traits: UITraitCollection) {
+        ctx.saveGState()
+        ctx.addPath(UIBezierPath(roundedRect: board, cornerRadius: Theme.current.radius.board).cgPath)
+        ctx.clip()
+        ctx.setFillColor(color.resolvedColor(with: traits).cgColor)
+        ctx.fill(square)
+        ctx.restoreGState()
     }
 
     /// A 3 pt `lastMove` ring hugging a piece. `cornerRadius` nil = a circle.
