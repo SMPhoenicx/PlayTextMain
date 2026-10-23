@@ -1,10 +1,14 @@
 # Asset manifest
 
-Placeholders that still need final art or audio, collected from the `// ASSET:` markers. So far this lists sounds only. Swapping an asset changes no code: replace the file (or the one draw block) named here. Phase 6 Part C completes this list.
+Placeholders that still need final art or audio, grouped by game. It's collected from the `// ASSET:` markers in the code, plus the icons, which live in asset catalogs and so can't carry a marker. Swapping an asset changes no code: replace the file (or the one draw block) named here.
 
-## Sounds (all games)
+The flat look itself (`PieceArt` pieces, slabs, home tiles) is the shipping art and isn't listed (UIUX §11).
 
-Marker: `PlayTextMain MessagesExtension/Audio/SoundPlayer.swift`. Files live beside it as `<event>.wav` and are bundled automatically. Each is at most 50 KB. Current placeholders are generated sine tones (mono, 16-bit, 22.05 kHz). Keep each final sound short and soft: it plays under the user's music on an ambient session.
+## All games
+
+### Sounds
+
+Marker: `PlayTextMain MessagesExtension/Audio/SoundPlayer.swift`. Files live beside it as `<event>.wav` and are bundled automatically. Each is at most 50 KB. The current placeholders are generated sine tones (mono, 16-bit, 22.05 kHz). Keep each final sound short and soft: it plays under the user's music on an ambient session.
 
 | File | Plays when (UIUX §8) | Character | Placeholder length |
 |---|---|---|---|
@@ -13,3 +17,33 @@ Marker: `PlayTextMain MessagesExtension/Audio/SoundPlayer.swift`. Files live bes
 | `win.wav` | You won (with confetti) | Bright three-note arpeggio | 0.48 s |
 | `lose.wav` | You lost, or a draw | Gentle two-note fall, not sad-trombone | 0.37 s |
 | `yourTurnOpen.wav` | The opponent's move lands as you open the game | Soft two-note chime | 0.23 s |
+
+### Messages app icon
+
+Catalog: `PlayTextMain MessagesExtension/Assets.xcassets/iMessage App Icon.stickersiconset`. These are PNGs with no transparency; the Messages icons are wider than they are tall. Part D adds placeholders so the archive validates.
+
+| Slot | Points | Scales | Pixels |
+|---|---|---|---|
+| iPhone settings | 29×29 | 2x, 3x | 58×58, 87×87 |
+| iPhone Messages | 60×45 | 2x, 3x | 120×90, 180×135 |
+| iPad settings | 29×29 | 2x | 58×58 |
+| iPad Messages | 67×50 | 2x | 134×100 |
+| iPad Pro Messages | 74×55 | 2x | 148×110 |
+| Messages (universal, small) | 27×20 | 2x, 3x | 54×40, 81×60 |
+| Messages (universal) | 32×24 | 2x, 3x | 64×48, 96×72 |
+| Messages App Store | 1024×768 | 1x | 1024×768 |
+| App Store | 1024×1024 | 1x | 1024×1024 |
+
+### App Store icon (container app)
+
+Catalog: `PlayTextMain/Assets.xcassets/AppIcon.appiconset`. 1024×1024 PNG in three appearances: any, dark and tinted. The container app never shows on the Home Screen, but App Store Connect still requires the icon.
+
+## Chess
+
+Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `drawChessGlyph`. Today the pieces are the system font's Unicode chess glyphs.
+
+- **Needed:** 6 silhouettes (king, queen, rook, bishop, knight, pawn), flat and in the house style (solid fill plus the darker bottom crescent, no gradients or outlines).
+- **Colors:** one cream set and one dark set, or a single-color set that `PieceArt` tints at draw time (preferred, so dark mode and themes stay free).
+- **Format:** vector (PDF or SVG with "Preserve Vector Data"), square artboard, the piece centered with about 6% padding.
+- **Sizes it must hold up at:** about 44 pt per square on a phone and up to about 80 pt on iPad (the scene, through `PieceArt.texture`); about 34 pt in the 300 pt bubble image (`PieceArt.draw`); and the home tile's knight, at about half the tile.
+- **Swap:** replace the body of `drawChessGlyph`. Callers don't change.

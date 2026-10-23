@@ -45,8 +45,9 @@ class MessagesViewController: MSMessagesAppViewController {
     /// The last move this extension sent, kept in memory only (never storage).
     /// After `send`, `selectedMessage` can still be the pre-move message, so a
     /// re-route would show the old board and let the user fork the game from
-    /// it; `route` shows this payload instead (Phase 4 F3).
-    private var lastSent: (payload: GamePayload, session: MSSession)?
+    /// it; `route` shows this payload instead (Phase 4 F3). The snapshot is
+    /// the sent payload's, so showing it needs no second replay.
+    private var lastSent: (payload: GamePayload, snapshot: GameType.Snapshot, session: MSSession)?
 
     /// The session of the game `showGame` last put on screen, so a send
     /// completion can tell whether its game is still the one showing.
@@ -69,6 +70,8 @@ class MessagesViewController: MSMessagesAppViewController {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText",
                                     category: "routing")
 
+    private static let notInGameToast = "You're not part of this game."
+
     // MARK: - Lifecycle (selectedMessage is the source of truth on open)
 
     override func viewDidLoad() {
@@ -78,6 +81,9 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func didBecomeActive(with conversation: MSConversation) {
         super.didBecomeActive(with: conversation)
+        #if DEBUG
+        MemoryDiagnostics.logAvailable("Became active")
+        #endif
         route(conversation: conversation, style: presentationStyle)
     }
 
@@ -145,16 +151,16 @@ class MessagesViewController: MSMessagesAppViewController {
             showNewGameMenu(conversation: conversation)   // opened from app drawer
             return
         }
-        // Our bubbles always carry a URL; one without it can't be loaded.
-        guard let url = selected.url else {
-            showCorruptGameState()
-            return
-        }
+        // Replay is the anti-tamper gate: refuse to render an illegal history.
+        let gameType: GameType
         var payload: GamePayload
-        switch GamePayload.decode(from: url) {
-        case .payload(let decoded):
-            payload = decoded
-        case .unknownVersion:
+        var snapshot: GameType.Snapshot
+        switch GameLoad.load(url: selected.url) {
+        case .game(let loadedType, let loadedPayload, let loadedSnapshot):
+            gameType = loadedType
+            payload = loadedPayload
+            snapshot = loadedSnapshot
+        case .needsUpdate:
             showUnsupportedGameState()
             return
         case .corrupt:
@@ -171,7 +177,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // The game just sent: the selected message may be the pre-move one
         // (a strict prefix) or already the sent one. Either way, show the sent
         // payload. The log is the on-device check that session equality holds
-        // after `send`, which this guard depends on.
+        // after `send`, which this guard depends on. A prefix shares the game
+        // id, so `gameType` holds for the sent payload too.
         var display = GameDisplay.opened
         if let sent {
             let sameSession = selected.session == sent.session
@@ -180,23 +187,10 @@ class MessagesViewController: MSMessagesAppViewController {
             Self.log.notice("Re-route after send: same session \(sameSession), same payload \(samePayload), strict prefix \(isPrefix)")
             if sameSession, samePayload || isPrefix {
                 payload = sent.payload
+                snapshot = sent.snapshot
                 lastSent = sent
                 display = .sent
             }
-        }
-
-        // Unknown game id: an old install seeing a game type it doesn't have.
-        // Friendlier than the corrupt screen, and future-proofs against new ids.
-        guard let gameType = GameType(rawValue: payload.g) else {
-            showUnsupportedGameState()
-            return
-        }
-
-        // Replay is the anti-tamper gate: refuse to render an illegal history.
-        guard gameType.seatCount.contains(payload.p.count),
-              let snapshot = gameType.snapshot(payload: payload) else {
-            showCorruptGameState()
-            return
         }
 
         // Boards need room. Expand, then willTransition -> route() runs again.
@@ -274,8 +268,35 @@ class MessagesViewController: MSMessagesAppViewController {
         let settings = SettingsViewController { [weak self] in
             self?.presentedViewController?.dismiss(animated: true)
         }
+        #if DEBUG
+        settings.rootView.onStageFixture = { [weak self] fixture in
+            self?.stageFixture(fixture)
+        }
+        #endif
         present(settings, animated: true)
     }
+
+    #if DEBUG
+    /// Stages a bubble a current build must refuse, for the release
+    /// checklist's two-phone run. No image: the receiver's live bubble draws
+    /// its own error card. Closes like Rematch so the bubble surfaces.
+    private func stageFixture(_ fixture: DebugFixture) {
+        guard let conversation = activeConversation else { return }
+        let message = MessageComposer.makeMessage(url: fixture.url, session: nil,
+                                                  caption: "Test — \(fixture.title.lowercased())",
+                                                  boardImage: nil)
+        MessageComposer.stage(message, in: conversation) { [weak self] error in
+            // The sheet goes either way: a toast under it would go unseen.
+            self?.presentedViewController?.dismiss(animated: false)
+            if let error {
+                Self.log.error("Staging a fixture failed: \(error.localizedDescription, privacy: .public)")
+                self?.showToast("Couldn't stage the test bubble. Try again.")
+            } else {
+                self?.dismiss()
+            }
+        }
+    }
+    #endif
 
     /// User picked a game from the compact menu. Seat 0 moves first and is left
     /// open for whoever joins, so the creator (last seat) only sends the INVITE —
@@ -299,7 +320,8 @@ class MessagesViewController: MSMessagesAppViewController {
             boardImage: BoardImage.make(gameType: gameType, moves: [], traits: staticImageTraits))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
-                self?.showToast("Couldn't create game: \(error.localizedDescription)")
+                Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
+                self?.showToast("Couldn't start the game. Try again.")
             } else if dismissAfterStaging {
                 self?.dismiss()
             }
@@ -351,6 +373,9 @@ class MessagesViewController: MSMessagesAppViewController {
             self.sendMove(move, gameType: gameType, payload: payload, role: role,
                           session: session, conversation: conversation, gameVC: gameVC)
         }
+        gameVC.onSpectatorTap = { [weak self] in
+            self?.showToast(Self.notInGameToast)
+        }
         // Rematch = a brand-new invite of the same game (fresh session, so the
         // finished game's bubble stays in the transcript).
         gameVC.onRematch = { [weak self] in
@@ -383,8 +408,9 @@ class MessagesViewController: MSMessagesAppViewController {
     private func validate(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole) -> Int? {
         // A join candidate plays as the seat it would claim.
+        // Spectator taps toast from `onSpectatorTap`; this is the backstop.
         guard let myNumber = role.playerNumber else {
-            showToast("You're not part of this game.")
+            showToast(Self.notInGameToast)
             return nil
         }
 
@@ -514,7 +540,8 @@ class MessagesViewController: MSMessagesAppViewController {
             }
             MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] stageError in
                 if let stageError {
-                    self?.showToast("Couldn't send move: \(stageError.localizedDescription)")
+                    Self.log.error("Staging a move failed: \(stageError.localizedDescription, privacy: .public)")
+                    self?.showToast("Couldn't send your move. Try again.")
                     gameVC?.revertToLive()
                 } else {
                     // The keyboard comes up with the staged bubble for the user to send.
@@ -543,7 +570,7 @@ class MessagesViewController: MSMessagesAppViewController {
 
         // `makeMessage` always gives the message a session.
         guard let session = message.session else { return }
-        lastSent = (payload, session)
+        lastSent = (payload, snapshot, session)
         guard let shown = currentChild as? GameViewController, shown.gameType == gameType,
               displayedSession == session else { return }
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
@@ -558,6 +585,9 @@ class MessagesViewController: MSMessagesAppViewController {
             current.willMove(toParent: nil)
             current.view.removeFromSuperview()
             current.removeFromParent()
+            #if DEBUG
+            MemoryDiagnostics.expectRelease(current, "\(type(of: current))")
+            #endif
         }
         addChild(child)
         child.view.translatesAutoresizingMaskIntoConstraints = false
@@ -588,6 +618,8 @@ class MessagesViewController: MSMessagesAppViewController {
         toast.alpha = 0
         toast.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toast)
+        // A label VoiceOver isn't focused on is never read; announce it.
+        UIAccessibility.post(notification: .announcement, argument: text)
 
         NSLayoutConstraint.activate([
             toast.centerXAnchor.constraint(equalTo: view.centerXAnchor),

@@ -191,7 +191,7 @@ extension GameType {
     /// (`MessagesViewController`) and the engine-agnostic `GameViewController`
     /// work with `moves: [String]` + `GameType` without ever holding a concrete
     /// engine — so no `any GameEngine` existential is needed.
-    public struct Snapshot: Sendable {
+    public struct Snapshot: Equatable, Sendable {
         /// Player whose turn it is (1 or 2), or `nil` if the game is over.
         public let currentPlayer: Int?
         public let outcome: GameOutcome

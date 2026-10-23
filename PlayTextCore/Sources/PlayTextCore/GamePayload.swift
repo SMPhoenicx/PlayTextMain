@@ -61,11 +61,17 @@ public struct GamePayload: Codable, Equatable, Sendable {
     func makeURL() -> URL? {
         // Only strings and integers: JSONEncoder can't fail on this type.
         guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return Self.url(encoding: data)
+    }
+
+    /// The message URL carrying `data` as unpadded base64url. Shared with
+    /// the DEBUG fixtures, which carry JSON the encoder would never write.
+    static func url(encoding data: Data) -> URL? {
         let b64url = data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")    // unpadded base64url
-        var comps = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false)!
+        var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "d", value: b64url)]
         return comps.url
     }

@@ -26,7 +26,7 @@ final class TranscriptBubbleViewController: UIViewController {
     /// trait change that keeps them doesn't redraw.
     private var renderedFor: (style: UIUserInterfaceStyle, scale: CGFloat)?
 
-    private static let maxWidth: CGFloat = 300
+    private static let maxWidth = BoardImage.maxSize
     private static let captionPadding: CGFloat = 10
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText",
                                     category: "transcript")

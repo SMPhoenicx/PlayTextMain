@@ -28,6 +28,8 @@ final class TurnHeaderView: UIView {
         vs.textColor = Theme.current.inkMuted
         vs.setContentHuggingPriority(.required, for: .horizontal)
         vs.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // The two pills already read as two sides.
+        vs.isAccessibilityElement = false
 
         let stack = UIStackView(arrangedSubviews: [player1Pill, vs, player2Pill])
         stack.axis = .horizontal
@@ -69,6 +71,9 @@ private final class PlayerPill: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         layer.cornerCurve = .continuous
+        // One element per seat, so VoiceOver hears whose turn it is, not
+        // just a ring's color (UIUX §12).
+        isAccessibilityElement = true
 
         nameLabel.font = Theme.font(.pill)
         nameLabel.adjustsFontForContentSizeCategory = true
@@ -124,6 +129,7 @@ private final class PlayerPill: UIView {
         nameLabel.text = seat.isWinner ? "\(seat.label) 🏆" : seat.label
         scoreLabel.text = seat.score
         scoreLabel.isHidden = seat.score == nil
+        accessibilityLabel = seat.accessibilityLabel
         UIView.animate(withDuration: 0.25) { self.applyColors() }
     }
 

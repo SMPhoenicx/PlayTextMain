@@ -61,6 +61,15 @@ struct BoardImageTests {
         #expect(image.size.width > 0 && image.size.height > 0)
     }
 
+    @Test("A request over 300 pt is drawn at 300 pt", arguments: histories)
+    func oversizedRequestIsCapped(gameType: GameType, moves: [String]) {
+        let image = BoardImage.make(gameType: gameType, moves: moves, size: 600,
+                                    traits: traits(.light, scale: 3))
+
+        #expect(image.size.width <= 300)
+        #expect(image.size.height <= 300)
+    }
+
     @Test("Light traits draw the same bytes whatever the current mode", arguments: histories)
     func staticImageIgnoresCurrentTraits(gameType: GameType, moves: [String]) throws {
         let light = traits(.light, scale: 2)

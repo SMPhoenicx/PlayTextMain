@@ -236,12 +236,15 @@ struct FontSpec: Sendable {
 
 extension Theme {
 
-    /// A chrome font, scaled with Dynamic Type.
-    public static func font(_ ramp: FontRamp) -> UIFont {
+    /// A chrome font, scaled with Dynamic Type for `traits`' text size, or
+    /// the current one when nil. Labels with
+    /// `adjustsFontForContentSizeCategory` follow later changes by themselves;
+    /// a font set once (a button's title, SwiftUI) passes the new traits.
+    public static func font(_ ramp: FontRamp, compatibleWith traits: UITraitCollection? = nil) -> UIFont {
         let spec = current.fontSpec(ramp)
         let base = makeFont(postScriptName: BundledFonts.postScriptNames[spec.fileName],
                             weight: spec.weight, size: spec.size)
-        return UIFontMetrics(forTextStyle: spec.textStyle).scaledFont(for: base)
+        return UIFontMetrics(forTextStyle: spec.textStyle).scaledFont(for: base, compatibleWith: traits)
     }
 
     /// A scene font: the ramp's family and weight at a size the scene computes

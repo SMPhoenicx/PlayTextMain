@@ -66,6 +66,9 @@ final class GameViewController: UIViewController {
     var onSendMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
+    /// A spectator tapped the board → owner toasts. The scene isn't asked:
+    /// a two-tap scene would select for whoever is to move.
+    var onSpectatorTap: (() -> Void)?
 
     private(set) var mode: BoardMode = .live
     /// The real, last-sent state.
@@ -150,8 +153,17 @@ final class GameViewController: UIViewController {
 
     override func didMove(toParent parent: UIViewController?) {
         super.didMove(toParent: parent)
-        // Removed by MessagesViewController: this game's textures and sounds go with it.
+        // Removed by MessagesViewController: this game's scene, textures and
+        // sounds go with it. Un-presenting stops the scene and its actions
+        // now rather than whenever this controller is freed.
         if parent == nil {
+            if let scene {
+                skView.presentScene(nil)
+                #if DEBUG
+                MemoryDiagnostics.expectRelease(scene, "\(type(of: scene))")
+                #endif
+            }
+            scene = nil
             PieceArt.purge()
             SoundPlayer.shared.purge()
         }
@@ -609,6 +621,11 @@ final class GameViewController: UIViewController {
         // A preview locks the board: Undo is the only way back, Send the only
         // way forward (Part I.1), so trying moves can't solve the game.
         if case .previewing = mode { return }
+        // A finished game has nothing to play, so no toast.
+        guard myNumber != nil else {
+            if display.outcome == .inProgress { onSpectatorTap?() }
+            return
+        }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }

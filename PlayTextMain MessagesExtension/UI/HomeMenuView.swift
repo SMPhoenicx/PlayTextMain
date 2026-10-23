@@ -13,7 +13,6 @@
 //  swap it in like any other child.
 //
 
-import CoreText
 import SwiftUI
 import UIKit
 import PlayTextCore
@@ -24,6 +23,7 @@ struct HomeMenuView: View {
     let onOpenSettings: () -> Void
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 13), count: 3)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let theme = Theme.current
@@ -33,7 +33,7 @@ struct HomeMenuView: View {
                     HStack(spacing: 10) {
                         LogoBadge()
                         Text("PlayText")
-                            .font(Font(Theme.font(.wordmark) as CTFont))
+                            .font(.theme(.wordmark, dynamicTypeSize))
                             .foregroundStyle(Color(uiColor: theme.ink))
                     }
                     .accessibilityElement(children: .combine)
@@ -102,6 +102,7 @@ private struct LogoBadge: View {
 private struct GameTileStyle: ButtonStyle {
     let game: GameType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeBody(configuration: Configuration) -> some View {
         let theme = Theme.current
@@ -127,7 +128,7 @@ private struct GameTileStyle: ButtonStyle {
             .scaleEffect(pressed ? 0.97 : 1)
 
             configuration.label
-                .font(Font(Theme.font(.tileName) as CTFont))
+                .font(.theme(.tileName, dynamicTypeSize))
                 .foregroundStyle(Color(uiColor: theme.ink))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

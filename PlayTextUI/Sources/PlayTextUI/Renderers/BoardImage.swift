@@ -16,11 +16,16 @@ import UIKit
 import PlayTextCore
 
 public enum BoardImage {
+    /// The bubble's limit (UIUX §9). Extension memory is tight, so a bigger
+    /// request is drawn at this size instead.
+    public static let maxSize: CGFloat = 300
+
     /// Renders the board image for the message bubble. `moves` is assumed valid
     /// (the caller has already passed the replay gate); a fresh board is drawn
     /// if it somehow isn't.
-    public static func make(gameType: GameType, moves: [String], size: CGFloat = 300,
+    public static func make(gameType: GameType, moves: [String], size requested: CGFloat = maxSize,
                             traits: UITraitCollection) -> UIImage {
+        let size = min(requested, maxSize)
         switch gameType {
         case .ticTacToe:
             let (engine, last) = replayed(TicTacToeEngine.self, moves)

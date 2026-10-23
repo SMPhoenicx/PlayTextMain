@@ -39,6 +39,19 @@ public struct SeatModel: Equatable, Sendable {
     public var score: String?
     public var isActive: Bool
     public var isWinner: Bool
+
+    /// The pill as one VoiceOver element, saying in words what the ring and
+    /// 🏆 show: "You, 12, to move", "Them, won".
+    public var accessibilityLabel: String {
+        var parts = [label]
+        if let score { parts.append(score) }
+        if isWinner {
+            parts.append("won")
+        } else if isActive {
+            parts.append("to move")
+        }
+        return parts.joined(separator: ", ")
+    }
 }
 
 /// The header's seats in seat order. An array, so the N-seat layout

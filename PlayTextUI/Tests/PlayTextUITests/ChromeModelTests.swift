@@ -208,6 +208,26 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. \(sentence)")
     }
 
+    @Test("Every game shows a spectator the spectator state", arguments: GameType.allCases)
+    func spectatorEveryGame(game: GameType) {
+        let model = chrome(role: .spectator, currentPlayer: 1, game: game)
+
+        #expect(model.status == "Spectating")
+        #expect(model.buttons.isEmpty)
+        #expect(model.waitingTitle == nil)
+        #expect(model.header.seats.map(\.label) == ["Player 1", "Player 2"])
+        #expect(model.accessibilitySummary.hasPrefix("\(game.displayName). Spectating"))
+    }
+
+    @Test("Every finished game shows a spectator the result and no Rematch", arguments: GameType.allCases)
+    func spectatorOverEveryGame(game: GameType) {
+        let model = chrome(outcome: .won(by: 1), role: .spectator, currentPlayer: nil, game: game)
+
+        #expect(model.status == "Player 1 won.")
+        #expect(model.buttons.isEmpty)
+        #expect(model.waitingTitle == nil)
+    }
+
     // MARK: - Header
 
     @Test("Seats are \"You\" and \"Them\" from my seat", arguments: [
@@ -304,5 +324,17 @@ struct ChromeModelTests {
                 }
             }
         }
+    }
+
+    // MARK: - Seat accessibility
+
+    @Test("A pill reads its label, score and state as one sentence", arguments: [
+        (SeatModel(label: "You", score: "12", isActive: true, isWinner: false), "You, 12, to move"),
+        (SeatModel(label: "Them", score: nil, isActive: false, isWinner: true), "Them, won"),
+        (SeatModel(label: "Player 2", score: "0", isActive: false, isWinner: false), "Player 2, 0"),
+        (SeatModel(label: "Them", score: nil, isActive: false, isWinner: false), "Them"),
+    ])
+    func seatAccessibilityLabel(seat: SeatModel, expected: String) {
+        #expect(seat.accessibilityLabel == expected)
     }
 }

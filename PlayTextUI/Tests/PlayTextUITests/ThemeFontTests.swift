@@ -33,6 +33,19 @@ struct ThemeFontTests {
         #expect(Theme.font(ramp).fontName == expected)
     }
 
+    @Test("Chrome fonts grow with the text size they're asked for", arguments: FontRamp.allCases)
+    func fontScalesWithTextSize(ramp: FontRamp) {
+        let large = UITraitCollection(preferredContentSizeCategory: .large)
+        let ax3 = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
+
+        let base = Theme.font(ramp, compatibleWith: large)
+        let scaled = Theme.font(ramp, compatibleWith: ax3)
+
+        #expect(base.pointSize == Theme.current.fontSpec(ramp).size)
+        #expect(scaled.pointSize > base.pointSize)
+        #expect(scaled.fontName == base.fontName)
+    }
+
     @Test("An unknown font name falls back to the system font of the same weight and size")
     func bogusNameFallsBack() {
         let spec = Theme.current.fontSpec(.button)

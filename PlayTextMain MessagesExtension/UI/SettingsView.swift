@@ -14,7 +14,6 @@
 //  presentation-style change can't tear it down.
 //
 
-import CoreText
 import SwiftUI
 import UIKit
 import PlayTextCore
@@ -22,6 +21,11 @@ import PlayTextUI
 
 struct SettingsView: View {
     let onDone: () -> Void
+    #if DEBUG
+    /// Stages one of the bubbles a current build must refuse; set by
+    /// `MessagesViewController`, which owns the conversation.
+    var onStageFixture: ((DebugFixture) -> Void)?
+    #endif
 
     @State private var isSoundOn = AppSettings.isSoundOn
     /// The game whose rules are showing; one at a time keeps the list short.
@@ -30,6 +34,7 @@ struct SettingsView: View {
     @State private var didResetIdentity = false
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let theme = Theme.current
@@ -37,7 +42,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Settings")
-                        .font(Self.font(.title))
+                        .font(.theme(.title, dynamicTypeSize))
                         .foregroundStyle(Color(uiColor: theme.ink))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -46,7 +51,7 @@ struct SettingsView: View {
                     SettingsCard {
                         Toggle(isOn: $isSoundOn) {
                             Text("Sound")
-                                .font(Self.font(.pill))
+                                .font(.theme(.pill, dynamicTypeSize))
                                 .foregroundStyle(Color(uiColor: theme.ink))
                         }
                         .tint(Color(uiColor: theme.brand))
@@ -55,7 +60,7 @@ struct SettingsView: View {
                     }
 
                     Text("How to play")
-                        .font(Self.font(.caption))
+                        .font(.theme(.caption, dynamicTypeSize))
                         .foregroundStyle(Color(uiColor: theme.inkMuted))
                         .padding(.top, 8)
                         .accessibilityAddTraits(.isHeader)
@@ -80,7 +85,7 @@ struct SettingsView: View {
                             didResetIdentity = true
                         } label: {
                             Text(didResetIdentity ? "Player identity reset" : "Reset player identity")
-                                .font(Self.font(.pill))
+                                .font(.theme(.pill, dynamicTypeSize))
                                 .foregroundStyle(Color(uiColor: didResetIdentity ? theme.inkMuted : theme.ink))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(theme.metrics.margin)
@@ -89,10 +94,39 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         .disabled(didResetIdentity)
                     }
+
+                    Text("Test bubbles")
+                        .font(.theme(.caption, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .padding(.top, 8)
+                        .accessibilityAddTraits(.isHeader)
+
+                    SettingsCard {
+                        VStack(spacing: 0) {
+                            ForEach(DebugFixture.allCases, id: \.self) { fixture in
+                                if fixture != DebugFixture.allCases.first {
+                                    Rectangle()
+                                        .fill(Color(uiColor: theme.line))
+                                        .frame(height: 1)
+                                }
+                                Button {
+                                    onStageFixture?(fixture)
+                                } label: {
+                                    Text(fixture.title)
+                                        .font(.theme(.pill, dynamicTypeSize))
+                                        .foregroundStyle(Color(uiColor: theme.ink))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(theme.metrics.margin)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     #endif
 
                     Text(Self.versionText)
-                        .font(Self.font(.caption))
+                        .font(.theme(.caption, dynamicTypeSize))
                         .foregroundStyle(Color(uiColor: theme.inkMuted))
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
@@ -104,7 +138,7 @@ struct SettingsView: View {
 
             Button(action: onDone) {
                 Text("Done")
-                    .font(Self.font(.button))
+                    .font(.theme(.button, dynamicTypeSize))
                     .foregroundStyle(Color(uiColor: theme.onAccent))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -136,12 +170,12 @@ struct SettingsView: View {
                         .accessibilityHidden(true)
                     // Wraps rather than truncating at the largest sizes (UIUX §3).
                     Text(game.displayName)
-                        .font(Self.font(.pill))
+                        .font(.theme(.pill, dynamicTypeSize))
                         .foregroundStyle(Color(uiColor: theme.ink))
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
-                        .font(Self.font(.caption))
+                        .font(.theme(.caption, dynamicTypeSize))
                         .foregroundStyle(Color(uiColor: theme.inkMuted))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                         .accessibilityHidden(true)
@@ -156,17 +190,13 @@ struct SettingsView: View {
 
             if isOpen {
                 Text(game.rules)
-                    .font(Self.font(.body))
+                    .font(.theme(.body, dynamicTypeSize))
                     .foregroundStyle(Color(uiColor: theme.ink))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, theme.metrics.margin)
                     .padding(.bottom, 14)
             }
         }
-    }
-
-    private static func font(_ ramp: FontRamp) -> Font {
-        Font(Theme.font(ramp) as CTFont)
     }
 
     /// "Version 1.0 (1)": the marketing version, then the build.

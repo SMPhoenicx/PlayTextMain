@@ -34,10 +34,7 @@ final class PressableButton: UIButton {
         config.cornerStyle = .fixed
         config.background.cornerRadius = theme.radius.button
         switch kind {
-        case .primary(let title):
-            var attributes = AttributeContainer()
-            attributes.font = Theme.font(.button)
-            config.attributedTitle = AttributedString(title, attributes: attributes)
+        case .primary:
             // Wrap rather than truncate at the largest Dynamic Type sizes.
             config.titleLineBreakMode = .byWordWrapping
             config.baseForegroundColor = theme.onAccent
@@ -46,7 +43,6 @@ final class PressableButton: UIButton {
         case .icon(let symbol, let label):
             precondition(!label.isEmpty, "An icon button needs an accessibilityLabel")
             config.image = UIImage(systemName: symbol)
-            config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(font: Theme.font(.button))
             config.baseForegroundColor = theme.ink
             config.background.backgroundColor = theme.surfaceSunken
             accessibilityLabel = label
@@ -57,6 +53,7 @@ final class PressableButton: UIButton {
             setContentHuggingPriority(.required, for: .horizontal)
         }
         configuration = config
+        applyFont(traits: nil)
         // The press look is ours (below); the system's highlight dimming would
         // fight it.
         automaticallyUpdatesConfiguration = false
@@ -73,6 +70,12 @@ final class PressableButton: UIButton {
             (button: PressableButton, _: UITraitCollection) in
             button.applyLedgeColor()
         }
+        // A configuration's font is fixed when set, so a text-size change
+        // while the extension is open rebuilds it.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
+            (button: PressableButton, _: UITraitCollection) in
+            button.applyFont(traits: button.traitCollection)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -88,6 +91,22 @@ final class PressableButton: UIButton {
             guard isHighlighted != oldValue else { return }
             setPressed(isHighlighted)
         }
+    }
+
+    /// The `.button` font at `traits`' text size (the current one when nil):
+    /// the primary's title, or the icon's symbol.
+    private func applyFont(traits: UITraitCollection?) {
+        guard var config = configuration else { return }
+        let font = Theme.font(.button, compatibleWith: traits)
+        switch kind {
+        case .primary(let title):
+            var attributes = AttributeContainer()
+            attributes.font = font
+            config.attributedTitle = AttributedString(title, attributes: attributes)
+        case .icon:
+            config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(font: font)
+        }
+        configuration = config
     }
 
     private func applyLedgeColor() {

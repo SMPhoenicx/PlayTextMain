@@ -1,0 +1,118 @@
+//
+//  GameLoadTests.swift
+//  PlayTextCoreTests
+//
+//  The load gate both the expanded screen and the live bubble route through:
+//  the release fixtures, every way a URL can fail, and a legal game for each
+//  type.
+//
+
+import Foundation
+import PlayTextCore
+import Testing
+
+@Suite("GameLoad")
+struct GameLoadTests {
+
+    private func url(_ payload: GamePayload) throws -> URL {
+        try #require(payload.encodeToURL())
+    }
+
+    // MARK: - Release fixtures
+
+    #if DEBUG   // the fixtures don't exist in release builds
+    @Test("A newer payload version needs an update")
+    func newerVersionFixture() {
+        #expect(GameLoad.load(url: DebugFixture.newerVersion.url) == .needsUpdate)
+    }
+
+    @Test("An unknown game id needs an update")
+    func unknownGameFixture() {
+        #expect(GameLoad.load(url: DebugFixture.unknownGame.url) == .needsUpdate)
+    }
+
+    @Test("A corrupt history decodes but can't be loaded")
+    func corruptFixture() {
+        // It must fail replay, not decoding, to exercise the anti-tamper gate.
+        guard case .payload = GamePayload.decode(from: DebugFixture.corrupt.url) else {
+            Issue.record("The corrupt fixture should decode")
+            return
+        }
+
+        #expect(GameLoad.load(url: DebugFixture.corrupt.url) == .corrupt)
+    }
+
+    @Test("Every fixture has its own title", arguments: DebugFixture.allCases)
+    func fixtureTitles(fixture: DebugFixture) {
+        let others = DebugFixture.allCases.filter { $0 != fixture }.map(\.title)
+
+        #expect(!fixture.title.isEmpty)
+        #expect(!others.contains(fixture.title))
+    }
+    #endif
+
+    // MARK: - Corrupt
+
+    @Test("No URL can't be loaded")
+    func noURL() {
+        #expect(GameLoad.load(url: nil) == .corrupt)
+    }
+
+    @Test("Undecodable URLs can't be loaded", arguments: [
+        "https://example.com/g",
+        "https://example.com/g?d=!!!",
+        "https://example.com/g?d=bm90IGpzb24",   // "not json"
+    ])
+    func undecodable(string: String) throws {
+        #expect(GameLoad.load(url: try #require(URL(string: string))) == .corrupt)
+    }
+
+    @Test("The wrong seat count can't be loaded", arguments: GameType.allCases)
+    func wrongSeatCount(gameType: GameType) throws {
+        let tooFew = GamePayload(g: gameType.rawValue, p: ["bob"], m: [])
+        let tooMany = GamePayload(g: gameType.rawValue, p: ["a", "b", "c"], m: [])
+
+        #expect(GameLoad.load(url: try url(tooFew)) == .corrupt)
+        #expect(GameLoad.load(url: try url(tooMany)) == .corrupt)
+    }
+
+    @Test("A tampered history can't be loaded", arguments: [
+        (GameType.ticTacToe, ["0", "0"]),
+        (.connectFour, ["7"]),
+        (.gomoku, ["225"]),
+        (.reversi, ["0"]),
+        (.mancala, ["x"]),
+        (.dotsAndBoxes, ["-1"]),
+        (.chess, ["e2e5"]),
+        (.checkers, ["9-13"]),
+    ])
+    func tampered(gameType: GameType, moves: [String]) throws {
+        let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
+
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
+    }
+
+    // MARK: - Games
+
+    @Test("Every game's invite loads with its replayed state", arguments: GameType.allCases)
+    func inviteLoads(gameType: GameType) throws {
+        let payload = gameType.invitePayload(creatorToken: "bob")
+        let snapshot = try #require(gameType.snapshot(payload: payload))
+
+        #expect(GameLoad.load(url: try url(payload)) == .game(gameType, payload, snapshot))
+    }
+
+    @Test("A game in progress loads with whose turn it is")
+    func gameInProgressLoads() throws {
+        let payload = GamePayload(g: GameType.ticTacToe.rawValue, p: ["alice", "bob"], m: ["4"])
+
+        guard case .game(let gameType, let loaded, let snapshot) = GameLoad.load(url: try url(payload)) else {
+            Issue.record("Expected a game")
+            return
+        }
+        #expect(gameType == .ticTacToe)
+        #expect(loaded == payload)
+        #expect(snapshot.currentPlayer == 2)
+        #expect(snapshot.outcome == .inProgress)
+    }
+}
