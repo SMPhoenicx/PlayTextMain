@@ -135,6 +135,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
                 path.append(square)
                 redraw(steppingFrom: UIAccessibility.isReduceMotionEnabled ? nil : from)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                SoundPlayer.shared.play(.move)
                 return nil
             }
         }
@@ -144,6 +145,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
             path = [square]
             redraw()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            SoundPlayer.shared.play(.move)
         } else {
             clearSelection()
         }

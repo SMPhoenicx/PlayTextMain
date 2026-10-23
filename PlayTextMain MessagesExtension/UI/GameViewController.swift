@@ -108,6 +108,9 @@ final class GameViewController: UIViewController {
     private var hasPlayedEntrance = false
     private var lastLayoutSize: CGSize = .zero
     private var didCelebrate = false
+    private var didPlayLose = false
+    /// The newest scheduled `yourTurnOpen`; a newer render cancels an older chime.
+    private var chimeCount = 0
     /// When the animation of the move going out settles (media time).
     /// `showSent` waits it out, so "Sent" never cuts a sowing short.
     private var outgoingSettles: CFTimeInterval = 0
@@ -147,14 +150,18 @@ final class GameViewController: UIViewController {
 
     override func didMove(toParent parent: UIViewController?) {
         super.didMove(toParent: parent)
-        // Removed by MessagesViewController: this game's textures go with it.
-        if parent == nil { PieceArt.purge() }
+        // Removed by MessagesViewController: this game's textures and sounds go with it.
+        if parent == nil {
+            PieceArt.purge()
+            SoundPlayer.shared.purge()
+        }
     }
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         // Live sprites keep their own textures; only the cache is dropped.
         PieceArt.purge()
+        SoundPlayer.shared.purge()
     }
 
     private func setupViews() {
@@ -351,16 +358,47 @@ final class GameViewController: UIViewController {
         guard !moves.isEmpty else { return }
         if reduceMotion {
             scene?.render(moves: moves)
-            celebrateIfNeeded()
+            chimeIfMyTurn(animated: false)
+            concludeIfNeeded()
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self else { return }
             if self.mode == .live {
                 self.scene?.render(moves: self.moves, animatingLastMove: true)
+                self.chimeIfMyTurn(animated: true)
             }
-            self.celebrateIfNeeded()
+            self.concludeIfNeeded()
         }
+    }
+
+    /// `yourTurnOpen` once the opponent's move has landed, if it left me to
+    /// move. Only Mancala reports its animation's length, so the others get a
+    /// floor that covers a drop or a slide; long Reversi flips or a D&B turn
+    /// may still be finishing.
+    private func chimeIfMyTurn(animated: Bool) {
+        guard isMyTurn else { return }
+        let delay = animated ? max(scene?.lastAnimationDuration ?? 0, 0.35) : 0
+        chimeCount += 1
+        let token = chimeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            // Silent if the user already acted, a newer move re-rendered, or
+            // the game was left or dismissed before the beat.
+            guard let self, self.chimeCount == token, self.mode == .live, self.isMyTurn,
+                  self.view.window != nil else { return }
+            SoundPlayer.shared.play(.yourTurnOpen)
+        }
+    }
+
+    private var isMyTurn: Bool {
+        guard let myNumber else { return false }
+        return display.outcome == .inProgress && display.currentPlayer == myNumber
+    }
+
+    /// The local player's result: the celebration on a win, `lose` on a loss or a draw.
+    private func concludeIfNeeded() {
+        celebrateIfNeeded()
+        loseIfNeeded()
     }
 
     /// One-shot confetti + haptic when the local player's win is displayed.
@@ -370,12 +408,26 @@ final class GameViewController: UIViewController {
         celebrate()
     }
 
+    /// One-shot `lose` for a seated player's loss or draw, once the move that
+    /// ended the game has landed. Spectators hear nothing.
+    private func loseIfNeeded() {
+        guard !didPlayLose, let myNumber, display.outcome != .inProgress,
+              display.outcome != .won(by: myNumber) else { return }
+        didPlayLose = true
+        let delay = max(scene?.lastAnimationDuration ?? 0, 0.6)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            SoundPlayer.shared.play(.lose)
+        }
+    }
+
     private func celebrate() {
         didCelebrate = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self else { return }
             ConfettiView.burst(in: self.view, over: self.skView.frame)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+            SoundPlayer.shared.play(.win)
         }
     }
 
@@ -405,7 +457,10 @@ final class GameViewController: UIViewController {
         scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
-        celebrateIfNeeded()
+        if movesChanged && !moves.isEmpty {
+            chimeIfMyTurn(animated: !reduceMotion)
+        }
+        concludeIfNeeded()
     }
 
     /// Commit a validated move that keeps my turn (a box, a store landing)
@@ -420,6 +475,7 @@ final class GameViewController: UIViewController {
         scene?.render(moves: boardMoves, animatingLastMove: !reduceMotion)
         refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        SoundPlayer.shared.play(.move)
     }
 
     /// Enter preview mode for a validated move (owner calls this).
@@ -433,6 +489,7 @@ final class GameViewController: UIViewController {
         scene?.renderPreview(realMoves: boardMoves, previewMove: move, animated: !reduceMotion)
         refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        SoundPlayer.shared.play(.move)
     }
 
     /// The owner calls this when the move wins for the local player, straight
@@ -470,6 +527,7 @@ final class GameViewController: UIViewController {
         renderOutgoing(boardMoves + [move])
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
         onSendMove?(move)
     }
 
@@ -488,7 +546,8 @@ final class GameViewController: UIViewController {
     /// `finishingSend` says this call is that send completing. A move sent
     /// from its tap may still be animating: the board stays `.sending` until
     /// it settles, then shows the static board and the overlay.
-    /// No entrance or celebration: the user just watched this move land.
+    /// No entrance or celebration: the user just watched this move land. A
+    /// move that loses or draws still gets its `lose` sound once it settles.
     func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
                   outcome: GameOutcome, scores: Scores?, finishingSend: Bool) {
         self.moves = moves
@@ -522,6 +581,8 @@ final class GameViewController: UIViewController {
         links = []
         scene?.render(moves: moves)
         refreshChrome()
+        // Not the celebration: a winning move celebrated from its tap.
+        loseIfNeeded()
     }
 
     /// Drop the preview (or a failed send) and go back to the board before
@@ -564,6 +625,7 @@ final class GameViewController: UIViewController {
         // `pending` keeps the preview's scores in the pills.
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
         onSendMove?(move)
     }
 

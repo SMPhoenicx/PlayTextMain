@@ -120,6 +120,7 @@ final class ChessScene: SKScene, GameSceneProtocol {
             selected = square
             redraw()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            SoundPlayer.shared.play(.move)
         } else {
             clearSelection()
         }
