@@ -11,7 +11,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (two-player; group-chat spectator check deferred) |
 | 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Done, verified on devices |
 | 4.5 | **Visual foundation:** Theme, PieceArt, branded chrome; the 6 shipped games restyled (no new games) | Next |
-| 5 | Checkers, Chess | |
+| 5 | Checkers, Chess | Done, verified on devices |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |
 | 7 | Sea Battle | |
 | 8 | Crazy 8 (3–6 players) | |
