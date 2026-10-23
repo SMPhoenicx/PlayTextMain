@@ -2,7 +2,8 @@
 //  PressableButton.swift
 //  PlayTextMain MessagesExtension
 //
-//  The app's only button style (UIUX §5): a flat Theme face on a 4 pt ledge.
+//  The app's button style for UIKit (UIUX §5): a flat Theme face on a 4 pt
+//  ledge. SwiftUI screens use its twin, `LedgeButtonStyle`.
 //  Pressing sinks the face onto the ledge. `.plain()` with a custom
 //  background, so it never picks up the system (Liquid Glass) button look.
 //

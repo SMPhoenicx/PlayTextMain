@@ -10,6 +10,7 @@
 
 import AVFoundation
 import os
+import PlayTextCore
 
 @MainActor
 final class SoundPlayer {
@@ -31,6 +32,8 @@ final class SoundPlayer {
     private init() {}
 
     func play(_ event: Event) {
+        // Before the session setup, so a muted player never touches audio.
+        guard AppSettings.isSoundOn else { return }
         configureSessionIfNeeded()
         guard let player = player(for: event) else { return }
         // Rewind so a quick second tap restarts the sound instead of being dropped.

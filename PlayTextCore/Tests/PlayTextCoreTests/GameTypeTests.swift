@@ -391,6 +391,16 @@ struct GameTypeTests {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
     }
 
+    // MARK: - rules
+
+    @Test("Every game has rules of at most 120 words", arguments: GameType.allCases)
+    func rulesFitTheLimit(gameType: GameType) {
+        let words = gameType.rules.split(whereSeparator: \.isWhitespace)
+
+        #expect(!words.isEmpty)
+        #expect(words.count <= 120)
+    }
+
     // MARK: - preparePayloadForAppend
 
     @Test("Appending adds exactly the new move and keeps every other field",

@@ -60,7 +60,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Secondary full screens** (info and error screens today; placement, join and settings later): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
 
 ## 5. Buttons
-- **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7).
+- **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7). SwiftUI screens (home menu, settings) use its twin, `LedgeButtonStyle`, with the same look and press.
 - **Kinds:**
   - `.primary(title:)`: `brand` fill, white `.button` title, no symbol, height 54, flexes to fill. It's the one primary action (Send, Rematch, Done, Join). Never two primaries at once.
   - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.

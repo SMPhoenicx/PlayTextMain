@@ -41,6 +41,74 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// "How to play" text for the settings sheet: at most 120 words,
+    /// imperative (UIUX §10). Describes what the engine enforces, not the
+    /// game's common variants.
+    public var rules: String {
+        switch self {
+        case .ticTacToe:
+            return """
+            Take turns placing your mark on the 3×3 grid. Get three in a row \
+            across, down or diagonally to win. If the grid fills with no line, \
+            it's a draw.
+            """
+        case .connectFour:
+            return """
+            Take turns dropping a piece into one of the seven columns. It falls \
+            to the lowest empty space. Line up four of your pieces across, down \
+            or diagonally to win. If the board fills first, it's a draw.
+            """
+        case .gomoku:
+            return """
+            Take turns placing a stone on any empty point of the 15×15 board. \
+            Get five or more in a row across, down or diagonally to win. If the \
+            board fills first, it's a draw.
+            """
+        case .reversi:
+            return """
+            Place a disc so it traps a straight line of your opponent's discs \
+            between it and another of yours, across, down or diagonally. Every \
+            trapped disc flips to your color. Each move must flip at least one \
+            disc. If your opponent can't move, go again. When neither of you can \
+            move, the most discs wins. A tie is a draw.
+            """
+        case .mancala:
+            return """
+            Tap one of your six pits to pick up its stones and sow them one at a \
+            time counterclockwise, into your store but never your opponent's. \
+            Land your last stone in your store to go again. Land it in an empty \
+            pit on your side, across from stones, to capture both into your \
+            store. When either side runs out of stones, each player banks what's \
+            left on their own side. The fuller store wins. A tie is a draw.
+            """
+        case .dotsAndBoxes:
+            return """
+            Take turns drawing a line between two neighboring dots. Close the \
+            fourth side of a box to claim it and draw again. When all 16 boxes \
+            are claimed, the most boxes wins. An 8–8 tie is a draw.
+            """
+        case .chess:
+            return """
+            Tap a piece, then tap where it goes. White moves first. Checkmate \
+            the other king to win: put it in check with no way out. Castling and \
+            en passant are allowed, and pawns reaching the last rank become \
+            queens. The game is a draw by stalemate, after 50 moves each with no \
+            capture or pawn move, or when only kings are left, or kings and one \
+            bishop or knight.
+            """
+        case .checkers:
+            return """
+            Move a piece diagonally forward onto an empty dark square. Capture by \
+            jumping over an opponent's piece to the empty square beyond, and keep \
+            jumping while you can. When a capture is open, you must take one. A \
+            piece reaching the far row becomes a king, ends its move, and can then \
+            move backward too. Win by capturing every opposing piece or leaving \
+            your opponent no move. After 40 moves each with no capture and only \
+            kings moving, the game is a draw.
+            """
+        }
+    }
+
     /// How many seats a table may have. Route rejects payloads outside it.
     public var seatCount: ClosedRange<Int> {
         switch self {

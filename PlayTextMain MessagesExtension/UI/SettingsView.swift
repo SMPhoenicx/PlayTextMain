@@ -1,0 +1,210 @@
+//
+//  SettingsView.swift
+//  PlayTextMain MessagesExtension
+//
+//  The settings sheet opened from the home menu's gear (Phase 6 Part B),
+//  laid out like a secondary screen (UIUX §4): a `.title` top-left, content on
+//  `surface` cards, and one `.primary` (Done) pinned at the bottom.
+//
+//  Sound is the only toggle: haptics follow the system setting. The rules
+//  expand in place rather than pushing a screen, so there's no navigation bar
+//  to restyle.
+//
+//  Presented by `MessagesViewController`, not the menu, so the re-route on a
+//  presentation-style change can't tear it down.
+//
+
+import CoreText
+import SwiftUI
+import UIKit
+import PlayTextCore
+import PlayTextUI
+
+struct SettingsView: View {
+    let onDone: () -> Void
+
+    @State private var isSoundOn = AppSettings.isSoundOn
+    /// The game whose rules are showing; one at a time keeps the list short.
+    @State private var openRules: GameType?
+    #if DEBUG
+    @State private var didResetIdentity = false
+    #endif
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let theme = Theme.current
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Settings")
+                        .font(Self.font(.title))
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityAddTraits(.isHeader)
+
+                    SettingsCard {
+                        Toggle(isOn: $isSoundOn) {
+                            Text("Sound")
+                                .font(Self.font(.pill))
+                                .foregroundStyle(Color(uiColor: theme.ink))
+                        }
+                        .tint(Color(uiColor: theme.brand))
+                        .padding(.horizontal, theme.metrics.margin)
+                        .padding(.vertical, 12)
+                    }
+
+                    Text("How to play")
+                        .font(Self.font(.caption))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .padding(.top, 8)
+                        .accessibilityAddTraits(.isHeader)
+
+                    SettingsCard {
+                        VStack(spacing: 0) {
+                            ForEach(GameType.allCases) { game in
+                                if game != GameType.allCases.first {
+                                    Rectangle()
+                                        .fill(Color(uiColor: theme.line))
+                                        .frame(height: 1)
+                                }
+                                rulesRow(game)
+                            }
+                        }
+                    }
+
+                    #if DEBUG
+                    SettingsCard {
+                        Button {
+                            PlayerIdentity.reset()
+                            didResetIdentity = true
+                        } label: {
+                            Text(didResetIdentity ? "Player identity reset" : "Reset player identity")
+                                .font(Self.font(.pill))
+                                .foregroundStyle(Color(uiColor: didResetIdentity ? theme.inkMuted : theme.ink))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(theme.metrics.margin)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(didResetIdentity)
+                    }
+                    #endif
+
+                    Text(Self.versionText)
+                        .font(Self.font(.caption))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                }
+                .padding(.horizontal, theme.metrics.margin)
+                .padding(.top, 22)
+                .padding(.bottom, 16)
+            }
+
+            Button(action: onDone) {
+                Text("Done")
+                    .font(Self.font(.button))
+                    .foregroundStyle(Color(uiColor: theme.onAccent))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: theme.metrics.buttonHeight)
+            }
+            .buttonStyle(LedgeButtonStyle.primary)
+            .padding(.horizontal, theme.metrics.margin)
+            .padding(.bottom, 22)
+        }
+        .background(Color(uiColor: theme.background))
+        .onChange(of: isSoundOn) { _, isOn in
+            AppSettings.isSoundOn = isOn
+        }
+    }
+
+    private func rulesRow(_ game: GameType) -> some View {
+        let theme = Theme.current
+        let isOpen = openRules == game
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    openRules = isOpen ? nil : game
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: theme.radius.badge, style: .continuous)
+                        .fill(Color(uiColor: theme.tile(hue: game.accentHue, chroma: game.accentChroma)))
+                        .frame(width: 22, height: 22)
+                        .accessibilityHidden(true)
+                    // Wraps rather than truncating at the largest sizes (UIUX §3).
+                    Text(game.displayName)
+                        .font(Self.font(.pill))
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(Self.font(.caption))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, theme.metrics.margin)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityHint(isOpen ? "Hides the rules." : "Shows the rules.")
+
+            if isOpen {
+                Text(game.rules)
+                    .font(Self.font(.body))
+                    .foregroundStyle(Color(uiColor: theme.ink))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, theme.metrics.margin)
+                    .padding(.bottom, 14)
+            }
+        }
+    }
+
+    private static func font(_ ramp: FontRamp) -> Font {
+        Font(Theme.font(ramp) as CTFont)
+    }
+
+    /// "Version 1.0 (1)": the marketing version, then the build.
+    private static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
+    }
+}
+
+/// A `surface` card: radius 22 with a 1 pt `line` border (UIUX §4), the
+/// SwiftUI twin of `CardView`.
+private struct SettingsCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let theme = Theme.current
+        let shape = RoundedRectangle(cornerRadius: theme.radius.card, style: .continuous)
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(Color(uiColor: theme.surface)))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color(uiColor: theme.line), lineWidth: 1))
+    }
+}
+
+/// A full-height page sheet with a grabber, so it can also be swiped away.
+final class SettingsViewController: UIHostingController<SettingsView> {
+    init(onDone: @escaping () -> Void) {
+        super.init(rootView: SettingsView(onDone: onDone))
+        modalPresentationStyle = .pageSheet
+        sheetPresentationController?.detents = [.large()]
+        sheetPresentationController?.prefersGrabberVisible = true
+    }
+
+    @available(*, unavailable)
+    required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}

@@ -72,4 +72,20 @@ struct PlayerIdentityTests {
             #expect(legacy.string(forKey: PlayerIdentity.key) == "legacy-token")
         }
     }
+
+    // Resetting by deleting the key would hand back the legacy token instead.
+    @Test("A reset mints a new token that later lookups return, not the legacy one")
+    func resetMintsNewToken() throws {
+        try withScratchDefaults { group, legacy in
+            legacy.set("legacy-token", forKey: PlayerIdentity.key)
+            // The first lookup adopts the legacy token.
+            _ = PlayerIdentity.token(group: group, legacy: legacy)
+
+            PlayerIdentity.reset(group: group)
+
+            let after = PlayerIdentity.token(group: group, legacy: legacy)
+            #expect(after != "legacy-token")
+            #expect(UUID(uuidString: after) != nil)
+        }
+    }
 }

@@ -21,6 +21,7 @@ import PlayTextUI
 
 struct HomeMenuView: View {
     let onSelectGame: (GameType) -> Void
+    let onOpenSettings: () -> Void
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 13), count: 3)
 
@@ -28,14 +29,36 @@ struct HomeMenuView: View {
         let theme = Theme.current
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    LogoBadge()
-                    Text("PlayText")
-                        .font(Font(Theme.font(.wordmark) as CTFont))
-                        .foregroundStyle(Color(uiColor: theme.ink))
+                HStack {
+                    HStack(spacing: 10) {
+                        LogoBadge()
+                        Text("PlayText")
+                            .font(Font(Theme.font(.wordmark) as CTFont))
+                            .foregroundStyle(Color(uiColor: theme.ink))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+
+                    Spacer()
+
+                    // A 36 pt `surfaceSunken` square (Phase 4.5's header spec)
+                    // on the `.icon` kind's `line` ledge. A fixed-size symbol:
+                    // a Dynamic Type one would outgrow the fixed square.
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                            .foregroundStyle(Color(uiColor: theme.ink))
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
+                                                  cornerRadius: theme.radius.icon))
+                    // A 44 pt touch target around the 36 pt face.
+                    .padding(4)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Settings")
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
 
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(GameType.allCases) { game in
@@ -451,8 +474,8 @@ private struct CheckersMini: View {
 
 /// Lets MessagesViewController swap the SwiftUI menu in like any child VC.
 final class HomeMenuViewController: UIHostingController<HomeMenuView> {
-    init(onSelectGame: @escaping (GameType) -> Void) {
-        super.init(rootView: HomeMenuView(onSelectGame: onSelectGame))
+    init(onSelectGame: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
+        super.init(rootView: HomeMenuView(onSelectGame: onSelectGame, onOpenSettings: onOpenSettings))
     }
 
     @available(*, unavailable)

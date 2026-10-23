@@ -52,6 +52,9 @@ class MessagesViewController: MSMessagesAppViewController {
     /// completion can tell whether its game is still the one showing.
     private var displayedSession: MSSession?
 
+    /// The gear was tapped in compact: present settings once the expansion lands.
+    private var opensSettingsAfterExpanding = false
+
     /// How `showGame` presents a payload.
     private enum GameDisplay {
         /// An opened bubble.
@@ -85,10 +88,35 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func willTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.willTransition(to: presentationStyle)
+        // A sheet squeezed into the compact drawer is unusable; close it.
+        if presentationStyle == .compact, let settings = presentedViewController as? SettingsViewController {
+            settings.dismiss(animated: false)
+        }
         // Re-route so compact shows the menu and expanded shows the board.
         // Use the INCOMING style — `self.presentationStyle` isn't updated yet.
         if let convo = activeConversation {
             route(conversation: convo, style: presentationStyle)
+        }
+    }
+
+    override func didTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
+        super.didTransition(to: presentationStyle)
+        // Consumed by any transition, so a stale request can't open settings later.
+        let opensSettings = opensSettingsAfterExpanding
+        opensSettingsAfterExpanding = false
+        // Only over the menu: an expansion for a tapped bubble never opens it.
+        if opensSettings, presentationStyle == .expanded, currentChild is HomeMenuViewController {
+            presentSettings()
+        }
+    }
+
+    override func willResignActive(with conversation: MSConversation) {
+        super.willResignActive(with: conversation)
+        // The controller can be reused: don't let a dropped expansion request
+        // or a leftover sheet greet the next activation, which may be a game.
+        opensSettingsAfterExpanding = false
+        if let settings = presentedViewController as? SettingsViewController {
+            settings.dismiss(animated: false)
         }
     }
 
@@ -216,10 +244,37 @@ class MessagesViewController: MSMessagesAppViewController {
     // MARK: - Screens
 
     private func showNewGameMenu(conversation: MSConversation) {
-        let menu = HomeMenuViewController { [weak self] gameType in
+        let menu = HomeMenuViewController(onSelectGame: { [weak self] gameType in
             self?.startNewGame(gameType: gameType, conversation: conversation)
-        }
+        }, onOpenSettings: { [weak self] in
+            self?.showSettings()
+        })
         setChild(menu)
+    }
+
+    /// Settings needs the full height. From compact, expand first and present
+    /// in `didTransition`: a sheet presented mid-transition is sized to the
+    /// drawer.
+    private func showSettings() {
+        guard presentedViewController == nil else { return }
+        if presentationStyle == .expanded {
+            presentSettings()
+        } else {
+            opensSettingsAfterExpanding = true
+            requestPresentationStyle(.expanded)
+        }
+    }
+
+    /// Presented here rather than by the menu: a re-route swaps the menu
+    /// child, which would take a sheet it presented down with it.
+    private func presentSettings() {
+        guard presentedViewController == nil else { return }
+        // The sheet's own `dismiss(animated:)`, never `self.dismiss()`, which
+        // closes the whole extension.
+        let settings = SettingsViewController { [weak self] in
+            self?.presentedViewController?.dismiss(animated: true)
+        }
+        present(settings, animated: true)
     }
 
     /// User picked a game from the compact menu. Seat 0 moves first and is left

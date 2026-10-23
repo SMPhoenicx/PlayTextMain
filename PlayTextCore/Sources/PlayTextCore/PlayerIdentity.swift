@@ -42,4 +42,16 @@ public enum PlayerIdentity {
         group.set(token, forKey: key)
         return token
     }
+
+    /// Become a new player: games seated under the old token no longer
+    /// recognize this install. For debugging seat flows on one device.
+    public static func reset() {
+        reset(group: UserDefaults(suiteName: suiteName) ?? .standard)
+    }
+
+    /// Writes a fresh token rather than removing the key: an empty group would
+    /// adopt `.standard`'s legacy token again on the next lookup.
+    static func reset(group: UserDefaults) {
+        group.set(UUID().uuidString, forKey: key)
+    }
 }
