@@ -53,6 +53,9 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// Whose turn it is, as stored state; a hit leaves it unchanged.
     private(set) var playerToMove = 1
     public private(set) var outcome: GameOutcome = .inProgress
+    /// Who fired the newest shot; nil before the first. The bubble shows
+    /// that shooter's tracking grid, so every turn shows up in its bubble.
+    public private(set) var lastShooter: Int?
 
     /// nil unless `setup` holds exactly two valid placements.
     public init?(setup: Setup) {
@@ -176,6 +179,7 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         let mover = playerToMove
         let opponent = mover == 1 ? 2 : 1
         shots[mover - 1].append(move)
+        lastShooter = mover
 
         let targetCells = Set(fleets[opponent - 1].flatMap(\.cells))
         guard targetCells.contains(move) else {
@@ -208,6 +212,56 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     public func sunkShips(player: Int) -> [Ship] {
         let received = Set(shotsReceived(player: player))
         return ships(player: player).filter { $0.cells.allSatisfy(received.contains) }
+    }
+
+    /// What anyone may see of the player's grid: the shots it took and the
+    /// ships they sank.
+    public func shotMap(player: Int) -> ShotMap {
+        let received = shotsReceived(player: player)
+        let shipCells = Set(ships(player: player).flatMap(\.cells))
+        let sunk = sunkShips(player: player)
+        let around = Set(sunk.flatMap(Self.surroundingCells(of:)))
+        return ShotMap(hits: Set(received.filter(shipCells.contains)),
+                       misses: Set(received.filter { !shipCells.contains($0) }),
+                       sunk: sunk,
+                       cleared: around.subtracting(received),
+                       lastShot: received.last)
+    }
+
+    /// One grid as the shooter knows it, never a ship still afloat. The
+    /// tracking grids and the bubble draw from this alone, so they can't
+    /// leak a fleet.
+    public struct ShotMap: Equatable, Sendable {
+        public let hits: Set<Int>
+        public let misses: Set<Int>
+        /// In canonical order.
+        public let sunk: [Ship]
+        /// Cells beside a sunk ship that nobody shot at: known empty, drawn
+        /// as automatic misses.
+        public let cleared: Set<Int>
+        public let lastShot: Int?
+
+        /// An untouched grid, as on an invite nobody has joined yet.
+        public init() {
+            self.init(hits: [], misses: [], sunk: [], cleared: [], lastShot: nil)
+        }
+
+        init(hits: Set<Int>, misses: Set<Int>, sunk: [Ship], cleared: Set<Int>, lastShot: Int?) {
+            self.hits = hits
+            self.misses = misses
+            self.sunk = sunk
+            self.cleared = cleared
+            self.lastShot = lastShot
+        }
+
+        /// Whether a shot here could still tell the shooter anything: the
+        /// cells a tracking grid offers.
+        public func isOpen(_ cell: Int) -> Bool {
+            !hits.contains(cell) && !misses.contains(cell) && !cleared.contains(cell)
+        }
+
+        /// The whole fleet is down: the grid's owner lost.
+        public var isFleetSunk: Bool { sunk.count == SeaBattleEngine.fleet.count }
     }
 
     // MARK: - Helpers

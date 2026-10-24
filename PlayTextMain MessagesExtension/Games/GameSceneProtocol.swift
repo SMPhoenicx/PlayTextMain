@@ -79,9 +79,9 @@ protocol GameSceneProtocol: SKScene {
 }
 
 extension GameSceneProtocol {
-    /// Only Mancala reports one: its moves that pass the turn send from the
-    /// tap, and nothing else outlasts the send. (A winning tap already waits
-    /// about 1.5 s before sending.)
+    /// Only Mancala and Sea Battle report one: Mancala's moves that pass the
+    /// turn send from the tap, and a Sea Battle streak can outlast the chime's
+    /// floor. (A winning tap already waits about 1.5 s before sending.)
     var lastAnimationDuration: TimeInterval { 0 }
 
     /// Static render convenience.
@@ -96,13 +96,14 @@ extension GameSceneProtocol {
     func clearSelection() {}
 }
 
-// MARK: - Multi-move turns (D&B, Mancala)
+// MARK: - Multi-move turns (D&B, Mancala, Sea Battle)
 
 /// Where the newest turn starts: the index of the first move in the trailing
 /// run played by the newest move's mover. `moves.count` for an empty or
 /// invalid history, so there's nothing to animate.
-func turnStart<Engine: GameEngine>(of moves: [String], engine _: Engine.Type) -> Int {
-    var engine = Engine()
+func turnStart<Engine: SetupGameEngine>(of moves: [String], setup: Engine.Setup,
+                                        engine _: Engine.Type) -> Int {
+    guard var engine = Engine(setup: setup) else { return moves.count }
     var movers: [Int] = []
     for string in moves {
         guard let move = Engine.decodeMove(string), let mover = engine.currentPlayerNumber,
@@ -114,14 +115,23 @@ func turnStart<Engine: GameEngine>(of moves: [String], engine _: Engine.Type) ->
     return movers.lastIndex(where: { $0 != newest }).map { $0 + 1 } ?? 0
 }
 
+func turnStart<Engine: GameEngine>(of moves: [String], engine: Engine.Type) -> Int {
+    turnStart(of: moves, setup: (), engine: engine)
+}
+
 /// The first move an animated render replays: the newest turn's first move,
 /// or the first one not yet on screen when `shown` (what the scene last drew)
 /// already holds part of that turn. So an opened bubble replays the
 /// opponent's whole turn, while a chained move or a winning tap after a chain
 /// animates only itself. `shown == moves` counts as nothing on screen, so the
 /// whole turn replays: an entrance after a full static render relies on it.
+func firstAnimatedMove<Engine: SetupGameEngine>(_ moves: [String], shown: [String], setup: Engine.Setup,
+                                                engine: Engine.Type) -> Int {
+    let onScreen = shown.count < moves.count && moves.starts(with: shown) ? shown.count : 0
+    return max(turnStart(of: moves, setup: setup, engine: engine), onScreen)
+}
+
 func firstAnimatedMove<Engine: GameEngine>(_ moves: [String], shown: [String],
                                            engine: Engine.Type) -> Int {
-    let onScreen = shown.count < moves.count && moves.starts(with: shown) ? shown.count : 0
-    return max(turnStart(of: moves, engine: engine), onScreen)
+    firstAnimatedMove(moves, shown: shown, setup: (), engine: engine)
 }

@@ -50,10 +50,10 @@ Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `drawChessGl
 
 ## Sea Battle
 
-Marker: `PlayTextMain MessagesExtension/Games/SeaBattle/PlacementViewController.swift`, in `shipPath(in:)`. Today each ship is a flat capsule in `inkMuted` (`brand` while selected). Phase 7 Part F's scene and bubble renderer will draw ships the same way.
+Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `shipPath(in:)`, which the placement screen, the scene and the bubble renderer all draw. Today each ship is a flat capsule: `inkMuted` (`brand` while selected on the placement screen), and a sunk ship is that capsule's outline in `ink` (`win` once the fleet is down). The bubble only ever draws sunk outlines.
 
 - **Needed:** hull silhouettes for 1-, 2-, 3- and 4-cell ships, flat and in the house style, horizontal (vertical ships rotate the same art).
 - **Colors:** a single color that the code tints at draw time, so selection, dark mode and themes stay free.
 - **Format:** vector (PDF or SVG with "Preserve Vector Data"), each artboard exactly `length` × 1 cells, the hull inset about 12% of a cell from each edge.
 - **Sizes it must hold up at:** about 34 pt per cell on the placement grid, about 17–24 pt per cell in the tray, and about 25 pt per cell in the 300 pt bubble.
-- **Swap:** replace the body of `shipPath(in:)` (and its Part F twins). Callers don't change.
+- **Swap:** replace the body of `shipPath(in:)`. Callers don't change. A sunk ship strokes the same path, so the art needs a clean outline too.

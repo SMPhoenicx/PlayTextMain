@@ -194,6 +194,14 @@ public enum PieceArt {
         return texture
     }
 
+    /// A Sea Battle ship filling `rect`, in its cells inset about 12%: a flat
+    /// capsule, filled for a ship afloat and stroked for a sunk one. The
+    /// placement screen, the scene and the bubble all draw this one shape.
+    /// // ASSET: ship art
+    public static func shipPath(in rect: CGRect) -> CGPath {
+        UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2).cgPath
+    }
+
     /// Drops every cached texture. `GameViewController` calls it on teardown
     /// and on a memory warning.
     @MainActor

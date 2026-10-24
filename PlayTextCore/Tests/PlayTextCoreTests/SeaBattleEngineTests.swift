@@ -300,6 +300,95 @@ struct SeaBattleEngineTests {
                 [77, 78, 79, 87, 89, 97, 99])
     }
 
+    // MARK: - What a grid shows
+
+    @Test("A fresh game's grids show nothing")
+    func emptyShotMaps() throws {
+        let engine = try replayed([])
+
+        #expect(engine.shotMap(player: 1) == SeaBattleEngine.ShotMap())
+        #expect(engine.shotMap(player: 2) == SeaBattleEngine.ShotMap())
+        #expect(engine.lastShooter == nil)
+    }
+
+    @Test("A grid splits the shots it took into hits and misses")
+    func shotMapHitsAndMisses() throws {
+        let engine = try replayed(["00", "10", "11"])
+
+        let map = engine.shotMap(player: 2)
+
+        #expect(map.hits == [0, 10])
+        #expect(map.misses == [11])
+        #expect(map.sunk.isEmpty)
+        #expect(map.cleared.isEmpty)
+        #expect(map.lastShot == 11)
+        #expect(engine.shotMap(player: 1) == SeaBattleEngine.ShotMap())
+    }
+
+    @Test("A sinking clears the cells around the ship that nobody shot at")
+    func shotMapSinking() throws {
+        // P1 misses 11, P2 misses 33, then P1 sinks B's 4 down column 0.
+        let engine = try replayed(["11", "33", "00", "10", "20", "30"])
+
+        let map = engine.shotMap(player: 2)
+
+        #expect(map.sunk == [Self.ship(4, 0, vertical: true)])
+        #expect(map.cleared == [1, 21, 31, 40, 41])
+        #expect(map.misses == [11])
+    }
+
+    @Test("Only cells a shot could still learn from are open")
+    func shotMapOpenCells() throws {
+        let map = try replayed(["11", "33", "00", "10", "20", "30"]).shotMap(player: 2)
+
+        #expect(!map.isOpen(0))       // hit
+        #expect(!map.isOpen(11))      // missed
+        #expect(!map.isOpen(21))      // cleared by the sinking
+        #expect(map.isOpen(2))        // B's 3, still afloat
+        #expect(map.isOpen(99))
+    }
+
+    @Test("The newest shot names its grid and its shooter")
+    func lastShot() throws {
+        let afterP2 = try replayed(["11", "33"])
+        #expect(afterP2.lastShooter == 2)
+        #expect(afterP2.shotMap(player: 1).lastShot == 33)
+        #expect(afterP2.shotMap(player: 2).lastShot == 11)
+
+        let afterHit = try replayed(["11", "33", "00"])
+        #expect(afterHit.lastShooter == 1)
+        #expect(afterHit.shotMap(player: 2).lastShot == 0)
+    }
+
+    @Test("A grid never shows a ship cell that hasn't been hit")
+    func shotMapHidesShipsAfloat() {
+        var generator = SeededGenerator(seed: 7)
+        for _ in 0..<20 {
+            let setup: [String?]? = (0..<2).map { _ in
+                SeaBattleEngine.encodePlacement(SeaBattleEngine.randomPlacement(using: &generator))
+            }
+            guard var engine = SeaBattleEngine(setup: setup) else {
+                Issue.record("a random placement didn't decode")
+                return
+            }
+            while let shooter = engine.currentPlayerNumber {
+                let target = shooter == 1 ? 2 : 1
+                let received = Set(engine.shotsReceived(player: target))
+                let open = (0..<SeaBattleEngine.cellCount).filter { !received.contains($0) }
+                engine.apply(open[Int.random(in: 0..<open.count, using: &generator)])
+
+                for player in 1...2 {
+                    let map = engine.shotMap(player: player)
+                    let afloat = Set(engine.ships(player: player).flatMap(\.cells))
+                        .subtracting(engine.shotsReceived(player: player))
+                    #expect(map.hits.union(map.misses) == Set(engine.shotsReceived(player: player)))
+                    #expect(map.hits.union(map.misses).union(map.cleared).isDisjoint(with: afloat))
+                    #expect(map.sunk == engine.sunkShips(player: player))
+                }
+            }
+        }
+    }
+
     // MARK: - Outcomes
 
     @Test("Player 1 wins on the 20th hit, and no shot is legal after")
@@ -313,6 +402,8 @@ struct SeaBattleEngineTests {
         #expect(engine.currentPlayerNumber == nil)
         #expect(!engine.isLegal(11))
         #expect(engine.sunkShips(player: 2).count == 10)
+        #expect(engine.shotMap(player: 2).isFleetSunk)
+        #expect(!nineteen.shotMap(player: 2).isFleetSunk)
     }
 
     @Test("Player 2 wins by sinking player 1's fleet")

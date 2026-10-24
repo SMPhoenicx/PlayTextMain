@@ -181,13 +181,7 @@ final class PlacementViewController: UIViewController {
     }
 }
 
-// MARK: - Ship shape
-
-/// The one ship factory for the placement screen: a flat capsule filling
-/// `rect`. // ASSET: ship art
-private func shipPath(in rect: CGRect) -> CGPath {
-    UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2).cgPath
-}
+// MARK: - Ship style
 
 /// A ship's colors: `inkMuted`, or `brand` with an `ink` ring while selected,
 /// so selection isn't shown by color alone (UIUX §12).
@@ -327,7 +321,7 @@ private final class PlacementGridView: UIView {
             }
             let cells = ship.cells
             let rect = cellRect(cells[0]).union(cellRect(cells[cells.count - 1]))
-            shipLayer.path = shipPath(in: rect.insetBy(dx: cellSize * 0.12, dy: cellSize * 0.12))
+            shipLayer.path = PieceArt.shipPath(in: rect.insetBy(dx: cellSize * 0.12, dy: cellSize * 0.12))
             shipLayer.isHidden = false
         }
     }
@@ -456,7 +450,7 @@ private final class TrayShipButton: UIControl {
         let rect = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shipLayer.path = shipPath(in: rect.insetBy(dx: 1, dy: 0))
+        shipLayer.path = PieceArt.shipPath(in: rect.insetBy(dx: 1, dy: 0))
         CATransaction.commit()
     }
 

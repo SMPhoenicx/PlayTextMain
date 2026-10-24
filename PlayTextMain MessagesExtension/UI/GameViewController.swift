@@ -385,9 +385,9 @@ final class GameViewController: UIViewController {
     }
 
     /// `yourTurnOpen` once the opponent's move has landed, if it left me to
-    /// move. Only Mancala reports its animation's length, so the others get a
-    /// floor that covers a drop or a slide; long Reversi flips or a D&B turn
-    /// may still be finishing.
+    /// move. Only Mancala and Sea Battle report their animation's length, so
+    /// the others get a floor that covers a drop or a slide; long Reversi
+    /// flips or a D&B turn may still be finishing.
     private func chimeIfMyTurn(animated: Bool) {
         guard isMyTurn else { return }
         let delay = animated ? max(scene?.lastAnimationDuration ?? 0, 0.35) : 0

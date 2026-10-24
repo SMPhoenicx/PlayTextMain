@@ -137,6 +137,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
   - "*Game* — 2 of 4 players, tap to join!"
   - plus the optional score suffix, built from `scores(payload:)` ("12 – 9")
 - **Perspective and secrecy:** bubbles render from P1's perspective, show win highlights, and never show hidden information. A bubble shows at most what a spectator may see.
+  - Sea Battle's bubble is one tracking grid: the newest shooter's (P1's before the first shot), so every turn shows in its bubble. Ships appear only once sunk, as outlines (decided 2026-10-24).
 - **Sessions:** replies reuse the tapped message's session, so the bubble updates in place. Only new games and rematches create sessions.
 
 ## 10. Copy voice
