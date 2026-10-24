@@ -19,7 +19,18 @@ func assertReplayMatchesIncremental<E: GameEngine & Equatable>(
     moves: [String],
     sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
-    var incremental = E()
+    try assertReplayMatchesIncremental(type, setup: (), moves: moves, sourceLocation: sourceLocation)
+}
+
+/// The same check for an engine that replays from `setup` as well as the moves.
+func assertReplayMatchesIncremental<E: SetupGameEngine & Equatable>(
+    _ type: E.Type,
+    setup: E.Setup,
+    moves: [String],
+    sourceLocation: SourceLocation = #_sourceLocation
+) throws {
+    var incremental = try #require(E(setup: setup), "the setup is invalid",
+                                   sourceLocation: sourceLocation)
 
     for (index, string) in moves.enumerated() {
         let move = try #require(E.decodeMove(string), "move \(index) (\"\(string)\") doesn't decode",
@@ -28,7 +39,7 @@ func assertReplayMatchesIncremental<E: GameEngine & Equatable>(
                      sourceLocation: sourceLocation)
         incremental.apply(move)
 
-        let replayed = try #require(E.replay(Array(moves.prefix(index + 1))),
+        let replayed = try #require(E.replay(Array(moves.prefix(index + 1)), setup: setup),
                                     "replay rejected the first \(index + 1) moves",
                                     sourceLocation: sourceLocation)
         #expect(replayed == incremental, "state differs after move \(index)",

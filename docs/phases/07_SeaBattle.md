@@ -1,11 +1,12 @@
 # Phase 7 — Sea Battle
 
-**Ships:** Sea Battle (Battleship), as an App Store update.
+**Ships:** Sea Battle (Battleship), in 1.0. It moved ahead of the release on 2026-10-23, so Phase 6 Parts D–E come after this phase.
 
 **Allowed changes:**
 - the first use of `su` (per-seat setup)
 - a setup phase in routing (`GameType.hasSetupPhase`)
 - a placement screen
+- a `SetupGameEngine` base protocol under `GameEngine` (decided 2026-10-23): `associatedtype Setup` plus `replay(_:setup:)`, for engines that can't replay from moves alone. `GameEngine` refines it with `Setup == Void`, so the existing engines don't change. Crazy 8, Anagrams and Mini Golf need the same thing later.
 
 Nothing else. The secret (ship placement) is committed once and never changes. That makes this the easy case of hidden information.
 
@@ -28,7 +29,7 @@ Nothing else. The secret (ship placement) is committed once and never changes. T
 - **Decode:** strict, with full validation: bounds, overlap, the no-touching rule and exact fleet composition.
 - **Moves:** shots as two-character cells (`"34"` = row 3, column 4). Who fired each shot is derived by replay.
 - **Size:** 60 characters of setup plus at most about 200 shots fits easily. Add the size test.
-- **Dispatch:** the `snapshot(payload:)` branch reads both `m` and `su`. `SeaBattleEngine.replay(moves:setup:)` returns nil for invalid or missing placements and for tampered shots.
+- **Dispatch:** the `snapshot(payload:)` branch reads both `m` and `su`. `SeaBattleEngine.replay(payload.m, setup: payload.su)` returns nil for invalid or missing placements and for tampered shots.
 
 ## Part C — Routing: the setup phase
 

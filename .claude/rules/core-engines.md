@@ -7,7 +7,7 @@ paths:
 # Core engine rules
 
 - **Imports:** Foundation only. No UIKit, SpriteKit, CoreGraphics or SwiftUI. Anything visual belongs in the app/extension target.
-- **Engine shape:** an engine is a `struct` conforming to `GameEngine`.
+- **Engine shape:** an engine is a `struct` conforming to `GameEngine`, or to `SetupGameEngine` when replay needs more than the moves (placements, seed, letters).
   - Turn order is stored state (`playerToMove`).
   - `decodeMove` is strict: anything malformed returns nil.
   - `replay` returns nil on the first undecodable or illegal move.

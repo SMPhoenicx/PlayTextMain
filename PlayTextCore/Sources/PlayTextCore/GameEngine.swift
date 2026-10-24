@@ -16,10 +16,15 @@ public enum GameOutcome: Equatable, Sendable {
     case draw
 }
 
-public protocol GameEngine: Sendable {
+/// The engine contract. `Setup` is what replay needs besides the moves, such
+/// as Sea Battle's ship placements; engines that need nothing conform to
+/// `GameEngine` instead.
+public protocol SetupGameEngine: Sendable {
     associatedtype Move
+    associatedtype Setup: Sendable
 
-    init()
+    /// nil for an invalid setup: the anti-tamper gate's first check.
+    init?(setup: Setup)
     var outcome: GameOutcome { get }
 
     /// Engine state, not arithmetic. nil when the game is over.
@@ -35,14 +40,17 @@ public protocol GameEngine: Sendable {
 
     static func encodeMove(_ m: Move) -> String
 
-    /// Replays a full history. Returns `nil` if ANY move fails to decode or is
-    /// illegal — this is the anti-tamper / anti-corruption gate.
-    static func replay(_ moves: [String]) -> Self?
+    /// Replays a full history. Returns `nil` if the setup is invalid or ANY
+    /// move fails to decode or is illegal — this is the anti-tamper /
+    /// anti-corruption gate.
+    static func replay(_ moves: [String], setup: Setup) -> Self?
 }
 
-extension GameEngine {
-    public static func replay(_ moves: [String]) -> Self? {
-        var engine = Self()
+extension SetupGameEngine {
+    /// The one replay loop. An engine that needs a custom replay overrides
+    /// this, not `GameEngine.replay(_:)`, which forwards here.
+    public static func replay(_ moves: [String], setup: Setup) -> Self? {
+        guard var engine = Self(setup: setup) else { return nil }
         for string in moves {
             guard let move = decodeMove(string),
                   engine.outcome == .inProgress,
@@ -50,6 +58,21 @@ extension GameEngine {
             engine.apply(move)
         }
         return engine
+    }
+}
+
+/// An engine whose whole state follows from its moves.
+public protocol GameEngine: SetupGameEngine where Setup == Void {
+    init()
+
+    static func replay(_ moves: [String]) -> Self?
+}
+
+extension GameEngine {
+    public init?(setup: Void) { self.init() }
+
+    public static func replay(_ moves: [String]) -> Self? {
+        replay(moves, setup: ())
     }
 }
 
