@@ -12,6 +12,12 @@ import Testing
 @Suite("BubbleCaption")
 struct BubbleCaptionTests {
 
+    /// The engine tests' fixture fleets, which `SeaBattleRendererTests` uses too.
+    private static let fleetA = "00h05h20h24h27h40h43h45h47h49h"
+    private static let fleetB = "00v02v04v06v08v50h77h95h97h99h"
+    private static let fleetBCells = ["00", "10", "20", "30", "02", "12", "22", "04", "14", "24",
+                                      "06", "16", "08", "18", "50", "51", "77", "95", "97", "99"]
+
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
         GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
     }
@@ -62,5 +68,27 @@ struct BubbleCaptionTests {
                                       outcome: outcome)
 
         #expect(text == expected)
+    }
+
+    @Test("A Sea Battle bubble's caption follows its setup and shots", arguments: [
+        // The invite, then the joiner's fleet: the creator places next.
+        (GamePayload(g: "sea", p: [nil, "bob"], m: []), "Sea Battle — tap to play!"),
+        (GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [BubbleCaptionTests.fleetA, nil]),
+         "Sea Battle — your move!"),
+        // A hit on B's 4 at 00 keeps P1 firing; the miss at 55 passes.
+        (GamePayload(g: "sea", p: ["alice", "bob"], m: ["00"], su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
+         "Sea Battle — a hit! They fire again."),
+        (GamePayload(g: "sea", p: ["alice", "bob"], m: ["00", "55"],
+                     su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
+         "Sea Battle — your move!"),
+        // P1 hits every cell of B's fleet: the last hit wins, not another turn.
+        (GamePayload(g: "sea", p: ["alice", "bob"], m: BubbleCaptionTests.fleetBCells,
+                     su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
+         "Sea Battle — game over!"),
+    ])
+    func seaBattle(payload: GamePayload, expected: String) throws {
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: payload))
+
+        #expect(BubbleCaption.text(gameType: .seaBattle, payload: payload, outcome: snapshot.outcome) == expected)
     }
 }

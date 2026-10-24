@@ -56,8 +56,8 @@ public enum BoardImage {
             return CheckersRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
         case .seaBattle:
             // The newest shooter's tracking grid (P1's before the first
-            // shot), so every turn shows in its bubble. An open invite
-            // doesn't replay and draws the empty grid.
+            // shot), so every turn shows in its bubble. Until both fleets
+            // are in, the game doesn't replay and draws the empty grid.
             let map = SeaBattleEngine.replay(moves, setup: payload.su).map { engine in
                 engine.shotMap(player: engine.lastShooter == 2 ? 1 : 2)
             } ?? SeaBattleEngine.ShotMap()

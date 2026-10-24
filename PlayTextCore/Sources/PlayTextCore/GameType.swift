@@ -143,7 +143,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether a preview shows what the move does. Not in Sea Battle: a
     /// shot's hit or miss is the opponent's hidden fleet, so every shot
-    /// previews as its target alone and Send reveals it (`movePlay(for:)`).
+    /// previews as its target alone and Send reveals and sends it, a hit
+    /// included (`movePlay(for:)`).
     public var previewsConsequences: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
@@ -153,11 +154,11 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether Undo can take back a move that kept the turn. Not in D&B,
-    /// Mancala or Sea Battle: closing a box, landing in the store or a hit
-    /// already revealed is final, so trying moves and undoing can't solve the
-    /// game. Chess and checkers never chain (a whole multi-jump is one move),
-    /// so theirs is moot.
+    /// Whether Undo can take back a move that kept the turn. Not in D&B or
+    /// Mancala: closing a box or landing in the store is final, so trying
+    /// moves and undoing can't solve the game. Chess and checkers never chain
+    /// (a whole multi-jump is one move), and a Sea Battle hit is sent on its
+    /// own, so theirs is moot.
     public var undoesChainedMoves: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .chess, .checkers: return true
@@ -165,8 +166,9 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether each player sets up (Sea Battle's fleet, in `su`) before
-    /// playing. The phase is derived from the payload: see `seatNeedingSetup`.
+    /// Whether each player sets up (Sea Battle's fleet, in `su`) after
+    /// joining and before play. The phase is derived from the payload: see
+    /// `seatNeedingSetup`.
     public var hasSetupPhase: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
@@ -179,22 +181,31 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// A new game's invite. Seat policy for every game: the creator takes the
     /// last seat, joiners fill from seat 0, and seat 0 moves first. Only
     /// fixed-size tables exist so far, so it opens `seatCount.lowerBound` seats.
-    /// A setup game's invite carries `creatorSetup` in the creator's `su`
-    /// slot; the joiners' stay nil until they join.
-    public func invitePayload(creatorToken: String, creatorSetup: String? = nil) -> GamePayload {
+    public func invitePayload(creatorToken: String) -> GamePayload {
         let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
-        return GamePayload(g: rawValue, p: open + [creatorToken], m: [],
-                           su: creatorSetup.map { open + [$0] })
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [])
     }
 
-    /// The seat `role` must set up before playing: a join candidate's, while
-    /// its setup isn't in the payload. nil for the seated, spectators and
-    /// games without a setup phase. The joiner's setup then travels with
-    /// their seat claim and first move (`GamePayload.settingUp`).
+    /// The seat `role` sets up now, or nil. Seats set up in order after
+    /// joining, each in its own message: the joiner with their seat claim,
+    /// then the creator. nil for spectators, a seat whose turn to set up
+    /// hasn't come or has passed, and games without a setup phase.
     public func seatNeedingSetup(payload: GamePayload, role: PlayerRole) -> Int? {
-        guard hasSetupPhase, case .joinCandidate(let seat) = role else { return nil }
-        let setup = payload.su.flatMap { $0.indices.contains(seat) ? $0[seat] : nil }
-        return setup == nil ? seat : nil
+        guard hasSetupPhase, let player = role.playerNumber else { return nil }
+        let settled = (payload.su ?? []).prefix { $0 != nil }.count
+        return settled == player - 1 ? settled : nil
+    }
+
+    /// Caption for a message whose newest move kept its mover's turn. Only a
+    /// Sea Battle hit goes out on its own like that; other games send a
+    /// turn-keeping move with the move that passes the turn, so they have none.
+    public var extraTurnCaption: String? {
+        switch self {
+        case .seaBattle:
+            return "\(displayName) — a hit! They fire again."
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
+            return nil
+        }
     }
 
     /// Caption for the message bubble. Outcome phrasing is shared; only the game
@@ -277,19 +288,24 @@ extension GameType {
             guard let engine = CheckersEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .seaBattle:
-            // A seat's claim and fleet arrive together, so one without the
-            // other is tampered: a fleet in an open seat would be one the
-            // sender picked for the joiner.
-            guard let setup = payload.su, setup.count == payload.p.count,
-                  zip(payload.p, setup).allSatisfy({ ($0 == nil) == ($1 == nil) }) else { return nil }
-            if let engine = SeaBattleEngine.replay(payload.m, setup: setup) {
-                return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+            let setup = payload.su ?? [String?](repeating: nil, count: payload.p.count)
+            // Fleets come in seat order, the joiner's with their claim: a
+            // fleet in an open seat would be one the sender picked for them.
+            // The creator's seat is claimed from the invite on.
+            let settled = setup.prefix { $0 != nil }.count
+            guard !setup.isEmpty, setup.count == payload.p.count, setup.dropFirst(settled).allSatisfy({ $0 == nil }),
+                  payload.p[setup.count - 1] != nil, (payload.p[0] == nil) == (setup[0] == nil),
+                  zip(payload.p, setup).allSatisfy({ $1 == nil || $0 != nil }) else { return nil }
+            guard settled == setup.count else {
+                // Setting up: the seat placing next is "to move", and
+                // nothing is fired before both fleets are in.
+                guard payload.m.isEmpty,
+                      setup[..<settled].allSatisfy({ $0.flatMap(SeaBattleEngine.decodePlacement) != nil })
+                else { return nil }
+                return Snapshot(currentPlayer: settled + 1, outcome: .inProgress)
             }
-            // An invite nobody has joined loads too: the joiner's claim,
-            // fleet and first shot are all still to come.
-            guard payload.m.isEmpty, setup.count == 2, setup[0] == nil,
-                  setup[1].flatMap(SeaBattleEngine.decodePlacement) != nil else { return nil }
-            return Snapshot(currentPlayer: 1, outcome: .inProgress)
+            guard let engine = SeaBattleEngine.replay(payload.m, setup: setup) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
@@ -391,8 +407,7 @@ extension GameType {
     /// policy. A move that keeps the turn commits (a Reversi forced pass
     /// too) and a win celebrates, then sends. Where the preview hides the
     /// consequences (Sea Battle), every move previews instead, and its Send
-    /// plays it by the same step: a hit joins the turn, a miss sends it, and
-    /// a win celebrates first.
+    /// sends it, a hit included; a win celebrates first.
     public func movePlay(for step: TurnStep) -> MovePlay {
         guard previewsConsequences else { return .preview }
         switch step {
@@ -400,6 +415,17 @@ extension GameType {
         case .passesTurn:   return previewsMoves ? .preview : .send
         case .winsForMover: return .celebrateThenSend
         }
+    }
+
+    /// Whether the payload's newest move left its mover to move again, as a
+    /// Sea Battle hit sent on its own does. False for no moves, a finished
+    /// game or a history that doesn't replay.
+    public func newestMoveKeptTurn(payload: GamePayload) -> Bool {
+        guard !payload.m.isEmpty, let after = snapshot(payload: payload),
+              after.outcome == .inProgress else { return false }
+        var before = payload
+        before.m.removeLast()
+        return snapshot(payload: before)?.currentPlayer == after.currentPlayer
     }
 
     /// The payload to send after `newMove`. Every game appends today; Phase 10

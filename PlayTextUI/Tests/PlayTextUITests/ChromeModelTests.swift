@@ -54,9 +54,9 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Waiting for the other player…")
     }
 
-    // A box, a store landing or a revealed hit is final, so there's nothing to undo.
-    @Test("Chaining in D&B, Mancala or Sea Battle: no status, no buttons, no waiting overlay",
-          arguments: [GameType.dotsAndBoxes, .mancala, .seaBattle])
+    // A box or a store landing is final, so there's nothing to undo.
+    @Test("Chaining in D&B or Mancala: no status, no buttons, no waiting overlay",
+          arguments: [GameType.dotsAndBoxes, .mancala])
     func chainingWithoutPreviews(game: GameType) {
         let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: game)
 

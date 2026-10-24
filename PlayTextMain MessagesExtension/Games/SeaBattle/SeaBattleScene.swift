@@ -13,6 +13,8 @@
 //  Animations are presentation-only and settle into the static `redraw()`.
 //  An animated render lands the newest turn's shots one at a time, skipping
 //  any already on screen, so an opened bubble replays the opponent's streak.
+//  Shots landing on the viewer's own fleet replay with that grid enlarged in
+//  the tracking grid's place; then the two swap back.
 //
 
 import SpriteKit
@@ -25,20 +27,26 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private typealias Ship = SeaBattleEngine.Ship
 
     var viewpoint = 1
-    /// The payload's `su`, with a joiner's own fleet in before their first
-    /// shot sends it. Set by the owner before rendering, like `viewpoint`.
+    /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
+    /// unlike every other game, the moves alone don't replay.
     var setup: SeaBattleEngine.Setup = nil
     /// For spectators: both tracking grids, and no ship that isn't sunk.
     var hideAllShips = false
     private(set) var lastAnimationDuration: TimeInterval = 0
 
-    /// nil when the history doesn't replay, as on the creator's own invite
-    /// before anyone joins (`su = [nil, placement]`).
+    /// nil when the history doesn't replay, as while the fleets are still
+    /// being placed.
     private var engine: SeaBattleEngine?
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
+    /// Each grid's nodes, by owner, so the replay can show a grid at the
+    /// other's place and size.
+    private var gridLayers: [Int: SKNode] = [:]
+    /// The board before an entrance that replays on my fleet, which a
+    /// relayout or theme change must redraw still swapped.
+    private var swapsBeforeEntrance = false
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip shots already on screen.
     private var shownMoves: [String] = []
@@ -64,6 +72,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// A sinking's outline and cleared cells, and the last-shot ring, fade
     /// in over this long (`BoardNodes.reveal`).
     private static let sinkReveal: TimeInterval = 0.2
+    /// After a replay on the enlarged fleet, the beat before the grids swap
+    /// back, and the swap itself.
+    private static let swapHold: TimeInterval = 0.35
+    private static let swapDuration: TimeInterval = 0.35
 
     private static let side = SeaBattleEngine.gridSize
     private static let game = GameType.seaBattle
@@ -82,6 +94,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let shown = shownMoves
         shownMoves = moves
         lastAnimationDuration = 0
+        swapsBeforeEntrance = false
         guard animatingLastMove, engine != nil else {
             redraw()
             return
@@ -115,12 +128,28 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             }
             time += Self.shotStep
         }
-        lastAnimationDuration = end
         redraw(shotDelays: shotDelays, sinkDelays: sinkDelays)
+        lastAnimationDuration = end
+        guard landsOnMyFleet(after: moves[..<start]) else { return }
+        showGridsSwapped()
+        // Eased on the swap alone: on the sequence it would bend the wait too.
+        let swap = SKAction.group([.move(to: .zero, duration: Self.swapDuration),
+                                   .scale(to: 1, duration: Self.swapDuration)])
+        swap.timingMode = .easeInEaseOut
+        let swapBack = SKAction.sequence([.wait(forDuration: end + Self.swapHold), swap])
+        gridLayers.values.forEach { $0.run(swapBack) }
+        lastAnimationDuration = end + Self.swapHold + Self.swapDuration
     }
 
+    /// The board before the newest turn, already swapped (and kept so
+    /// through relayouts) when that turn lands on my fleet, so the entrance
+    /// starts where this leaves off.
     func renderBeforeEntrance(moves: [String]) {
-        render(moves: Array(moves.prefix(turnStart(of: moves, setup: setup, engine: SeaBattleEngine.self))))
+        let start = turnStart(of: moves, setup: setup, engine: SeaBattleEngine.self)
+        render(moves: Array(moves.prefix(start)))
+        guard start < moves.count, landsOnMyFleet(after: moves[..<start]) else { return }
+        swapsBeforeEntrance = true
+        showGridsSwapped()
     }
 
     /// Draw the real state, then a pulsing crosshair on the target cell.
@@ -129,6 +158,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         engine = SeaBattleEngine.replay(realMoves, setup: setup)
         shownMoves = realMoves
         lastAnimationDuration = 0
+        swapsBeforeEntrance = false
         redraw()
         guard let engine, let cell = SeaBattleEngine.decodeMove(previewMove), engine.isLegal(cell),
               let shooter = engine.currentPlayerNumber,
@@ -155,7 +185,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
+    /// No shot while the grids are swapped or swapping back: the tracking
+    /// grid isn't where the player expects it.
     func move(atScenePoint point: CGPoint) -> String? {
+        guard gridLayers.values.allSatisfy({ !$0.hasActions() && $0.xScale == 1 }) else { return nil }
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
@@ -169,12 +202,35 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     private func opponent(of player: Int) -> Int { player == 1 ? 2 : 1 }
 
+    /// Whether the next shot after `history` lands on the viewer's own
+    /// fleet, which then replays enlarged. Never for spectators, whose grids
+    /// are the same size.
+    private func landsOnMyFleet(after history: ArraySlice<String>) -> Bool {
+        guard !hideAllShips, let state = SeaBattleEngine.replay(Array(history), setup: setup),
+              let shooter = state.currentPlayerNumber else { return false }
+        return opponent(of: shooter) == viewpoint
+    }
+
+    /// Shows each grid's nodes at the other grid's place and size: my fleet
+    /// large on top, the tracking grid small. Moving back to the identity
+    /// transform is exactly the static board.
+    private func showGridsSwapped() {
+        let grids = grids
+        guard grids.count == 2, grids[0].rect.width > 0, grids[1].rect.width > 0 else { return }
+        for (grid, place) in [(grids[0], grids[1].rect), (grids[1], grids[0].rect)] {
+            guard let layer = gridLayers[grid.owner] else { continue }
+            let scale = place.width / grid.rect.width
+            layer.setScale(scale)
+            layer.position = CGPoint(x: place.minX - scale * grid.rect.minX, y: place.minY - scale * grid.rect.minY)
+        }
+    }
+
     private func shotMap(of player: Int) -> SeaBattleEngine.ShotMap {
         engine?.shotMap(player: player) ?? SeaBattleEngine.ShotMap()
     }
 
-    /// The player's ships, also before the game replays: the creator's own
-    /// invite still shows their fleet under the waiting overlay.
+    /// The player's ships, also before the game replays: a player waiting
+    /// for the other fleet still sees their own under the overlay.
     private func ships(of player: Int) -> [Ship] {
         if let engine { return engine.ships(player: player) }
         guard let setup, setup.indices.contains(player - 1),
@@ -256,18 +312,24 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// cells after its own. The end state is identical.
     private func redraw(shotDelays: [Mark: TimeInterval] = [:], sinkDelays: [Mark: TimeInterval] = [:]) {
         boardLayer.removeAllChildren()
+        gridLayers = [:]
         let grids = grids
         guard let first = grids.first, first.rect.width > 0 else { return }
 
         // One ring, on the grid the newest shot landed on.
         let ringOwner = engine?.lastShooter.map { opponent(of: $0) }
         for grid in grids {
-            draw(grid, shotDelays: shotDelays, sinkDelays: sinkDelays, ringsLastShot: grid.owner == ringOwner)
+            let layer = SKNode()
+            boardLayer.addChild(layer)
+            gridLayers[grid.owner] = layer
+            draw(grid, into: layer, shotDelays: shotDelays, sinkDelays: sinkDelays,
+                 ringsLastShot: grid.owner == ringOwner)
         }
+        if swapsBeforeEntrance { showGridsSwapped() }
     }
 
-    private func draw(_ grid: Grid, shotDelays: [Mark: TimeInterval], sinkDelays: [Mark: TimeInterval],
-                      ringsLastShot: Bool) {
+    private func draw(_ grid: Grid, into layer: SKNode, shotDelays: [Mark: TimeInterval],
+                      sinkDelays: [Mark: TimeInterval], ringsLastShot: Bool) {
         let theme = Theme.current
         let map = shotMap(of: grid.owner)
         let side = cellSide(in: grid)
@@ -276,16 +338,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let slab = SKShapeNode(rect: grid.rect, cornerRadius: min(theme.radius.board, grid.rect.width * 0.08))
         slab.fillColor = theme.board(Self.game.boardStyle, hue: Self.game.accentHue).resolvedColor(with: traits)
         slab.strokeColor = .clear
-        boardLayer.addChild(slab)
+        layer.addChild(slab)
 
         let lines = SKShapeNode(path: gridPath(grid))
         lines.strokeColor = theme.gridLine(hue: Self.game.accentHue).resolvedColor(with: traits)
         lines.lineWidth = 1
-        boardLayer.addChild(lines)
+        layer.addChild(lines)
 
         if grid.showsShips {
             for ship in ships(of: grid.owner) {
-                boardLayer.addChild(shipNode(in: shipRect(ship, in: grid)))
+                layer.addChild(shipNode(in: shipRect(ship, in: grid)))
             }
         }
 
@@ -306,30 +368,30 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                 guard clearedShown.insert(cell).inserted else { continue }
                 group.addChild(missNode(at: cellRect(cell, in: grid)))
             }
-            boardLayer.addChild(group)
+            layer.addChild(group)
             if let delay { BoardNodes.reveal(group, after: delay) }
             if map.isFleetSunk, let winDelay {
                 // Over the `ink` outline, the same path and width.
                 let win = sunkOutlineNode(in: rect, cellSide: side, isWin: true)
-                boardLayer.addChild(win)
+                layer.addChild(win)
                 BoardNodes.reveal(win, after: winDelay)
             }
         }
 
         for cell in map.misses {
             let node = missNode(at: cellRect(cell, in: grid))
-            boardLayer.addChild(node)
+            layer.addChild(node)
             if let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] { BoardNodes.landingPop(node, after: delay) }
         }
         for cell in map.hits {
             let node = hitNode(in: discRect(cell, in: grid))
-            boardLayer.addChild(node)
+            layer.addChild(node)
             if let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] { BoardNodes.landingPop(node, after: delay) }
         }
 
         if ringsLastShot, let last = map.lastShot {
             let ring = BoardNodes.lastMoveRing(around: discRect(last, in: grid), traits: traits)
-            boardLayer.addChild(ring)
+            layer.addChild(ring)
             if let delay = shotDelays[Mark(owner: grid.owner, cell: last)] {
                 BoardNodes.reveal(ring, after: delay + BoardNodes.landingDuration)
             }
@@ -342,7 +404,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             let hit = SKSpriteNode(color: .clear, size: rect.size)
             hit.position = CGPoint(x: rect.midX, y: rect.midY)
             hit.name = "cell-\(cell)"
-            boardLayer.addChild(hit)
+            layer.addChild(hit)
         }
     }
 

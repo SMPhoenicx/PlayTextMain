@@ -98,12 +98,18 @@ public struct GamePayload: Codable, Equatable, Sendable {
         return .payload(payload)
     }
 
-    /// True when `other` continues this game: the same game, and this history
-    /// is a strict prefix of `other`'s. Seats aren't compared, because the move
-    /// that extended the history may have claimed one. Used after a send to
+    /// True when `other` continues this game: the same game, `other` keeps
+    /// this history and every setup in it, and adds a move or a setup (a
+    /// Sea Battle fleet). Seats aren't compared, because the message that
+    /// extended the game may have claimed one. Used after a send to
     /// recognize the pre-move message Messages may still have selected.
     public func isStrictPrefix(of other: GamePayload) -> Bool {
-        g == other.g && m.count < other.m.count && other.m.starts(with: m)
+        let mine = su ?? [], theirs = other.su ?? []
+        let keepsSetup = mine.indices.allSatisfy { seat in
+            mine[seat] == nil || (theirs.indices.contains(seat) && theirs[seat] == mine[seat])
+        }
+        let addsSetup = mine.compactMap { $0 }.count < theirs.compactMap { $0 }.count
+        return g == other.g && other.m.starts(with: m) && keepsSetup && (m.count < other.m.count || addsSetup)
     }
 
     private struct VersionProbe: Decodable {

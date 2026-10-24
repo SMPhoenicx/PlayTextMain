@@ -35,18 +35,14 @@ Nothing else. The secret (ship placement) is committed once and never changes. T
 
 `hasSetupPhase` is true only for `sea`. The phase is derived from the payload, never stored.
 
-1. **Creator, from the menu:** the placement screen appears first. When placement is done, stage the invite with `su = [nil, placement]` and empty `m`. Caption: "Sea Battle — tap to play!"
-2. **Joiner** (the tapped invite has `su[0] == nil` and the role is `.joinCandidate(0)`):
-    1. the placement screen
-    2. then the game screen locally, without staging anything yet
-    3. the joiner's first confirmed shot stages **one** message containing the seat claim, `su[0]` and the shot
+*Revised 2026-10-24 after two-phone testing: each side places after joining, and every shot is its own message.*
 
-    This avoids a wasted message round trip.
-3. **Playing** (both `su` entries present): the normal game screen.
-4. **Waiting states:**
-    - The creator opening their own unjoined invite sees the waiting screen.
-    - The creator opening after the joiner shot sees the game.
-5. **Rematch** goes to the placement screen, not straight to a board.
+1. **Creator, from the menu:** stage an empty invite like every other game (no `su`). Caption: "Sea Battle — tap to play!"
+2. **Joiner** (the tapped invite has `su[0] == nil` and the role is `.joinCandidate(0)`): the placement screen. Done sends one message with the seat claim and `su = [placement, nil]`, and no shot.
+3. **Creator** (`su[0]` set, `su[1] == nil`): the placement screen. Done sends `su[1]`.
+4. **Playing** (both `su` entries present): the normal game screen. The joiner (seat 0) fires first. Every shot previews as a crosshair, and Send reveals and sends it, so a hit is its own message and the shooter fires again.
+5. **Waiting states:** a seat waiting on the other's placement or shot sees the waiting screen over its own fleet.
+6. **Rematch** stages a fresh empty invite, so both sides place again after joining.
 
 Pull the "stage a fresh payload" step out of `startNewGame` into a helper. Other games' behavior stays identical.
 
@@ -84,7 +80,7 @@ Pull the "stage a fresh payload" step out of `startNewGame` into a helper. Other
 - **Layout:** the tracking grid (where you shoot) is large on top; your own fleet grid is small below.
 - **Markers:** a red disc for a hit, a small dot for a miss. A sunk ship shows its outline plus the surrounding empty-cell dots. Your ships are gray capsules.
 - **Hit-testing** on the tracking grid only. The preview is a pulsing crosshair.
-- **Entrance:** the opponent's last shots land one at a time on your grid.
+- **Entrance:** the newest turn's shots land one at a time. When they land on your fleet, that grid replays enlarged in the tracking grid's place, then the two swap back.
 - **Spectators** (`myNumber == nil`): set `hideAllShips = true` on `SeaBattleScene` only, and show two tracking grids. Never show ships to someone who isn't playing.
 - **Bubble:** the tracking grid only (shots and sinks), never ships.
 
@@ -92,10 +88,11 @@ Pull the "stage a fresh payload" step out of `startNewGame` into a helper. Other
 
 - Suites green, including placement validation and size.
 - **Two phones:**
-  - create → place → invite → join → place → first shot (one combined message)
-  - hit streaks
+  - create → invite → join → place (sent) → creator places (sent) → joiner's first shot
+  - hit streaks, each hit its own message, replayed on reopening
+  - the opponent's streak replays on your enlarged fleet, then the grids swap back
   - a sinking revealing the surrounding cells
   - win and loss
-  - rematch goes back to placement
+  - rematch stages a fresh invite, and both sides place again
 - A tampered `su` or `m` shows "can't be loaded." A spectator sees no ships, on screen or in the bubble.
 - Every earlier game still passes its suite.

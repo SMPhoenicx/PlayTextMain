@@ -284,4 +284,40 @@ struct GamePayloadTests {
 
         #expect(invite.isStrictPrefix(of: joined))
     }
+
+    // A Sea Battle setup message adds a fleet but no move.
+    @Test("A payload is a strict prefix of one that adds a setup to the same history")
+    func addedSetupIsStrictPrefix() {
+        let invite = GamePayload(g: "sea", p: [nil, "bob"], m: [])
+        let joined = GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["fleetA", nil])
+        let ready = GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["fleetA", "fleetB"])
+
+        #expect(invite.isStrictPrefix(of: joined))
+        #expect(joined.isStrictPrefix(of: ready))
+        #expect(!ready.isStrictPrefix(of: joined))
+    }
+
+    @Test("A different setup is not a strict prefix")
+    func changedSetupIsNotStrictPrefix() {
+        let earlier = GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["fleetA", nil])
+        let later = GamePayload(g: "sea", p: ["alice", "bob"], m: ["00"], su: ["fleetC", "fleetB"])
+
+        #expect(!earlier.isStrictPrefix(of: later))
+    }
+
+    @Test("A payload is a strict prefix of one that adds a setup and a move at once")
+    func addedSetupAndMoveIsStrictPrefix() {
+        let joined = GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["fleetA", nil])
+        let fired = GamePayload(g: "sea", p: ["alice", "bob"], m: ["00"], su: ["fleetA", "fleetB"])
+
+        #expect(joined.isStrictPrefix(of: fired))
+    }
+
+    @Test("A payload that drops an earlier setup is not a strict prefix")
+    func droppedSetupIsNotStrictPrefix() {
+        let joined = GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["fleetA", nil])
+        let dropped = GamePayload(g: "sea", p: ["alice", "bob"], m: ["00"], su: [])
+
+        #expect(!joined.isStrictPrefix(of: dropped))
+    }
 }

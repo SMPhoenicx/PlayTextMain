@@ -15,11 +15,13 @@
 //  owner sends together with the move that passes the turn. Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
 //  owner calls `showSent`. In a game whose preview hides the consequences
-//  (Sea Battle), every move previews, and Send lands it on the board: the
-//  owner then commits a hit to the chain, celebrates a win, or sends a miss.
-//  The Rematch button on a finished game reports up via `onRematch`. Even "dead" taps are routed up so the user gets toast
-//  feedback instead of an unresponsive board; only a preview (Undo is the
-//  way back), sending and the waiting overlay ignore taps.
+//  (Sea Battle), every move previews, and Send lands it on the board while
+//  the owner sends it (or celebrates a win first). A sent hit leaves me to
+//  move, so the board goes live again once it settles. The Rematch button
+//  on a finished game reports up via `onRematch`. Even "dead" taps are
+//  routed up so the user gets toast feedback instead of an unresponsive
+//  board; only a preview (Undo is the way back), sending and the waiting
+//  overlay ignore taps.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -59,13 +61,9 @@ final class GameViewController: UIViewController {
         didSet { configureScene() }
     }
     /// The payload's `su`, for a game whose moves alone don't replay (Sea
-    /// Battle), with a joiner's own setup in before their first move sends it.
+    /// Battle).
     var setup: [String?]? {
-        didSet {
-            // Like `moves`: a chain belongs to the game it was built in.
-            if setup != oldValue { links = [] }
-            configureScene()
-        }
+        didSet { configureScene() }
     }
 
     /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
@@ -469,8 +467,7 @@ final class GameViewController: UIViewController {
     /// Refresh to the real, last-sent state. Resets any in-flight preview and
     /// the chain to `.live` — route() re-derives everything from the selected
     /// message, so a dropped preview or chain is correct and free (spec Part A
-    /// lifecycle). A chain of revealed results (Sea Battle) stays for the same
-    /// game. New moves in the history get the entrance animation.
+    /// lifecycle). New moves in the history get the entrance animation.
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
@@ -484,14 +481,11 @@ final class GameViewController: UIViewController {
         guard mode != .sending || settlingSend != nil else { return }
         settlingSend = nil
         outgoingSettles = 0
+        mode = .live
         pending = nil
-        // A revealed result isn't disposable like a preview (Sea Battle's
-        // hits): the same game keeps its chain. `moves` and `setup` drop it
-        // when the game changes.
-        if gameType.previewsConsequences { links = [] }
-        mode = links.isEmpty ? .live : .chaining
+        links = []
         scene?.clearSelection()
-        scene?.render(moves: boardMoves,
+        scene?.render(moves: moves,
                       animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
         refreshChrome()
         if movesChanged && !moves.isEmpty {
@@ -505,18 +499,10 @@ final class GameViewController: UIViewController {
     /// opacity and stays; the turn's Send carries it. `scores` are the
     /// would-be payload's (real history, the chain, then this move). Turn and
     /// outcome don't change: the move keeps my turn and the game going.
-    /// After a Send (Sea Battle's hit) the move is already landing, so it
-    /// only joins the chain.
     func commitLocally(move: String, scores: Scores?) {
-        let landed = mode == .sending
         links.append((move, scores))
         mode = .chaining
         pending = nil
-        outgoingSettles = 0
-        guard !landed else {
-            refreshChrome()
-            return
-        }
         scene?.render(moves: boardMoves, animatingLastMove: !reduceMotion)
         refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -589,7 +575,8 @@ final class GameViewController: UIViewController {
     /// After a successful send (Phase 4 F3): show the committed board from the
     /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
     /// no buttons, taps ignored); a finished game is live and shows Rematch.
-    /// A send always carries the whole turn, so it never leaves my turn going.
+    /// A send carries the whole turn, so only a Sea Battle hit, sent on its
+    /// own, leaves my turn going: that board goes live once it settles.
     /// Like `update`, a send in flight keeps its board and guard, unless
     /// `finishingSend` says this call is that send completing. A move sent
     /// from its tap may still be animating: the board stays `.sending` until

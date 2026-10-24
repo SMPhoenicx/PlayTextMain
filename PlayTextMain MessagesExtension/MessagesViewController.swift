@@ -23,18 +23,18 @@
 //  turn sends the whole turn from its tap (Part I). A move that wins for the mover skips the preview
 //  and Send: the tap plays the celebration and sends (F2). In Sea Battle
 //  (`GameType.previewsConsequences == false`) every shot previews as its
-//  target alone, and Send reveals it: a hit joins the chain (final, no Undo),
-//  a miss sends the turn, and a win celebrates, then sends.
+//  target alone, and Send reveals and sends it: a hit goes out on its own and
+//  leaves the shooter to fire again, and a win celebrates, then sends.
 //  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
 //  "finish" a move — that resizes but does not close.
 //
-//  Setup phase (Phase 7 Part C): a game with `hasSetupPhase` shows the
-//  placement screen first, for the creator before the invite is staged and
-//  for a joiner before they play. The joiner's fleet stays on this phone
-//  until their first shot, which sends it with the seat claim in one message.
-//  The phase is derived from the payload (`seatNeedingSetup`), never stored.
+//  Setup phase (Phase 7 Part C): a game with `hasSetupPhase` stages its
+//  invite like any other. Then each seat places in turn after joining, the
+//  joiner first, and Done sends that fleet (the joiner's with their seat
+//  claim) as its own message on the game's session. The phase is derived
+//  from the payload (`seatNeedingSetup`), never stored.
 //
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
@@ -66,22 +66,18 @@ class MessagesViewController: MSMessagesAppViewController {
     private var opensSettingsAfterExpanding = false
 
     /// The placement in progress, in memory only like `lastSent`. A re-route
-    /// keeps its screen and the user's edits (see `route`).
+    /// keeps its screen, and the user's edits, while the bubble it began
+    /// from stays selected.
     private var placing: Placing?
 
-    /// A join candidate's fleet for the invite at `invite`, placed but not
-    /// sent: their first shot carries it with the seat claim.
-    private var joinedFleet: (invite: URL?, placement: String)?
-
-    private enum PlacementPurpose {
-        /// From the menu or Rematch: Done stages the invite.
-        case newGame(GameType)
-        /// A join candidate's fleet for the invite at this URL: Done shows the game.
-        case join(invite: URL?)
-    }
-
+    /// A seat placing for the tapped bubble. Done adds `seat`'s setup to
+    /// `payload` and sends it on `session`.
     private struct Placing {
-        let purpose: PlacementPurpose
+        let gameType: GameType
+        let payload: GamePayload
+        let seat: Int
+        let session: MSSession?
+        let selection: URL?
         let screen: PlacementViewController
     }
 
@@ -169,32 +165,17 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
-        // Placement is never compact (UIUX §4).
+        // Placement is never compact (UIUX §4): there, the expansion below
+        // brings the same screen back.
         if let placing {
-            switch placing.purpose {
-            case .newGame:
-                // Its invite is a fresh session, so the selection doesn't
-                // matter: after a send it may still move from the pre-move
-                // message to the sent one. Compact abandons it.
-                if style == .expanded {
-                    showPlacement(placing.screen)
-                    return
-                }
-                self.placing = nil
-            case .join(let invite):
-                // Compact keeps it: the expansion below brings it back.
-                let selection = conversation.selectedMessage?.url
-                if selection == invite, style == .expanded {
-                    showPlacement(placing.screen)
-                    return
-                }
-                if selection != invite {
-                    self.placing = nil
-                }
+            let selection = conversation.selectedMessage?.url
+            if selection == placing.selection, style == .expanded {
+                showPlacement(placing.screen)
+                return
             }
-        }
-        if joinedFleet?.invite != conversation.selectedMessage?.url {
-            joinedFleet = nil
+            if selection != placing.selection {
+                self.placing = nil
+            }
         }
 
         // Any selection but the sent game clears `lastSent`; the check below
@@ -262,22 +243,16 @@ class MessagesViewController: MSMessagesAppViewController {
         // Resolve from the tapped message: seat-claim races come from the transport.
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
 
-        // A joiner places their fleet first, then plays it from this phone
-        // until their first shot sends it.
+        // It's this seat's turn to set up: the placement screen, not the board.
         if let seat = gameType.seatNeedingSetup(payload: payload, role: role) {
-            guard let fleet = joinedFleet else {
-                beginPlacement(.join(invite: selected.url), conversation: conversation, style: style)
-                return
+            let screen = PlacementViewController { [weak self] placement in
+                self?.finishPlacement(placement, conversation: conversation)
             }
-            payload = payload.settingUp(seat: seat, with: fleet.placement)
-            // The placement screen only hands back valid fleets. Replay with
-            // the claim the first shot will carry: a fleet in an open seat
-            // doesn't load.
-            guard let settled = gameType.snapshot(payload: payload.claimingOpenSeat(for: PlayerIdentity.token)) else {
-                showCorruptGameState()
-                return
-            }
-            snapshot = settled
+            placing = Placing(gameType: gameType, payload: payload, seat: seat, session: selected.session,
+                              selection: selected.url, screen: screen)
+            displayedSession = selected.session
+            showPlacement(screen)
+            return
         }
 
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
@@ -380,29 +355,23 @@ class MessagesViewController: MSMessagesAppViewController {
     /// User picked a game from the compact menu. Seat 0 moves first and is left
     /// open for whoever joins, so the creator (last seat) only sends the INVITE —
     /// there's nothing for them to do on the board first — and we stage an empty
-    /// board immediately for the user to send.
+    /// board immediately for the user to send. A game with a setup phase sets
+    /// up once someone joins (`route`).
     /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
     /// screen): close the extension so the staged invite bubble surfaces, same
     /// as a move staged after a failed send. From the compact menu the drawer
-    /// stays put. A game with a setup phase places first instead, and Done
-    /// stages the invite from the expanded screen (`finishPlacement`).
+    /// stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation,
                               dismissAfterStaging: Bool = false) {
-        guard !gameType.hasSetupPhase else {
-            beginPlacement(.newGame(gameType), conversation: conversation, style: presentationStyle)
-            return
-        }
         stageInvite(gameType.invitePayload(creatorToken: PlayerIdentity.token), gameType: gameType,
                     conversation: conversation, dismissAfterStaging: dismissAfterStaging)
     }
 
     /// Stages a fresh game's invite, in a fresh session, for the user to send.
-    /// `onFailure` runs after the toast.
     private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
-                             dismissAfterStaging: Bool, onFailure: (@MainActor () -> Void)? = nil) {
+                             dismissAfterStaging: Bool) {
         guard let url = payload.encodeToURL() else {
             showToast("This game is too long to continue.")
-            onFailure?()
             return
         }
         let message = MessageComposer.makeMessage(
@@ -414,7 +383,6 @@ class MessagesViewController: MSMessagesAppViewController {
             if let error {
                 Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
                 self?.showToast("Couldn't start the game. Try again.")
-                onFailure?()
             } else if dismissAfterStaging {
                 self?.dismiss()
             }
@@ -423,49 +391,53 @@ class MessagesViewController: MSMessagesAppViewController {
 
     // MARK: - Setup phase (placement)
 
-    /// Placement needs the full height (UIUX §4): from compact, the
-    /// expansion's re-route shows the screen.
-    private func beginPlacement(_ purpose: PlacementPurpose, conversation: MSConversation,
-                                style: MSMessagesAppPresentationStyle) {
-        let screen = PlacementViewController { [weak self] placement in
-            self?.finishPlacement(placement, conversation: conversation)
-        }
-        placing = Placing(purpose: purpose, screen: screen)
-        if style == .expanded {
-            showPlacement(screen)
-        } else {
-            requestPresentationStyle(.expanded)
-        }
-    }
-
     /// The same screen through a re-route, so the user's edits survive.
     private func showPlacement(_ screen: PlacementViewController) {
         guard currentChild !== screen else { return }
         setChild(screen)
     }
 
-    /// Done locks the placement screen for good, so `placing` goes at once
-    /// and whatever routes next replaces the screen. Done can only be tapped
-    /// on the screen showing, so it must be the current placement's.
+    /// Done is this seat's Send: the fleet, with the joiner's seat claim, goes
+    /// out on the game's session, and the screen shows the sent game. Done
+    /// locks the placement screen for good, so `placing` goes at once and
+    /// whatever routes next replaces the screen. Done can only be tapped on
+    /// the screen showing, so it must be the current placement's.
+    /// The fleet counts as sent from Done: a board in flight has its
+    /// `.sending` guard, but nothing would stop a re-route mid-send from
+    /// opening placement on the pre-move bubble again. A failed send takes
+    /// it back (`deliver`).
     private func finishPlacement(_ placement: String, conversation: MSConversation) {
         guard let placing, currentChild === placing.screen else {
             route(conversation: conversation, style: presentationStyle)
             return
         }
         self.placing = nil
-        switch placing.purpose {
-        case .newGame(let gameType):
-            let invite = gameType.invitePayload(creatorToken: PlayerIdentity.token, creatorSetup: placement)
-            // Expanded, so close like Rematch for the staged bubble to surface.
-            stageInvite(invite, gameType: gameType, conversation: conversation,
-                        dismissAfterStaging: true) { [weak self] in
-                guard let self else { return }
-                self.route(conversation: conversation, style: self.presentationStyle)
-            }
-        case .join(let invite):
-            joinedFleet = (invite, placement)
+        let gameType = placing.gameType
+        let settled = placing.payload.settingUp(seat: placing.seat, with: placement)
+            .claimingOpenSeat(for: PlayerIdentity.token)
+        guard let url = settled.encodeToURL() else {
+            showToast("This game is too long to continue.")
             route(conversation: conversation, style: presentationStyle)
+            return
         }
+        // The screen only hands back valid fleets, so this always loads.
+        guard let snapshot = gameType.snapshot(payload: settled) else {
+            showToast("This game can't be loaded.")
+            route(conversation: conversation, style: presentationStyle)
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
+        let message = MessageComposer.makeMessage(
+            url: url,
+            session: placing.session,           // reuse so the bubble updates in place
+            caption: BubbleCaption.text(gameType: gameType, payload: settled, outcome: snapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, payload: settled, traits: staticImageTraits))
+        // `makeMessage` always gives the message a session, a new one if the
+        // bubble had none, and the screen now shows the game going out on it.
+        if let session = message.session { lastSent = (settled, snapshot, session) }
+        displayedSession = message.session
+        deliver(message, gameType: gameType, payload: settled, snapshot: snapshot, in: conversation, gameVC: nil)
     }
 
     /// `.sent` and `.finishingSend` show the payload as the one this
@@ -613,10 +585,10 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
     /// claim seat if joining → build the message from the chain plus this move,
     /// with the reused session → play the win if this move wins → deliver.
-    /// Moves from the Send button or a sending tap never win or keep the
-    /// turn, since `proposeMove` plays those itself, except where the preview
-    /// hid the consequences (Sea Battle): there Send plays the move by what it
-    /// does. A hit joins the chain, and a win celebrates first.
+    /// Moves from the Send button or a sending tap never win, since
+    /// `proposeMove` plays those itself, except where the preview hid the
+    /// consequences (Sea Battle): there a winning Send celebrates first, and
+    /// a hit is sent on its own, leaving the shooter to fire again.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
@@ -629,12 +601,6 @@ class MessagesViewController: MSMessagesAppViewController {
 
         // The whole turn in one message: the chain is already in `turn`.
         let newPayload = gameType.preparePayloadForAppend(payload: turn, newMove: move)
-
-        if !gameType.previewsConsequences,
-           gameType.turnStep(payload: turn, move: move, player: myNumber) == .keepsTurn {
-            gameVC.commitLocally(move: move, scores: gameType.scores(payload: newPayload))
-            return
-        }
 
         guard let url = newPayload.encodeToURL() else {
             showToast("This game is too long to continue.")
@@ -682,7 +648,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Send straight to the thread and stay open on the sent board. If
     /// Messages refuses (no recent touch, not visible), stage it in the input
     /// field instead so the move isn't lost, and close so the user can reach
-    /// it; only if that fails too does the board revert.
+    /// it; only if that fails too does the board revert. A fleet sent from
+    /// Done was already `lastSent`, which neither fallback may keep.
     private func deliver(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
                          in conversation: MSConversation, gameVC: GameViewController?) {
@@ -692,11 +659,19 @@ class MessagesViewController: MSMessagesAppViewController {
                               in: conversation)
                 return
             }
+            if self?.lastSent?.payload == payload { self?.lastSent = nil }
             MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] stageError in
                 if let stageError {
                     Self.log.error("Staging a move failed: \(stageError.localizedDescription, privacy: .public)")
-                    self?.showToast("Couldn't send your move. Try again.")
-                    gameVC?.revertToLive()
+                    self?.showToast(gameVC == nil ? "Couldn't send your fleet. Try again."
+                                                  : "Couldn't send your move. Try again.")
+                    if let gameVC {
+                        gameVC.revertToLive()
+                    } else if let self {
+                        // A fleet: replace Done's locked screen, or a board a
+                        // re-route showed it on as sent, with the bubble again.
+                        self.route(conversation: conversation, style: self.presentationStyle)
+                    }
                 } else {
                     // The keyboard comes up with the staged bubble for the user to send.
                     self?.dismiss()
@@ -710,7 +685,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// have selected. `lastSent` covers later re-routes. The screen changes whenever
     /// this game is showing, even on a board rebuilt mid-send from the
     /// pre-move message, which would otherwise stay playable and fork the
-    /// game; a different game on screen is left alone.
+    /// game, or on the placement screen whose Done sent a fleet; a different
+    /// game on screen is left alone.
     private func didSend(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
                          in conversation: MSConversation) {
@@ -725,8 +701,11 @@ class MessagesViewController: MSMessagesAppViewController {
         // `makeMessage` always gives the message a session.
         guard let session = message.session else { return }
         lastSent = (payload, snapshot, session)
-        guard let shown = currentChild as? GameViewController, shown.gameType == gameType,
-              displayedSession == session else { return }
+        // A placement a re-route opened on the pre-move bubble is over too.
+        if let placing, placing.payload.isStrictPrefix(of: payload) { self.placing = nil }
+        let showsThisGame = (currentChild as? GameViewController)?.gameType == gameType
+            || currentChild is PlacementViewController
+        guard showsThisGame, displayedSession == session else { return }
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
                  session: session, conversation: conversation, display: .finishingSend)

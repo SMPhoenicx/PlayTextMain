@@ -61,8 +61,7 @@ struct BubbleContentTests {
 
     @Test("An open Sea Battle invite shows the invite caption")
     func seaBattleInvite() throws {
-        let payload = GameType.seaBattle.invitePayload(creatorToken: "bob",
-                                                       creatorSetup: "00v02v04v06v08v50h77h95h97h99h")
+        let payload = GameType.seaBattle.invitePayload(creatorToken: "bob")
         let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
 
         #expect(content == .board(.seaBattle, payload, caption: "Sea Battle — tap to play!"))

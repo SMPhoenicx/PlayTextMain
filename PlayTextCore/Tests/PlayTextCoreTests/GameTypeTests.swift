@@ -25,9 +25,11 @@ struct GameTypeTests {
         return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleEngineTests.setup)
     }
 
-    /// A Sea Battle invite nobody has joined: only the creator's fleet is in.
-    private static let openInvite = GamePayload(g: GameType.seaBattle.rawValue, p: [nil, "bob"], m: [],
-                                                su: [nil, SeaBattleEngineTests.layoutB])
+    /// A Sea Battle invite nobody has joined: no fleets yet.
+    private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob")
+    /// The joiner's fleet is in, with their claim; the creator places next.
+    private static let joinerPlaced = GamePayload(g: GameType.seaBattle.rawValue, p: ["alice", "bob"], m: [],
+                                                  su: [SeaBattleEngineTests.layoutA, nil])
 
     // MARK: - snapshot(payload:)
 
@@ -102,40 +104,61 @@ struct GameTypeTests {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
     }
 
-    // MARK: - Sea Battle's open invite
+    // MARK: - Sea Battle's setup phase
 
-    @Test("An open Sea Battle invite has player 1 to move")
-    func openInviteSnapshot() throws {
-        let snapshot = try #require(GameType.seaBattle.snapshot(payload: Self.openInvite))
+    // Fleets come in seat order: the joiner's with their claim, then the
+    // creator's. Until both are in, the seat to place is "to move".
+    @Test("During Sea Battle's setup, the seat placing next is to move", arguments: [
+        (GameTypeTests.openInvite, 1),
+        (GameTypeTests.joinerPlaced, 2),
+    ])
+    func setupSnapshot(payload: GamePayload, placing: Int) throws {
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: payload))
 
-        #expect(snapshot.currentPlayer == 1)
+        #expect(snapshot.currentPlayer == placing)
         #expect(snapshot.outcome == .inProgress)
     }
 
-    // The joiner's seat claim, fleet and first shot travel together, so any
-    // one of them without the others is tampered.
-    @Test("A half-joined or malformed Sea Battle setup has no snapshot", arguments: [
-        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [nil, SeaBattleEngineTests.layoutB]),
-        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"], su: [nil, SeaBattleEngineTests.layoutB]),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, "00h"]),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, nil]),
+    @Test("Once both fleets are in, the joiner fires first")
+    func readySnapshot() throws {
+        let ready = Self.joinerPlaced.settingUp(seat: 1, with: SeaBattleEngineTests.layoutB)
+
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: ready))
+
+        #expect(snapshot.currentPlayer == 1)
+    }
+
+    @Test("An out-of-order or malformed Sea Battle setup has no snapshot", arguments: [
+        // A claim without its fleet, and a fleet without its claim.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: []),
         GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil]),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: nil),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [SeaBattleEngineTests.layoutB]),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, SeaBattleEngineTests.layoutB, nil]),
-        // A fleet already in the open seat, with or without shots.
+        // A fleet the sender picked for the open seat.
         GamePayload(g: "sea", p: [nil, "bob"], m: [], su: SeaBattleEngineTests.setup),
-        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"], su: SeaBattleEngineTests.setup),
-        // A claimed seat with no fleet.
-        GamePayload(g: "sea", p: ["alice", "bob"], m: ["55"], su: [nil, SeaBattleEngineTests.layoutB]),
+        // The creator's fleet before the joiner's.
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, SeaBattleEngineTests.layoutB]),
+        // Shots before both fleets are in.
+        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: ["55"], su: [SeaBattleEngineTests.layoutA, nil]),
+        // A fleet that breaks the rules, and the wrong number of slots.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: ["00h", nil]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil, nil]),
+        // A fleet in the open creator seat, which a stranger would then join.
+        GamePayload(g: "sea", p: ["alice", nil], m: [], su: SeaBattleEngineTests.setup),
+        GamePayload(g: "sea", p: ["alice", nil], m: ["55"], su: SeaBattleEngineTests.setup),
+        // No creator at all.
+        GamePayload(g: "sea", p: ["alice", nil], m: [], su: [SeaBattleEngineTests.layoutA, nil]),
+        GamePayload(g: "sea", p: [nil, nil], m: []),
     ])
     func badSeaBattleSetupHasNoSnapshot(payload: GamePayload) {
         #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
     }
 
-    @Test("No shot is legal on an open invite")
-    func noShotOnOpenInvite() {
-        #expect(!GameType.seaBattle.isLegal(payload: Self.openInvite, move: "00"))
+    @Test("No shot is legal before both fleets are in", arguments: [
+        GameTypeTests.openInvite, GameTypeTests.joinerPlaced,
+    ])
+    func noShotDuringSetup(payload: GamePayload) {
+        #expect(!GameType.seaBattle.isLegal(payload: payload, move: "00"))
     }
 
     // MARK: - isLegal(payload:move:)
@@ -412,9 +435,9 @@ struct GameTypeTests {
         #expect(gameType.previewsConsequences == expected)
     }
 
-    // A box, a store landing or a revealed hit is final; Reversi's forced
-    // pass can be undone.
-    @Test("D&B, Mancala and Sea Battle can't undo a move that kept the turn", arguments: [
+    // A box or a store landing is final; Reversi's forced pass can be
+    // undone. Sea Battle's is moot: a hit is sent on its own.
+    @Test("D&B, Mancala and Sea Battle don't undo a move that kept the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, false), (.mancala, false), (.chess, true), (.checkers, true),
         (.seaBattle, false),
@@ -474,6 +497,19 @@ struct GameTypeTests {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
     }
 
+    // MARK: - caption
+
+    @Test("A Sea Battle hit sent on its own says the shooter fires again")
+    func extraTurnCaption() {
+        #expect(GameType.seaBattle.extraTurnCaption == "Sea Battle — a hit! They fire again.")
+    }
+
+    @Test("Games that never send a turn-keeping move alone have no extra-turn caption",
+          arguments: GameType.allCases.filter { $0 != .seaBattle })
+    func noExtraTurnCaption(gameType: GameType) {
+        #expect(gameType.extraTurnCaption == nil)
+    }
+
     // MARK: - rules
 
     @Test("Every game has rules of at most 120 words", arguments: GameType.allCases)
@@ -520,44 +556,70 @@ struct GameTypeTests {
         #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
     }
 
-    @Test("A setup game's invite carries the creator's setup in their seat only")
-    func inviteCarriesCreatorSetup() {
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob",
-                                                      creatorSetup: SeaBattleEngineTests.layoutB)
-
-        #expect(invite == Self.openInvite)
-    }
-
     // MARK: - seatNeedingSetup(payload:role:)
 
-    // The first message after an invite: the joiner's fleet, seat claim and
-    // whole first turn, here a hit and then a miss.
-    @Test("A joiner's first turn carries their claim and fleet, and loads as a game")
-    func joinersFirstTurn() throws {
-        let joined = ["00", "55"].reduce(
-            Self.openInvite.settingUp(seat: 0, with: SeaBattleEngineTests.layoutA).claimingOpenSeat(for: "alice")
-        ) { GameType.seaBattle.preparePayloadForAppend(payload: $0, newMove: $1) }
+    // Each setup message adds one fleet; then the shots begin.
+    @Test("The setup messages and a first shot load as one game")
+    func setupThenFirstShot() throws {
+        let joined = Self.openInvite.settingUp(seat: 0, with: SeaBattleEngineTests.layoutA)
+            .claimingOpenSeat(for: "alice")
+        let ready = joined.settingUp(seat: 1, with: SeaBattleEngineTests.layoutB)
+        let fired = GameType.seaBattle.preparePayloadForAppend(payload: ready, newMove: "00")
 
-        let snapshot = try #require(GameType.seaBattle.snapshot(payload: joined))
-
-        #expect(joined.p == ["alice", "bob"])
-        #expect(joined.su == SeaBattleEngineTests.setup)
-        #expect(snapshot.currentPlayer == 2)
-        let role = PlayerRole.resolve(token: "alice", seats: joined.p)
-        #expect(GameType.seaBattle.seatNeedingSetup(payload: joined, role: role) == nil)
+        #expect(joined == Self.joinerPlaced)
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: fired))
+        // A hit on B's 4: the joiner fires again.
+        #expect(snapshot.currentPlayer == 1)
     }
 
-    @Test("A join candidate on an open invite must set up their seat")
-    func joinerNeedsSetup() {
-        #expect(GameType.seaBattle.seatNeedingSetup(payload: Self.openInvite, role: .joinCandidate(0)) == 0)
+    @Test("A player places when it's their seat's turn to set up", arguments: [
+        (GameTypeTests.openInvite, PlayerRole.joinCandidate(0), 0),
+        (GameTypeTests.joinerPlaced, .seated(1), 1),
+    ])
+    func playerNeedsSetup(payload: GamePayload, role: PlayerRole, seat: Int) {
+        #expect(GameType.seaBattle.seatNeedingSetup(payload: payload, role: role) == seat)
     }
 
     @Test("Nobody else sets up", arguments: [
-        (GameType.seaBattle, GameTypeTests.openInvite, PlayerRole.seated(1)),     // the creator
+        // The creator waits for the joiner's fleet; the joiner then waits for theirs.
+        (GameType.seaBattle, GameTypeTests.openInvite, PlayerRole.seated(1)),
+        (.seaBattle, GameTypeTests.joinerPlaced, .seated(0)),
         (.seaBattle, GameTypeTests.openInvite, .spectator),
+        (.seaBattle, GameTypeTests.joinerPlaced.settingUp(seat: 1, with: SeaBattleEngineTests.layoutB), .seated(1)),
         (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob"), .joinCandidate(0)),
     ])
     func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
         #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)
+    }
+
+    // MARK: - newestMoveKeptTurn(payload:)
+
+    @Test("A sent Sea Battle hit kept its shooter's turn; a miss didn't", arguments: [
+        (["00"], true),
+        (["55"], false),
+        (["55", "00"], true),
+        ([String](), false),
+        // P1 sinks P2's whole fleet: the newest hit won, so nobody fires again.
+        (SeaBattleEngineTests.cellsB.map(SeaBattleEngine.encodeMove), false),
+    ])
+    func seaBattleKeptTurn(moves: [String], expected: Bool) {
+        #expect(GameType.seaBattle.newestMoveKeptTurn(payload: payload(.seaBattle, moves: moves)) == expected)
+    }
+
+    @Test("A sent turn that passes or ends the game didn't keep it", arguments: [
+        (GameType.ticTacToe, ["4"]),
+        (.ticTacToe, ["0", "3", "1", "4", "2"]),
+        // P2 closes a box, then draws a plain edge: the message's newest move passes.
+        (.dotsAndBoxes, ["0", "4", "20", "21", "1"]),
+    ])
+    func passingTurnDidNotKeepIt(gameType: GameType, moves: [String]) {
+        #expect(!gameType.newestMoveKeptTurn(payload: payload(gameType, moves: moves)))
+    }
+
+    @Test("A Sea Battle setup message has no newest move to keep a turn", arguments: [
+        GameTypeTests.openInvite, GameTypeTests.joinerPlaced,
+    ])
+    func setupDidNotKeepTurn(payload: GamePayload) {
+        #expect(!GameType.seaBattle.newestMoveKeptTurn(payload: payload))
     }
 }

@@ -21,7 +21,7 @@ Follow this order.
       - `previewsMoves` (`false` only where previewing would solve the game, as in Mancala; then the move that passes the turn sends from its tap)
       - `undoesChainedMoves` (`false` where a move that keeps the turn should be final, as a D&B box or a Mancala store landing)
       - `previewsConsequences` (`false` only where the result is hidden information, as a Sea Battle shot; then every move previews and Send reveals it)
-      - `hasSetupPhase` (then also `seatNeedingSetup` and the invite's `creatorSetup`)
+      - `hasSetupPhase` (then also `seatNeedingSetup`: each seat places after joining, in seat order, each setup its own message)
       - `scores(payload:)`
       - `rules`
       - `preparePayloadForAppend(payload:newMove:)` (identity, except for games that strip history)
