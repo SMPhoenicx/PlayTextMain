@@ -92,11 +92,26 @@ struct GameLoadTests {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 
+    @Test("A tampered Sea Battle setup or shot can't be loaded", arguments: [
+        // Two ships touching: the 4 at 00 and a 3 right below it.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [],
+                    su: ["00h10h20h24h27h40h43h45h47h49h", SeaBattleEngineTests.layoutB]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: ["00", "00"], su: SeaBattleEngineTests.setup),
+        // A shot before anyone joined.
+        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"], su: [nil, SeaBattleEngineTests.layoutB]),
+        // A fleet the sender picked for the open seat.
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: SeaBattleEngineTests.setup),
+    ])
+    func tamperedSeaBattle(payload: GamePayload) throws {
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
+    }
+
     // MARK: - Games
 
     @Test("Every game's invite loads with its replayed state", arguments: GameType.allCases)
     func inviteLoads(gameType: GameType) throws {
-        let payload = gameType.invitePayload(creatorToken: "bob")
+        let payload = gameType.invitePayload(creatorToken: "bob",
+                                             creatorSetup: gameType.hasSetupPhase ? SeaBattleEngineTests.layoutB : nil)
         let snapshot = try #require(gameType.snapshot(payload: payload))
 
         #expect(GameLoad.load(url: try url(payload)) == .game(gameType, payload, snapshot))

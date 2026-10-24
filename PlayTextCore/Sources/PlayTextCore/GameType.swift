@@ -23,6 +23,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     // hue-adjacency test needs this order once Phase 9's games join.
     case chess        = "chs"
     case checkers     = "chk"
+    case seaBattle    = "sea"
 
     // Declared here, not in the extension: conforming an imported type to an
     // imported protocol is a compiler warning.
@@ -38,6 +39,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .dotsAndBoxes: return "Dots & Boxes"
         case .chess:        return "Chess"
         case .checkers:     return "Checkers"
+        case .seaBattle:    return "Sea Battle"
         }
     }
 
@@ -106,13 +108,23 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             your opponent no move. After 40 moves each with no capture and only \
             kings moving, the game is a draw.
             """
+        case .seaBattle:
+            return """
+            First place your fleet: one 4-cell ship, two 3s, three 2s and four \
+            1s, across or down. Ships can't touch, not even at a corner. Then \
+            take turns firing at a cell in your opponent's waters. A hit fires \
+            again; a miss passes the turn. A ship sinks once every cell of it is \
+            hit, and the cells around it are marked empty. Sink the whole fleet \
+            to win.
+            """
         }
     }
 
     /// How many seats a table may have. Route rejects payloads outside it.
     public var seatCount: ClosedRange<Int> {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle:
             return 2...2
         }
     }
@@ -122,30 +134,67 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// player, so the tap sends.
     public var previewsMoves: Bool {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle:
             return true
         case .mancala:
             return false
         }
     }
 
-    /// Whether Undo can take back a move that kept the turn. Not in D&B or
-    /// Mancala: closing a box or landing in the store is final, so trying
-    /// moves and undoing can't solve the game. Chess and checkers never chain
-    /// (a whole multi-jump is one move), so theirs is moot.
+    /// Whether a preview shows what the move does. Not in Sea Battle: a
+    /// shot's hit or miss is the opponent's hidden fleet, so every shot
+    /// previews as its target alone and Send reveals it (`movePlay(for:)`).
+    public var previewsConsequences: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
+            return true
+        case .seaBattle:
+            return false
+        }
+    }
+
+    /// Whether Undo can take back a move that kept the turn. Not in D&B,
+    /// Mancala or Sea Battle: closing a box, landing in the store or a hit
+    /// already revealed is final, so trying moves and undoing can't solve the
+    /// game. Chess and checkers never chain (a whole multi-jump is one move),
+    /// so theirs is moot.
     public var undoesChainedMoves: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .chess, .checkers: return true
-        case .mancala, .dotsAndBoxes:                                       return false
+        case .mancala, .dotsAndBoxes, .seaBattle:                           return false
+        }
+    }
+
+    /// Whether each player sets up (Sea Battle's fleet, in `su`) before
+    /// playing. The phase is derived from the payload: see `seatNeedingSetup`.
+    public var hasSetupPhase: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
+            return false
+        case .seaBattle:
+            return true
         }
     }
 
     /// A new game's invite. Seat policy for every game: the creator takes the
     /// last seat, joiners fill from seat 0, and seat 0 moves first. Only
     /// fixed-size tables exist so far, so it opens `seatCount.lowerBound` seats.
-    public func invitePayload(creatorToken: String) -> GamePayload {
+    /// A setup game's invite carries `creatorSetup` in the creator's `su`
+    /// slot; the joiners' stay nil until they join.
+    public func invitePayload(creatorToken: String, creatorSetup: String? = nil) -> GamePayload {
         let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
-        return GamePayload(g: rawValue, p: open + [creatorToken], m: [])
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [],
+                           su: creatorSetup.map { open + [$0] })
+    }
+
+    /// The seat `role` must set up before playing: a join candidate's, while
+    /// its setup isn't in the payload. nil for the seated, spectators and
+    /// games without a setup phase. The joiner's setup then travels with
+    /// their seat claim and first move (`GamePayload.settingUp`).
+    public func seatNeedingSetup(payload: GamePayload, role: PlayerRole) -> Int? {
+        guard hasSetupPhase, case .joinCandidate(let seat) = role else { return nil }
+        let setup = payload.su.flatMap { $0.indices.contains(seat) ? $0[seat] : nil }
+        return setup == nil ? seat : nil
     }
 
     /// Caption for the message bubble. Outcome phrasing is shared; only the game
@@ -227,6 +276,20 @@ extension GameType {
         case .checkers:
             guard let engine = CheckersEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .seaBattle:
+            // A seat's claim and fleet arrive together, so one without the
+            // other is tampered: a fleet in an open seat would be one the
+            // sender picked for the joiner.
+            guard let setup = payload.su, setup.count == payload.p.count,
+                  zip(payload.p, setup).allSatisfy({ ($0 == nil) == ($1 == nil) }) else { return nil }
+            if let engine = SeaBattleEngine.replay(payload.m, setup: setup) {
+                return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+            }
+            // An invite nobody has joined loads too: the joiner's claim,
+            // fleet and first shot are all still to come.
+            guard payload.m.isEmpty, setup.count == 2, setup[0] == nil,
+                  setup[1].flatMap(SeaBattleEngine.decodePlacement) != nil else { return nil }
+            return Snapshot(currentPlayer: 1, outcome: .inProgress)
         }
     }
 
@@ -235,7 +298,7 @@ extension GameType {
     /// only pass payloads whose snapshot exists.
     public func scores(payload: GamePayload) -> Scores? {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .chess, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .chess, .checkers, .seaBattle:
             return nil
         case .reversi:
             guard let engine = ReversiEngine.replay(payload.m) else { return nil }
@@ -255,7 +318,7 @@ extension GameType {
     /// mate, whose outcome sentence already says it.
     public func accessibilityNote(payload: GamePayload) -> String? {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
             return nil
         case .chess:
             guard let engine = ChessEngine.replay(payload.m),
@@ -301,6 +364,10 @@ extension GameType {
             guard let decoded = CheckersEngine.decodeMove(move),
                   let engine = CheckersEngine.replay(payload.m) else { return false }
             return engine.isLegal(decoded)
+        case .seaBattle:
+            guard let decoded = SeaBattleEngine.decodeMove(move),
+                  let engine = SeaBattleEngine.replay(payload.m, setup: payload.su) else { return false }
+            return engine.isLegal(decoded)
         }
     }
 
@@ -321,9 +388,13 @@ extension GameType {
     }
 
     /// How a legal tap plays, from what it does to the turn and the game's
-    /// policy. A move that keeps the turn always commits (a Reversi forced
-    /// pass too) and a win always celebrates, then sends.
+    /// policy. A move that keeps the turn commits (a Reversi forced pass
+    /// too) and a win celebrates, then sends. Where the preview hides the
+    /// consequences (Sea Battle), every move previews instead, and its Send
+    /// plays it by the same step: a hit joins the turn, a miss sends it, and
+    /// a win celebrates first.
     public func movePlay(for step: TurnStep) -> MovePlay {
+        guard previewsConsequences else { return .preview }
         switch step {
         case .keepsTurn:    return .commit
         case .passesTurn:   return previewsMoves ? .preview : .send
@@ -335,7 +406,8 @@ extension GameType {
     /// uses this hook to strip history for 8-Ball.
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle:
             var next = payload
             next.m.append(newMove)
             return next

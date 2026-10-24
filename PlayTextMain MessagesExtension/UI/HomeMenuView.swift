@@ -160,6 +160,7 @@ private struct GameTileArt: View {
         case .dotsAndBoxes: DotsAndBoxesMini(traits: traits, hue: game.accentHue)
         case .chess:        ChessMini(traits: traits)
         case .checkers:     CheckersMini(traits: traits, hue: game.accentHue, chroma: game.accentChroma)
+        case .seaBattle:    SeaBattleMini(traits: traits)
         }
     }
 }
@@ -466,6 +467,45 @@ private struct CheckersMini: View {
                     .insetBy(dx: cell * 0.1, dy: cell * 0.1)
                 context.drawPiece(.checker(king: isKing),
                                   color: isLight ? theme.onAccent : theme.markDark, in: rect, traits: traits)
+            }
+        }
+    }
+}
+
+private struct SeaBattleMini: View {
+    let traits: UITraitCollection
+
+    var body: some View {
+        Canvas { context, size in
+            let theme = Theme.current
+            // A 4×4 corner of the tracking grid: a sunk 3 down the left, its
+            // hits outlined and the cleared cells beside it, two more hits
+            // and a miss.
+            let cell = size.width / 4
+            func rect(_ col: Int, _ row: Int) -> CGRect {
+                CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
+            }
+
+            var grid = Path()
+            for i in 1...3 {
+                let offset = CGFloat(i) * cell
+                grid.move(to: CGPoint(x: offset, y: 0))
+                grid.addLine(to: CGPoint(x: offset, y: size.height))
+                grid.move(to: CGPoint(x: 0, y: offset))
+                grid.addLine(to: CGPoint(x: size.width, y: offset))
+            }
+            context.stroke(grid, with: .color(Color(uiColor: theme.onAccent).opacity(0.35)), lineWidth: 1.5)
+
+            let ship = rect(0, 0).union(rect(0, 2)).insetBy(dx: cell * 0.12, dy: cell * 0.12)
+            context.stroke(Path(PieceArt.shipPath(in: ship)), with: .color(Color(uiColor: theme.markDark)),
+                           lineWidth: 2)
+            for (col, row) in [(1, 0), (1, 1), (1, 2), (1, 3), (0, 3), (3, 1)] {
+                let dot = rect(col, row).insetBy(dx: cell * 0.37, dy: cell * 0.37)
+                context.drawPiece(.dot, color: theme.onAccent, in: dot, traits: traits)
+            }
+            for (col, row) in [(0, 0), (0, 1), (0, 2), (2, 2), (3, 2)] {
+                context.drawPiece(.disc, color: theme.markDark,
+                                  in: rect(col, row).insetBy(dx: cell * 0.17, dy: cell * 0.17), traits: traits)
             }
         }
     }

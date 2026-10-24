@@ -20,12 +20,14 @@ public enum BoardImage {
     /// request is drawn at this size instead.
     public static let maxSize: CGFloat = 300
 
-    /// Renders the board image for the message bubble. `moves` is assumed valid
-    /// (the caller has already passed the replay gate); a fresh board is drawn
-    /// if it somehow isn't.
-    public static func make(gameType: GameType, moves: [String], size requested: CGFloat = maxSize,
+    /// Renders the board image for the message bubble. `payload` is assumed
+    /// valid (the caller has already passed the replay gate); a fresh board
+    /// is drawn if it somehow isn't. Most games draw from `m` alone; Sea
+    /// Battle also replays from `su`.
+    public static func make(gameType: GameType, payload: GamePayload, size requested: CGFloat = maxSize,
                             traits: UITraitCollection) -> UIImage {
         let size = min(requested, maxSize)
+        let moves = payload.m
         switch gameType {
         case .ticTacToe:
             let (engine, last) = replayed(TicTacToeEngine.self, moves)
@@ -52,6 +54,14 @@ public enum BoardImage {
         case .checkers:
             let (engine, last) = replayed(CheckersEngine.self, moves)
             return CheckersRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
+        case .seaBattle:
+            // The newest shooter's tracking grid (P1's before the first
+            // shot), so every turn shows in its bubble. An open invite
+            // doesn't replay and draws the empty grid.
+            let map = SeaBattleEngine.replay(moves, setup: payload.su).map { engine in
+                engine.shotMap(player: engine.lastShooter == 2 ? 1 : 2)
+            } ?? SeaBattleEngine.ShotMap()
+            return SeaBattleRenderer.image(for: map, size: size, traits: traits)
         }
     }
 

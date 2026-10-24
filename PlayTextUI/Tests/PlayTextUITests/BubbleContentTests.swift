@@ -26,7 +26,7 @@ struct BubbleContentTests {
     }()
 
     private func url(_ gameType: GameType, moves: [String]) throws -> URL {
-        try #require(GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves).encodeToURL())
+        try #require(BoardImageTests.payload(gameType, moves).encodeToURL())
     }
 
     /// A payload URL carrying arbitrary bytes, for shapes `GamePayload` can't
@@ -43,7 +43,7 @@ struct BubbleContentTests {
 
     @Test("A legal history shows its board with the sender's caption", arguments: BoardImageTests.histories)
     func legalHistory(gameType: GameType, moves: [String]) throws {
-        let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
+        let payload = BoardImageTests.payload(gameType, moves)
         let snapshot = try #require(gameType.snapshot(payload: payload))
         let content = BubbleContent.make(url: try url(gameType, moves: moves))
 
@@ -57,6 +57,15 @@ struct BubbleContentTests {
         let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
 
         #expect(content == .board(.reversi, payload, caption: "Reversi — tap to play! · 2 – 2"))
+    }
+
+    @Test("An open Sea Battle invite shows the invite caption")
+    func seaBattleInvite() throws {
+        let payload = GameType.seaBattle.invitePayload(creatorToken: "bob",
+                                                       creatorSetup: "00v02v04v06v08v50h77h95h97h99h")
+        let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
+
+        #expect(content == .board(.seaBattle, payload, caption: "Sea Battle — tap to play!"))
     }
 
     @Test("The worst-case Gomoku history still decodes")

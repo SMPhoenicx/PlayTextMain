@@ -20,8 +20,7 @@ struct SeaBattleRendererTests {
     /// The engine tests' fixture fleets: A all horizontal, B mostly vertical.
     static let setup: [String?]? = ["00h05h20h24h27h40h43h45h47h49h", "00v02v04v06v08v50h77h95h97h99h"]
     static let cellsB = [0, 10, 20, 30, 2, 12, 22, 4, 14, 24, 6, 16, 8, 18, 50, 51, 77, 95, 97, 99]
-    /// Sea Battle's reserved hue; the renderer takes it until `GameType` has the case.
-    static let hue = 235.0
+    static let hue = GameType.seaBattle.accentHue
 
     /// Player 2's grid: empty, then hits, a miss and a sinking, then the whole fleet down.
     static let histories: [[String]] = [
@@ -36,8 +35,7 @@ struct SeaBattleRendererTests {
 
     @Test("Every grid renders within 300×300 pt", arguments: histories)
     func withinBubbleLimit(moves: [String]) throws {
-        let image = SeaBattleRenderer.image(for: try Self.map(moves), hue: Self.hue,
-                                            traits: traits(.light, scale: 3))
+        let image = SeaBattleRenderer.image(for: try Self.map(moves), traits: traits(.light, scale: 3))
 
         #expect(image.size.width <= 300)
         #expect(image.size.height <= 300)
@@ -51,7 +49,7 @@ struct SeaBattleRendererTests {
         func png(current: UIUserInterfaceStyle) -> Data? {
             var data: Data?
             UITraitCollection(userInterfaceStyle: current).performAsCurrent {
-                data = SeaBattleRenderer.image(for: map, hue: Self.hue, traits: light).pngData()
+                data = SeaBattleRenderer.image(for: map, traits: light).pngData()
             }
             return data
         }
@@ -66,10 +64,8 @@ struct SeaBattleRendererTests {
     func traitsChangeImage(moves: [String]) throws {
         let map = try Self.map(moves)
 
-        let light = try #require(SeaBattleRenderer.image(for: map, hue: Self.hue,
-                                                         traits: traits(.light, scale: 2)).pngData())
-        let dark = try #require(SeaBattleRenderer.image(for: map, hue: Self.hue,
-                                                        traits: traits(.dark, scale: 2)).pngData())
+        let light = try #require(SeaBattleRenderer.image(for: map, traits: traits(.light, scale: 2)).pngData())
+        let dark = try #require(SeaBattleRenderer.image(for: map, traits: traits(.dark, scale: 2)).pngData())
 
         #expect(light != dark)
     }
@@ -79,7 +75,7 @@ struct SeaBattleRendererTests {
     private static let light = traits(.light, scale: 1)
 
     private static func bitmap(_ moves: [String]) throws -> Bitmap {
-        try #require(Bitmap(SeaBattleRenderer.image(for: try map(moves), hue: hue, traits: light)))
+        try #require(Bitmap(SeaBattleRenderer.image(for: try map(moves), traits: light)))
     }
 
     private static func center(_ cell: Int) -> (x: Int, y: Int) {

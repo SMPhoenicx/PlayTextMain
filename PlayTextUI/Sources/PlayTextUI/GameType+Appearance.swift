@@ -26,6 +26,7 @@ public extension GameType {
         case .dotsAndBoxes: return 180
         case .chess:        return 300
         case .checkers:     return 60
+        case .seaBattle:    return 235
         }
     }
 
@@ -36,16 +37,16 @@ public extension GameType {
         switch self {
         case .checkers:
             return 0.10
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle:
             return nil
         }
     }
 
     var boardStyle: BoardStyle {
         switch self {
-        case .ticTacToe, .gomoku, .dotsAndBoxes: return .tint
-        case .connectFour, .reversi, .mancala:   return .solid
-        case .chess, .checkers:                  return .squares
+        case .ticTacToe, .gomoku, .dotsAndBoxes, .seaBattle: return .tint
+        case .connectFour, .reversi, .mancala:               return .solid
+        case .chess, .checkers:                              return .squares
         }
     }
 
@@ -59,7 +60,7 @@ public extension GameType {
         case .chess:
             // White moves first.
             return (theme.markCream, theme.markDark)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -73,7 +74,7 @@ public extension GameType {
             // so both seats use the board accent and the piece is the avatar.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
             return marks
         }
     }
@@ -83,7 +84,7 @@ public extension GameType {
         switch self {
         case .ticTacToe:            return player == 1 ? .xMark : .oMark
         case .connectFour, .gomoku: return .stone
-        case .reversi:              return .disc
+        case .reversi, .seaBattle:  return .disc
         case .mancala:              return .mancalaStone
         case .dotsAndBoxes:         return .dot
         case .chess:                return .chess(.king)
@@ -99,7 +100,7 @@ public extension GameType {
         switch self {
         case .reversi, .chess:
             return true
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
             return false
         }
     }

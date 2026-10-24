@@ -56,6 +56,17 @@ struct GameTypeAppearanceTests {
         }
     }
 
+    // Hits are discs on a tinted grid, like the scene and the bubble draw them.
+    @Test("Sea Battle is a tinted grid at hue 235 with disc avatars")
+    func seaBattleAppearance() {
+        let sea = GameType.seaBattle
+
+        #expect(sea.accentHue == 235)
+        #expect(sea.boardStyle == .tint)
+        #expect(sea.markKind(for: 1) == .disc)
+        #expect(sea.markKind(for: 2) == .disc)
+    }
+
     @Test("Only checkers departs from the theme's accent chroma")
     func accentChroma() {
         for game in GameType.allCases {

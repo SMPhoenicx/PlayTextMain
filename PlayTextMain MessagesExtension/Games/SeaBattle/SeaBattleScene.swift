@@ -25,14 +25,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private typealias Ship = SeaBattleEngine.Ship
 
     var viewpoint = 1
-    /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
-    /// unlike every other game, the moves alone don't replay.
+    /// The payload's `su`, with a joiner's own fleet in before their first
+    /// shot sends it. Set by the owner before rendering, like `viewpoint`.
     var setup: SeaBattleEngine.Setup = nil
     /// For spectators: both tracking grids, and no ship that isn't sunk.
     var hideAllShips = false
     private(set) var lastAnimationDuration: TimeInterval = 0
 
-    private let hue: Double
     /// nil when the history doesn't replay, as on the creator's own invite
     /// before anyone joins (`su = [nil, placement]`).
     private var engine: SeaBattleEngine?
@@ -67,14 +66,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private static let sinkReveal: TimeInterval = 0.2
 
     private static let side = SeaBattleEngine.gridSize
-
-    /// `hue` is the game's accent, which the grids are tinted with.
-    init(size: CGSize, hue: Double) {
-        self.hue = hue
-        super.init(size: size)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private static let game = GameType.seaBattle
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -282,12 +274,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
         // CGPath traps on a radius over half the side; the small grid caps it lower.
         let slab = SKShapeNode(rect: grid.rect, cornerRadius: min(theme.radius.board, grid.rect.width * 0.08))
-        slab.fillColor = theme.board(.tint, hue: hue).resolvedColor(with: traits)
+        slab.fillColor = theme.board(Self.game.boardStyle, hue: Self.game.accentHue).resolvedColor(with: traits)
         slab.strokeColor = .clear
         boardLayer.addChild(slab)
 
         let lines = SKShapeNode(path: gridPath(grid))
-        lines.strokeColor = theme.gridLine(hue: hue).resolvedColor(with: traits)
+        lines.strokeColor = theme.gridLine(hue: Self.game.accentHue).resolvedColor(with: traits)
         lines.lineWidth = 1
         boardLayer.addChild(lines)
 

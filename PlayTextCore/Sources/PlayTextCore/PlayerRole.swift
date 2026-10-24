@@ -44,4 +44,16 @@ extension GamePayload {
         claimed.p[seat] = token
         return claimed
     }
+
+    /// The payload with `setup` as `seat`'s, opening `su` slots up to one
+    /// per seat where they're missing. A joiner's setup goes out with their
+    /// seat claim.
+    public func settingUp(seat: Int, with setup: String) -> GamePayload {
+        var settled = self
+        var slots = su ?? []
+        slots += [String?](repeating: nil, count: max(0, max(p.count, seat + 1) - slots.count))
+        slots[seat] = setup
+        settled.su = slots
+        return settled
+    }
 }

@@ -21,11 +21,20 @@
 //  (Phase 4.5 Part H). In D&B and Mancala a chained move is final (no Undo),
 //  and in Mancala (`GameType.previewsMoves == false`) the move that passes the
 //  turn sends the whole turn from its tap (Part I). A move that wins for the mover skips the preview
-//  and Send: the tap plays the celebration and sends (F2). The in-app Send IS the
-//  user's send; if Messages refuses it, the move is staged and the extension
+//  and Send: the tap plays the celebration and sends (F2). In Sea Battle
+//  (`GameType.previewsConsequences == false`) every shot previews as its
+//  target alone, and Send reveals it: a hit joins the chain (final, no Undo),
+//  a miss sends the turn, and a win celebrates, then sends.
+//  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
 //  "finish" a move — that resizes but does not close.
+//
+//  Setup phase (Phase 7 Part C): a game with `hasSetupPhase` shows the
+//  placement screen first, for the creator before the invite is staged and
+//  for a joiner before they play. The joiner's fleet stays on this phone
+//  until their first shot, which sends it with the seat claim in one message.
+//  The phase is derived from the payload (`seatNeedingSetup`), never stored.
 //
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
@@ -55,6 +64,26 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// The gear was tapped in compact: present settings once the expansion lands.
     private var opensSettingsAfterExpanding = false
+
+    /// The placement in progress, in memory only like `lastSent`. A re-route
+    /// keeps its screen and the user's edits (see `route`).
+    private var placing: Placing?
+
+    /// A join candidate's fleet for the invite at `invite`, placed but not
+    /// sent: their first shot carries it with the seat claim.
+    private var joinedFleet: (invite: URL?, placement: String)?
+
+    private enum PlacementPurpose {
+        /// From the menu or Rematch: Done stages the invite.
+        case newGame(GameType)
+        /// A join candidate's fleet for the invite at this URL: Done shows the game.
+        case join(invite: URL?)
+    }
+
+    private struct Placing {
+        let purpose: PlacementPurpose
+        let screen: PlacementViewController
+    }
 
     /// How `showGame` presents a payload.
     private enum GameDisplay {
@@ -121,6 +150,9 @@ class MessagesViewController: MSMessagesAppViewController {
         // The controller can be reused: don't let a dropped expansion request
         // or a leftover sheet greet the next activation, which may be a game.
         opensSettingsAfterExpanding = false
+        // A placement left by closing the extension: a reused controller
+        // would otherwise reopen it over whatever bubble comes next.
+        placing = nil
         if let settings = presentedViewController as? SettingsViewController {
             settings.dismiss(animated: false)
         }
@@ -135,6 +167,34 @@ class MessagesViewController: MSMessagesAppViewController {
         if style == .transcript {
             showTranscriptBubble(conversation: conversation)
             return
+        }
+
+        // Placement is never compact (UIUX §4).
+        if let placing {
+            switch placing.purpose {
+            case .newGame:
+                // Its invite is a fresh session, so the selection doesn't
+                // matter: after a send it may still move from the pre-move
+                // message to the sent one. Compact abandons it.
+                if style == .expanded {
+                    showPlacement(placing.screen)
+                    return
+                }
+                self.placing = nil
+            case .join(let invite):
+                // Compact keeps it: the expansion below brings it back.
+                let selection = conversation.selectedMessage?.url
+                if selection == invite, style == .expanded {
+                    showPlacement(placing.screen)
+                    return
+                }
+                if selection != invite {
+                    self.placing = nil
+                }
+            }
+        }
+        if joinedFleet?.invite != conversation.selectedMessage?.url {
+            joinedFleet = nil
         }
 
         // Any selection but the sent game clears `lastSent`; the check below
@@ -201,6 +261,25 @@ class MessagesViewController: MSMessagesAppViewController {
 
         // Resolve from the tapped message: seat-claim races come from the transport.
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
+
+        // A joiner places their fleet first, then plays it from this phone
+        // until their first shot sends it.
+        if let seat = gameType.seatNeedingSetup(payload: payload, role: role) {
+            guard let fleet = joinedFleet else {
+                beginPlacement(.join(invite: selected.url), conversation: conversation, style: style)
+                return
+            }
+            payload = payload.settingUp(seat: seat, with: fleet.placement)
+            // The placement screen only hands back valid fleets. Replay with
+            // the claim the first shot will carry: a fleet in an open seat
+            // doesn't load.
+            guard let settled = gameType.snapshot(payload: payload.claimingOpenSeat(for: PlayerIdentity.token)) else {
+                showCorruptGameState()
+                return
+            }
+            snapshot = settled
+        }
+
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation,
                  display: display)
@@ -305,26 +384,87 @@ class MessagesViewController: MSMessagesAppViewController {
     /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
     /// screen): close the extension so the staged invite bubble surfaces, same
     /// as a move staged after a failed send. From the compact menu the drawer
-    /// stays put.
+    /// stays put. A game with a setup phase places first instead, and Done
+    /// stages the invite from the expanded screen (`finishPlacement`).
     private func startNewGame(gameType: GameType, conversation: MSConversation,
                               dismissAfterStaging: Bool = false) {
-        let payload = gameType.invitePayload(creatorToken: PlayerIdentity.token)
+        guard !gameType.hasSetupPhase else {
+            beginPlacement(.newGame(gameType), conversation: conversation, style: presentationStyle)
+            return
+        }
+        stageInvite(gameType.invitePayload(creatorToken: PlayerIdentity.token), gameType: gameType,
+                    conversation: conversation, dismissAfterStaging: dismissAfterStaging)
+    }
+
+    /// Stages a fresh game's invite, in a fresh session, for the user to send.
+    /// `onFailure` runs after the toast.
+    private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
+                             dismissAfterStaging: Bool, onFailure: (@MainActor () -> Void)? = nil) {
         guard let url = payload.encodeToURL() else {
             showToast("This game is too long to continue.")
+            onFailure?()
             return
         }
         let message = MessageComposer.makeMessage(
             url: url,
             session: nil,                       // brand-new game -> fresh session
             caption: BubbleCaption.text(gameType: gameType, payload: payload, outcome: .inProgress),
-            boardImage: BoardImage.make(gameType: gameType, moves: [], traits: staticImageTraits))
+            boardImage: BoardImage.make(gameType: gameType, payload: payload, traits: staticImageTraits))
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
                 Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
                 self?.showToast("Couldn't start the game. Try again.")
+                onFailure?()
             } else if dismissAfterStaging {
                 self?.dismiss()
             }
+        }
+    }
+
+    // MARK: - Setup phase (placement)
+
+    /// Placement needs the full height (UIUX §4): from compact, the
+    /// expansion's re-route shows the screen.
+    private func beginPlacement(_ purpose: PlacementPurpose, conversation: MSConversation,
+                                style: MSMessagesAppPresentationStyle) {
+        let screen = PlacementViewController { [weak self] placement in
+            self?.finishPlacement(placement, conversation: conversation)
+        }
+        placing = Placing(purpose: purpose, screen: screen)
+        if style == .expanded {
+            showPlacement(screen)
+        } else {
+            requestPresentationStyle(.expanded)
+        }
+    }
+
+    /// The same screen through a re-route, so the user's edits survive.
+    private func showPlacement(_ screen: PlacementViewController) {
+        guard currentChild !== screen else { return }
+        setChild(screen)
+    }
+
+    /// Done locks the placement screen for good, so `placing` goes at once
+    /// and whatever routes next replaces the screen. Done can only be tapped
+    /// on the screen showing, so it must be the current placement's.
+    private func finishPlacement(_ placement: String, conversation: MSConversation) {
+        guard let placing, currentChild === placing.screen else {
+            route(conversation: conversation, style: presentationStyle)
+            return
+        }
+        self.placing = nil
+        switch placing.purpose {
+        case .newGame(let gameType):
+            let invite = gameType.invitePayload(creatorToken: PlayerIdentity.token, creatorSetup: placement)
+            // Expanded, so close like Rematch for the staged bubble to surface.
+            stageInvite(invite, gameType: gameType, conversation: conversation,
+                        dismissAfterStaging: true) { [weak self] in
+                guard let self else { return }
+                self.route(conversation: conversation, style: self.presentationStyle)
+            }
+        case .join(let invite):
+            joinedFleet = (invite, placement)
+            route(conversation: conversation, style: presentationStyle)
         }
     }
 
@@ -341,6 +481,7 @@ class MessagesViewController: MSMessagesAppViewController {
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
+            gameVC.setup = payload.su
             if display == .opened {
                 gameVC.update(moves: payload.m, role: role,
                               currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
@@ -350,6 +491,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC = GameViewController()
             gameVC.gameType = gameType
             gameVC.moves = payload.m
+            gameVC.setup = payload.su
             gameVC.role = role
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
                               scores: scores)
@@ -439,7 +581,9 @@ class MessagesViewController: MSMessagesAppViewController {
     /// that doesn't preview (Mancala) sends from the tap; one that wins for the mover
     /// skips the preview, because the placing tap is the user's send. The
     /// would-be payload is built the same way `sendMove` builds it, so the
-    /// scores shown are the ones the bubble will carry.
+    /// scores shown are the ones the bubble will carry. A game whose preview
+    /// hides the consequences (Sea Battle) previews every move, and keeps the
+    /// scores as they were.
     private func proposeMove(_ move: String, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
@@ -449,7 +593,9 @@ class MessagesViewController: MSMessagesAppViewController {
               // validate() just checked turn and legality, so this is never nil.
               let step = gameType.turnStep(payload: turn, move: move, player: myNumber)
         else { return }
-        let scores = gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
+        let scores = gameType.previewsConsequences
+            ? gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
+            : gameType.scores(payload: turn)
         switch gameType.movePlay(for: step) {
         case .commit:
             gameVC.commitLocally(move: move, scores: scores)
@@ -467,8 +613,10 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Send, or a winning tap from `proposeMove` → re-validate (defensive) →
     /// claim seat if joining → build the message from the chain plus this move,
     /// with the reused session → play the win if this move wins → deliver.
-    /// Moves from the Send button or a sending tap never win: `proposeMove`
-    /// sends those itself.
+    /// Moves from the Send button or a sending tap never win or keep the
+    /// turn, since `proposeMove` plays those itself, except where the preview
+    /// hid the consequences (Sea Battle): there Send plays the move by what it
+    /// does. A hit joins the chain, and a win celebrates first.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
@@ -481,6 +629,12 @@ class MessagesViewController: MSMessagesAppViewController {
 
         // The whole turn in one message: the chain is already in `turn`.
         let newPayload = gameType.preparePayloadForAppend(payload: turn, newMove: move)
+
+        if !gameType.previewsConsequences,
+           gameType.turnStep(payload: turn, move: move, player: myNumber) == .keepsTurn {
+            gameVC.commitLocally(move: move, scores: gameType.scores(payload: newPayload))
+            return
+        }
 
         guard let url = newPayload.encodeToURL() else {
             showToast("This game is too long to continue.")
@@ -499,7 +653,7 @@ class MessagesViewController: MSMessagesAppViewController {
             session: session,                    // reuse so the bubble updates in place
             caption: BubbleCaption.text(gameType: gameType, payload: newPayload,
                                         outcome: newSnapshot.outcome),
-            boardImage: BoardImage.make(gameType: gameType, moves: newPayload.m,
+            boardImage: BoardImage.make(gameType: gameType, payload: newPayload,
                                         traits: staticImageTraits))
 
         guard newSnapshot.outcome == .won(by: myNumber) else {

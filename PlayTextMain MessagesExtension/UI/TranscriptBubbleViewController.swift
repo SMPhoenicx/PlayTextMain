@@ -172,7 +172,7 @@ final class TranscriptBubbleViewController: UIViewController {
         }
         var image: UIImage?
         let elapsed = ContinuousClock().measure {
-            image = BoardImage.make(gameType: gameType, moves: payload.m, size: Self.maxWidth,
+            image = BoardImage.make(gameType: gameType, payload: payload, size: Self.maxWidth,
                                     traits: traits)
         }
         imageView.image = image

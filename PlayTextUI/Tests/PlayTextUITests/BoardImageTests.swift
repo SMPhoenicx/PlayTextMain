@@ -33,12 +33,21 @@ struct BoardImageTests {
         // P2's double jump 9:16:25, then a crowned king.
         (.checkers, ["22-18", "8-12", "25-22", "12-16", "20:13", "9:16:25"]),
         (.checkers, ["22-18", "9-14", "18:9", "6:13", "21-16", "2-6", "16:9:2"]),
+        // Misses on both grids, then P1 sinks P2's 4 and a 1 and misses.
+        (.seaBattle, ["11", "33", "00", "10", "20", "30", "77", "55"]),
+        (.seaBattle, SeaBattleRendererTests.cellsB.map(SeaBattleEngine.encodeMove)),
     ]
+
+    /// A two-seat payload for `moves`. A setup game's seats are both claimed,
+    /// with both fixture fleets.
+    static func payload(_ gameType: GameType, _ moves: [String]) -> GamePayload {
+        guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
+        return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleRendererTests.setup)
+    }
 
     @Test("Every game's history is legal", arguments: histories)
     func historiesReplay(gameType: GameType, moves: [String]) {
-        let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
-        #expect(gameType.snapshot(payload: payload) != nil)
+        #expect(gameType.snapshot(payload: Self.payload(gameType, moves)) != nil)
     }
 
     // Without this, a typo in a won history would silently drop the win paths.
@@ -46,15 +55,15 @@ struct BoardImageTests {
           arguments: [GameType.ticTacToe, .connectFour, .gomoku])
     func wonHistoryExists(gameType: GameType) {
         let won = Self.histories.filter { $0.0 == gameType }.contains { _, moves in
-            let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
-            return gameType.snapshot(payload: payload)?.outcome == .won(by: 1)
+            return gameType.snapshot(payload: Self.payload(gameType, moves))?.outcome == .won(by: 1)
         }
         #expect(won)
     }
 
     @Test("Every game renders within 300×300 pt", arguments: histories)
     func withinBubbleLimit(gameType: GameType, moves: [String]) {
-        let image = BoardImage.make(gameType: gameType, moves: moves, traits: traits(.light, scale: 3))
+        let image = BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
+                                    traits: traits(.light, scale: 3))
 
         #expect(image.size.width <= 300)
         #expect(image.size.height <= 300)
@@ -63,7 +72,7 @@ struct BoardImageTests {
 
     @Test("A request over 300 pt is drawn at 300 pt", arguments: histories)
     func oversizedRequestIsCapped(gameType: GameType, moves: [String]) {
-        let image = BoardImage.make(gameType: gameType, moves: moves, size: 600,
+        let image = BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves), size: 600,
                                     traits: traits(.light, scale: 3))
 
         #expect(image.size.width <= 300)
@@ -76,7 +85,8 @@ struct BoardImageTests {
         func png(current: UIUserInterfaceStyle) -> Data? {
             var data: Data?
             UITraitCollection(userInterfaceStyle: current).performAsCurrent {
-                data = BoardImage.make(gameType: gameType, moves: moves, traits: light).pngData()
+                data = BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
+                                       traits: light).pngData()
             }
             return data
         }
@@ -90,9 +100,9 @@ struct BoardImageTests {
     // Guards the test above against passing vacuously: the traits do matter.
     @Test("Dark traits draw a different image", arguments: histories)
     func traitsChangeImage(gameType: GameType, moves: [String]) throws {
-        let light = try #require(BoardImage.make(gameType: gameType, moves: moves,
+        let light = try #require(BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
                                                  traits: traits(.light, scale: 2)).pngData())
-        let dark = try #require(BoardImage.make(gameType: gameType, moves: moves,
+        let dark = try #require(BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
                                                 traits: traits(.dark, scale: 2)).pngData())
 
         #expect(light != dark)
@@ -104,7 +114,8 @@ struct BoardImageTests {
           arguments: [GameType.chess, .checkers])
     func squaresOrientation(gameType: GameType) throws {
         let light = traits(.light, scale: 1)
-        let bitmap = try #require(Bitmap(BoardImage.make(gameType: gameType, moves: [], traits: light)))
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: gameType, payload: Self.payload(gameType, []),
+                                                         traits: light)))
         func center(row: Int, col: Int) -> Bitmap.Pixel {
             bitmap.pixel(x: Int(15 + 33.75 * (Double(col) + 0.5)), y: Int(15 + 33.75 * (Double(row) + 0.5)))
         }
@@ -135,10 +146,43 @@ struct BoardImageTests {
     @Test("A history that doesn't replay draws the fresh board")
     func tamperedHistoryDrawsFreshBoard() throws {
         let light = traits(.light, scale: 2)
-        let tampered = try #require(BoardImage.make(gameType: .ticTacToe, moves: ["0", "0"], traits: light).pngData())
-        let fresh = try #require(BoardImage.make(gameType: .ticTacToe, moves: [], traits: light).pngData())
+        let tampered = try #require(BoardImage.make(gameType: .ticTacToe, payload: Self.payload(.ticTacToe, ["0", "0"]),
+                                                    traits: light).pngData())
+        let fresh = try #require(BoardImage.make(gameType: .ticTacToe, payload: Self.payload(.ticTacToe, []),
+                                                 traits: light).pngData())
 
         #expect(tampered == fresh)
+    }
+
+    // The bubble shows the grid the newest shot landed on, so every turn
+    // shows in its bubble; an open invite has nothing to show yet.
+    @Test("Sea Battle draws the newest shooter's tracking grid", arguments: [
+        ([String](), 2),
+        (["11"], 2),
+        // P2's miss at 33 was the newest shot: P1's grid.
+        (["11", "33"], 1),
+    ])
+    func seaBattleShowsNewestShootersGrid(moves: [String], grid: Int) throws {
+        let light = traits(.light, scale: 2)
+        let engine = try #require(SeaBattleEngine.replay(moves, setup: SeaBattleRendererTests.setup))
+
+        let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: Self.payload(.seaBattle, moves),
+                                                  traits: light).pngData())
+
+        let expected = try #require(SeaBattleRenderer.image(for: engine.shotMap(player: grid), traits: light).pngData())
+        #expect(bubble == expected)
+    }
+
+    @Test("An open Sea Battle invite draws the empty grid")
+    func seaBattleInviteDrawsEmptyGrid() throws {
+        let light = traits(.light, scale: 2)
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob",
+                                                      creatorSetup: "00v02v04v06v08v50h77h95h97h99h")
+
+        let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
+
+        let empty = try #require(SeaBattleRenderer.image(for: SeaBattleEngine.ShotMap(), traits: light).pngData())
+        #expect(bubble == empty)
     }
 
     // Guards the range and win-exclusion checks: a wrong one would silently

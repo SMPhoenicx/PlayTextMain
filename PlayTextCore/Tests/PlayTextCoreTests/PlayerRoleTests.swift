@@ -89,6 +89,29 @@ struct PlayerRoleTests {
         #expect(payload.claimingOpenSeat(for: "carol") == payload)
     }
 
+    // MARK: - settingUp(seat:with:)
+
+    @Test("Setting up a seat fills its setup and keeps every other field")
+    func settingUpFillsSeat() {
+        let payload = GamePayload(g: "sea", p: [nil, "bob"], m: [], s: 7, su: [nil, "creator"], c: "config")
+
+        let settled = payload.settingUp(seat: 0, with: "joiner")
+
+        var expected = payload
+        expected.su = ["joiner", "creator"]
+        #expect(settled == expected)
+    }
+
+    @Test("Setting up a seat opens the missing slots, one per seat", arguments: [
+        (nil, [nil, "joiner", nil]),
+        ([nil], [nil, "joiner", nil]),
+    ] as [([String?]?, [String?])])
+    func settingUpOpensSlots(su: [String?]?, expected: [String?]) {
+        let payload = GamePayload(g: "sea", p: [nil, nil, "bob"], m: [], su: su)
+
+        #expect(payload.settingUp(seat: 1, with: "joiner").su == expected)
+    }
+
     // MARK: - Phase 2 parity
 
     @Test("Joining a two-seat invite matches Phase 2: joiner in seat 0 with the first move",

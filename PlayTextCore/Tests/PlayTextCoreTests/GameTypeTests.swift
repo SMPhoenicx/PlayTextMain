@@ -8,8 +8,9 @@
 //
 //  The `allCases` tests assume decimal moves and plain appending. A new game
 //  with another move format (or Phase 10's history stripping) must give these
-//  per-game arguments. Legal moves are per game already: Reversi and Mancala
-//  restrict which cells or pits a side may play.
+//  per-game arguments, as Sea Battle's two-digit cells do. Legal moves are per
+//  game already: Reversi and Mancala restrict which cells or pits a side may
+//  play. Setup games get both fixture fleets, so their histories replay.
 //
 
 import PlayTextCore
@@ -18,9 +19,15 @@ import Testing
 @Suite("GameType")
 struct GameTypeTests {
 
+    /// A setup game's seats are both claimed, as its fleets must be.
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
-        GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)
+        guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
+        return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleEngineTests.setup)
     }
+
+    /// A Sea Battle invite nobody has joined: only the creator's fleet is in.
+    private static let openInvite = GamePayload(g: GameType.seaBattle.rawValue, p: [nil, "bob"], m: [],
+                                                su: [nil, SeaBattleEngineTests.layoutB])
 
     // MARK: - snapshot(payload:)
 
@@ -88,9 +95,47 @@ struct GameTypeTests {
         (.chess, ["e2e4", "e7e5", "e1e3"]),
         (.checkers, ["9-13"]),      // P2's man on P1's turn
         (.checkers, ["22:15"]),     // a jump over nothing
+        (.seaBattle, ["00", "00"]), // P1's hit, then the same cell again
+        (.seaBattle, ["100"]),
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
+    }
+
+    // MARK: - Sea Battle's open invite
+
+    @Test("An open Sea Battle invite has player 1 to move")
+    func openInviteSnapshot() throws {
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: Self.openInvite))
+
+        #expect(snapshot.currentPlayer == 1)
+        #expect(snapshot.outcome == .inProgress)
+    }
+
+    // The joiner's seat claim, fleet and first shot travel together, so any
+    // one of them without the others is tampered.
+    @Test("A half-joined or malformed Sea Battle setup has no snapshot", arguments: [
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [nil, SeaBattleEngineTests.layoutB]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"], su: [nil, SeaBattleEngineTests.layoutB]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, "00h"]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, nil]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: nil),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [SeaBattleEngineTests.layoutB]),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: [nil, SeaBattleEngineTests.layoutB, nil]),
+        // A fleet already in the open seat, with or without shots.
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], su: SeaBattleEngineTests.setup),
+        GamePayload(g: "sea", p: [nil, "bob"], m: ["55"], su: SeaBattleEngineTests.setup),
+        // A claimed seat with no fleet.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: ["55"], su: [nil, SeaBattleEngineTests.layoutB]),
+    ])
+    func badSeaBattleSetupHasNoSnapshot(payload: GamePayload) {
+        #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
+    }
+
+    @Test("No shot is legal on an open invite")
+    func noShotOnOpenInvite() {
+        #expect(!GameType.seaBattle.isLegal(payload: Self.openInvite, move: "00"))
     }
 
     // MARK: - isLegal(payload:move:)
@@ -105,6 +150,8 @@ struct GameTypeTests {
         (.dotsAndBoxes, ["0"], "1"),
         (.chess, ["e2e4"], "e7e5"),
         (.checkers, ["22-18"], "9-13"),
+        // P1's miss at 55 hands the turn to P2.
+        (.seaBattle, ["55"], "00"),
     ])
     func legalMove(gameType: GameType, moves: [String], move: String) {
         #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
@@ -116,9 +163,15 @@ struct GameTypeTests {
     }
 
     @Test("A malformed move string is illegal",
-          arguments: GameType.allCases, ["", "abc", " 1", "1.0", "-1", "01"])
+          arguments: GameType.allCases.filter { $0 != .seaBattle }, ["", "abc", " 1", "1.0", "-1", "01"])
     func malformedMoveIsIllegal(gameType: GameType, move: String) {
         #expect(!gameType.isLegal(payload: payload(gameType, moves: []), move: move))
+    }
+
+    // A shot is always two digits, so "01" is a cell.
+    @Test("A malformed shot is illegal", arguments: ["", "abc", "1", "001", "-1", " 1", "1a", "+1"])
+    func malformedShotIsIllegal(move: String) {
+        #expect(!GameType.seaBattle.isLegal(payload: payload(.seaBattle, moves: []), move: move))
     }
 
     @Test("A move that decodes but is off the board is illegal", arguments: [
@@ -164,6 +217,8 @@ struct GameTypeTests {
         (.chess, ["e2e4", "d7d5", "e4d5"]),
         (.checkers, []),
         (.checkers, CheckersEngineTests.forcedCaptureOpening + ["16:9"]),
+        (.seaBattle, []),
+        (.seaBattle, ["00", "55"]),
     ])
     func unscoredGameHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
@@ -207,6 +262,8 @@ struct GameTypeTests {
         (GameType.dotsAndBoxes, ["0", "4", "20"], "21", 2),
         // Pit 2's four stones end in P1's store.
         (.mancala, [], "2", 1),
+        // A hit on P2's 4 at 00.
+        (.seaBattle, [], "00", 1),
     ])
     func extraTurnKeepsTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -224,6 +281,7 @@ struct GameTypeTests {
         (.chess, [], "e2e4", 1),
         // A whole multi-jump is one move.
         (.checkers, Array(CheckersEngineTests.doubleJumpGame.dropLast()), "9:16:25", 2),
+        (.seaBattle, [], "55", 1),                        // a miss
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -262,6 +320,8 @@ struct GameTypeTests {
         (.chess, ChessEngineTests.foolsMate, 2),
         // P1's last capture leaves P2 nothing.
         (.checkers, CheckersEngineTests.p1WinGame, 1),
+        // P1 hits all 20 of P2's ship cells in one streak.
+        (.seaBattle, SeaBattleEngineTests.cellsB.map(SeaBattleEngine.encodeMove), 1),
     ])
     func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -324,29 +384,48 @@ struct GameTypeTests {
         (.ticTacToe, ["0", "3", "1", "4", "2"], "8", 2),    // the game is over
         (.chess, [], "e2e4", 2),                            // White is to move
         (.checkers, CheckersEngineTests.forcedCaptureOpening, "22-18", 1), // skips the capture
+        (.seaBattle, ["00"], "00", 1),                      // a cell already fired at
     ])
     func illegalMoveHasNoTurnStep(gameType: GameType, moves: [String], move: String, player: Int) {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
-    // MARK: - previewsMoves, undoesChainedMoves, movePlay(for:)
+    // MARK: - previewsMoves, previewsConsequences, undoesChainedMoves, movePlay(for:)
 
     // Previewing every pit's sowing would solve Mancala, so its taps send.
     @Test("Every game but Mancala previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
+        (.seaBattle, true),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
     }
 
-    // A box or a store landing is final; Reversi's forced pass can be undone.
-    @Test("D&B and Mancala can't undo a move that kept the turn", arguments: [
+    // A shot's result is hidden until it's fired.
+    @Test("Every game but Sea Battle previews a move's consequences", arguments: [
+        (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
+        (.dotsAndBoxes, true), (.mancala, true), (.chess, true), (.checkers, true),
+        (.seaBattle, false),
+    ])
+    func previewsConsequences(gameType: GameType, expected: Bool) {
+        #expect(gameType.previewsConsequences == expected)
+    }
+
+    // A box, a store landing or a revealed hit is final; Reversi's forced
+    // pass can be undone.
+    @Test("D&B, Mancala and Sea Battle can't undo a move that kept the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, false), (.mancala, false), (.chess, true), (.checkers, true),
+        (.seaBattle, false),
     ])
     func undoesChainedMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.undoesChainedMoves == expected)
+    }
+
+    @Test("Only Sea Battle has a setup phase", arguments: GameType.allCases)
+    func hasSetupPhase(gameType: GameType) {
+        #expect(gameType.hasSetupPhase == (gameType == .seaBattle))
     }
 
     @Test("A tap plays by its turn step and whether the game previews", arguments: [
@@ -359,6 +438,10 @@ struct GameTypeTests {
         (.mancala, .keepsTurn, .commit),
         (.mancala, .passesTurn, .send),
         (.mancala, .winsForMover, .celebrateThenSend),
+        // Every shot shows only its target until Send reveals it.
+        (.seaBattle, .keepsTurn, .preview),
+        (.seaBattle, .passesTurn, .preview),
+        (.seaBattle, .winsForMover, .preview),
     ])
     func movePlay(gameType: GameType, step: TurnStep, expected: MovePlay) {
         #expect(gameType.movePlay(for: step) == expected)
@@ -435,5 +518,46 @@ struct GameTypeTests {
         let invite = gameType.invitePayload(creatorToken: "bob")
 
         #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
+    }
+
+    @Test("A setup game's invite carries the creator's setup in their seat only")
+    func inviteCarriesCreatorSetup() {
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob",
+                                                      creatorSetup: SeaBattleEngineTests.layoutB)
+
+        #expect(invite == Self.openInvite)
+    }
+
+    // MARK: - seatNeedingSetup(payload:role:)
+
+    // The first message after an invite: the joiner's fleet, seat claim and
+    // whole first turn, here a hit and then a miss.
+    @Test("A joiner's first turn carries their claim and fleet, and loads as a game")
+    func joinersFirstTurn() throws {
+        let joined = ["00", "55"].reduce(
+            Self.openInvite.settingUp(seat: 0, with: SeaBattleEngineTests.layoutA).claimingOpenSeat(for: "alice")
+        ) { GameType.seaBattle.preparePayloadForAppend(payload: $0, newMove: $1) }
+
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: joined))
+
+        #expect(joined.p == ["alice", "bob"])
+        #expect(joined.su == SeaBattleEngineTests.setup)
+        #expect(snapshot.currentPlayer == 2)
+        let role = PlayerRole.resolve(token: "alice", seats: joined.p)
+        #expect(GameType.seaBattle.seatNeedingSetup(payload: joined, role: role) == nil)
+    }
+
+    @Test("A join candidate on an open invite must set up their seat")
+    func joinerNeedsSetup() {
+        #expect(GameType.seaBattle.seatNeedingSetup(payload: Self.openInvite, role: .joinCandidate(0)) == 0)
+    }
+
+    @Test("Nobody else sets up", arguments: [
+        (GameType.seaBattle, GameTypeTests.openInvite, PlayerRole.seated(1)),     // the creator
+        (.seaBattle, GameTypeTests.openInvite, .spectator),
+        (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob"), .joinCandidate(0)),
+    ])
+    func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
+        #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)
     }
 }

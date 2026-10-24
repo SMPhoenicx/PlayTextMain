@@ -18,16 +18,14 @@ final class PlacementViewController: UIViewController {
     private let onDone: (String) -> Void
     private var placement = SeaBattlePlacement()
 
-    private let grid: PlacementGridView
+    private let grid = PlacementGridView()
     private let tray = PlacementTrayView()
     private let rotateButton = PressableButton(.icon(symbol: "rotate.right", label: "Rotate"))
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
 
-    /// `hue` is the game's accent, which the grid is tinted with.
-    init(hue: Double, onDone: @escaping (String) -> Void) {
+    init(onDone: @escaping (String) -> Void) {
         self.onDone = onDone
-        grid = PlacementGridView(hue: hue)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -200,7 +198,6 @@ private final class PlacementGridView: UIView {
 
     var onTapCell: ((Int) -> Void)?
 
-    private let hue: Double
     private let slabLayer = CAShapeLayer()
     private let linesLayer = CAShapeLayer()
     private let shipLayers = SeaBattleEngine.fleet.map { _ in CAShapeLayer() }
@@ -211,8 +208,7 @@ private final class PlacementGridView: UIView {
 
     private static let size = SeaBattleEngine.gridSize
 
-    init(hue: Double) {
-        self.hue = hue
+    init() {
         super.init(frame: .zero)
         layer.addSublayer(slabLayer)
         layer.addSublayer(linesLayer)
@@ -330,8 +326,10 @@ private final class PlacementGridView: UIView {
         let theme = Theme.current
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        slabLayer.fillColor = theme.board(.tint, hue: hue).resolvedColor(with: traitCollection).cgColor
-        linesLayer.strokeColor = theme.gridLine(hue: hue).resolvedColor(with: traitCollection).cgColor
+        let game = GameType.seaBattle
+        slabLayer.fillColor = theme.board(game.boardStyle, hue: game.accentHue)
+            .resolvedColor(with: traitCollection).cgColor
+        linesLayer.strokeColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traitCollection).cgColor
         for (slot, shipLayer) in shipLayers.enumerated() {
             styleShip(shipLayer, isSelected: slot == selected, traits: traitCollection)
         }

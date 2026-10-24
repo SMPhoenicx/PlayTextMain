@@ -29,6 +29,11 @@ protocol GameSceneProtocol: SKScene {
     /// Set by the owner before rendering.
     var viewpoint: Int { get set }
 
+    /// The payload's `su`, for a game whose moves alone don't replay (Sea
+    /// Battle). Set by the owner before rendering, like `viewpoint`. Ignored
+    /// by default.
+    var setup: [String?]? { get set }
+
     /// Re-render from a replayed move history. The scene replays internally for
     /// drawing (replay is cheap at this scale) and stores no authority. When
     /// `animatingLastMove` is true the newest move gets an entrance animation
@@ -79,6 +84,11 @@ protocol GameSceneProtocol: SKScene {
 }
 
 extension GameSceneProtocol {
+    var setup: [String?]? {
+        get { nil }
+        set {}
+    }
+
     /// Only Mancala and Sea Battle report one: Mancala's moves that pass the
     /// turn send from the tap, and a Sea Battle streak can outlast the chime's
     /// floor. (A winning tap already waits about 1.5 s before sending.)

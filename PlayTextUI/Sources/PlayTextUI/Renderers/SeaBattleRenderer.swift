@@ -15,11 +15,12 @@ import PlayTextCore
 
 enum SeaBattleRenderer {
 
-    /// `hue` is the game's accent, which the grid is tinted with. The last
-    /// shot gets the last-move ring; a fully sunk fleet's outlines are `win`.
-    static func image(for map: SeaBattleEngine.ShotMap, hue: Double, size: CGFloat = 300,
+    /// The last shot gets the last-move ring; a fully sunk fleet's outlines
+    /// are `win`.
+    static func image(for map: SeaBattleEngine.ShotMap, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
+        let hue = GameType.seaBattle.accentHue
         let lines = SeaBattleEngine.gridSize
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -33,9 +34,7 @@ enum SeaBattleRenderer {
             // The slab sits 5% inside the image, like the other bubbles; the
             // cells sit 4% inside it, as in the scene.
             let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.05, dy: size * 0.05)
-            cg.setFillColor(theme.board(.tint, hue: hue).resolvedColor(with: traits).cgColor)
-            cg.addPath(UIBezierPath(roundedRect: slab, cornerRadius: theme.radius.board).cgPath)
-            cg.fillPath()
+            BoardDrawing.slab(slab, game: .seaBattle, ctx: cg, traits: traits)
             let cells = slab.insetBy(dx: slab.width * 0.04, dy: slab.width * 0.04)
             let side = cells.width / CGFloat(lines)
 
