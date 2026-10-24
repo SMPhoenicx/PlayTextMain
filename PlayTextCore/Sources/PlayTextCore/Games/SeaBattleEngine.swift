@@ -103,11 +103,34 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// and no two ships overlapping or touching, diagonals included. The one
     /// rule check for both replay and the placement screen.
     public static func validatePlacement(_ ships: [Ship]) -> Bool {
-        guard ships.map(\.length).sorted(by: >) == fleet, ships.allSatisfy(isOnGrid) else { return false }
-        for (index, ship) in ships.enumerated() {
-            for other in ships[(index + 1)...] where touches(ship, other) { return false }
+        guard ships.map(\.length).sorted(by: >) == fleet else { return false }
+        return ships.indices.allSatisfy { canAdd(ships[$0], to: ships[..<$0]) }
+    }
+
+    /// True when `ship` lies on the grid without overlapping or touching any
+    /// of `ships`, diagonals included. The geometry half of
+    /// `validatePlacement`, which the placement screen checks each ship with.
+    /// Expects `ships` on the grid, as every caller's already are.
+    public static func canAdd(_ ship: Ship, to ships: some Collection<Ship>) -> Bool {
+        isOnGrid(ship) && !ships.contains { touches(ship, $0) }
+    }
+
+    /// A uniformly random valid layout, in fleet order (same-length ships
+    /// aren't sorted by anchor; `encodePlacement` sorts them). Each ship takes a
+    /// uniform position that fits the grid, and the whole layout is redrawn
+    /// until no two ships touch (about 1 in 4,000 draws pass), which keeps
+    /// every valid layout equally likely. Only for local use: the placement
+    /// screen passes the system generator.
+    public static func randomPlacement(using generator: inout some RandomNumberGenerator) -> [Ship] {
+        while true {
+            var ships: [Ship] = []
+            for length in fleet {
+                let ship = randomShip(length: length, using: &generator)
+                guard canAdd(ship, to: ships) else { break }
+                ships.append(ship)
+            }
+            if ships.count == fleet.count { return ships }
         }
-        return true
     }
 
     /// The cells bordering `ship`, diagonals included, ascending. Once the
@@ -196,18 +219,37 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         return Int(bytes[bytes.startIndex] - zero) * 10 + Int(bytes[bytes.startIndex + 1] - zero)
     }
 
+    /// A ship of `length` at a uniform position among those that fit. Both
+    /// orientations have the same number of fits, so a coin flip keeps the
+    /// position uniform; a 1-cell ship is always horizontal, as encoded.
+    private static func randomShip(length: Int, using generator: inout some RandomNumberGenerator) -> Ship {
+        let isVertical = length > 1 && Bool.random(using: &generator)
+        let along = Int.random(in: 0...(gridSize - length), using: &generator)
+        let across = Int.random(in: 0..<gridSize, using: &generator)
+        let (row, col) = isVertical ? (along, across) : (across, along)
+        return Ship(length: length, anchor: row * gridSize + col, isVertical: isVertical)
+    }
+
     private static func isOnGrid(_ ship: Ship) -> Bool {
         guard (0..<cellCount).contains(ship.anchor), ship.length >= 1 else { return false }
         let start = ship.isVertical ? ship.anchor / gridSize : ship.anchor % gridSize
         return start + ship.length <= gridSize
     }
 
-    /// Whether any cells of the two ships are equal or adjacent, diagonals included.
+    /// Whether any cells of the two ships are equal or adjacent, diagonals
+    /// included. A ship is a straight run of cells, so that's exactly when
+    /// their row and column spans each come within one cell. Expects ships
+    /// on the grid, so spans don't wrap.
     private static func touches(_ a: Ship, _ b: Ship) -> Bool {
-        a.cells.contains { cellA in
-            b.cells.contains { cellB in
-                abs(cellA / gridSize - cellB / gridSize) <= 1 && abs(cellA % gridSize - cellB % gridSize) <= 1
-            }
-        }
+        let (aRows, aCols) = spans(of: a)
+        let (bRows, bCols) = spans(of: b)
+        return aRows.lowerBound <= bRows.upperBound + 1 && bRows.lowerBound <= aRows.upperBound + 1
+            && aCols.lowerBound <= bCols.upperBound + 1 && bCols.lowerBound <= aCols.upperBound + 1
+    }
+
+    private static func spans(of ship: Ship) -> (rows: ClosedRange<Int>, cols: ClosedRange<Int>) {
+        let (row, col) = (ship.anchor / gridSize, ship.anchor % gridSize)
+        let end = ship.length - 1
+        return ship.isVertical ? (row...row + end, col...col) : (row...row, col...col + end)
     }
 }

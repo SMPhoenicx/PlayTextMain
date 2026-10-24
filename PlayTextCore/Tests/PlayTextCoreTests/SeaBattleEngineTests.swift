@@ -127,6 +127,93 @@ struct SeaBattleEngineTests {
         #expect(SeaBattleEngine.validatePlacement(moved))
     }
 
+    @Test("canAdd accepts a ship on the grid clear of the others, by any margin")
+    func canAddAccepts() {
+        let placed = [Self.ship(4, 0), Self.ship(2, 44, vertical: true)]
+
+        #expect(SeaBattleEngine.canAdd(Self.ship(3, 20), to: placed))       // one row clear of the 4
+        #expect(SeaBattleEngine.canAdd(Self.ship(1, 46), to: placed))       // one column clear of the 2
+        #expect(SeaBattleEngine.canAdd(Self.ship(4, 60, vertical: true), to: placed))  // down to the bottom edge
+        #expect(SeaBattleEngine.canAdd(Self.ship(4, 0), to: []))
+    }
+
+    @Test("canAdd rejects overlap, touching and leaving the grid", arguments: [
+        (4, 2, false),     // overlaps the 4
+        (1, 4, false),     // beside the 4's end
+        (1, 14, false),    // diagonal to the 4's end
+        (2, 34, true),     // overlaps the top of the other 2
+        (3, 8, false),     // runs off the right edge
+        (4, 70, true),     // runs off the bottom
+        (1, 100, false),   // anchor off the grid
+    ])
+    func canAddRejects(length: Int, anchor: Int, vertical: Bool) {
+        let placed = [Self.ship(4, 0), Self.ship(2, 44, vertical: true)]
+
+        #expect(!SeaBattleEngine.canAdd(Self.ship(length, anchor, vertical: vertical), to: placed))
+    }
+
+    /// Every ship that fits the grid, both orientations, lengths 1-4.
+    private static let allOnGridShips: [SeaBattleEngine.Ship] = (1...4).flatMap { length in
+        (0..<100).flatMap { anchor in
+            [false, true].compactMap { vertical -> SeaBattleEngine.Ship? in
+                let start = vertical ? anchor / 10 : anchor % 10
+                return start + length <= 10 && !(length == 1 && vertical)
+                    ? Self.ship(length, anchor, vertical: vertical) : nil
+            }
+        }
+    }
+
+    @Test("canAdd agrees with a cell-by-cell touching check for every pair of ships")
+    func canAddMatchesCellCheck() {
+        let ships = Self.allOnGridShips
+        var mismatches = 0
+
+        for a in ships {
+            for b in ships {
+                let touching = a.cells.contains { x in
+                    b.cells.contains { y in abs(x / 10 - y / 10) <= 1 && abs(x % 10 - y % 10) <= 1 }
+                }
+                if SeaBattleEngine.canAdd(b, to: [a]) == touching { mismatches += 1 }
+            }
+        }
+
+        #expect(mismatches == 0)
+    }
+
+    @Test("randomPlacement always returns a valid fleet")
+    func randomPlacementIsValid() {
+        var generator = SeededGenerator(seed: 1)
+
+        for _ in 0..<30 {
+            let ships = SeaBattleEngine.randomPlacement(using: &generator)
+            #expect(SeaBattleEngine.validatePlacement(ships))
+            #expect(SeaBattleEngine.decodePlacement(SeaBattleEngine.encodePlacement(ships)) != nil)
+        }
+    }
+
+    @Test("randomPlacement follows its generator and varies with it")
+    func randomPlacementFollowsGenerator() {
+        var first = SeededGenerator(seed: 7)
+        var again = SeededGenerator(seed: 7)
+        var other = SeededGenerator(seed: 8)
+
+        let layout = SeaBattleEngine.randomPlacement(using: &first)
+
+        #expect(SeaBattleEngine.randomPlacement(using: &again) == layout)
+        #expect(SeaBattleEngine.randomPlacement(using: &other) != layout)
+    }
+
+    @Test("randomPlacement uses both orientations and never marks a 1-cell ship vertical")
+    func randomPlacementOrientations() {
+        var generator = SeededGenerator(seed: 3)
+
+        let ships = (0..<10).flatMap { _ in SeaBattleEngine.randomPlacement(using: &generator) }
+
+        #expect(ships.contains { $0.length > 1 && $0.isVertical })
+        #expect(ships.contains { $0.length > 1 && !$0.isVertical })
+        #expect(ships.filter { $0.length == 1 }.allSatisfy { !$0.isVertical })
+    }
+
     // MARK: - Shot codec
 
     @Test("Shots encode as two digits and decode back")

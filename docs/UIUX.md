@@ -67,6 +67,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
+  - `rotate.right`: rotate (Sea Battle placement)
+  - `shuffle`: randomize (Sea Battle placement)
 - **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Undo and Send; sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
