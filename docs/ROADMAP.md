@@ -10,16 +10,16 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
 | 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (two-player; group-chat spectator check deferred) |
 | 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Done, verified on devices |
-| 4.5 | **Visual foundation:** Theme, PieceArt, branded chrome; the 6 shipped games restyled (no new games) | Next |
+| 4.5 | **Visual foundation:** Theme, PieceArt, branded chrome; the 6 shipped games restyled (no new games) | Done |
 | 5 | Checkers, Chess | Done, verified on devices |
-| 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | |
-| 7 | Sea Battle | |
+| 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | Parts A–C done; D–E (release config, checklist) deferred until after Phase 7 |
+| 7 | Sea Battle | Next |
 | 8 | Crazy 8 (3–6 players) | |
 | 9 | Darts, Anagrams | |
 | 10 | 8-Ball, Mini Golf | |
 | 11+ | Content: more games in existing families | |
 
-**Ship points:** a TestFlight build to friends after Phase 4 (6 games). App Store 1.0 after Phase 6 (8 games). Each later phase ends with an App Store update.
+**Ship points:** a TestFlight build to friends after Phase 4 (6 games). App Store 1.0 after Phases 6 and 7 (9 games; Sea Battle moved ahead of the release). Each later phase ends with an App Store update.
 
 ## What each phase adds to the architecture
 
