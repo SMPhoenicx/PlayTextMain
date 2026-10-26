@@ -505,7 +505,7 @@ Like Part H, Part I's "Allowed changes" are an exception to this phase's move-fl
 
 ### I.2 Every tap is final in D&B and Mancala
 
-> **Changed after implementation (Suman's call):** in D&B only a move that keeps the turn (closing a box) is final. A plain edge goes back to preview → Send. So the policy is two registry flags: `previewsMoves` (`false` only for Mancala) and `undoesChainedMoves` (`false` for D&B and Mancala; `.chaining` shows Undo only when it's `true`). Where the text below says "D&B and Mancala" for sending from the tap, read "Mancala". D&B's scene has no `lastAnimationDuration`.
+> **Changed after implementation (Suman's call):** in D&B only a move that keeps the turn (closing a box) is final. A plain edge goes back to preview → Send. So the policy is two registry flags: `previewsMoves` (`false` only for Mancala) and `undoesChainedMoves` (`false` for D&B and Mancala; `.chaining` shows Undo only when it's `true`). *Later (2026-10-26) replaced by `hasUndo`: only chess and checkers have Undo, and chained moves are final everywhere.* Where the text below says "D&B and Mancala" for sending from the tap, read "Mancala". D&B's scene has no `lastAnimationDuration`.
 
 - **Registry policy, in Core** (an exhaustive switch, no `default:`): `GameType.previewsMoves: Bool`.
   - `true` for ttt, c4, gmk and rev.

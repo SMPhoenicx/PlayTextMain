@@ -85,6 +85,20 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Send your move.")
     }
 
+    // Fire reveals the shot; only a miss or a win sends.
+    @Test("Previewing a Sea Battle shot: Fire, no Undo")
+    func previewingShot() {
+        let model = chrome(.previewing(move: "00"), game: .seaBattle)
+
+        #expect(model.buttons == [.send])
+        #expect(model.accessibilitySummary == "Sea Battle. Fire your shot.")
+    }
+
+    @Test("Only Sea Battle's confirm button says Fire", arguments: GameType.allCases)
+    func sendTitle(game: GameType) {
+        #expect(ChromeModel.sendTitle(for: game) == (game == .seaBattle ? "Fire" : "Send"))
+    }
+
     // Their preview locks the board, so Undo is the way back.
     @Test("Previewing in chess or checkers: Undo and Send", arguments: [GameType.chess, .checkers])
     func previewingWithUndo(game: GameType) {

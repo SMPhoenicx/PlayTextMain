@@ -153,7 +153,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     /// Draw the real state, then a pulsing crosshair on the target cell.
-    /// Never the shot's result: that only shows once it's sent.
+    /// Never the shot's result: that only shows once Fire reveals it.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = SeaBattleEngine.replay(realMoves, setup: setup)
         shownMoves = realMoves

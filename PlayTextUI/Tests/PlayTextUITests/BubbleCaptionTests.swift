@@ -75,9 +75,7 @@ struct BubbleCaptionTests {
         (GamePayload(g: "sea", p: [nil, "bob"], m: []), "Sea Battle — tap to play!"),
         (GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [BubbleCaptionTests.fleetA, nil]),
          "Sea Battle — your move!"),
-        // A hit on B's 4 at 00 keeps P1 firing; the miss at 55 passes.
-        (GamePayload(g: "sea", p: ["alice", "bob"], m: ["00"], su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
-         "Sea Battle — a hit! They fire again."),
+        // A turn goes out on its miss: a hit on B's 4 at 00, then 55.
         (GamePayload(g: "sea", p: ["alice", "bob"], m: ["00", "55"],
                      su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
          "Sea Battle — your move!"),

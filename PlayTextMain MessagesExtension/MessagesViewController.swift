@@ -24,10 +24,10 @@
 //  (`GameType.previewsMoves == false`) the move that passes the turn sends
 //  the whole turn from its tap (Part I). A move that wins for the mover
 //  skips the preview and Send: the tap plays the celebration and sends (F2).
-//  In Sea Battle
-//  (`GameType.previewsConsequences == false`) every shot previews as its
-//  target alone, and Send reveals and sends it: a hit goes out on its own and
-//  leaves the shooter to fire again, and a win celebrates, then sends.
+//  In Sea Battle (`GameType.previewsConsequences == false`) every shot
+//  previews as its target alone, and Fire reveals it: a hit joins the chain
+//  and the shooter fires again, a miss sends the whole turn from the Fire
+//  tap, and a win celebrates, then sends.
 //  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
@@ -482,7 +482,12 @@ class MessagesViewController: MSMessagesAppViewController {
         // Re-wire callbacks every route: payload/session change each turn.
         gameVC.onProposeMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
-            self.proposeMove(move, gameType: gameType, payload: payload, role: role,
+            self.proposeMove(move, firing: false, gameType: gameType, payload: payload, role: role,
+                             session: session, conversation: conversation, gameVC: gameVC)
+        }
+        gameVC.onFireMove = { [weak self, weak gameVC] move in
+            guard let self, let gameVC else { return }
+            self.proposeMove(move, firing: true, gameType: gameType, payload: payload, role: role,
                              session: session, conversation: conversation, gameVC: gameVC)
         }
         gameVC.onSendMove = { [weak self, weak gameVC] move in
@@ -557,9 +562,10 @@ class MessagesViewController: MSMessagesAppViewController {
     /// skips the preview, because the placing tap is the user's send. The
     /// would-be payload is built the same way `sendMove` builds it, so the
     /// scores shown are the ones the bubble will carry. A game whose preview
-    /// hides the consequences (Sea Battle) previews every move, and keeps the
-    /// scores as they were.
-    private func proposeMove(_ move: String, gameType: GameType,
+    /// hides the consequences (Sea Battle) previews every tap as its target,
+    /// keeping the scores as they were; `firing` is its Fire on that preview,
+    /// which plays the shot by what it did instead.
+    private func proposeMove(_ move: String, firing: Bool, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
                              gameVC: GameViewController) {
@@ -567,11 +573,16 @@ class MessagesViewController: MSMessagesAppViewController {
         guard let myNumber = validate(move, gameType: gameType, payload: turn, role: role),
               // validate() just checked turn and legality, so this is never nil.
               let step = gameType.turnStep(payload: turn, move: move, player: myNumber)
-        else { return }
-        let scores = gameType.previewsConsequences
+        else {
+            // A tap's dead end is a no-op, but Fire left its preview up with
+            // a live button: drop it rather than leave Fire doing nothing.
+            if firing { gameVC.revertToLive() }
+            return
+        }
+        let scores = gameType.previewsConsequences || firing
             ? gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
             : gameType.scores(payload: turn)
-        switch gameType.movePlay(for: step) {
+        switch firing ? gameType.revealPlay(for: step) : gameType.movePlay(for: step) {
         case .commit:
             gameVC.commitLocally(move: move, scores: scores)
         case .preview:
@@ -589,9 +600,7 @@ class MessagesViewController: MSMessagesAppViewController {
     /// claim seat if joining → build the message from the chain plus this move,
     /// with the reused session → play the win if this move wins → deliver.
     /// Moves from the Send button or a sending tap never win, since
-    /// `proposeMove` plays those itself, except where the preview hid the
-    /// consequences (Sea Battle): there a winning Send celebrates first, and
-    /// a hit is sent on its own, leaving the shooter to fire again.
+    /// `proposeMove` plays those itself.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,

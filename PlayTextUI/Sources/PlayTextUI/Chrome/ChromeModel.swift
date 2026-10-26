@@ -74,6 +74,13 @@ public struct ChromeModel: Equatable, Sendable {
     /// turn" when I open the game on their turn (my own invite included).
     public var waitingTitle: String?
 
+    /// The title of the button that confirms a preview. "Fire" where the
+    /// preview hides the result (Sea Battle): it reveals the shot, and only a
+    /// miss or a win sends.
+    public static func sendTitle(for game: GameType) -> String {
+        game.previewsConsequences ? "Send" : "Fire"
+    }
+
     /// My seat comes from `role.playerNumber`, so it can't disagree with the
     /// role. While a winning move celebrates, the caller passes `.sending`
     /// with the would-be outcome, so the winner pill shows too.
@@ -139,10 +146,11 @@ public struct ChromeModel: Equatable, Sendable {
         switch mode {
         case .chaining:
             // A box, a store landing, a forced pass or a hit is final.
-            return (nil, "Your move again", game.hasUndo ? [.undo] : [])
+            return (nil, "Your move again", [])
         case .previewing:
             // Without Undo, a tap on another move replaces the preview.
-            return (nil, "Send your move", game.hasUndo ? [.undo, .send] : [.send])
+            let spoken = game.previewsConsequences ? "Send your move" : "Fire your shot"
+            return (nil, spoken, game.hasUndo ? [.undo, .send] : [.send])
         case .sending:
             if let me, outcome == .won(by: me) {
                 return ("You won! 🎉", "You won!", [])

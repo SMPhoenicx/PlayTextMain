@@ -143,8 +143,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether a preview shows what the move does. Not in Sea Battle: a
     /// shot's hit or miss is the opponent's hidden fleet, so every shot
-    /// previews as its target alone and Send reveals and sends it, a hit
-    /// included (`movePlay(for:)`).
+    /// previews as its target alone (`movePlay(for:)`), and Fire reveals it
+    /// and plays it by what it did (`revealPlay(for:)`).
     public var previewsConsequences: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
@@ -197,18 +197,6 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         guard hasSetupPhase, let player = role.playerNumber else { return nil }
         let settled = (payload.su ?? []).prefix { $0 != nil }.count
         return settled == player - 1 ? settled : nil
-    }
-
-    /// Caption for a message whose newest move kept its mover's turn. Only a
-    /// Sea Battle hit goes out on its own like that; other games send a
-    /// turn-keeping move with the move that passes the turn, so they have none.
-    public var extraTurnCaption: String? {
-        switch self {
-        case .seaBattle:
-            return "\(displayName) — a hit! They fire again."
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers:
-            return nil
-        }
     }
 
     /// Caption for the message bubble. Outcome phrasing is shared; only the game
@@ -409,8 +397,8 @@ extension GameType {
     /// How a legal tap plays, from what it does to the turn and the game's
     /// policy. A move that keeps the turn commits (a Reversi forced pass
     /// too) and a win celebrates, then sends. Where the preview hides the
-    /// consequences (Sea Battle), every move previews instead, and its Send
-    /// sends it, a hit included; a win celebrates first.
+    /// consequences (Sea Battle), every move previews instead, as its target
+    /// alone, and Fire plays it (`revealPlay(for:)`).
     public func movePlay(for step: TurnStep) -> MovePlay {
         guard previewsConsequences else { return .preview }
         switch step {
@@ -420,15 +408,19 @@ extension GameType {
         }
     }
 
-    /// Whether the payload's newest move left its mover to move again, as a
-    /// Sea Battle hit sent on its own does. False for no moves, a finished
-    /// game or a history that doesn't replay.
-    public func newestMoveKeptTurn(payload: GamePayload) -> Bool {
-        guard !payload.m.isEmpty, let after = snapshot(payload: payload),
-              after.outcome == .inProgress else { return false }
-        var before = payload
-        before.m.removeLast()
-        return snapshot(payload: before)?.currentPlayer == after.currentPlayer
+    /// How a previewed shot plays once Fire reveals it, in a game whose
+    /// preview hides the consequences (Sea Battle). A hit commits and the
+    /// shooter fires again, a miss sends the whole turn from the Fire tap,
+    /// and a win celebrates, then sends. Nothing is left to preview: the
+    /// player already confirmed the target. A game whose preview shows the
+    /// consequences has nothing to reveal, so its taps' policy applies.
+    public func revealPlay(for step: TurnStep) -> MovePlay {
+        guard !previewsConsequences else { return movePlay(for: step) }
+        switch step {
+        case .keepsTurn:    return .commit
+        case .passesTurn:   return .send
+        case .winsForMover: return .celebrateThenSend
+        }
     }
 
     /// The payload to send after `newMove`. Every game appends today; Phase 10

@@ -17,7 +17,7 @@ Nothing else. The secret (ship placement) is committed once and never changes. T
 - **Grid:** 10×10 per player.
 - **Fleet:** one 4-cell ship, two 3s, three 2s, four 1s (10 ships, 20 cells).
 - **Placement:** horizontal or vertical. Ships may not touch, including diagonally.
-- **Turns:** a turn is one shot. A hit grants another shot; a miss passes the turn.
+- **Turns:** each shot is one move. A hit grants another shot; a miss passes the turn.
 - **Sinking:** a ship sinks when all its cells are hit. The cells around a sunk ship are known to be empty and render as automatic misses. These are presentation only, not moves.
 - **Win:** all 20 opponent ship cells hit.
 
@@ -35,12 +35,12 @@ Nothing else. The secret (ship placement) is committed once and never changes. T
 
 `hasSetupPhase` is true only for `sea`. The phase is derived from the payload, never stored.
 
-*Revised 2026-10-24 after two-phone testing: each side places after joining, and every shot is its own message.*
+*Revised 2026-10-24 after two-phone testing: each side places after joining. Revised again 2026-10-26: hits chain and the turn goes out on its miss (or win) as one message. The same change took Undo out of every game but chess and checkers (`GameType.hasUndo`): elsewhere a tap on another move replaces the preview.*
 
 1. **Creator, from the menu:** stage an empty invite like every other game (no `su`). Caption: "Sea Battle — tap to play!"
 2. **Joiner** (the tapped invite has `su[0] == nil` and the role is `.joinCandidate(0)`): the placement screen. Done sends one message with the seat claim and `su = [placement, nil]`, and no shot.
 3. **Creator** (`su[0]` set, `su[1] == nil`): the placement screen. Done sends `su[1]`.
-4. **Playing** (both `su` entries present): the normal game screen. The joiner (seat 0) fires first. Every shot previews as a crosshair, and Send reveals and sends it, so a hit is its own message and the shooter fires again.
+4. **Playing** (both `su` entries present): the normal game screen. The joiner (seat 0) fires first. Every shot previews as a crosshair, and Fire reveals it. *Changed after two-phone testing:* hits chain like D&B boxes and the turn goes out on the miss (or the win) as one message; see UIUX §6 "Hidden results".
 5. **Waiting states:** a seat waiting on the other's placement or shot sees the waiting screen over its own fleet.
 6. **Rematch** stages a fresh empty invite, so both sides place again after joining.
 
@@ -89,7 +89,7 @@ Pull the "stage a fresh payload" step out of `startNewGame` into a helper. Other
 - Suites green, including placement validation and size.
 - **Two phones:**
   - create → invite → join → place (sent) → creator places (sent) → joiner's first shot
-  - hit streaks, each hit its own message, replayed on reopening
+  - hit streaks chain; the turn goes out on the miss as one message, replayed on reopening
   - the opponent's streak replays on your enlarged fleet, then the grids swap back
   - a sinking revealing the surrounding cells
   - win and loss

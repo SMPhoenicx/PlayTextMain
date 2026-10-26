@@ -285,8 +285,9 @@ struct GameTypeTests {
         (GameType.dotsAndBoxes, ["0", "4", "20"], "21", 2),
         // Pit 2's four stones end in P1's store.
         (.mancala, [], "2", 1),
-        // A hit on P2's 4 at 00.
+        // A hit on P2's 4 at 00, then a second hit on it at 10.
         (.seaBattle, [], "00", 1),
+        (.seaBattle, ["00"], "10", 1),
     ])
     func extraTurnKeepsTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -305,6 +306,7 @@ struct GameTypeTests {
         // A whole multi-jump is one move.
         (.checkers, Array(CheckersEngineTests.doubleJumpGame.dropLast()), "9:16:25", 2),
         (.seaBattle, [], "55", 1),                        // a miss
+        (.seaBattle, ["00", "10"], "55", 1),              // a miss after two chained hits
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -456,13 +458,31 @@ struct GameTypeTests {
         (.mancala, .keepsTurn, .commit),
         (.mancala, .passesTurn, .send),
         (.mancala, .winsForMover, .celebrateThenSend),
-        // Every shot shows only its target until Send reveals it.
+        // Every shot shows only its target until Fire reveals it.
         (.seaBattle, .keepsTurn, .preview),
         (.seaBattle, .passesTurn, .preview),
         (.seaBattle, .winsForMover, .preview),
     ])
     func movePlay(gameType: GameType, step: TurnStep, expected: MovePlay) {
         #expect(gameType.movePlay(for: step) == expected)
+    }
+
+    // A hit is final and fires again; a miss sends the turn from the Fire tap.
+    @Test("A revealed shot plays by its turn step", arguments: [
+        (TurnStep.keepsTurn, MovePlay.commit),
+        (.passesTurn, .send),
+        (.winsForMover, .celebrateThenSend),
+    ])
+    func revealPlay(step: TurnStep, expected: MovePlay) {
+        #expect(GameType.seaBattle.revealPlay(for: step) == expected)
+    }
+
+    @Test("A game with nothing hidden reveals by its taps' policy",
+          arguments: GameType.allCases.filter(\.previewsConsequences))
+    func revealPlayFollowsMovePlay(gameType: GameType) {
+        for step in [TurnStep.keepsTurn, .passesTurn, .winsForMover] {
+            #expect(gameType.revealPlay(for: step) == gameType.movePlay(for: step))
+        }
     }
 
     // MARK: - accessibilityNote(payload:)
@@ -490,19 +510,6 @@ struct GameTypeTests {
     @Test("Other games have no note", arguments: GameType.allCases.filter { $0 != .chess })
     func otherGamesHaveNoNote(gameType: GameType) {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
-    }
-
-    // MARK: - caption
-
-    @Test("A Sea Battle hit sent on its own says the shooter fires again")
-    func extraTurnCaption() {
-        #expect(GameType.seaBattle.extraTurnCaption == "Sea Battle — a hit! They fire again.")
-    }
-
-    @Test("Games that never send a turn-keeping move alone have no extra-turn caption",
-          arguments: GameType.allCases.filter { $0 != .seaBattle })
-    func noExtraTurnCaption(gameType: GameType) {
-        #expect(gameType.extraTurnCaption == nil)
     }
 
     // MARK: - rules
@@ -585,36 +592,5 @@ struct GameTypeTests {
     ])
     func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
         #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)
-    }
-
-    // MARK: - newestMoveKeptTurn(payload:)
-
-    @Test("A sent Sea Battle hit kept its shooter's turn; a miss didn't", arguments: [
-        (["00"], true),
-        (["55"], false),
-        (["55", "00"], true),
-        ([String](), false),
-        // P1 sinks P2's whole fleet: the newest hit won, so nobody fires again.
-        (SeaBattleEngineTests.cellsB.map(SeaBattleEngine.encodeMove), false),
-    ])
-    func seaBattleKeptTurn(moves: [String], expected: Bool) {
-        #expect(GameType.seaBattle.newestMoveKeptTurn(payload: payload(.seaBattle, moves: moves)) == expected)
-    }
-
-    @Test("A sent turn that passes or ends the game didn't keep it", arguments: [
-        (GameType.ticTacToe, ["4"]),
-        (.ticTacToe, ["0", "3", "1", "4", "2"]),
-        // P2 closes a box, then draws a plain edge: the message's newest move passes.
-        (.dotsAndBoxes, ["0", "4", "20", "21", "1"]),
-    ])
-    func passingTurnDidNotKeepIt(gameType: GameType, moves: [String]) {
-        #expect(!gameType.newestMoveKeptTurn(payload: payload(gameType, moves: moves)))
-    }
-
-    @Test("A Sea Battle setup message has no newest move to keep a turn", arguments: [
-        GameTypeTests.openInvite, GameTypeTests.joinerPlaced,
-    ])
-    func setupDidNotKeepTurn(payload: GamePayload) {
-        #expect(!GameType.seaBattle.newestMoveKeptTurn(payload: payload))
     }
 }

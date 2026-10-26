@@ -62,14 +62,14 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 ## 5. Buttons
 - **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7). SwiftUI screens (home menu, settings) use its twin, `LedgeButtonStyle`, with the same look and press.
 - **Kinds:**
-  - `.primary(title:)`: `brand` fill, white `.button` title, no symbol, height 54, flexes to fill. It's the one primary action (Send, Rematch, Done, Join). Never two primaries at once.
+  - `.primary(title:)`: `brand` fill, white `.button` title, no symbol, height 54, flexes to fill. It's the one primary action (Send, Fire, Rematch, Done, Join). Never two primaries at once.
   - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.
 - **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
   - `rotate.right`: rotate (Sea Battle placement)
   - `shuffle`: randomize (Sea Battle placement)
-- **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send, plus Undo in chess and checkers (`GameType.hasUndo`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
+- **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary
@@ -79,8 +79,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Final taps** (so trying moves and undoing can't solve the game):
   - **Every game but chess and checkers** (`GameType.hasUndo == false`): a move that keeps the turn (a box, a store landing, a Reversi move that forces a pass) commits locally with no Undo. In D&B a plain edge still goes through preview → Send.
   - **Mancala** (`GameType.previewsMoves == false`): every tap is final. The move that passes the turn (a draw or loss for the mover included) plays its sowing and sends the whole turn from the tap, with a `.medium` haptic; "Sent" waits until the sowing ends. A win still celebrates, then sends.
-- **Hidden results** (Sea Battle, `GameType.previewsConsequences == false`): every shot previews as a crosshair with Undo, and Send reveals and sends it, one message per shot. Opening a bubble replays the newest turn's shots; when they land on my fleet, that grid replays enlarged in the tracking grid's place, holds for 0.35 s, then the two swap back over 0.35 s. Board taps wait until the grids are back.
-- **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the game is over, Rematch shows. A send carries the whole turn, so it never leaves the mover to move again, except a Sea Battle hit: it's sent on its own and the board stays live for the next shot.
+- **Hidden results** (Sea Battle, `GameType.previewsConsequences == false`): every shot previews as a crosshair, and tapping another cell moves it. Fire (the primary button's title here) reveals the shot: a hit is final and joins the chain while the shooter fires again, a miss sends the whole turn from the Fire tap, and a win celebrates, then sends. One message per turn, like every game; leaving mid-streak drops the unsent hits like any chain. Opening a bubble replays the newest turn's shots; when they land on my fleet, that grid replays enlarged in the tracking grid's place, holds for 0.35 s, then the two swap back over 0.35 s. Board taps wait until the grids are back.
+- **Sent state:** the committed board stays up. With the opponent to move, the waiting overlay covers the board, which ignores taps. If the game is over, Rematch shows. A send carries the whole turn, so it never leaves the mover to move again.
 - **Waiting overlay:** shown whenever a seated player is waiting on the opponent, both right after Send and when opening a bubble on the opponent's turn (including your own invite before anyone joins). The board is dimmed with `scrim` under a `surface` card: `.title` "Sent" (just sent) or "Their turn" (opened), over `.body` "Waiting for the other player…". `ChromeModel.waitingTitle` decides; join candidates and spectators never get it.
 - **Preview look:** the placed piece is at alpha 0.55, pulsing between 0.55 and 0.35 at 0.55 s per leg, with a 0.15–0.18 s appear (fade plus scale from 0.3, or a drop-in).
 - **Previews keep the other options visible:** legal-move hints stay up during a preview (except under the previewed piece).
@@ -121,7 +121,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 | Event | Haptic | Sound |
 |---|---|---|
 | Preview shown / selection | `.light` impact | `move` |
-| Send tapped, or a sending tap (Mancala) | `.medium` impact | `confirm` |
+| Send tapped, a sending tap (Mancala), or Fire on a miss (Sea Battle) | `.medium` impact | `confirm` |
 | You won | `.success` notification | `win` |
 | You lost / draw | none | `lose` |
 | Opponent's entrance lands | none | `yourTurnOpen` |

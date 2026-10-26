@@ -15,9 +15,9 @@
 //  owner sends together with the move that passes the turn. Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
 //  owner calls `showSent`. In a game whose preview hides the consequences
-//  (Sea Battle), every move previews, and Send lands it on the board while
-//  the owner sends it (or celebrates a win first). A sent hit leaves me to
-//  move, so the board goes live again once it settles. The Rematch button
+//  (Sea Battle), every move previews, and the button (Fire) reports up via
+//  `onFireMove`: the owner commits a hit to the chain, or sends the turn on a
+//  miss, or celebrates a win, then sends. The Rematch button
 //  on a finished game reports up via `onRematch`. Even "dead" taps are
 //  routed up so the user gets toast feedback instead of an unresponsive
 //  board; only sending, the waiting overlay and a chess or checkers preview
@@ -30,7 +30,7 @@
 //
 //  Entrance animation: on first stable layout the scene renders with the last
 //  move animated (the opponent's move "replays" when you open the game, like
-//  GamePigeon; D&B and Mancala replay the opponent's whole turn). Until then
+//  GamePigeon; D&B, Mancala and Sea Battle replay the opponent's whole turn). Until then
 //  the scene shows the board from before, so the pieces are only ever seen
 //  arriving. Animations never carry state — a re-render at any moment
 //  produces the correct static board.
@@ -74,6 +74,10 @@ final class GameViewController: UIViewController {
     /// Send button or a sending tap → owner sends the message (with the
     /// chain), then calls `showSent`.
     var onSendMove: ((String) -> Void)?
+    /// Fire on a previewed shot, where the preview hides the result (Sea
+    /// Battle) → owner reveals it: `commitLocally` for a hit,
+    /// `playSendingMove` for a miss, `playWinningMove` for a win.
+    var onFireMove: ((String) -> Void)?
     /// Rematch button on a finished game → owner stages a fresh invite.
     var onRematch: (() -> Void)?
     /// A spectator tapped the board → owner toasts. The scene isn't asked:
@@ -87,9 +91,9 @@ final class GameViewController: UIViewController {
     /// for a winning tap its outcome too. nil once the mode is live, chaining
     /// or sent again. Kept apart from `display` so a failed send can still revert.
     private var pending: DisplayState?
-    /// This turn's moves that kept my turn, committed locally and not yet
-    /// sent, each with the scores after it so Undo can pop without computing
-    /// anything (the turn and outcome can't change mid-chain). Disposable
+    /// This turn's moves that kept my turn, committed locally, final and not
+    /// yet sent, each with the scores after it so the header needn't replay
+    /// (the turn and outcome can't change mid-chain). Disposable
     /// like a preview: `update` and `showSent` drop it, `revertToLive` keeps it.
     private var links: [(move: String, scores: Scores?)] = []
 
@@ -109,7 +113,8 @@ final class GameViewController: UIViewController {
     private let headerView = TurnHeaderView()
     private let statusLabel = UILabel()
     private let undoButton = PressableButton(.icon(symbol: "arrow.uturn.backward", label: "Undo"))
-    private let sendButton = PressableButton(.primary(title: "Send"))
+    /// Lazy: its title depends on `gameType`, which the owner sets first.
+    private lazy var sendButton = PressableButton(.primary(title: ChromeModel.sendTitle(for: gameType)))
     private let rematchButton = PressableButton(.primary(title: "Rematch"))
     private let buttonStack = UIStackView()
     /// Dims and blocks the board while I wait for the opponent, with a card
@@ -525,7 +530,7 @@ final class GameViewController: UIViewController {
     }
 
     /// The owner calls this when the move wins for the local player, straight
-    /// from the placing tap (or from Send, where the preview hid the win):
+    /// from the placing tap (or from Fire, where the preview hid the win):
     /// play the committed board and the celebration, then `send` once it has
     /// had time to land. `newMoves` include the chain.
     /// `moves`, the chain and the display state stay as they were, so a failed
@@ -533,13 +538,11 @@ final class GameViewController: UIViewController {
     /// `outcome` and `scores` meanwhile.
     func playWinningMove(moves newMoves: [String], outcome: GameOutcome, scores: Scores?,
                          then send: @escaping @MainActor () -> Void) {
-        // A Send already landed the move; rendering again would replay the turn.
-        let landed = mode == .sending
         // The double-send guard from the tap: no buttons, board taps ignored.
         mode = .sending
         pending = DisplayState(currentPlayer: nil, outcome: outcome, scores: scores)
         // Before the chrome: the accessibility note reads the outgoing moves.
-        if !landed { renderOutgoing(newMoves) }
+        renderOutgoing(newMoves)
         refreshChrome()
         celebrate()
         // Long enough for the drop, win line and first confetti; short enough
@@ -548,7 +551,8 @@ final class GameViewController: UIViewController {
     }
 
     /// The owner calls this for a validated move that passes the turn in a
-    /// game that doesn't preview (Mancala): the tap is the user's Send.
+    /// game that doesn't preview (Mancala), or a Sea Battle miss on Fire: the
+    /// tap is the user's Send.
     /// It plays the move's consequences and reports up at once, while the
     /// touch is still fresh for `send`; `showSent` lets the animation finish.
     /// `scores` are the would-be payload's, as for a preview.
@@ -576,8 +580,6 @@ final class GameViewController: UIViewController {
     /// After a successful send (Phase 4 F3): show the committed board from the
     /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
     /// no buttons, taps ignored); a finished game is live and shows Rematch.
-    /// A send carries the whole turn, so only a Sea Battle hit, sent on its
-    /// own, leaves my turn going: that board goes live once it settles.
     /// Like `update`, a send in flight keeps its board and guard, unless
     /// `finishingSend` says this call is that send completing. A move sent
     /// from its tap may still be animating: the board stays `.sending` until
@@ -661,16 +663,17 @@ final class GameViewController: UIViewController {
 
     @objc private func sendTapped() {
         guard case .previewing(let move) = mode else { return }
-        mode = .sending
-        if gameType.previewsConsequences {
-            // The committed board, statically: the preview already showed the
-            // consequences, so only the placed piece's alpha changes.
-            outgoingMoves = boardMoves + [move]
-            scene?.render(moves: outgoingMoves)
-        } else {
-            // The preview hid the result: Send is where it lands.
-            renderOutgoing(boardMoves + [move])
+        guard gameType.previewsConsequences else {
+            // Fire: the owner reveals the shot and answers at once with the
+            // play that sets the mode, so a second tap finds no preview.
+            onFireMove?(move)
+            return
         }
+        mode = .sending
+        // The committed board, statically: the preview already showed the
+        // consequences, so only the placed piece's alpha changes.
+        outgoingMoves = boardMoves + [move]
+        scene?.render(moves: outgoingMoves)
         // `pending` keeps the preview's scores in the pills.
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -678,15 +681,13 @@ final class GameViewController: UIViewController {
         onSendMove?(move)
     }
 
-    /// A preview goes first; with none, the newest chained move goes, one per tap.
+    /// Chess and checkers only (`GameType.hasUndo`): drop the preview. They
+    /// never chain, and a chained move is final anyway.
     @objc private func undoTapped() {
         switch mode {
         case .previewing:
             revertToLive()
-        case .chaining:
-            _ = links.popLast()
-            showBoardWithoutPreview()
-        case .live, .sending, .sent:
+        case .live, .chaining, .sending, .sent:
             return
         }
     }
