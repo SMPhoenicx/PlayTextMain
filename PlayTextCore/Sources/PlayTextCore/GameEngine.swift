@@ -12,7 +12,7 @@ import Foundation
 
 public enum GameOutcome: Equatable, Sendable {
     case inProgress
-    case won(by: Int)      // 1 or 2
+    case won(by: Int)      // player number: seat + 1
     case draw
 }
 

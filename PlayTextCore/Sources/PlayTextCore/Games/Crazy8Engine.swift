@@ -100,7 +100,7 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
     /// The seat to move, as stored state.
     private(set) var playerToMove = 0
     public private(set) var outcome: GameOutcome = .inProgress
-    /// The card each seat drew most recently, for the draw reveal.
+    /// The card each seat drew on its latest move, for the draw reveal.
     private var lastDrawn: [Card?]
 
     /// nil unless `seatCount` is in `seatRange`.
@@ -126,7 +126,7 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
 
     /// Any state, for tests that need positions no short history reaches.
     init(seatCount: Int, seed: UInt64, hands: [[Card]], stock: [Card], discard: [Card],
-         namedSuit: Suit? = nil, playerToMove: Int = 0) {
+         namedSuit: Suit? = nil, playerToMove: Int = 0, reshuffleCount: Int = 0) {
         self.seatCount = seatCount
         self.seed = seed
         self.hands = hands
@@ -134,6 +134,7 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
         self.discard = discard
         self.namedSuit = namedSuit
         self.playerToMove = playerToMove
+        self.reshuffleCount = reshuffleCount
         lastDrawn = Array(repeating: nil, count: seatCount)
     }
 
@@ -146,6 +147,9 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
     /// Strict: "p:<card>", "dp:<card>", each followed by ":<suit>" exactly
     /// when the card is an 8, or "d", or "x". One encoding per move.
     public static func decodeMove(_ s: String) -> Move? {
+        // Character comparison is canonical Unicode equivalence, so "\u{212A}"
+        // (Kelvin sign) would match "K": a second encoding of the same move.
+        guard s.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
         let parts = s.split(separator: ":", omittingEmptySubsequences: false)
         switch parts[0] {
         case "d" where parts.count == 1: return .draw
@@ -188,6 +192,7 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
 
     public mutating func apply(_ move: Move) {
         let seat = playerToMove
+        lastDrawn[seat] = nil
         switch move {
         case let .play(card, named):
             if let index = hands[seat].firstIndex(of: card) { hands[seat].remove(at: index) }
@@ -214,7 +219,7 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
 
     // MARK: - Accessors
 
-    /// Only ever shown to the seat that holds it.
+    /// Only ever shown to the seat that holds it. Expects a seat in `0..<seatCount`.
     public func hand(seat: Int) -> [Card] {
         hands[seat]
     }
@@ -223,6 +228,8 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
         discard[discard.count - 1]
     }
 
+    /// 0 doesn't mean nothing to draw: the discard pile reshuffles on the
+    /// next draw. `canDraw` says whether a draw is possible.
     public var stockCount: Int {
         stock.count
     }
@@ -243,8 +250,9 @@ public struct Crazy8Engine: SetupGameEngine, Equatable {
         outcome == .inProgress && !hasPlayableCard && (!stock.isEmpty || discard.count > 1)
     }
 
-    /// The card `seat` drew most recently, kept or played; nil before its
-    /// first draw. Only for the drawing seat's own reveal.
+    /// The card `seat` drew on its latest move, kept or played; nil when that
+    /// move wasn't a draw. Only for the drawing seat's own reveal. Expects a
+    /// seat in `0..<seatCount`.
     public func lastDrawnCard(seat: Int) -> Card? {
         lastDrawn[seat]
     }
