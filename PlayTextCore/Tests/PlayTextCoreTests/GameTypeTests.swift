@@ -413,7 +413,7 @@ struct GameTypeTests {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
-    // MARK: - previewsMoves, previewsConsequences, undoesChainedMoves, movePlay(for:)
+    // MARK: - previewsMoves, previewsConsequences, hasUndo, movePlay(for:)
 
     // Previewing every pit's sowing would solve Mancala, so its taps send.
     @Test("Every game but Mancala previews the move that passes the turn", arguments: [
@@ -435,15 +435,10 @@ struct GameTypeTests {
         #expect(gameType.previewsConsequences == expected)
     }
 
-    // A box or a store landing is final; Reversi's forced pass can be
-    // undone. Sea Battle's is moot: a hit is sent on its own.
-    @Test("D&B, Mancala and Sea Battle don't undo a move that kept the turn", arguments: [
-        (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
-        (.dotsAndBoxes, false), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, false),
-    ])
-    func undoesChainedMoves(gameType: GameType, expected: Bool) {
-        #expect(gameType.undoesChainedMoves == expected)
+    // Elsewhere a tap on another move replaces the preview.
+    @Test("Only chess and checkers have Undo", arguments: GameType.allCases)
+    func hasUndo(gameType: GameType) {
+        #expect(gameType.hasUndo == [.chess, .checkers].contains(gameType))
     }
 
     @Test("Only Sea Battle has a setup phase", arguments: GameType.allCases)

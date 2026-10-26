@@ -54,25 +54,16 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Waiting for the other player…")
     }
 
-    // A box or a store landing is final, so there's nothing to undo.
-    @Test("Chaining in D&B or Mancala: no status, no buttons, no waiting overlay",
-          arguments: [GameType.dotsAndBoxes, .mancala])
-    func chainingWithoutPreviews(game: GameType) {
+    // A box, a store landing, a forced pass or a hit is final, so there's
+    // nothing to undo.
+    @Test("Chaining: no status, no buttons, no waiting overlay",
+          arguments: [GameType.dotsAndBoxes, .mancala, .reversi, .seaBattle])
+    func chaining(game: GameType) {
         let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: game)
 
         #expect(model.status == nil)
         #expect(model.buttons.isEmpty)
         #expect(model.accessibilitySummary == "\(game.displayName). Your move again.")
-        #expect(model.waitingTitle == nil)
-    }
-
-    @Test("Chaining in Reversi (a forced pass): Undo only")
-    func chainingReversi() {
-        let model = chrome(.chaining, role: .seated(0), currentPlayer: 1, game: .reversi)
-
-        #expect(model.status == nil)
-        #expect(model.buttons == [.undo])
-        #expect(model.accessibilitySummary == "Reversi. Your move again.")
         #expect(model.waitingTitle == nil)
     }
 
@@ -84,13 +75,23 @@ struct ChromeModelTests {
         #expect(model.accessibilitySummary == "Dots & Boxes. Your move again. You 2, Them 0.")
     }
 
-    @Test("Previewing: no status, Undo and Send")
+    // A tap on another move replaces the preview, so there's no Undo.
+    @Test("Previewing: no status, Send only")
     func previewing() {
         let model = chrome(.previewing(move: "4"))
 
         #expect(model.status == nil)
-        #expect(model.buttons == [.undo, .send])
+        #expect(model.buttons == [.send])
         #expect(model.accessibilitySummary == "Tic-Tac-Toe. Send your move.")
+    }
+
+    // Their preview locks the board, so Undo is the way back.
+    @Test("Previewing in chess or checkers: Undo and Send", arguments: [GameType.chess, .checkers])
+    func previewingWithUndo(game: GameType) {
+        let model = chrome(.previewing(move: "e2e4"), game: game)
+
+        #expect(model.status == nil)
+        #expect(model.buttons == [.undo, .send])
     }
 
     @Test("Sending: no status, no buttons")

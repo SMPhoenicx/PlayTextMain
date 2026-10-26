@@ -138,10 +138,11 @@ public struct ChromeModel: Equatable, Sendable {
         -> (status: String?, spoken: String, buttons: [ButtonKind]) {
         switch mode {
         case .chaining:
-            // A box or a store landing is final.
-            return (nil, "Your move again", game.undoesChainedMoves ? [.undo] : [])
+            // A box, a store landing, a forced pass or a hit is final.
+            return (nil, "Your move again", game.hasUndo ? [.undo] : [])
         case .previewing:
-            return (nil, "Send your move", [.undo, .send])
+            // Without Undo, a tap on another move replaces the preview.
+            return (nil, "Send your move", game.hasUndo ? [.undo, .send] : [.send])
         case .sending:
             if let me, outcome == .won(by: me) {
                 return ("You won! 🎉", "You won!", [])

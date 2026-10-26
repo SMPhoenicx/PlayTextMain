@@ -20,8 +20,9 @@
 //  move, so the board goes live again once it settles. The Rematch button
 //  on a finished game reports up via `onRematch`. Even "dead" taps are
 //  routed up so the user gets toast feedback instead of an unresponsive
-//  board; only a preview (Undo is the way back), sending and the waiting
-//  overlay ignore taps.
+//  board; only sending, the waiting overlay and a chess or checkers preview
+//  (Undo is the way back) ignore taps. In every other game a tap during a
+//  preview proposes a new move, which replaces it.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -641,9 +642,9 @@ final class GameViewController: UIViewController {
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
-        // A preview locks the board: Undo is the only way back, Send the only
-        // way forward (Part I.1), so trying moves can't solve the game.
-        if case .previewing = mode { return }
+        // In chess and checkers a preview locks the board: Undo is the only
+        // way back, Send the only way forward.
+        if case .previewing = mode, gameType.hasUndo { return }
         // A finished game has nothing to play, so no toast.
         guard myNumber != nil else {
             if display.outcome == .inProgress { onSpectatorTap?() }
@@ -652,6 +653,9 @@ final class GameViewController: UIViewController {
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
+        // Elsewhere another move replaces the preview; the same one again
+        // would only replay its appear.
+        if case .previewing(let previewed) = mode, previewed == move { return }
         onProposeMove?(move)
     }
 

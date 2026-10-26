@@ -154,15 +154,18 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether Undo can take back a move that kept the turn. Not in D&B or
-    /// Mancala: closing a box or landing in the store is final, so trying
-    /// moves and undoing can't solve the game. Chess and checkers never chain
-    /// (a whole multi-jump is one move), and a Sea Battle hit is sent on its
-    /// own, so theirs is moot.
-    public var undoesChainedMoves: Bool {
+    /// Whether the game has an Undo button. Only chess and checkers, whose
+    /// two-tap moves are worth taking back: their preview locks the board and
+    /// Undo is the way back. They never chain (a whole multi-jump is one
+    /// move), so Undo only ever drops a preview. Elsewhere a tap on another
+    /// move replaces the preview, and a move that keeps the turn (a box, a
+    /// store landing, a hit) is final, so trying moves can't solve the game.
+    public var hasUndo: Bool {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .chess, .checkers: return true
-        case .mancala, .dotsAndBoxes, .seaBattle:                           return false
+        case .chess, .checkers:
+            return true
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .seaBattle:
+            return false
         }
     }
 

@@ -19,7 +19,7 @@ Follow this order.
       - `isLegal(payload:move:)`
       - `seatCount`
       - `previewsMoves` (`false` only where previewing would solve the game, as in Mancala; then the move that passes the turn sends from its tap)
-      - `undoesChainedMoves` (`false` where a move that keeps the turn should be final, as a D&B box or a Mancala store landing)
+      - `hasUndo` (`true` only for heavy two-tap moves, as in chess and checkers; elsewhere a tap on another move replaces the preview, and a move that keeps the turn is final)
       - `previewsConsequences` (`false` only where the result is hidden information, as a Sea Battle shot; then every move previews and Send reveals it)
       - `hasSetupPhase` (then also `seatNeedingSetup`: each seat places after joining, in seat order, each setup its own message)
       - `scores(payload:)`

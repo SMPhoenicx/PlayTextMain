@@ -18,10 +18,13 @@
 //  state (Phase 4 F3). A move that keeps the mover's turn (a box, a store
 //  landing) commits locally on its tap instead, and the turn's moves go out
 //  together with the Send, or the winning tap, of the move that passes it
-//  (Phase 4.5 Part H). In D&B and Mancala a chained move is final (no Undo),
-//  and in Mancala (`GameType.previewsMoves == false`) the move that passes the
-//  turn sends the whole turn from its tap (Part I). A move that wins for the mover skips the preview
-//  and Send: the tap plays the celebration and sends (F2). In Sea Battle
+//  (Phase 4.5 Part H). A chained move is final: only chess and checkers have
+//  Undo (`GameType.hasUndo`), and they never chain. Elsewhere a tap during a
+//  preview proposes a new move, which replaces the preview. In Mancala
+//  (`GameType.previewsMoves == false`) the move that passes the turn sends
+//  the whole turn from its tap (Part I). A move that wins for the mover
+//  skips the preview and Send: the tap plays the celebration and sends (F2).
+//  In Sea Battle
 //  (`GameType.previewsConsequences == false`) every shot previews as its
 //  target alone, and Send reveals and sends it: a hit goes out on its own and
 //  leaves the shooter to fire again, and a win celebrates, then sends.
