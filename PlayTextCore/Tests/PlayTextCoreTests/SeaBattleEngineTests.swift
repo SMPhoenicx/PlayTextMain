@@ -182,7 +182,7 @@ struct SeaBattleEngineTests {
 
     @Test("randomPlacement always returns a valid fleet")
     func randomPlacementIsValid() {
-        var generator = SeededGenerator(seed: 1)
+        var generator = SplitMix64(seed: 1)
 
         for _ in 0..<30 {
             let ships = SeaBattleEngine.randomPlacement(using: &generator)
@@ -193,9 +193,9 @@ struct SeaBattleEngineTests {
 
     @Test("randomPlacement follows its generator and varies with it")
     func randomPlacementFollowsGenerator() {
-        var first = SeededGenerator(seed: 7)
-        var again = SeededGenerator(seed: 7)
-        var other = SeededGenerator(seed: 8)
+        var first = SplitMix64(seed: 7)
+        var again = SplitMix64(seed: 7)
+        var other = SplitMix64(seed: 8)
 
         let layout = SeaBattleEngine.randomPlacement(using: &first)
 
@@ -205,7 +205,7 @@ struct SeaBattleEngineTests {
 
     @Test("randomPlacement uses both orientations and never marks a 1-cell ship vertical")
     func randomPlacementOrientations() {
-        var generator = SeededGenerator(seed: 3)
+        var generator = SplitMix64(seed: 3)
 
         let ships = (0..<10).flatMap { _ in SeaBattleEngine.randomPlacement(using: &generator) }
 
@@ -362,7 +362,7 @@ struct SeaBattleEngineTests {
 
     @Test("A grid never shows a ship cell that hasn't been hit")
     func shotMapHidesShipsAfloat() {
-        var generator = SeededGenerator(seed: 7)
+        var generator = SplitMix64(seed: 7)
         for _ in 0..<20 {
             let setup: [String?]? = (0..<2).map { _ in
                 SeaBattleEngine.encodePlacement(SeaBattleEngine.randomPlacement(using: &generator))

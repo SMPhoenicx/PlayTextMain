@@ -214,7 +214,7 @@ struct SeaBattlePlacementTests {
     @Test("Randomize places the whole fleet validly and clears the selection")
     func randomizes() throws {
         var placement = Self.placing(0, at: 0)
-        var generator = SeededGenerator(seed: 11)
+        var generator = SplitMix64(seed: 11)
 
         placement.randomize(using: &generator)
 
