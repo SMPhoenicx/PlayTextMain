@@ -6,6 +6,7 @@
 //  scene texture cache's keying.
 //
 
+import PlayTextCore
 import SpriteKit
 import Testing
 import UIKit
@@ -95,12 +96,89 @@ struct PieceArtTests {
         #expect(texture.size() == CGSize(width: 30, height: 30))
     }
 
+    @Test("A card texture is the size asked for, not a square")
+    func cardTextureSize() {
+        PieceArt.purge()
+        let texture = PieceArt.texture(.cardBack, color: theme.markP1, size: CGSize(width: 40, height: 56),
+                                       traits: light)
+
+        #expect(texture.size() == CGSize(width: 40, height: 56))
+    }
+
+    @Test("A square size and the same pointSize share one cached texture")
+    func squareSizeSameKey() {
+        PieceArt.purge()
+        let byPoint = PieceArt.texture(.stone, color: theme.markP1, pointSize: 30, traits: light)
+        let bySize = PieceArt.texture(.stone, color: theme.markP1, size: CGSize(width: 30, height: 30), traits: light)
+
+        #expect(byPoint === bySize)
+    }
+
+    @Test("Each card, the back, a suit and a card's size are separate cache keys")
+    func cardKeys() {
+        PieceArt.purge()
+        let size = CGSize(width: 40, height: 56)
+        let queen = PieceArt.texture(.card(Self.card("QS")), color: theme.markCream, size: size, traits: light)
+
+        #expect(queen === PieceArt.texture(.card(Self.card("QS")), color: theme.markCream, size: size, traits: light))
+        #expect(queen !== PieceArt.texture(.card(Self.card("QH")), color: theme.markCream, size: size, traits: light))
+        #expect(queen !== PieceArt.texture(.cardBack, color: theme.markCream, size: size, traits: light))
+        #expect(queen !== PieceArt.texture(.suit(.spades), color: theme.markCream, size: size, traits: light))
+        #expect(queen !== PieceArt.texture(.card(Self.card("QS")), color: theme.markCream,
+                                           size: CGSize(width: 40, height: 57), traits: light))
+    }
+
     // MARK: - Drawing
+
+    @Test("Light traits draw a card face the same whatever the current mode")
+    func cardIgnoresCurrentTraits() throws {
+        func png(current: UIUserInterfaceStyle) -> Data? {
+            var data: Data?
+            UITraitCollection(userInterfaceStyle: current).performAsCurrent {
+                data = render(.card(Self.card("TH")), color: theme.markCream, using: light).pngData()
+            }
+            return data
+        }
+
+        let underLight = try #require(png(current: .light))
+        let underDark = try #require(png(current: .dark))
+
+        #expect(underLight == underDark)
+    }
+
+    // Light mode, where brand and markDark are far apart and from the cream face.
+    @Test("A heart is drawn in brand and a spade in markDark")
+    func suitPixels() throws {
+        let light = traits(.light, scale: 2)
+        func pixels(_ code: String, near color: UIColor) throws -> Int {
+            let want = RGBA8(color.resolvedColor(with: light))
+            let bitmap = try #require(Bitmap(render(.card(Self.card(code)), color: theme.markCream, using: light)))
+            return bitmap.count { pixel in
+                pixel.a == 255 && zip(pixel.rgb, [want.r, want.g, want.b]).allSatisfy { abs(Int($0) - Int($1)) <= 12 }
+            }
+        }
+
+        #expect(try pixels("5H", near: theme.brand) > 20)
+        #expect(try pixels("5H", near: theme.markDark) == 0)
+        #expect(try pixels("5S", near: theme.markDark) > 20)
+        #expect(try pixels("5S", near: theme.brand) == 0)
+    }
+
+    @Test("Hearts and diamonds are brand red, spades and clubs markDark")
+    func suitColors() {
+        let resolve = { (color: UIColor) in RGBA8(color.resolvedColor(with: light)) }
+
+        #expect(resolve(PieceArt.suitColor(.hearts)) == resolve(theme.brand))
+        #expect(resolve(PieceArt.suitColor(.diamonds)) == resolve(theme.brand))
+        #expect(resolve(PieceArt.suitColor(.spades)) == resolve(theme.markDark))
+        #expect(resolve(PieceArt.suitColor(.clubs)) == resolve(theme.markDark))
+    }
 
     @Test("Every kind paints inside its rect and leaves the corners clear",
           arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot,
                       .checker(king: false), .checker(king: true),
-                      .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn)])
+                      .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
+                      .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts)])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 
@@ -183,6 +261,10 @@ struct PieceArtTests {
         #expect(outline > 20)
         #expect(creamFill > outline, "mostly cream fill")
         #expect(try darkPixels(theme.markP1) == 0, "only cream gets the outline")
+    }
+
+    private static func card(_ code: String) -> Crazy8Engine.Card {
+        Crazy8Engine.standard52.first { $0.code == code }!
     }
 
     /// `kind` drawn into a 60 pt transparent square, at 1× light by default.

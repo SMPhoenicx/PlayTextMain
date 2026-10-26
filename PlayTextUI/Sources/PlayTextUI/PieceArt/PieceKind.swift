@@ -17,6 +17,13 @@ public enum PieceKind: Hashable, Sendable {
     case dot
     case checker(king: Bool)
     case chess(ChessGlyph)
+    /// A Crazy 8 card face up; `color` is the face. Fills any rect, so
+    /// scenes take it through the `size:` texture.
+    case card(Crazy8Engine.Card)
+    /// A card face down; `color` is the back.
+    case cardBack
+    /// A suit glyph alone, in its suit's color (`color` is ignored).
+    case suit(Crazy8Engine.Suit)
 }
 
 /// A chess piece's shape; its color is the player's mark.

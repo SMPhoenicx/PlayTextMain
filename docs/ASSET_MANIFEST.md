@@ -57,3 +57,13 @@ Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `shipPath(in
 - **Format:** vector (PDF or SVG with "Preserve Vector Data"), each artboard exactly `length` × 1 cells, the hull inset about 12% of a cell from each edge.
 - **Sizes it must hold up at:** about 34 pt per cell on the placement grid, about 17–24 pt per cell in the tray, and about 25 pt per cell in the 300 pt bubble.
 - **Swap:** replace the body of `shipPath(in:)`. Callers don't change. A sunk ship strokes the same path, so the art needs a clean outline too.
+
+## Crazy 8
+
+Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `drawCardFace` and `drawCardBack`, which the scene (through `PieceArt.texture(_:color:size:traits:)`) and the bubble renderer both draw. Today a face is a cream rounded card with the `line` hairline, the rank and a small suit in the top-left corner and a large suit in the middle (system-font suit glyphs, hearts and diamonds in `brand`, spades and clubs in `markDark`). A back is the game's tile hue with an inset `onAccent` border.
+
+- **Needed:** 52 faces (or rank and suit art the code composes) and one back, flat and in the house style.
+- **Colors:** faces in their own fixed colors (they read the same in light and dark); the back as a single color the code tints with the game's hue.
+- **Format:** vector (PDF or SVG with "Preserve Vector Data"), a 1 × 1.4 artboard with the corner radius at 10% of the width. Keep the rank and suit within the left 30% of the width: that's all an overlapped card shows in a full hand.
+- **Sizes it must hold up at:** about 40–75 pt wide in the hand and the piles on a phone, about 14 pt wide for an opponent's badge, and about 25–81 pt wide in the 300 pt bubble.
+- **Swap:** replace the bodies of `drawCardFace` and `drawCardBack`. Callers don't change.

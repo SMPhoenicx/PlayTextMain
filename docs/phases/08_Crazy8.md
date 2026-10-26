@@ -110,6 +110,8 @@ Also test that the same seed gives the same order and different seeds give diffe
 
 ## Part F — Scene and renderer (placeholder)
 
+> Built before Part D, like Phase 7's scene: `Crazy8Scene(size:hue:)` and `Crazy8Renderer` take the hue (20) until D adds `GameType.crazy8`. The scene reads `p.count` and `s` from its `crazy8Setup` and hides the hand for spectators through `hidesHand`; D's `configureScene` sets both. The scene only proposes `dp:…` or `d` from the stock; the Keep button (`d` in the secondary slot during a `dp` preview) is chrome, wired in D.
+
 - **Layout:** your hand is a fanned row of rounded-rect cards with rank and suit text (`// ASSET: card faces and back`). The discard and stock sit in the center. Opponents are seat badges with card-count chips.
 - **Playing an 8:** tap a hand card to propose it. For an 8, show a four-suit picker overlay first, then propose `p:8X:S`.
 - **Drawing:** tap the stock, which is enabled only when `canDraw`. The drawn card animates face up into your hand.

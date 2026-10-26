@@ -10,10 +10,12 @@
 //  Flat style: a solid fill and a darker crescent along the bottom, no
 //  gradients, gloss or outlines. The one outline is a `line` hairline on the
 //  cream mark (Reversi P2), so it reads on light boards. Chess glyphs are a
-//  placeholder with their own outline (see `drawChessGlyph`).
+//  placeholder with their own outline (see `drawChessGlyph`). Crazy 8 cards
+//  are cream with the same hairline (see `drawCardFace`).
 //
 
 import CoreText
+import PlayTextCore
 import SpriteKit
 import UIKit
 
@@ -29,6 +31,14 @@ public enum PieceArt {
     private static let checkerRingStroke: CGFloat = 0.05
     /// A king's crown dot as a fraction of the checker's width.
     private static let crownDot: CGFloat = 0.26
+    /// A card's corner radius, and a card back's inner border inset and
+    /// stroke, as fractions of the card's width.
+    private static let cardCorner: CGFloat = 0.1
+    /// Cards are 1.4 times as tall as they are wide, in scenes and bubbles
+    /// alike (the asset manifest freezes it).
+    public static let cardAspect: CGFloat = 1.4
+    private static let cardBackInset: CGFloat = 0.12
+    private static let cardBackStroke: CGFloat = 0.05
 
     /// Draws `kind` filling `rect`, in UIKit (y-down) coordinates. Every color,
     /// `color` included, is resolved with `traits`, never with
@@ -82,7 +92,110 @@ public enum PieceArt {
                                        width: dot, height: dot))
         case .chess(let glyph):
             drawChessGlyph(glyph, in: rect, base: base, ctx: ctx, traits: traits)
+        case .card(let card):
+            drawCardFace(card, in: rect, base: base, ctx: ctx, traits: traits)
+        case .cardBack:
+            drawCardBack(in: rect, base: base, ctx: ctx, traits: traits)
+        case .suit(let suit):
+            drawText(suit.glyph, font: Theme.sceneFont(.body, size: rect.height),
+                     color: suitColor(suit).resolvedColor(with: traits), in: rect, leading: false, ctx: ctx)
         }
+    }
+
+    // ASSET: card faces and back
+    /// A cream card with the `line` hairline: the rank and a small suit in
+    /// the top-left corner, which is what shows of a card overlapped in a
+    /// hand, and a large suit in the middle.
+    private static func drawCardFace(_ card: Crazy8Engine.Card, in rect: CGRect, base: UIColor,
+                                     ctx: CGContext, traits: UITraitCollection) {
+        let hairline: CGFloat = 1
+        let shape = cardPath(in: rect.insetBy(dx: hairline / 2, dy: hairline / 2))
+        ctx.addPath(shape)
+        ctx.setFillColor(base.cgColor)
+        ctx.fillPath()
+        ctx.addPath(shape)
+        ctx.setStrokeColor(Theme.current.line.resolvedColor(with: traits).cgColor)
+        ctx.setLineWidth(hairline)
+        ctx.strokePath()
+
+        let w = rect.width, h = rect.height
+        let color = suitColor(card.suit).resolvedColor(with: traits)
+        // The bundled fonts have no suit glyphs; Core Text falls back to a
+        // system font that does.
+        let glyphFont = Theme.sceneFont(.body, size: h)
+        drawText(card.rank.label, font: Theme.sceneFont(.score, size: h), color: color,
+                 in: CGRect(x: rect.minX + w * 0.1, y: rect.minY + h * 0.07, width: w * 0.42, height: h * 0.17),
+                 leading: true, ctx: ctx)
+        drawText(card.suit.glyph, font: glyphFont, color: color,
+                 in: CGRect(x: rect.minX + w * 0.1, y: rect.minY + h * 0.28, width: w * 0.22, height: h * 0.13),
+                 leading: true, ctx: ctx)
+        drawText(card.suit.glyph, font: glyphFont, color: color,
+                 in: CGRect(x: rect.minX + w * 0.3, y: rect.minY + h * 0.45, width: w * 0.55, height: h * 0.4),
+                 leading: false, ctx: ctx)
+    }
+
+    /// A flat back in `base` with an inset `onAccent` border.
+    private static func drawCardBack(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        ctx.addPath(cardPath(in: rect))
+        ctx.setFillColor(base.cgColor)
+        ctx.fillPath()
+        let stroke = max(1, rect.width * cardBackStroke)
+        let border = rect.insetBy(dx: rect.width * cardBackInset, dy: rect.width * cardBackInset)
+        ctx.addPath(roundedPath(border, radius: border.width * cardCorner * 0.6))
+        ctx.setStrokeColor(Theme.current.onAccent.resolvedColor(with: traits).cgColor)
+        ctx.setLineWidth(stroke)
+        ctx.strokePath()
+    }
+
+    /// A card's outline filling `rect`. Shared with the scene's empty-stock
+    /// outline and its rings, so every card shape matches.
+    public static func cardPath(in rect: CGRect) -> CGPath {
+        roundedPath(rect, radius: rect.width * cardCorner)
+    }
+
+    /// The radius a card's rings hug, for `rect`'s card.
+    public static func cardCornerRadius(for rect: CGRect) -> CGFloat {
+        rect.width * cardCorner
+    }
+
+    private static func roundedPath(_ rect: CGRect, radius: CGFloat) -> CGPath {
+        // CGPath traps on a radius over half the side.
+        let radius = min(radius, rect.width / 2, rect.height / 2)
+        return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    /// Hearts and diamonds in `brand`, spades and clubs in `markDark`: on the
+    /// cream face in both modes, so a card reads the same in light and dark.
+    public static func suitColor(_ suit: Crazy8Engine.Suit) -> UIColor {
+        switch suit {
+        case .hearts, .diamonds: return Theme.current.brand
+        case .spades, .clubs:    return Theme.current.markDark
+        }
+    }
+
+    /// `text` in `font` and `color`, scaled to fit `rect` by its ink and
+    /// centered vertically: against the left edge when `leading`, else
+    /// centered. A rank's height then follows the box, not the font's line.
+    private static func drawText(_ text: String, font: UIFont, color: UIColor, in rect: CGRect,
+                                 leading: Bool, ctx: CGContext) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        guard ink.width > 0, ink.height > 0, rect.width > 0, rect.height > 0 else { return }
+        let scale = min(rect.width / ink.width, rect.height / ink.height)
+
+        ctx.saveGState()
+        // Core Text draws y-up: flip around the anchor, then place the ink on it.
+        ctx.translateBy(x: leading ? rect.minX : rect.midX, y: rect.midY)
+        ctx.scaleBy(x: scale, y: -scale)
+        ctx.translateBy(x: leading ? -ink.minX : -ink.midX, y: -ink.midY)
+        ctx.textMatrix = .identity
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
     }
 
     // ASSET: chess piece silhouettes ×6, two colors, flat
@@ -158,7 +271,8 @@ public enum PieceArt {
     private struct TextureKey: Hashable {
         let kind: PieceKind
         let color: RGBA8
-        let pointSize: CGFloat
+        let width: CGFloat
+        let height: CGFloat
         let scale: CGFloat
         // The cream hairline's `line` differs by mode even when the piece
         // color doesn't, so the style is part of the key.
@@ -172,6 +286,14 @@ public enum PieceArt {
     @MainActor
     public static func texture(_ kind: PieceKind, color: UIColor, pointSize: CGFloat,
                                traits: UITraitCollection) -> SKTexture {
+        texture(kind, color: color, size: CGSize(width: pointSize, height: pointSize), traits: traits)
+    }
+
+    /// A texture of `kind` filling `size`, for shapes that aren't square (a
+    /// card). Cached like the square one.
+    @MainActor
+    public static func texture(_ kind: PieceKind, color: UIColor, size: CGSize,
+                               traits: UITraitCollection) -> SKTexture {
         let format = UIGraphicsImageRendererFormat(for: traits)
         // Traits with no display scale (a scene before `applyTheme` gets the
         // view's) would divide by zero below. 1× until the real traits arrive.
@@ -179,13 +301,14 @@ public enum PieceArt {
         // Snapped to whole pixels, so fractional board metrics don't add a
         // cache entry per resize and the texture stays crisp. At least 1 pt:
         // a zero-sized renderer can't draw, and scenes may ask before layout.
-        let side = max((pointSize * format.scale).rounded() / format.scale, 1)
+        func snapped(_ length: CGFloat) -> CGFloat { max((length * format.scale).rounded() / format.scale, 1) }
+        let width = snapped(size.width), height = snapped(size.height)
         let key = TextureKey(kind: kind, color: RGBA8(color.resolvedColor(with: traits)),
-                             pointSize: side, scale: format.scale,
+                             width: width, height: height, scale: format.scale,
                              style: traits.userInterfaceStyle)
         if let cached = cache[key] { return cached }
 
-        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
         let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
             draw(kind, color: color, in: rect, ctx: context.cgContext, traits: traits)
         }
@@ -207,6 +330,25 @@ public enum PieceArt {
     @MainActor
     public static func purge() {
         cache.removeAll()
+    }
+}
+
+private extension Crazy8Engine.Suit {
+    /// U+FE0E keeps ♥ and ♦ out of emoji.
+    var glyph: String {
+        switch self {
+        case .spades:   return "\u{2660}\u{FE0E}"
+        case .hearts:   return "\u{2665}\u{FE0E}"
+        case .diamonds: return "\u{2666}\u{FE0E}"
+        case .clubs:    return "\u{2663}\u{FE0E}"
+        }
+    }
+}
+
+private extension Crazy8Engine.Rank {
+    /// What the card shows: "10" for the wire's "T".
+    var label: String {
+        self == .ten ? "10" : String(rawValue)
     }
 }
 
