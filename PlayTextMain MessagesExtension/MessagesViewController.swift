@@ -39,6 +39,11 @@
 //  claim) as its own message on the game's session. The phase is derived
 //  from the payload (`seatNeedingSetup`), never stored.
 //
+//  Seats and joining (Phase 8 Part D): a game whose table size varies asks
+//  the creator for the player count on a sheet before staging the invite. A
+//  game that `joinsBeforePlaying` shows a join candidate the join screen,
+//  never the board: Join claims the seat and stages the updated invite.
+//
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
 //  visible bubble. That instance only draws its bubble.
@@ -65,8 +70,19 @@ class MessagesViewController: MSMessagesAppViewController {
     /// completion can tell whether its game is still the one showing.
     private var displayedSession: MSSession?
 
-    /// The gear was tapped in compact: present settings once the expansion lands.
-    private var opensSettingsAfterExpanding = false
+    /// A sheet asked for in compact: presented once the expansion lands.
+    private var pendingSheet: Sheet?
+
+    /// The sheets this controller presents over the menu.
+    private enum Sheet {
+        case settings
+        case playerCount(GameType)
+    }
+
+    /// The bubble whose Join is staging right now, so a re-route keeps its
+    /// disabled screen instead of offering Join again. Cleared when the
+    /// stage finishes and on resign, so a reused controller starts fresh.
+    private var joining: URL?
 
     /// The placement in progress, in memory only like `lastSent`. A re-route
     /// keeps its screen, and the user's edits, while the bubble it began
@@ -123,8 +139,8 @@ class MessagesViewController: MSMessagesAppViewController {
     override func willTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.willTransition(to: presentationStyle)
         // A sheet squeezed into the compact drawer is unusable; close it.
-        if presentationStyle == .compact, let settings = presentedViewController as? SettingsViewController {
-            settings.dismiss(animated: false)
+        if presentationStyle == .compact {
+            presentedViewController?.dismiss(animated: false)
         }
         // Re-route so compact shows the menu and expanded shows the board.
         // Use the INCOMING style — `self.presentationStyle` isn't updated yet.
@@ -135,12 +151,15 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func didTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.didTransition(to: presentationStyle)
-        // Consumed by any transition, so a stale request can't open settings later.
-        let opensSettings = opensSettingsAfterExpanding
-        opensSettingsAfterExpanding = false
-        // Only over the menu: an expansion for a tapped bubble never opens it.
-        if opensSettings, presentationStyle == .expanded, currentChild is HomeMenuViewController {
-            presentSettings()
+        // Consumed by any transition, so a stale request can't open a sheet later.
+        let sheet = pendingSheet
+        pendingSheet = nil
+        // Only over the menu: an expansion for a tapped bubble never opens one.
+        guard presentationStyle == .expanded, currentChild is HomeMenuViewController else { return }
+        switch sheet {
+        case .settings:                    presentSettings()
+        case .playerCount(let gameType):   presentPlayerCount(gameType)
+        case nil:                          break
         }
     }
 
@@ -148,13 +167,12 @@ class MessagesViewController: MSMessagesAppViewController {
         super.willResignActive(with: conversation)
         // The controller can be reused: don't let a dropped expansion request
         // or a leftover sheet greet the next activation, which may be a game.
-        opensSettingsAfterExpanding = false
+        pendingSheet = nil
+        joining = nil
         // A placement left by closing the extension: a reused controller
         // would otherwise reopen it over whatever bubble comes next.
         placing = nil
-        if let settings = presentedViewController as? SettingsViewController {
-            settings.dismiss(animated: false)
-        }
+        presentedViewController?.dismiss(animated: false)
     }
 
     // MARK: - Routing
@@ -258,6 +276,14 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
+        // A table of more than two is joined on its own screen, never from
+        // the board (`GameType.joinsBeforePlaying`).
+        if case .joinCandidate(let seat) = role, gameType.joinsBeforePlaying {
+            showJoin(gameType: gameType, payload: payload, seat: seat, session: selected.session,
+                     selection: selected.url, conversation: conversation)
+            return
+        }
+
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation,
                  display: display)
@@ -298,21 +324,24 @@ class MessagesViewController: MSMessagesAppViewController {
         let menu = HomeMenuViewController(onSelectGame: { [weak self] gameType in
             self?.startNewGame(gameType: gameType, conversation: conversation)
         }, onOpenSettings: { [weak self] in
-            self?.showSettings()
+            self?.showSheet(.settings)
         })
         setChild(menu)
     }
 
-    /// Settings needs the full height. From compact, expand first and present
-    /// in `didTransition`: a sheet presented mid-transition is sized to the
+    /// Sheets need the room. From compact, expand first and present in
+    /// `didTransition`: a sheet presented mid-transition is sized to the
     /// drawer.
-    private func showSettings() {
+    private func showSheet(_ sheet: Sheet) {
         guard presentedViewController == nil else { return }
-        if presentationStyle == .expanded {
-            presentSettings()
-        } else {
-            opensSettingsAfterExpanding = true
+        guard presentationStyle == .expanded else {
+            pendingSheet = sheet
             requestPresentationStyle(.expanded)
+            return
+        }
+        switch sheet {
+        case .settings:                    presentSettings()
+        case .playerCount(let gameType):   presentPlayerCount(gameType)
         }
     }
 
@@ -359,18 +388,46 @@ class MessagesViewController: MSMessagesAppViewController {
     /// open for whoever joins, so the creator (last seat) only sends the INVITE —
     /// there's nothing for them to do on the board first — and we stage an empty
     /// board immediately for the user to send. A game with a setup phase sets
-    /// up once someone joins (`route`).
-    /// `dismissAfterStaging` is used by Rematch (staged from the expanded board
-    /// screen): close the extension so the staged invite bubble surfaces, same
-    /// as a move staged after a failed send. From the compact menu the drawer
-    /// stays put.
-    private func startNewGame(gameType: GameType, conversation: MSConversation,
-                              dismissAfterStaging: Bool = false) {
-        stageInvite(gameType.invitePayload(creatorToken: PlayerIdentity.token), gameType: gameType,
-                    conversation: conversation, dismissAfterStaging: dismissAfterStaging)
+    /// up once someone joins (`route`). A game whose table size varies asks
+    /// for it first, on the player-count sheet.
+    private func startNewGame(gameType: GameType, conversation: MSConversation) {
+        guard gameType.seatCount.count == 1 else {
+            showSheet(.playerCount(gameType))
+            return
+        }
+        stageInvite(newInvite(gameType, seats: nil), gameType: gameType, conversation: conversation,
+                    dismissAfterStaging: false)
+    }
+
+    /// A fresh invite with the creator in the last seat. Only replay needs
+    /// the seed to be deterministic, so it comes from the system RNG.
+    private func newInvite(_ gameType: GameType, seats: Int?) -> GamePayload {
+        gameType.invitePayload(creatorToken: PlayerIdentity.token, seats: seats,
+                               seed: UInt64.random(in: .min ... .max))
+    }
+
+    /// The player-count sheet, starting at the conversation's size. Invite
+    /// closes it and the extension, so the staged invite surfaces; the sheet
+    /// is presented expanded, where the drawer can't stay put.
+    private func presentPlayerCount(_ gameType: GameType) {
+        guard presentedViewController == nil, let conversation = activeConversation else { return }
+        let people = conversation.remoteParticipantIdentifiers.count + 1
+        let seats = min(max(people, gameType.seatCount.lowerBound), gameType.seatCount.upperBound)
+        let sheet = PlayerCountViewController(game: gameType, seats: seats) { [weak self] chosen in
+            guard let self else { return }
+            // Dismissed first: a toast under the sheet would go unseen.
+            self.presentedViewController?.dismiss(animated: true)
+            self.stageInvite(self.newInvite(gameType, seats: chosen), gameType: gameType,
+                             conversation: conversation, dismissAfterStaging: true)
+        }
+        present(sheet, animated: true)
     }
 
     /// Stages a fresh game's invite, in a fresh session, for the user to send.
+    /// `dismissAfterStaging` is for an invite staged from the expanded
+    /// screen (Rematch, the player-count sheet): close the extension so the
+    /// staged invite bubble surfaces, same as a move staged after a failed
+    /// send. From the compact menu the drawer stays put.
     private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
                              dismissAfterStaging: Bool) {
         guard let url = payload.encodeToURL() else {
@@ -387,6 +444,68 @@ class MessagesViewController: MSMessagesAppViewController {
                 Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
                 self?.showToast("Couldn't start the game. Try again.")
             } else if dismissAfterStaging {
+                self?.dismiss()
+            }
+        }
+    }
+
+    // MARK: - Joining
+
+    /// The join screen for `seat`, the open seat Join would claim. A
+    /// re-route for the bubble whose Join is staging keeps the screen, so
+    /// Join stays disabled; any other route builds a fresh one, wired to
+    /// this activation's conversation.
+    private func showJoin(gameType: GameType, payload: GamePayload, seat: Int, session: MSSession?,
+                          selection: URL?, conversation: MSConversation) {
+        displayedSession = session
+        if let shown = currentChild as? JoinViewController, let joining, shown.selection == joining,
+           joining == selection { return }
+        let screen = JoinViewController(gameType: gameType, seats: payload.p, joiningSeat: seat,
+                                        selection: selection) { [weak self] in
+            self?.join(payload, gameType: gameType, session: session, selection: selection,
+                       conversation: conversation)
+        }
+        setChild(screen)
+    }
+
+    /// Join claims the first open seat in the TAPPED message and stages it on
+    /// the game's session, then closes so the user can send it. Two people
+    /// can claim the same seat in different messages: that race comes from
+    /// the transport, and each later tap resolves its role from the message
+    /// tapped (`route`), so whichever claim a player opens is the one that
+    /// counts for them. The claim that fills the last seat starts the game:
+    /// the deal follows from the seed, and seat 0 plays on their next open.
+    private func join(_ payload: GamePayload, gameType: GameType, session: MSSession?, selection: URL?,
+                      conversation: MSConversation) {
+        let screen = currentChild as? JoinViewController
+        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
+        guard let url = claimed.encodeToURL() else {
+            showToast("This game is too long to continue.")
+            screen?.joinFailed()
+            return
+        }
+        // The tapped payload loaded, and a claim adds no move, so this always does.
+        guard let snapshot = gameType.snapshot(payload: claimed) else {
+            showToast("This game can't be loaded.")
+            screen?.joinFailed()
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
+        let message = MessageComposer.makeMessage(
+            url: url,
+            session: session,                   // reuse so the bubble updates in place
+            caption: BubbleCaption.text(gameType: gameType, payload: claimed, outcome: snapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, payload: claimed, traits: staticImageTraits))
+        joining = selection
+        MessageComposer.stage(message, in: conversation) { [weak self, weak screen] error in
+            self?.joining = nil
+            if let error {
+                Self.log.error("Staging a join failed: \(error.localizedDescription, privacy: .public)")
+                self?.showToast("Couldn't join the game. Try again.")
+                screen?.joinFailed()
+            } else {
+                // The keyboard comes up with the staged bubble for the user to send.
                 self?.dismiss()
             }
         }
@@ -457,6 +576,8 @@ class MessagesViewController: MSMessagesAppViewController {
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
             gameVC.setup = payload.su
+            gameVC.seatCount = payload.p.count
+            gameVC.seed = payload.s
             if display == .opened {
                 gameVC.update(moves: payload.m, role: role,
                               currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
@@ -467,6 +588,8 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.gameType = gameType
             gameVC.moves = payload.m
             gameVC.setup = payload.su
+            gameVC.seatCount = payload.p.count
+            gameVC.seed = payload.s
             gameVC.role = role
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
                               scores: scores)
@@ -498,11 +621,13 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.onSpectatorTap = { [weak self] in
             self?.showToast(Self.notInGameToast)
         }
-        // Rematch = a brand-new invite of the same game (fresh session, so the
-        // finished game's bubble stays in the transcript).
+        // Rematch = a brand-new invite of the same game at the same table size,
+        // with no sheet (fresh session, so the finished game's bubble stays in
+        // the transcript).
         gameVC.onRematch = { [weak self] in
-            self?.startNewGame(gameType: gameType, conversation: conversation,
-                               dismissAfterStaging: true)
+            guard let self else { return }
+            self.stageInvite(self.newInvite(gameType, seats: payload.p.count), gameType: gameType,
+                             conversation: conversation, dismissAfterStaging: true)
         }
     }
 

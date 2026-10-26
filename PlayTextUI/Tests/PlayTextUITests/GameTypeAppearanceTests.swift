@@ -67,6 +67,21 @@ struct GameTypeAppearanceTests {
         #expect(sea.markKind(for: 2) == .disc)
     }
 
+    @Test("Crazy 8 is solid felt at hue 20, with accent pills and card-back avatars")
+    func crazy8Appearance() {
+        let crazy8 = GameType.crazy8
+
+        #expect(crazy8.accentHue == 20)
+        #expect(crazy8.boardStyle == .solid)
+        #expect(!crazy8.avatarIsMark)
+        for player in 1...6 {
+            #expect(crazy8.markKind(for: player) == .cardBack)
+        }
+        for pill in [crazy8.pillColor.p1, crazy8.pillColor.p2] {
+            #expect(resolve(pill, .light) == resolve(Theme.current.accentPill(hue: 20), .light))
+        }
+    }
+
     @Test("Only checkers departs from the theme's accent chroma")
     func accentChroma() {
         for game in GameType.allCases {
@@ -74,17 +89,18 @@ struct GameTypeAppearanceTests {
         }
     }
 
-    @Test("Pills match the marks for every game except Reversi and Chess",
-          arguments: GameType.allCases.filter { $0 != .reversi && $0 != .chess })
+    @Test("Pills match the marks for every game except Reversi, Chess and Crazy 8",
+          arguments: GameType.allCases.filter { ![.reversi, .chess, .crazy8].contains($0) })
     func pillsMatchMarks(game: GameType) {
         #expect(resolve(game.pillColor.p1, .light) == resolve(game.marks.p1, .light))
         #expect(resolve(game.pillColor.p2, .light) == resolve(game.marks.p2, .light))
     }
 
     // The disc avatar exists because the pills replaced the marks, so the two
-    // must stay in step.
+    // must stay in step. Crazy 8's seats own no pieces: its pills are all the
+    // accent, with a card back on each.
     @Test("Avatars are the marks themselves exactly where the pills replace the marks",
-          arguments: GameType.allCases)
+          arguments: GameType.allCases.filter { $0 != .crazy8 })
     func avatarIsMark(game: GameType) {
         let pillsReplaceMarks = resolve(game.pillColor.p1, .light) != resolve(game.marks.p1, .light)
         #expect(game.avatarIsMark == pillsReplaceMarks)

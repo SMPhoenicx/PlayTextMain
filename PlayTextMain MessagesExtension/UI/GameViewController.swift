@@ -14,7 +14,9 @@
 //  the Send. Moves committed locally form the `chain`, which the
 //  owner sends together with the move that passes the turn. Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
-//  owner calls `showSent`. In a game whose preview hides the consequences
+//  owner calls `showSent`. Keep, in the secondary slot, sends the game's
+//  alternative to the previewed move instead (Crazy 8: keep a drawn card
+//  rather than play it). In a game whose preview hides the consequences
 //  (Sea Battle), every move previews, and the button (Fire) reports up via
 //  `onFireMove`: the owner commits a hit to the chain, or sends the turn on a
 //  miss, or celebrates a win, then sends. The Rematch button
@@ -66,6 +68,14 @@ final class GameViewController: UIViewController {
     var setup: [String?]? {
         didSet { configureScene() }
     }
+    /// The payload's `p.count` and `s`: Crazy 8 deals from them, and the
+    /// header has a pill per seat.
+    var seatCount = 2 {
+        didSet { configureScene() }
+    }
+    var seed: UInt64? {
+        didSet { configureScene() }
+    }
 
     /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
     /// `showPreview`, `playSendingMove` or `playWinningMove`, by what the move
@@ -113,6 +123,7 @@ final class GameViewController: UIViewController {
     private let headerView = TurnHeaderView()
     private let statusLabel = UILabel()
     private let undoButton = PressableButton(.icon(symbol: "arrow.uturn.backward", label: "Undo"))
+    private let keepButton = PressableButton(.icon(symbol: "arrow.down.to.line", label: "Keep"))
     /// Lazy: its title depends on `gameType`, which the owner sets first.
     private lazy var sendButton = PressableButton(.primary(title: ChromeModel.sendTitle(for: gameType)))
     private let rematchButton = PressableButton(.primary(title: "Rematch"))
@@ -216,6 +227,7 @@ final class GameViewController: UIViewController {
 
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
         undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
+        keepButton.addTarget(self, action: #selector(keepTapped), for: .touchUpInside)
         rematchButton.addTarget(self, action: #selector(rematchTapped), for: .touchUpInside)
 
         buttonStack.axis = .horizontal
@@ -223,6 +235,7 @@ final class GameViewController: UIViewController {
         buttonStack.spacing = 12
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
         buttonStack.addArrangedSubview(undoButton)
+        buttonStack.addArrangedSubview(keepButton)
         buttonStack.addArrangedSubview(sendButton)
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
@@ -341,16 +354,24 @@ final class GameViewController: UIViewController {
         case .chess:        return ChessScene(size: size)
         case .checkers:     return CheckersScene(size: size)
         case .seaBattle:    return SeaBattleScene(size: size)
+        case .crazy8:       return Crazy8Scene(size: size)
         }
     }
 
     /// What the scene draws from besides the moves, set before any render.
     /// Only Sea Battle's scene can hide ships, and it does from spectators.
+    /// Crazy 8 shows a hand only to a seated player: a join candidate's
+    /// viewpoint is the open seat, whose hand every tapper would see.
     private func configureScene() {
         guard let scene else { return }
         scene.viewpoint = myNumber ?? 1
         scene.setup = setup
         (scene as? SeaBattleScene)?.hideAllShips = myNumber == nil
+        if let crazy8 = scene as? Crazy8Scene {
+            crazy8.crazy8Setup = seed.map { Crazy8Engine.Setup(seatCount: seatCount, seed: $0) }
+            let isSeated = if case .seated = role { true } else { false }
+            crazy8.hidesHand = !isSeated
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -669,9 +690,21 @@ final class GameViewController: UIViewController {
             onFireMove?(move)
             return
         }
+        send(move)
+    }
+
+    /// Crazy 8's Keep: sends the kept draw in place of the previewed play.
+    @objc private func keepTapped() {
+        guard case .previewing(let move) = mode, let kept = gameType.alternativeMove(to: move) else { return }
+        send(kept)
+    }
+
+    /// Sends `move` as this turn's last, the preview's or its alternative.
+    private func send(_ move: String) {
         mode = .sending
         // The committed board, statically: the preview already showed the
-        // consequences, so only the placed piece's alpha changes.
+        // consequences, so only the placed piece's alpha changes (a kept
+        // card moves into the hand).
         outgoingMoves = boardMoves + [move]
         scene?.render(moves: outgoingMoves)
         // `pending` keeps the preview's scores in the pills.
@@ -708,10 +741,11 @@ final class GameViewController: UIViewController {
         let note = gameType.accessibilityNote(payload: GamePayload(g: gameType.rawValue, p: [], m: shownMoves))
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
                                         currentPlayer: shown.currentPlayer, scores: shown.scores,
-                                        accessibilityNote: note, game: gameType)
+                                        accessibilityNote: note, seatCount: seatCount, game: gameType)
         headerView.configure(header: chrome.header, gameType: gameType)
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)
+        keepButton.isHidden = !chrome.buttons.contains(.keep)
         sendButton.isHidden = !chrome.buttons.contains(.send)
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary

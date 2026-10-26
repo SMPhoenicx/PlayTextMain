@@ -20,8 +20,7 @@ struct Crazy8RendererTests {
     typealias Table = Crazy8Renderer.Table
     typealias Card = Crazy8Engine.Card
 
-    /// Reserved for Crazy 8 in the Phase 4.5 spec; Part D puts it in `Appearance`.
-    static let hue: Double = 20
+    static let hue = GameType.crazy8.accentHue
 
     /// The engine tests' frozen two-seat game on seed 18, played to seat 0's win.
     static let twoSeats = Crazy8Engine.Setup(seatCount: 2, seed: 18)
@@ -55,7 +54,7 @@ struct Crazy8RendererTests {
 
     @Test("Every table renders within 300×300 pt", arguments: tables)
     func withinBubbleLimit(table: Table) {
-        let image = Crazy8Renderer.image(for: table, hue: Self.hue, traits: traits(.light, scale: 3))
+        let image = Crazy8Renderer.image(for: table, traits: traits(.light, scale: 3))
 
         #expect(image.size.width <= 300)
         #expect(image.size.height <= 300)
@@ -68,7 +67,7 @@ struct Crazy8RendererTests {
         func png(current: UIUserInterfaceStyle) -> Data? {
             var data: Data?
             UITraitCollection(userInterfaceStyle: current).performAsCurrent {
-                data = Crazy8Renderer.image(for: table, hue: Self.hue, traits: light).pngData()
+                data = Crazy8Renderer.image(for: table, traits: light).pngData()
             }
             return data
         }
@@ -99,7 +98,7 @@ struct Crazy8RendererTests {
     private static let light = traits(.light, scale: 1)
 
     private static func bitmap(_ table: Table) throws -> Bitmap {
-        try #require(Bitmap(Crazy8Renderer.image(for: table, hue: hue, traits: light)))
+        try #require(Bitmap(Crazy8Renderer.image(for: table, traits: light)))
     }
 
     private static func near(_ pixel: Bitmap.Pixel, _ color: UIColor) -> Bool {

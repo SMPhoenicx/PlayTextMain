@@ -114,10 +114,11 @@ struct PlayerRoleTests {
 
     // MARK: - Phase 2 parity
 
+    // A seeded game's invite also carries its seed, and it joins before playing.
     @Test("Joining a two-seat invite matches Phase 2: joiner in seat 0 with the first move",
-          arguments: GameType.allCases)
+          arguments: GameType.allCases.filter { !$0.usesSeed })
     func joinMatchesPhase2(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob")
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
 
         let joined = gameType.preparePayloadForAppend(
             payload: invite.claimingOpenSeat(for: "alice"), newMove: "0")

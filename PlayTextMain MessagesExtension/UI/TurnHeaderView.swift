@@ -2,11 +2,13 @@
 //  TurnHeaderView.swift
 //  PlayTextMain MessagesExtension
 //
-//  The "You vs Them" header, which is the turn signal (UIUX §4). One pill per
-//  seat holds an avatar (the seat's mark from `PieceArt`), the label and an
-//  optional score. The mover's pill is ringed; the winner's turns green.
-//  Pure presentation: `ChromeModel` decides what each seat shows, and the
-//  colors come from the game's appearance.
+//  The turn header, which is the turn signal (UIUX §4): "You vs Them" for
+//  two seats, a row of compact pills ("You", "P2", …) for more, wrapping to
+//  two rows past three. One pill per seat holds an avatar (the seat's mark
+//  from `PieceArt`), the label and an optional score. The mover's pill is
+//  ringed; the winner's turns green. Pure presentation: `ChromeModel`
+//  decides what each seat shows, and the colors come from the game's
+//  appearance.
 //
 
 import UIKit
@@ -15,12 +17,68 @@ import PlayTextUI
 
 final class TurnHeaderView: UIView {
 
-    private let player1Pill = PlayerPill()
-    private let player2Pill = PlayerPill()
+    private let stack = UIStackView()
+    private var pills: [PlayerPill] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
 
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+        buildPills(count: 2)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(header: HeaderModel, gameType: GameType) {
+        // A table's size never changes mid-game, so this rebuilds only for a
+        // new game: the board doesn't resize under an animation.
+        if header.seats.count != pills.count {
+            buildPills(count: header.seats.count)
+        }
+        for (index, pill) in pills.enumerated() {
+            pill.configure(seat: header.seats[index], gameType: gameType, player: index + 1)
+        }
+    }
+
+    /// Two seats face off around "vs"; more share rows of up to three.
+    private func buildPills(count: Int) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        pills = (0..<count).map { _ in PlayerPill() }
+        guard count > 2 else {
+            stack.alignment = .fill
+            stack.addArrangedSubview(versusRow())
+            return
+        }
+        let rows = count > 3 ? 2 : 1
+        let perRow = (count + rows - 1) / rows
+        let spacing: CGFloat = 8
+        stack.alignment = .center
+        for row in 0..<rows {
+            let rowStack = UIStackView(arrangedSubviews: Array(pills[(row * perRow)..<min(count, (row + 1) * perRow)]))
+            rowStack.axis = .horizontal
+            rowStack.spacing = spacing
+            rowStack.alignment = .center
+            stack.addArrangedSubview(rowStack)
+        }
+        // Every pill takes a full row's equal share, so five seats' short
+        // second row sits centered under the first.
+        let share = 1 / CGFloat(perRow)
+        for pill in pills {
+            pill.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: share,
+                                        constant: -spacing * CGFloat(perRow - 1) * share).isActive = true
+        }
+    }
+
+    private func versusRow() -> UIView {
         let vs = UILabel()
         vs.text = "vs"
         vs.font = Theme.font(.caption)
@@ -31,29 +89,12 @@ final class TurnHeaderView: UIView {
         // The two pills already read as two sides.
         vs.isAccessibilityElement = false
 
-        let stack = UIStackView(arrangedSubviews: [player1Pill, vs, player2Pill])
-        stack.axis = .horizontal
-        stack.spacing = 10
-        stack.alignment = .center
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            player1Pill.widthAnchor.constraint(equalTo: player2Pill.widthAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Still two pills; the N-seat layout comes in Phase 8.
-    func configure(header: HeaderModel, gameType: GameType) {
-        for (index, pill) in [player1Pill, player2Pill].enumerated() where index < header.seats.count {
-            pill.configure(seat: header.seats[index], gameType: gameType, player: index + 1)
-        }
+        let row = UIStackView(arrangedSubviews: [pills[0], vs, pills[1]])
+        row.axis = .horizontal
+        row.spacing = 10
+        row.alignment = .center
+        pills[0].widthAnchor.constraint(equalTo: pills[1].widthAnchor).isActive = true
+        return row
     }
 }
 
@@ -124,6 +165,7 @@ private final class PlayerPill: UIView {
 
     func configure(seat: SeatModel, gameType: GameType, player: Int) {
         self.seat = seat
+        // Seats past 2 take p2's color: only Crazy 8 has them, and its pills are all the accent.
         pillColor = player == 1 ? gameType.pillColor.p1 : gameType.pillColor.p2
         avatar.mark = (gameType, player)
         nameLabel.text = seat.isWinner ? "\(seat.label) 🏆" : seat.label

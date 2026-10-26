@@ -161,6 +161,7 @@ private struct GameTileArt: View {
         case .chess:        ChessMini(traits: traits)
         case .checkers:     CheckersMini(traits: traits, hue: game.accentHue, chroma: game.accentChroma)
         case .seaBattle:    SeaBattleMini(traits: traits)
+        case .crazy8:       Crazy8Mini(traits: traits, hue: game.accentHue)
         }
     }
 }
@@ -507,6 +508,26 @@ private struct SeaBattleMini: View {
                 context.drawPiece(.disc, color: theme.markDark,
                                   in: rect(col, row).insetBy(dx: cell * 0.17, dy: cell * 0.17), traits: traits)
             }
+        }
+    }
+}
+
+private struct Crazy8Mini: View {
+    let traits: UITraitCollection
+    let hue: Double
+
+    /// The 8 that names the next suit, face up over a back.
+    private static let eight = Crazy8Engine.Card(rank: .eight, suit: .hearts)
+
+    var body: some View {
+        Canvas { context, size in
+            let theme = Theme.current
+            let height = size.height * 0.84
+            let width = height / PieceArt.cardAspect
+            let back = CGRect(x: size.width * 0.12, y: 0, width: width, height: height)
+            let face = CGRect(x: size.width * 0.88 - width, y: size.height - height, width: width, height: height)
+            context.drawPiece(.cardBack, color: theme.tileLedge(hue: hue), in: back, traits: traits)
+            context.drawPiece(.card(Self.eight), color: theme.markCream, in: face, traits: traits)
         }
     }
 }

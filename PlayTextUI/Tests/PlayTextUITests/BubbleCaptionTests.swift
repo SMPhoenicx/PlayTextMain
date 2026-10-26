@@ -89,4 +89,17 @@ struct BubbleCaptionTests {
 
         #expect(BubbleCaption.text(gameType: .seaBattle, payload: payload, outcome: snapshot.outcome) == expected)
     }
+
+    @Test("A Crazy 8 bubble counts its seats until the table is full", arguments: [
+        (GamePayload(g: "c8x", p: [nil, "bob"], m: [], s: 42), "Crazy 8 — 1 of 2 players, tap to join!"),
+        (GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: [], s: 42),
+         "Crazy 8 — 2 of 4 players, tap to join!"),
+        // The last join starts the game.
+        (GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42), "Crazy 8 — your move!"),
+    ])
+    func crazy8(payload: GamePayload, expected: String) throws {
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
+
+        #expect(BubbleCaption.text(gameType: .crazy8, payload: payload, outcome: snapshot.outcome) == expected)
+    }
 }

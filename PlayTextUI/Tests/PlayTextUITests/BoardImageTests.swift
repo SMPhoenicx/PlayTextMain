@@ -36,11 +36,18 @@ struct BoardImageTests {
         // Misses on both grids, then P1 sinks P2's 4 and a 1 and misses.
         (.seaBattle, ["11", "33", "00", "10", "20", "30", "77", "55"]),
         (.seaBattle, SeaBattleRendererTests.cellsB.map(SeaBattleEngine.encodeMove)),
+        // Seed 18's game partway, with a named suit, then won.
+        (.crazy8, Array(Crazy8RendererTests.toWin.prefix(41))),
+        (.crazy8, Crazy8RendererTests.toWin),
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,
-    /// with both fixture fleets.
+    /// with both fixture fleets, and so are Crazy 8's, on seed 18.
     static func payload(_ gameType: GameType, _ moves: [String]) -> GamePayload {
+        if gameType.usesSeed {
+            return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
+                               s: Crazy8RendererTests.twoSeats.seed)
+        }
         guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
         return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleRendererTests.setup)
     }
@@ -154,6 +161,19 @@ struct BoardImageTests {
         #expect(tampered == fresh)
     }
 
+    // The deal depends on the seat count and the seed, so both must reach it.
+    @Test("Crazy 8 draws the table its seats and seed deal", arguments: [2, 4, 6])
+    func crazy8Table(seats: Int) throws {
+        let light = traits(.light, scale: 2)
+        let payload = GamePayload(g: "c8x", p: (0..<seats).map { "seat\($0)" }, m: [], s: 42)
+        let engine = try #require(Crazy8Engine(setup: .init(seatCount: seats, seed: 42)))
+
+        let image = try #require(BoardImage.make(gameType: .crazy8, payload: payload, traits: light).pngData())
+
+        let expected = Crazy8Renderer.image(for: Crazy8Renderer.Table(engine), traits: light)
+        #expect(image == expected.pngData())
+    }
+
     // The bubble shows the grid the newest shot landed on, so every turn
     // shows in its bubble; an open invite has nothing to show yet.
     @Test("Sea Battle draws the newest shooter's tracking grid", arguments: [
@@ -176,7 +196,7 @@ struct BoardImageTests {
     @Test("An open Sea Battle invite draws the empty grid")
     func seaBattleInviteDrawsEmptyGrid() throws {
         let light = traits(.light, scale: 2)
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob")
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 

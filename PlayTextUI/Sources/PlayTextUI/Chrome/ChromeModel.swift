@@ -28,8 +28,10 @@ public enum BoardMode: Equatable, Sendable {
     case sent
 }
 
+/// `keep` sends the game's alternative to the previewed move (Crazy 8's
+/// kept draw) from the secondary slot.
 public enum ButtonKind: Equatable, Sendable {
-    case undo, send, rematch
+    case undo, keep, send, rematch
 }
 
 /// One seat's header pill. Colors and the mark come from the game's
@@ -54,8 +56,7 @@ public struct SeatModel: Equatable, Sendable {
     }
 }
 
-/// The header's seats in seat order. An array, so the N-seat layout
-/// (Phase 8) only adds layout.
+/// The header's seats in seat order, one per seat at the table.
 public struct HeaderModel: Equatable, Sendable {
     public var seats: [SeatModel]
 }
@@ -82,22 +83,24 @@ public struct ChromeModel: Equatable, Sendable {
     }
 
     /// My seat comes from `role.playerNumber`, so it can't disagree with the
-    /// role. While a winning move celebrates, the caller passes `.sending`
-    /// with the would-be outcome, so the winner pill shows too.
+    /// role. `seatCount` is the table's (the payload's `p.count`). While a
+    /// winning move celebrates, the caller passes `.sending` with the
+    /// would-be outcome, so the winner pill shows too.
     /// `accessibilityNote` is `GameType.accessibilityNote(payload:)` for the
     /// board on screen: spoken only, since the board already shows it.
     public static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
                               currentPlayer: Int?, scores: Scores?, accessibilityNote: String?,
-                              game: GameType) -> ChromeModel {
+                              seatCount: Int, game: GameType) -> ChromeModel {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
         let state = displayState(mode: mode, outcome: outcome, role: role,
                                  currentPlayer: currentPlayer, me: me, game: game)
 
-        // Two seats until Phase 8 passes the table's size.
-        let seats = [1, 2].map { seat in
-            SeatModel(label: label(seat: seat, me: me),
-                      score: scores.map { seat == 1 ? $0.p1 : $0.p2 },
+        // At least two pills, like any table. Scores are two-seat only; no
+        // game with more seats keeps one.
+        let seats = (1...max(seatCount, 2)).map { seat in
+            SeatModel(label: label(seat: seat, me: me, seatCount: seatCount),
+                      score: seat > 2 ? nil : scores.map { seat == 1 ? $0.p1 : $0.p2 },
                       isActive: currentPlayer == seat,
                       isWinner: winner == seat)
         }
@@ -133,9 +136,12 @@ public struct ChromeModel: Equatable, Sendable {
         }
     }
 
-    private static func label(seat: Int, me: Int?) -> String {
-        guard let me else { return "Player \(seat)" }
-        return seat == me ? "You" : "Them"
+    /// "You" and "Them" at two seats; at more, every other seat is "P3",
+    /// short enough for a row of pills.
+    private static func label(seat: Int, me: Int?, seatCount: Int) -> String {
+        if seat == me { return "You" }
+        guard seatCount == 2 else { return "P\(seat)" }
+        return me == nil ? "Player \(seat)" : "Them"
     }
 
     /// The D.2 table. `spoken` is the full sentence; `status` is what also
@@ -147,10 +153,11 @@ public struct ChromeModel: Equatable, Sendable {
         case .chaining:
             // A box, a store landing, a forced pass or a hit is final.
             return (nil, "Your move again", [])
-        case .previewing:
+        case .previewing(let move):
             // Without Undo, a tap on another move replaces the preview.
             let spoken = game.previewsConsequences ? "Send your move" : "Fire your shot"
-            return (nil, spoken, game.hasUndo ? [.undo, .send] : [.send])
+            if game.hasUndo { return (nil, spoken, [.undo, .send]) }
+            return (nil, spoken, game.alternativeMove(to: move) == nil ? [.send] : [.keep, .send])
         case .sending:
             if let me, outcome == .won(by: me) {
                 return ("You won! 🎉", "You won!", [])

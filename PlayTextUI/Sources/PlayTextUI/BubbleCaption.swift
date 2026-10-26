@@ -17,14 +17,21 @@ public enum BubbleCaption {
     }
 
     /// The caption a bubble carries for `payload`: the invite line while a
-    /// seat is open and nothing's been played, else the outcome's. A Sea
-    /// Battle setup message has no moves but full seats, so it's "your
-    /// move!". The sender and a live bubble both build it here, so a live
-    /// bubble shows exactly what was sent.
+    /// seat is open and nothing's been played, else the outcome's. A game
+    /// that joins before playing counts its seats instead: "Crazy 8 — 2 of 4
+    /// players, tap to join!". A Sea Battle setup message has no moves but
+    /// full seats, so it's "your move!". The sender and a live bubble both
+    /// build it here, so a live bubble shows exactly what was sent.
     public static func text(gameType: GameType, payload: GamePayload, outcome: GameOutcome) -> String {
-        let base = payload.m.isEmpty && payload.p.contains(nil)
-            ? "\(gameType.displayName) — tap to play!"
-            : gameType.caption(for: outcome)
+        let base: String
+        if payload.m.isEmpty && payload.p.contains(nil) {
+            let filled = payload.p.count { $0 != nil }
+            base = gameType.joinsBeforePlaying
+                ? "\(gameType.displayName) — \(filled) of \(payload.p.count) players, tap to join!"
+                : "\(gameType.displayName) — tap to play!"
+        } else {
+            base = gameType.caption(for: outcome)
+        }
         return text(base, gameType: gameType, payload: payload)
     }
 }

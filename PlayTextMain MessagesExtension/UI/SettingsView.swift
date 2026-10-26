@@ -48,7 +48,7 @@ struct SettingsView: View {
                         .minimumScaleFactor(0.7)
                         .accessibilityAddTraits(.isHeader)
 
-                    SettingsCard {
+                    SurfaceCard {
                         Toggle(isOn: $isSoundOn) {
                             Text("Sound")
                                 .font(.theme(.pill, dynamicTypeSize))
@@ -65,7 +65,7 @@ struct SettingsView: View {
                         .padding(.top, 8)
                         .accessibilityAddTraits(.isHeader)
 
-                    SettingsCard {
+                    SurfaceCard {
                         VStack(spacing: 0) {
                             ForEach(GameType.allCases) { game in
                                 if game != GameType.allCases.first {
@@ -79,7 +79,7 @@ struct SettingsView: View {
                     }
 
                     #if DEBUG
-                    SettingsCard {
+                    SurfaceCard {
                         Button {
                             PlayerIdentity.reset()
                             didResetIdentity = true
@@ -101,7 +101,7 @@ struct SettingsView: View {
                         .padding(.top, 8)
                         .accessibilityAddTraits(.isHeader)
 
-                    SettingsCard {
+                    SurfaceCard {
                         VStack(spacing: 0) {
                             ForEach(DebugFixture.allCases, id: \.self) { fixture in
                                 if fixture != DebugFixture.allCases.first {
@@ -210,7 +210,7 @@ struct SettingsView: View {
 
 /// A `surface` card: radius 22 with a 1 pt `line` border (UIUX §4), the
 /// SwiftUI twin of `CardView`.
-private struct SettingsCard<Content: View>: View {
+struct SurfaceCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {

@@ -69,7 +69,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - `gearshape`: settings (home menu)
   - `rotate.right`: rotate (Sea Battle placement)
   - `shuffle`: randomize (Sea Battle placement)
-- **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
+  - `arrow.down.to.line`: keep (Crazy 8: keep a drawn card instead of playing it)
+- **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`), or Keep while Crazy 8 previews playing a drawn card (`GameType.alternativeMove`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
 ## 6. Interaction vocabulary

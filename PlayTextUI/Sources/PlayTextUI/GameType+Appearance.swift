@@ -27,6 +27,7 @@ public extension GameType {
         case .chess:        return 300
         case .checkers:     return 60
         case .seaBattle:    return 235
+        case .crazy8:       return 20
         }
     }
 
@@ -37,7 +38,8 @@ public extension GameType {
         switch self {
         case .checkers:
             return 0.10
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle,
+             .crazy8:
             return nil
         }
     }
@@ -45,7 +47,7 @@ public extension GameType {
     var boardStyle: BoardStyle {
         switch self {
         case .ticTacToe, .gomoku, .dotsAndBoxes, .seaBattle: return .tint
-        case .connectFour, .reversi, .mancala:               return .solid
+        case .connectFour, .reversi, .mancala, .crazy8:      return .solid
         case .chess, .checkers:                              return .squares
         }
     }
@@ -60,7 +62,7 @@ public extension GameType {
         case .chess:
             // White moves first.
             return (theme.markCream, theme.markDark)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -69,9 +71,10 @@ public extension GameType {
     /// against the background.
     var pillColor: (p1: UIColor, p2: UIColor) {
         switch self {
-        case .reversi, .chess:
+        case .reversi, .chess, .crazy8:
             // A near-black or cream pill disappears in one of the two modes,
             // so both seats use the board accent and the piece is the avatar.
+            // Crazy 8's seats have no colors, so every pill is the accent.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
@@ -89,6 +92,7 @@ public extension GameType {
         case .dotsAndBoxes:         return .dot
         case .chess:                return .chess(.king)
         case .checkers:             return .checker(king: false)
+        case .crazy8:               return .cardBack
         }
     }
 
@@ -100,7 +104,7 @@ public extension GameType {
         switch self {
         case .reversi, .chess:
             return true
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8:
             return false
         }
     }

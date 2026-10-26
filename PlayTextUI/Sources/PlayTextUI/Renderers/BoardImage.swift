@@ -23,7 +23,7 @@ public enum BoardImage {
     /// Renders the board image for the message bubble. `payload` is assumed
     /// valid (the caller has already passed the replay gate); a fresh board
     /// is drawn if it somehow isn't. Most games draw from `m` alone; Sea
-    /// Battle also replays from `su`.
+    /// Battle also replays from `su`, and Crazy 8 from `s` and `p.count`.
     public static func make(gameType: GameType, payload: GamePayload, size requested: CGFloat = maxSize,
                             traits: UITraitCollection) -> UIImage {
         let size = min(requested, maxSize)
@@ -62,7 +62,21 @@ public enum BoardImage {
                 engine.shotMap(player: engine.lastShooter == 2 ? 1 : 2)
             } ?? SeaBattleEngine.ShotMap()
             return SeaBattleRenderer.image(for: map, size: size, traits: traits)
+        case .crazy8:
+            // The renderer takes only the table's public counts, never a hand.
+            return Crazy8Renderer.image(for: Crazy8Renderer.Table(crazy8Engine(payload)), size: size,
+                                        traits: traits)
         }
+    }
+
+    /// The payload's game, or a fresh two-seat deal when it doesn't replay.
+    private static func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine {
+        if let seed = payload.s,
+           let engine = Crazy8Engine.replay(payload.m, setup: .init(seatCount: payload.p.count, seed: seed)) {
+            return engine
+        }
+        // Two seats always deal, so this can't fail.
+        return Crazy8Engine(setup: .init(seatCount: 2, seed: payload.s ?? 0))!
     }
 
     /// The replayed engine and its newest move. A history that doesn't replay

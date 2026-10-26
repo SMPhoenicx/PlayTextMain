@@ -41,8 +41,6 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     /// seated player their own, so a scene left unconfigured shows no hand.
     var hidesHand = true
 
-    /// `hue` is the game's accent: the felt and the card backs.
-    private let hue: Double
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
@@ -110,8 +108,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     /// Display order: suits alternate colors, then 2 up to A.
     private static let suitOrder: [Suit] = [.spades, .hearts, .clubs, .diamonds]
 
-    init(size: CGSize, hue: Double) {
-        self.hue = hue
+    override init(size: CGSize) {
         super.init(size: size)
     }
 
@@ -337,7 +334,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         stockRect = .zero
         guard size.width > 0, size.height > 0 else { return }
         let layout = layout(seatCount: engine?.seatCount ?? 2)
-        boardLayer.addChild(slabNode(layout.slab))
+        boardLayer.addChild(BoardNodes.slab(layout.slab, game: .crazy8, traits: traits))
         guard let engine else { return }
 
         var shown = engine
@@ -568,29 +565,12 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// The felt: a `.solid` slab in the game's hue over its ledge. Part D:
-    /// `BoardNodes.slab` once `GameType.crazy8` exists.
-    private func slabNode(_ rect: CGRect) -> SKNode {
-        let theme = Theme.current
-        let node = SKNode()
-        let radius = min(theme.radius.board, rect.width / 2, rect.height / 2)
-        let ledge = SKShapeNode(rect: rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge), cornerRadius: radius)
-        ledge.fillColor = theme.solidLedge(hue: hue).resolvedColor(with: traits)
-        ledge.strokeColor = .clear
-        node.addChild(ledge)
-        let slab = SKShapeNode(rect: rect, cornerRadius: radius)
-        slab.fillColor = theme.board(.solid, hue: hue).resolvedColor(with: traits)
-        slab.strokeColor = .clear
-        node.addChild(slab)
-        return node
-    }
-
     /// The one card factory: a `PieceArt` card filling `rect`, face up in
     /// cream, or face down (nil) in the game's hue.
     private func cardNode(_ face: Card?, in rect: CGRect) -> SKSpriteNode {
         let theme = Theme.current
         let kind: PieceKind = face.map { .card($0) } ?? .cardBack
-        let color = face == nil ? theme.tile(hue: hue) : theme.markCream
+        let color = face == nil ? theme.tile(hue: GameType.crazy8.accentHue) : theme.markCream
         let width = max(Self.textureStep, (rect.width / Self.textureStep).rounded(.up) * Self.textureStep)
         let textureSize = CGSize(width: width, height: width * Self.cardAspect)
         let node = SKSpriteNode(texture: PieceArt.texture(kind, color: color, size: textureSize, traits: traits))

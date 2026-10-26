@@ -14,7 +14,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 5 | Checkers, Chess | Done, verified on devices |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | Parts A–C done; D–E (release config, checklist) deferred until later |
 | 7 | Sea Battle | Done, verified on devices |
-| 8 | Crazy 8 (2–6 players) | In progress (Part A done) |
+| 8 | Crazy 8 (2–6 players) | In progress (Parts A–D and F done; phone checks pending) |
 | 9 | Darts, Anagrams | |
 | 10 | 8-Ball, Mini Golf | |
 | 11+ | Content: more games in existing families | |

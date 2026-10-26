@@ -16,11 +16,11 @@ struct ChromeModelTests {
 
     private func chrome(_ mode: BoardMode = .live, outcome: GameOutcome = .inProgress,
                         role: PlayerRole = .seated(0), currentPlayer: Int? = 1,
-                        scores: Scores? = nil, note: String? = nil,
+                        scores: Scores? = nil, note: String? = nil, seats: Int = 2,
                         game: GameType = .ticTacToe) -> ChromeModel {
         ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
                            currentPlayer: currentPlayer, scores: scores, accessibilityNote: note,
-                           game: game)
+                           seatCount: seats, game: game)
     }
 
     // MARK: - D.2 rows
@@ -106,6 +106,21 @@ struct ChromeModelTests {
 
         #expect(model.status == nil)
         #expect(model.buttons == [.undo, .send])
+    }
+
+    // Send plays the drawn card; Keep, in the secondary slot, keeps it.
+    @Test("Previewing a drawn Crazy 8 card to play: Keep and Send", arguments: ["dp:7C", "dp:8C:H"])
+    func previewingDrawnCard(move: String) {
+        let model = chrome(.previewing(move: move), game: .crazy8)
+
+        #expect(model.status == nil)
+        #expect(model.buttons == [.keep, .send])
+        #expect(model.accessibilitySummary == "Crazy 8. Send your move.")
+    }
+
+    @Test("Previewing any other Crazy 8 move: Send only", arguments: ["p:QS", "p:8H:D", "d", "x"])
+    func previewingCrazy8Move(move: String) {
+        #expect(chrome(.previewing(move: move), game: .crazy8).buttons == [.send])
     }
 
     @Test("Sending: no status, no buttons")
@@ -253,6 +268,41 @@ struct ChromeModelTests {
     ])
     func seatLabels(role: PlayerRole, labels: [String]) {
         #expect(chrome(role: role).header.seats.map(\.label) == labels)
+    }
+
+    @Test("A table of more than two has a pill per seat: \"You\" and \"P3\"", arguments: [
+        (PlayerRole.seated(0), 3, ["You", "P2", "P3"]),
+        (.seated(2), 4, ["P1", "P2", "You", "P4"]),
+        (.seated(5), 6, ["P1", "P2", "P3", "P4", "P5", "You"]),
+        (.spectator, 4, ["P1", "P2", "P3", "P4"]),
+    ])
+    func manySeatLabels(role: PlayerRole, seats: Int, labels: [String]) {
+        let model = chrome(role: role, seats: seats, game: .crazy8)
+
+        #expect(model.header.seats.map(\.label) == labels)
+    }
+
+    @Test("At a table of six, the mover's and the winner's pills light up", arguments: [
+        (GameOutcome.inProgress, 5 as Int?, [false, false, false, false, true, false], [Bool](repeating: false, count: 6)),
+        (.won(by: 3), nil, [Bool](repeating: false, count: 6), [false, false, true, false, false, false]),
+    ])
+    func manySeatHighlights(outcome: GameOutcome, mover: Int?, active: [Bool], winners: [Bool]) {
+        let seats = chrome(outcome: outcome, role: .seated(0), currentPlayer: mover, seats: 6, game: .crazy8)
+            .header.seats
+
+        #expect(seats.map(\.isActive) == active)
+        #expect(seats.map(\.isWinner) == winners)
+    }
+
+    // Nobody moves until every seat is filled, so a seated player waits.
+    @Test("A table that isn't full: nobody active, a seated player waits")
+    func tableNotFull() {
+        let model = chrome(role: .seated(0), currentPlayer: nil, seats: 4, game: .crazy8)
+
+        #expect(model.header.seats.allSatisfy { !$0.isActive })
+        #expect(model.status == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.waitingTitle == "Their turn")
     }
 
     @Test("The mover's pill is active, including on the opponent's turn", arguments: [1, 2])

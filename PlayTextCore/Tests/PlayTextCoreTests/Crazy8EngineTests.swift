@@ -28,7 +28,7 @@ struct Crazy8EngineTests {
     /// A two-seat game the test bot played on seed 18 until the first
     /// reshuffle, which happens on the last move's draw. It covers draws kept
     /// and played, 8s naming suits, and plays by suit and by rank.
-    private static let twoSeats = Engine.Setup(seatCount: 2, seed: 18)
+    static let twoSeats = Engine.Setup(seatCount: 2, seed: 18)
     private static let toFirstReshuffle = [
         "p:8H:H", "p:9H", "p:2H", "p:3H", "p:3D", "p:9D", "p:9S", "p:4S", "p:6S", "p:7S",
         "p:7C", "d", "d", "d", "dp:JC", "d", "d", "d", "d", "dp:3C",
@@ -40,7 +40,7 @@ struct Crazy8EngineTests {
     ]
 
     /// The same game played on to seat 0's win.
-    private static let toWin = toFirstReshuffle + [
+    static let toWin = toFirstReshuffle + [
         "d", "d", "d", "d", "d", "d", "d", "d", "dp:7H", "dp:TH",
         "d", "p:TC", "p:5C", "p:QC", "p:6C", "p:AC", "p:KC", "p:4C", "p:7C", "p:3C",
         "p:3S", "p:TS", "p:QS", "p:KS",

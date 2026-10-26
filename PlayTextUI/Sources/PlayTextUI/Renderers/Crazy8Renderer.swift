@@ -39,14 +39,14 @@ enum Crazy8Renderer {
         }
     }
 
-    /// `hue` is the game's accent: the felt and the card backs. A win rings
-    /// the top discard, the winning card, and the winner's chip.
-    static func image(for table: Table, hue: Double, size: CGFloat = 300,
+    /// Felt and card backs in `GameType.crazy8`'s accent. A win rings the
+    /// top discard, the winning card, and the winner's chip.
+    static func image(for table: Table, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
-        let back = theme.tile(hue: hue)
+        let back = theme.tile(hue: GameType.crazy8.accentHue)
 
         return renderer.image { ctx in
             let cg = ctx.cgContext
@@ -55,17 +55,10 @@ enum Crazy8Renderer {
             cg.fill(CGRect(origin: .zero, size: canvas))
 
             // The slab sits 5% inside the image, like the other bubbles, with
-            // room under it for the ledge. Part D: `BoardDrawing.slab` once
-            // `GameType.crazy8` exists.
-            let ledge = theme.metrics.boardLedge
+            // room under it for the ledge.
             var slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.05, dy: size * 0.05)
-            slab.size.height -= ledge
-            for (rect, color) in [(slab.offsetBy(dx: 0, dy: ledge), theme.solidLedge(hue: hue)),
-                                  (slab, theme.board(.solid, hue: hue))] {
-                cg.setFillColor(color.resolvedColor(with: traits).cgColor)
-                cg.addPath(UIBezierPath(roundedRect: rect, cornerRadius: theme.radius.board).cgPath)
-                cg.fillPath()
-            }
+            slab.size.height -= theme.metrics.boardLedge
+            BoardDrawing.slab(slab, game: .crazy8, ctx: cg, traits: traits)
 
             // The piles: the stock left of center, the discard right of it.
             let cardWidth = slab.width * 0.3

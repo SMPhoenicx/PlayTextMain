@@ -10,7 +10,8 @@
 //  with another move format (or Phase 10's history stripping) must give these
 //  per-game arguments, as Sea Battle's two-digit cells do. Legal moves are per
 //  game already: Reversi and Mancala restrict which cells or pits a side may
-//  play. Setup games get both fixture fleets, so their histories replay.
+//  play. Setup games get both fixture fleets, so their histories replay, and
+//  Crazy 8 gets full seats on the engine tests' seed-18 deal.
 //
 
 import PlayTextCore
@@ -19,14 +20,22 @@ import Testing
 @Suite("GameType")
 struct GameTypeTests {
 
-    /// A setup game's seats are both claimed, as its fleets must be.
+    /// A setup game's seats are both claimed, as its fleets must be, and so
+    /// are Crazy 8's: nobody moves while a seat is open.
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
+        if gameType.usesSeed {
+            return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
+                               s: Crazy8EngineTests.twoSeats.seed)
+        }
         guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
         return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleEngineTests.setup)
     }
 
+    /// Crazy 8's seed-18 game, which seat 0 wins on its 93rd move.
+    private static let crazy8Game = Crazy8EngineTests.toWin
+
     /// A Sea Battle invite nobody has joined: no fleets yet.
-    private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob")
+    private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
     /// The joiner's fleet is in, with their claim; the creator places next.
     private static let joinerPlaced = GamePayload(g: GameType.seaBattle.rawValue, p: ["alice", "bob"], m: [],
                                                   su: [SeaBattleEngineTests.layoutA, nil])
@@ -99,6 +108,10 @@ struct GameTypeTests {
         (.checkers, ["22:15"]),     // a jump over nothing
         (.seaBattle, ["00", "00"]), // P1's hit, then the same cell again
         (.seaBattle, ["100"]),
+        (.crazy8, ["p:ZZ"]),
+        (.crazy8, ["p:JH"]),        // seat 0 doesn't hold it
+        // The 15th move draws JC; claiming QC instead is tampering.
+        (.crazy8, Array(GameTypeTests.crazy8Game.prefix(14)) + ["dp:QC"]),
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
@@ -175,6 +188,7 @@ struct GameTypeTests {
         (.checkers, ["22-18"], "9-13"),
         // P1's miss at 55 hands the turn to P2.
         (.seaBattle, ["55"], "00"),
+        (.crazy8, [], "p:8H:H"),
     ])
     func legalMove(gameType: GameType, moves: [String], move: String) {
         #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
@@ -242,6 +256,8 @@ struct GameTypeTests {
         (.checkers, CheckersEngineTests.forcedCaptureOpening + ["16:9"]),
         (.seaBattle, []),
         (.seaBattle, ["00", "55"]),
+        (.crazy8, []),
+        (.crazy8, ["p:8H:H"]),
     ])
     func unscoredGameHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
@@ -307,6 +323,9 @@ struct GameTypeTests {
         (.checkers, Array(CheckersEngineTests.doubleJumpGame.dropLast()), "9:16:25", 2),
         (.seaBattle, [], "55", 1),                        // a miss
         (.seaBattle, ["00", "10"], "55", 1),              // a miss after two chained hits
+        (.crazy8, [], "p:8H:H", 1),                       // a play
+        (.crazy8, Array(GameTypeTests.crazy8Game.prefix(11)), "d", 2),      // a kept draw
+        (.crazy8, Array(GameTypeTests.crazy8Game.prefix(14)), "dp:JC", 1),  // a drawn card played
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -347,6 +366,8 @@ struct GameTypeTests {
         (.checkers, CheckersEngineTests.p1WinGame, 1),
         // P1 hits all 20 of P2's ship cells in one streak.
         (.seaBattle, SeaBattleEngineTests.cellsB.map(SeaBattleEngine.encodeMove), 1),
+        // Seat 0 plays its last card.
+        (.crazy8, GameTypeTests.crazy8Game, 1),
     ])
     func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -421,7 +442,7 @@ struct GameTypeTests {
     @Test("Every game but Mancala previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, true),
+        (.seaBattle, true), (.crazy8, true),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -431,7 +452,7 @@ struct GameTypeTests {
     @Test("Every game but Sea Battle previews a move's consequences", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, true), (.chess, true), (.checkers, true),
-        (.seaBattle, false),
+        (.seaBattle, false), (.crazy8, true),
     ])
     func previewsConsequences(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsConsequences == expected)
@@ -537,12 +558,12 @@ struct GameTypeTests {
         #expect(after == expected)
     }
 
-    // MARK: - invitePayload(creatorToken:)
+    // MARK: - invitePayload(creatorToken:seats:seed:)
 
     @Test("An invite puts the creator in the last seat and leaves the rest open",
           arguments: GameType.allCases)
     func inviteSeatsCreatorLast(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob")
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
 
         #expect(invite.p.count == gameType.seatCount.lowerBound)
         #expect(invite.p.last == "bob")
@@ -550,12 +571,94 @@ struct GameTypeTests {
         #expect(invite.m.isEmpty)
     }
 
+    // A seeded game's invite also carries its seed.
     @Test("A two-seat invite matches Phase 2: seat 0 open, creator in seat 1",
-          arguments: GameType.allCases)
+          arguments: GameType.allCases.filter { !$0.usesSeed })
     func inviteMatchesPhase2(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob")
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
 
         #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
+    }
+
+    @Test("A Crazy 8 invite has the chosen seats, the creator last, and the seed", arguments: 2...6)
+    func crazy8Invite(seats: Int) {
+        let invite = GameType.crazy8.invitePayload(creatorToken: "bob", seats: seats, seed: 42)
+
+        let open = [String?](repeating: nil, count: seats - 1)
+        #expect(invite == GamePayload(g: "c8x", p: open + ["bob"], m: [], s: 42))
+    }
+
+    @Test("Only Crazy 8 deals from a seed", arguments: GameType.allCases)
+    func usesSeed(gameType: GameType) {
+        #expect(gameType.usesSeed == (gameType == .crazy8))
+        #expect((gameType.invitePayload(creatorToken: "bob", seed: 42).s != nil) == gameType.usesSeed)
+    }
+
+    // MARK: - Crazy 8's table
+
+    @Test("Crazy 8 seats 2 to 6, and only it joins before playing", arguments: GameType.allCases)
+    func seatsAndJoining(gameType: GameType) {
+        #expect(gameType.seatCount == (gameType == .crazy8 ? 2...6 : 2...2))
+        #expect(gameType.joinsBeforePlaying == (gameType == .crazy8))
+    }
+
+    /// Four seats, two filled: the creator and one joiner.
+    private static let halfFull = GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: [], s: 42)
+
+    @Test("While a Crazy 8 seat is open, the game loads with nobody to move")
+    func openSeatsHaveNobodyToMove() throws {
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: Self.halfFull))
+
+        #expect(snapshot.currentPlayer == nil)
+        #expect(snapshot.outcome == .inProgress)
+    }
+
+    @Test("No Crazy 8 move is legal or replays while a seat is open")
+    func noMoveWhileSeatsOpen() throws {
+        // Seat 0 of the seed-42 four-seat deal holds 3D, and the starter is 3S.
+        var full = Self.halfFull
+        full.p = ["alice", "carol", "dave", "bob"]
+        var played = Self.halfFull
+        played.m = ["p:3D"]
+
+        #expect(GameType.crazy8.isLegal(payload: full, move: "p:3D"))
+        #expect(!GameType.crazy8.isLegal(payload: Self.halfFull, move: "p:3D"))
+        #expect(GameType.crazy8.snapshot(payload: played) == nil)
+    }
+
+    @Test("Once the last seat is claimed, seat 0 is to move")
+    func fullTableStarts() throws {
+        let claimed = Self.halfFull.claimingOpenSeat(for: "carol").claimingOpenSeat(for: "dave")
+
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: claimed))
+
+        #expect(claimed.p == ["alice", "carol", "dave", "bob"])
+        #expect(snapshot.currentPlayer == 1)
+    }
+
+    @Test("A Crazy 8 payload without a seed doesn't load")
+    func crazy8NeedsSeed() {
+        let unseeded = GamePayload(g: "c8x", p: ["alice", "bob"], m: [])
+
+        #expect(GameType.crazy8.snapshot(payload: unseeded) == nil)
+        #expect(!GameType.crazy8.isLegal(payload: unseeded, move: "p:8H:H"))
+    }
+
+    // MARK: - alternativeMove(to:)
+
+    @Test("Keeping is the alternative to playing a drawn card", arguments: [
+        ("dp:JC", "d"), ("dp:8C:H", "d"),
+    ])
+    func keepAlternative(previewed: String, expected: String) {
+        #expect(GameType.crazy8.alternativeMove(to: previewed) == expected)
+    }
+
+    @Test("Other previews have no alternative", arguments: [
+        (GameType.crazy8, "p:QS"), (.crazy8, "p:8H:D"), (.crazy8, "d"), (.crazy8, "x"), (.crazy8, "dp:ZZ"),
+        (.ticTacToe, "4"), (.chess, "e2e4"), (.seaBattle, "00"),
+    ])
+    func noAlternative(gameType: GameType, previewed: String) {
+        #expect(gameType.alternativeMove(to: previewed) == nil)
     }
 
     // MARK: - seatNeedingSetup(payload:role:)
@@ -588,7 +691,7 @@ struct GameTypeTests {
         (.seaBattle, GameTypeTests.joinerPlaced, .seated(0)),
         (.seaBattle, GameTypeTests.openInvite, .spectator),
         (.seaBattle, GameTypeTests.joinerPlaced.settingUp(seat: 1, with: SeaBattleEngineTests.layoutB), .seated(1)),
-        (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob"), .joinCandidate(0)),
+        (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42), .joinCandidate(0)),
     ])
     func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
         #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)

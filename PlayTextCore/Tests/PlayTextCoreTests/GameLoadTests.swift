@@ -69,8 +69,10 @@ struct GameLoadTests {
 
     @Test("The wrong seat count can't be loaded", arguments: GameType.allCases)
     func wrongSeatCount(gameType: GameType) throws {
-        let tooFew = GamePayload(g: gameType.rawValue, p: ["bob"], m: [])
-        let tooMany = GamePayload(g: gameType.rawValue, p: ["a", "b", "c"], m: [])
+        // Seeded, so a seeded game is refused for its seats, not its missing seed.
+        let tooFew = GamePayload(g: gameType.rawValue, p: ["bob"], m: [], s: 42)
+        let tooMany = GamePayload(g: gameType.rawValue,
+                                  p: (0...gameType.seatCount.upperBound).map { "seat\($0)" }, m: [], s: 42)
 
         #expect(GameLoad.load(url: try url(tooFew)) == .corrupt)
         #expect(GameLoad.load(url: try url(tooMany)) == .corrupt)
@@ -108,6 +110,26 @@ struct GameLoadTests {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 
+    @Test("A Crazy 8 table outside 2-6 seats, without a seed, or played before it's full can't be loaded",
+          arguments: [
+        GamePayload(g: "c8x", p: ["bob"], m: [], s: 42),
+        GamePayload(g: "c8x", p: [nil, nil, nil, nil, nil, nil, "bob"], m: [], s: 42),
+        GamePayload(g: "c8x", p: [nil, "bob"], m: []),
+        // Seat 0 of the seed-42 four-seat deal holds 3D, on the 3S starter.
+        GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: ["p:3D"], s: 42),
+    ])
+    func badCrazy8TableIsCorrupt(payload: GamePayload) throws {
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
+    }
+
+    @Test("A Crazy 8 table loads at every size from 2 to 6", arguments: 2...6)
+    func crazy8TableLoads(seats: Int) throws {
+        let payload = GameType.crazy8.invitePayload(creatorToken: "bob", seats: seats, seed: 42)
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
+
+        #expect(GameLoad.load(url: try url(payload)) == .game(.crazy8, payload, snapshot))
+    }
+
     @Test("Each Sea Battle setup message loads", arguments: [
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil]),
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: SeaBattleEngineTests.setup),
@@ -122,7 +144,7 @@ struct GameLoadTests {
 
     @Test("Every game's invite loads with its replayed state", arguments: GameType.allCases)
     func inviteLoads(gameType: GameType) throws {
-        let payload = gameType.invitePayload(creatorToken: "bob")
+        let payload = gameType.invitePayload(creatorToken: "bob", seed: 42)
         let snapshot = try #require(gameType.snapshot(payload: payload))
 
         #expect(GameLoad.load(url: try url(payload)) == .game(gameType, payload, snapshot))

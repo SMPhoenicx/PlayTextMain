@@ -53,7 +53,7 @@ struct BubbleContentTests {
 
     @Test("An invite shows the invite caption")
     func invite() throws {
-        let payload = GameType.reversi.invitePayload(creatorToken: "bob")
+        let payload = GameType.reversi.invitePayload(creatorToken: "bob", seed: 42)
         let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
 
         #expect(content == .board(.reversi, payload, caption: "Reversi — tap to play! · 2 – 2"))
@@ -61,10 +61,18 @@ struct BubbleContentTests {
 
     @Test("An open Sea Battle invite shows the invite caption")
     func seaBattleInvite() throws {
-        let payload = GameType.seaBattle.invitePayload(creatorToken: "bob")
+        let payload = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
         let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
 
         #expect(content == .board(.seaBattle, payload, caption: "Sea Battle — tap to play!"))
+    }
+
+    @Test("A Crazy 8 table that isn't full counts its seats")
+    func crazy8Invite() throws {
+        let payload = GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: [], s: 42)
+        let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
+
+        #expect(content == .board(.crazy8, payload, caption: "Crazy 8 — 2 of 4 players, tap to join!"))
     }
 
     @Test("The worst-case Gomoku history still decodes")
