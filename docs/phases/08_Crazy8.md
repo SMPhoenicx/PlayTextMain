@@ -7,6 +7,7 @@
 - `seatCount` above 2
 - a join screen
 - an N-player header
+- **Part G (added 2026-10-26):** a waiting room before the deal (per-seat ready flags in `su`), live play for Crazy 8 (taps send, no preview, Send or waiting overlay), and live updates from `didReceive` while the extension is open. No server.
 
 Seats and `PlayerRole` already support any count (Phase 3), so N seats is a data change.
 
@@ -120,6 +121,103 @@ Also test that the same seed gives the same order and different seeds give diffe
   - These map onto the existing Send and Undo slots. Since Phase 4.5, the secondary slot is an icon-only `PressableButton`: pick an SF Symbol plus an accessibility label ("Keep") for this state instead of a text title.
 - **Bubble:** the top discard plus seat count chips. Never hand contents.
 
+## Part G — Waiting room and live play (amendment, 2026-10-26)
+
+> **Why:** GamePigeon's Crazy 8 feels live: a room you enter and Ready up in, then turns that pass without a Send button. Two-phone research showed GamePigeon does this through its own server (Crazy 8 alone says "can't connect" offline, while its message-based games still let you move). PlayText stays serverless, so Part G keeps everything that needs no presence and drops the one thing that does: **leaving the room by closing the game.** Leaving is a button. A live server could add presence later on top of this; nothing here would be thrown away.
+>
+> **Supersedes from Part D:** the player-count sheet (the room grows instead), the join screen (the room replaces it) and the Keep button (the draw choice moves into the scene). The N-seat header stays.
+
+### G1 — Verify live delivery (log only, do first)
+
+Everything live rests on Messages handing an open extension the other players' messages. Before building on it:
+- Override `didReceive(_:conversation:)` in `MessagesViewController` and only log: the message's session versus `displayedSession`, whether its URL decodes, and the presentation style.
+- **Two phones (Suman):** both open the same game. A moves. Does B's log show it, in expanded and in compact? Repeat in a 3-person group.
+- If delivery doesn't happen, G5 is dropped, and everyone catches up by tapping the bubble, which already works.
+
+### G2 — Room rules (Core, tests first)
+
+**Wire format** (nothing has shipped, so `c8x` changes in place; update `PAYLOAD_POLICY.md`):
+- The invite is `p = [creator]`, `su = [null]`, plus `s`. **There is no player count:** the room grows to 6.
+- **Join** inserts the joiner's token **before the last seat**. While the creator is in the room, they stay last, joiners fill from seat 0, and seat 0 moves first. This is the existing seat policy (invariant 8). `su` gets a `null` at the same index.
+- **Ready** sets that seat's `su` slot to `"r"`. It's set once; there's no un-ready.
+- **Leave** removes the seat and its `su` slot together. It's allowed only before the deal, and not for the last person in the room.
+- **The deal happens on the Ready that leaves every seat ready with 2 or more seats.** From then on, `p` and `su` are frozen and the deal is `Crazy8Engine(setup: .init(seatCount: p.count, seed: s))`, as today.
+
+**Rules in `GameType`:**
+- `seatCount` for `c8x` becomes `1...6`: a room may hold only its creator. The engine's `seatRange` stays `2...6`.
+- `snapshot` accepts a room only when:
+  - `su` has exactly one slot per seat, each `null` or `"r"`
+  - there are no moves until the room has dealt
+  - `currentPlayer` is nil and the outcome is `.inProgress` until the deal
+- New pure transforms on `GamePayload`: `joiningRoom(token:)`, `readying(token:)` and `leavingRoom(token:)`. Each returns nil where the action isn't allowed: already seated, room full, already ready, dealt, or last seat. Plus `GameType.hasDealt(payload:)`.
+- `playsLive: Bool`, a new registry switch (only `c8x`). It means no waiting overlay and no preview: `previewsMoves` becomes `false` for `c8x`, so every move sends from its tap, through the existing Mancala path.
+- Remove `alternativeMove(to:)` and `ButtonKind.keep`.
+
+**Tests:**
+- join order and creator-last
+- ready and start on the last Ready, but not with 1 seat
+- leave before and after the deal
+- every illegal transform returns nil
+- a malformed `su` (wrong length, an unknown flag) and moves before the deal are corrupt
+- 6 seats ready deal correctly
+- worst-case size
+
+### G3 — Room screen (replaces the join screen and the player-count sheet)
+
+**Menu:** Crazy 8 stages its invite like every other game. There's no sheet.
+
+**Screen:** a secondary screen (UIUX §4), shown before the deal to anyone who taps the bubble.
+- **Contents:** the title, then a card with one row per seat ("You", "P2", …), each with a ready check or "Not ready", and free slots up to 6.
+- **One primary action**, picked from what you are:
+  - **Join**, if you're not in the room and it isn't full
+  - **Ready**, if you're in but not ready
+  - nothing, if you're ready ("Waiting for N players")
+- **Leave** is an icon button in the secondary slot (`rectangle.portrait.and.arrow.right`), shown to room members unless they're alone in the room.
+- A full room shows non-members the room with no action.
+
+**Behavior:**
+- Join, Ready and Leave each **send** (`conversation.send` on the bubble's session, with the double-send guard). If the send fails they fall back to stage, then `dismiss()`, like moves.
+- After a send, the screen stays open showing the new room.
+- The Ready that deals takes the player straight to the board.
+
+**Captions:**
+- "Crazy 8 — 2 players in the room, tap to join!"
+- "Crazy 8 — 3 of 4 ready" once someone is ready
+- after the deal, the usual outcome captions
+
+**Bubble image:** before the deal, the felt with one chip per seat and no cards. A chip carries a check when that seat is ready. After the deal, it's as today.
+
+### G4 — Live play
+
+**Moves:**
+- Every Crazy 8 move sends from its tap. A hand card plays at once. An 8 opens the suit picker first, and the suit tap sends.
+- Tapping the stock with no playable card draws. The scene reveals the card, which the rules allow.
+  - If the card can't be played, `d` sends at once.
+  - If it can, an in-scene choice overlay (**Play** / **Keep**, presentation-only like the suit picker) proposes `dp:…` (with the suit picker first for an 8) or `d`. The tap that picks sends.
+- With nothing to draw, tapping the stock sends `x`.
+
+**Chrome (`playsLive`):**
+- No waiting overlay after a send or on someone else's turn. The board stays fully visible, and taps off-turn toast "It's not your turn."
+- The header's active pill is the turn signal. Moving it is the only feedback that the turn passed.
+- There are no buttons during play; Rematch appears at the end, as today.
+- Rematch stages a new room with the rematcher in it.
+
+### G5 — Live updates (if G1 confirms delivery)
+
+- `didReceive` with a message on the displayed session whose payload extends the one on screen re-shows the game from it. The displayed payload is either the selection, or `lastSent`. The check is the same strict-prefix test `route` uses, plus a room change before the deal.
+- It goes through `showGame(… display: .opened)`, or the room screen before the deal. The opponent's move plays its entrance animation and the active pill moves.
+- A message for another session, or one that doesn't extend the shown game, is ignored. The bubble tap still works for it.
+- **Never mid-send:** a send in flight keeps its guard, as with `update` today.
+
+### CLAUDE.md change (applied with G2)
+
+Add to invariant 6: "Crazy 8 plays live (`GameType.playsLive`): every move sends from its tap, with no preview, Send or waiting overlay, and its room actions (Join, Ready, Leave) send too."
+
+### Open questions (defaults in bold)
+
+- **A player who joins and never readies blocks the deal. v1 has no kick: start a new room with Rematch.** A later option is to let a ready player start without them.
+- **Late joiners after the deal spectate**, as now.
+
 ## Acceptance
 
 - Golden RNG, shuffle, deal and reshuffle tests frozen and green. Full suite green.
@@ -127,3 +225,8 @@ Also test that the same seed gives the same order and different seeds give diffe
 - **Group chat with 3+ players:** a game reaches completion (Suman). Nothing outside `seatCount` assumes two seats.
 - Hands are never visible to other seats or spectators, on screen or in the bubble. A tampered `dp` shows "can't be loaded."
 - Every earlier suite is green.
+- **Part G, three phones in a group:**
+  - the room fills by Join, a Leave frees a seat, and the last Ready deals on every device
+  - a full game is played with taps only: no Send and no waiting overlay
+  - with the game open, the other players' moves land live (if G1 confirmed delivery)
+  - a late joiner spectates
