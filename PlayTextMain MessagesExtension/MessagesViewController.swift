@@ -136,6 +136,28 @@ class MessagesViewController: MSMessagesAppViewController {
         route(conversation: conversation, style: presentationStyle)
     }
 
+    /// Phase 8 G1: log only. Live play (G5) depends on Messages handing an
+    /// open extension the other players' messages; two phones decide that
+    /// from this log before anything acts on it.
+    override func didReceive(_ message: MSMessage, conversation: MSConversation) {
+        super.didReceive(message, conversation: conversation)
+        let sameSession = message.session != nil && message.session == displayedSession
+        let decoded: String
+        switch GameLoad.load(url: message.url) {
+        case .game(_, let payload, _):   decoded = "\(payload.g), \(payload.m.count) moves"
+        case .needsUpdate:               decoded = "needs update"
+        case .corrupt:                   decoded = "corrupt"
+        }
+        let style: String
+        switch presentationStyle {
+        case .compact:      style = "compact"
+        case .expanded:     style = "expanded"
+        case .transcript:   style = "transcript"
+        @unknown default:   style = "unknown"
+        }
+        Self.log.notice("Received: same session \(sameSession), \(decoded, privacy: .public), style \(style, privacy: .public)")
+    }
+
     override func willTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.willTransition(to: presentationStyle)
         // A sheet squeezed into the compact drawer is unusable; close it.
