@@ -481,11 +481,13 @@ struct Crazy8EngineTests {
 
     /// Draws and reshuffles mean no game length is a true worst case; longer
     /// games get the over-budget toast. No move is longer than "dp:8C:H", so
-    /// 200 of them with six full seats and the largest seed bound a long game.
+    /// 200 of them with six full seats, all ready, and the largest seed bound
+    /// a long game.
     @Test("A 200-move six-seat game fits in the URL budget")
     func worstCasePayloadFits() {
         let moves = Array(repeating: "dp:8C:H", count: 200)
-        let payload = GamePayload(g: "c8x", p: Self.fullSeats, m: moves, s: .max)
+        let payload = GamePayload(g: "c8x", p: Self.fullSeats, m: moves, s: .max,
+                                  su: [String?](repeating: "r", count: 6))
 
         let url = payload.encodeToURL()
 

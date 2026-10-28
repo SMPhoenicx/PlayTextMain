@@ -42,11 +42,11 @@ struct BoardImageTests {
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,
-    /// with both fixture fleets, and so are Crazy 8's, on seed 18.
+    /// with both fixture fleets, and Crazy 8's room has dealt, on seed 18.
     static func payload(_ gameType: GameType, _ moves: [String]) -> GamePayload {
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
-                               s: Crazy8RendererTests.twoSeats.seed)
+                               s: Crazy8RendererTests.twoSeats.seed, su: ["r", "r"])
         }
         guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
         return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleRendererTests.setup)
@@ -165,7 +165,8 @@ struct BoardImageTests {
     @Test("Crazy 8 draws the table its seats and seed deal", arguments: [2, 4, 6])
     func crazy8Table(seats: Int) throws {
         let light = traits(.light, scale: 2)
-        let payload = GamePayload(g: "c8x", p: (0..<seats).map { "seat\($0)" }, m: [], s: 42)
+        let payload = GamePayload(g: "c8x", p: (0..<seats).map { "seat\($0)" }, m: [], s: 42,
+                                  su: [String?](repeating: "r", count: seats))
         let engine = try #require(Crazy8Engine(setup: .init(seatCount: seats, seed: 42)))
 
         let image = try #require(BoardImage.make(gameType: .crazy8, payload: payload, traits: light).pngData())

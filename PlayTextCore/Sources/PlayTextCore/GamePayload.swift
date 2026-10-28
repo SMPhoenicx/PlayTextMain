@@ -23,13 +23,15 @@ public enum DecodeResult: Equatable, Sendable {
 public struct GamePayload: Codable, Equatable, Sendable {
     public var v: Int = GamePayload.currentVersion
     public var g: String
-    /// Seats in order; nil = open. The creator holds the last seat.
+    /// Seats in order; nil = open. The creator holds the last seat, until
+    /// they leave a room (`GamePayload+Room`).
     public var p: [String?]
     /// Moves in the game's own string encoding.
     public var m: [String]
     /// Seed, for games with shared randomness.
     public var s: UInt64?
-    /// Per-seat setup, set once and immutable.
+    /// Per-seat setup, set once and immutable. A room's ready flags move
+    /// with their seats until the deal (`GamePayload+Room`).
     public var su: [String?]?
     /// Game config, set at creation and immutable.
     public var c: String?
@@ -103,7 +105,11 @@ public struct GamePayload: Codable, Equatable, Sendable {
     /// Sea Battle fleet). Seats aren't compared, because the message that
     /// extended the game may have claimed one. Used after a send to
     /// recognize the pre-move message Messages may still have selected.
+    /// Never true while either side is a room that hasn't dealt: Join and
+    /// Leave shift the seats, so the setup slots can't be compared by index.
     public func isStrictPrefix(of other: GamePayload) -> Bool {
+        if let gameType = GameType(rawValue: g),
+           !gameType.hasDealt(payload: self) || !gameType.hasDealt(payload: other) { return false }
         let mine = su ?? [], theirs = other.su ?? []
         let keepsSetup = mine.indices.allSatisfy { seat in
             mine[seat] == nil || (theirs.indices.contains(seat) && theirs[seat] == mine[seat])

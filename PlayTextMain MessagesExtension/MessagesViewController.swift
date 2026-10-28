@@ -39,10 +39,10 @@
 //  claim) as its own message on the game's session. The phase is derived
 //  from the payload (`seatNeedingSetup`), never stored.
 //
-//  Seats and joining (Phase 8 Part D): a game whose table size varies asks
-//  the creator for the player count on a sheet before staging the invite. A
-//  game that `joinsBeforePlaying` shows a join candidate the join screen,
-//  never the board: Join claims the seat and stages the updated invite.
+//  Seats and joining (Phase 8 Part D): a game that `joinsBeforePlaying` shows
+//  a join candidate the join screen, never the board: Join claims the seat
+//  and stages the updated invite. Since Part G2 such a game's invite is a
+//  room with no open seats, and the room screen replaces this in G3.
 //
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
@@ -76,7 +76,6 @@ class MessagesViewController: MSMessagesAppViewController {
     /// The sheets this controller presents over the menu.
     private enum Sheet {
         case settings
-        case playerCount(GameType)
     }
 
     /// The bubble whose Join is staging right now, so a re-route keeps its
@@ -179,9 +178,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // Only over the menu: an expansion for a tapped bubble never opens one.
         guard presentationStyle == .expanded, currentChild is HomeMenuViewController else { return }
         switch sheet {
-        case .settings:                    presentSettings()
-        case .playerCount(let gameType):   presentPlayerCount(gameType)
-        case nil:                          break
+        case .settings:   presentSettings()
+        case nil:         break
         }
     }
 
@@ -362,8 +360,7 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
         switch sheet {
-        case .settings:                    presentSettings()
-        case .playerCount(let gameType):   presentPlayerCount(gameType)
+        case .settings:   presentSettings()
         }
     }
 
@@ -410,46 +407,24 @@ class MessagesViewController: MSMessagesAppViewController {
     /// open for whoever joins, so the creator (last seat) only sends the INVITE —
     /// there's nothing for them to do on the board first — and we stage an empty
     /// board immediately for the user to send. A game with a setup phase sets
-    /// up once someone joins (`route`). A game whose table size varies asks
-    /// for it first, on the player-count sheet.
+    /// up once someone joins (`route`). A game that `joinsBeforePlaying`
+    /// stages a room holding only the creator.
     private func startNewGame(gameType: GameType, conversation: MSConversation) {
-        guard gameType.seatCount.count == 1 else {
-            showSheet(.playerCount(gameType))
-            return
-        }
-        stageInvite(newInvite(gameType, seats: nil), gameType: gameType, conversation: conversation,
+        stageInvite(newInvite(gameType), gameType: gameType, conversation: conversation,
                     dismissAfterStaging: false)
     }
 
     /// A fresh invite with the creator in the last seat. Only replay needs
     /// the seed to be deterministic, so it comes from the system RNG.
-    private func newInvite(_ gameType: GameType, seats: Int?) -> GamePayload {
-        gameType.invitePayload(creatorToken: PlayerIdentity.token, seats: seats,
-                               seed: UInt64.random(in: .min ... .max))
-    }
-
-    /// The player-count sheet, starting at the conversation's size. Invite
-    /// closes it and the extension, so the staged invite surfaces; the sheet
-    /// is presented expanded, where the drawer can't stay put.
-    private func presentPlayerCount(_ gameType: GameType) {
-        guard presentedViewController == nil, let conversation = activeConversation else { return }
-        let people = conversation.remoteParticipantIdentifiers.count + 1
-        let seats = min(max(people, gameType.seatCount.lowerBound), gameType.seatCount.upperBound)
-        let sheet = PlayerCountViewController(game: gameType, seats: seats) { [weak self] chosen in
-            guard let self else { return }
-            // Dismissed first: a toast under the sheet would go unseen.
-            self.presentedViewController?.dismiss(animated: true)
-            self.stageInvite(self.newInvite(gameType, seats: chosen), gameType: gameType,
-                             conversation: conversation, dismissAfterStaging: true)
-        }
-        present(sheet, animated: true)
+    private func newInvite(_ gameType: GameType) -> GamePayload {
+        gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max))
     }
 
     /// Stages a fresh game's invite, in a fresh session, for the user to send.
     /// `dismissAfterStaging` is for an invite staged from the expanded
-    /// screen (Rematch, the player-count sheet): close the extension so the
-    /// staged invite bubble surfaces, same as a move staged after a failed
-    /// send. From the compact menu the drawer stays put.
+    /// screen (Rematch): close the extension so the staged invite bubble
+    /// surfaces, same as a move staged after a failed send. From the compact
+    /// menu the drawer stays put.
     private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
                              dismissAfterStaging: Bool) {
         guard let url = payload.encodeToURL() else {
@@ -643,12 +618,11 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.onSpectatorTap = { [weak self] in
             self?.showToast(Self.notInGameToast)
         }
-        // Rematch = a brand-new invite of the same game at the same table size,
-        // with no sheet (fresh session, so the finished game's bubble stays in
-        // the transcript).
+        // Rematch = a brand-new invite of the same game (fresh session, so the
+        // finished game's bubble stays in the transcript).
         gameVC.onRematch = { [weak self] in
             guard let self else { return }
-            self.stageInvite(self.newInvite(gameType, seats: payload.p.count), gameType: gameType,
+            self.stageInvite(self.newInvite(gameType), gameType: gameType,
                              conversation: conversation, dismissAfterStaging: true)
         }
     }

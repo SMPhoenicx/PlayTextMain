@@ -138,15 +138,17 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
              .seaBattle:
             return 2...2
         case .crazy8:
-            return Crazy8Engine.seatRange
+            // A room may hold only its creator; the deal needs the engine's 2.
+            return 1...Crazy8Engine.seatRange.upperBound
         }
     }
 
-    /// Whether joining is its own message, from a join screen, rather than
-    /// coming with the joiner's first move. True where a table can seat more
-    /// than two: the joiner usually isn't the one to move, and in a group
-    /// chat every tapper is a join candidate, so a board shown before joining
-    /// would show an open seat's hand to all of them.
+    /// Whether players gather in a room before the deal, rather than joining
+    /// with their first move. True where a table can seat more than two: the
+    /// joiner usually isn't the one to move, and a table's size isn't known
+    /// until everyone is in. A room has no open seats: it grows by Join,
+    /// shrinks by Leave, and deals once every seat is ready
+    /// (`GamePayload+Room`, `hasDealt(payload:)`).
     public var joinsBeforePlaying: Bool {
         seatCount.upperBound > 2
     }
@@ -231,17 +233,32 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// A new game's invite for `seats` seats (the smallest table by
-    /// default), which must be in `seatCount`. Seat policy for every game:
-    /// the creator takes the last seat, joiners fill from seat 0, and seat 0
-    /// moves first. A game that `usesSeed` keeps `seed`, which the caller
-    /// draws from the system RNG: only replay must be deterministic. It's
-    /// required even where unused, so no seeded game can ship a fixed deal.
-    public func invitePayload(creatorToken: String, seats: Int? = nil, seed: UInt64) -> GamePayload {
-        let count = seats ?? seatCount.lowerBound
-        precondition(seatCount.contains(count), "\(count) seats is outside \(displayName)'s \(seatCount)")
-        let open = [String?](repeating: nil, count: count - 1)
-        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: usesSeed ? seed : nil)
+    /// A new game's invite. Seat policy for every game: the creator takes
+    /// the last seat, joiners fill from seat 0, and seat 0 moves first. A
+    /// game that `joinsBeforePlaying` opens a room holding only the creator,
+    /// not yet ready; joiners go in before the creator's seat. Any other game
+    /// leaves its open seats in front of the creator's. A game that
+    /// `usesSeed` keeps `seed`, which the caller draws from the system RNG:
+    /// only replay must be deterministic. It's required even where unused,
+    /// so no seeded game can ship a fixed deal.
+    public func invitePayload(creatorToken: String, seed: UInt64) -> GamePayload {
+        let seed = usesSeed ? seed : nil
+        guard !joinsBeforePlaying else {
+            return GamePayload(g: rawValue, p: [creatorToken], m: [], s: seed, su: [nil])
+        }
+        let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: seed)
+    }
+
+    /// Whether a room has dealt: 2 or more seats, none open, every one
+    /// ready. From then on its seats and flags are frozen. Always true for
+    /// a game without a room, which has nothing to wait for.
+    public func hasDealt(payload: GamePayload) -> Bool {
+        guard joinsBeforePlaying else { return true }
+        guard let flags = payload.su else { return false }
+        // A deal needs someone to play against.
+        return payload.p.count >= 2 && !payload.p.contains(nil) && flags.count == payload.p.count
+            && flags.allSatisfy { $0 == GamePayload.readyFlag }
     }
 
     /// The seat `role` sets up now, or nil. Seats set up in order after
@@ -299,7 +316,7 @@ extension GameType {
     /// engine — so no `any GameEngine` existential is needed.
     public struct Snapshot: Equatable, Sendable {
         /// Player whose turn it is (seat + 1), or `nil` if the game is over
-        /// or, in a game that `joinsBeforePlaying`, still has open seats.
+        /// or its room hasn't dealt.
         public let currentPlayer: Int?
         public let outcome: GameOutcome
     }
@@ -354,17 +371,27 @@ extension GameType {
             guard let engine = SeaBattleEngine.replay(payload.m, setup: setup) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .crazy8:
+            // A room fits `seatCount`, has no open seats (it grows by Join
+            // instead) and nobody twice, and one flag per seat, each open or
+            // ready. The size is checked here too, not only by `GameLoad`,
+            // because the room actions trust this shape.
+            guard payload.s != nil, seatCount.contains(payload.p.count), !payload.p.contains(nil),
+                  Set(payload.p).count == payload.p.count,
+                  let flags = payload.su, flags.count == payload.p.count,
+                  flags.allSatisfy({ $0 == nil || $0 == GamePayload.readyFlag }) else { return nil }
+            // Nobody moves until the room deals.
+            guard hasDealt(payload: payload) else {
+                return payload.m.isEmpty ? Snapshot(currentPlayer: nil, outcome: .inProgress) : nil
+            }
             guard let engine = crazy8Engine(payload) else { return nil }
-            // Nobody moves until every seat is filled: the table waits on joiners.
-            guard !payload.p.contains(nil) else { return Snapshot(currentPlayer: nil, outcome: .inProgress) }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
-    /// nil without a seed, or with moves while a seat is still open.
+    /// nil without a seed, or before the room has dealt.
     private func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine? {
-        guard let seed = payload.s, payload.m.isEmpty || !payload.p.contains(nil) else { return nil }
+        guard let seed = payload.s, hasDealt(payload: payload) else { return nil }
         return Crazy8Engine.replay(payload.m, setup: .init(seatCount: payload.p.count, seed: seed))
     }
 
@@ -445,7 +472,7 @@ extension GameType {
                   let engine = SeaBattleEngine.replay(payload.m, setup: payload.su) else { return false }
             return engine.isLegal(decoded)
         case .crazy8:
-            guard let decoded = Crazy8Engine.decodeMove(move), !payload.p.contains(nil),
+            guard let decoded = Crazy8Engine.decodeMove(move),
                   let engine = crazy8Engine(payload) else { return false }
             return engine.isLegal(decoded)
         }

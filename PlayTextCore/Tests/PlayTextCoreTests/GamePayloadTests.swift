@@ -320,4 +320,27 @@ struct GamePayloadTests {
 
         #expect(!joined.isStrictPrefix(of: dropped))
     }
+
+    // Join and Leave shift a room's seats, so a slot-by-slot comparison
+    // would take a stale Ready for a newer room (Phase 8 Part G2).
+    @Test("A room that hasn't dealt is never a strict prefix, nor extended by one", arguments: [
+        (GamePayload(g: "c8x", p: ["alice", "me", "bob"], m: [], s: 42, su: ["r", nil, nil]),
+         GamePayload(g: "c8x", p: ["alice", "me", "bob"], m: [], s: 42, su: ["r", "r", nil])),
+        (GamePayload(g: "c8x", p: ["me", "bob"], m: [], s: 42, su: ["r", nil]),
+         GamePayload(g: "c8x", p: ["alice", "me", "bob"], m: [], s: 42, su: ["r", "r", nil])),
+        (GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", nil]),
+         GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", "r"])),
+    ])
+    func roomIsNeverStrictPrefix(earlier: GamePayload, later: GamePayload) {
+        #expect(!earlier.isStrictPrefix(of: later))
+    }
+
+    @Test("A dealt room is a strict prefix of its next move")
+    func dealtRoomIsStrictPrefix() {
+        let dealt = GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", "r"])
+        var played = dealt
+        played.m = ["p:8H:H"]
+
+        #expect(dealt.isStrictPrefix(of: played))
+    }
 }

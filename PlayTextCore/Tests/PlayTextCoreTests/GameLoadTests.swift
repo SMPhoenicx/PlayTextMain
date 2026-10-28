@@ -69,10 +69,14 @@ struct GameLoadTests {
 
     @Test("The wrong seat count can't be loaded", arguments: GameType.allCases)
     func wrongSeatCount(gameType: GameType) throws {
-        // Seeded, so a seeded game is refused for its seats, not its missing seed.
-        let tooFew = GamePayload(g: gameType.rawValue, p: ["bob"], m: [], s: 42)
-        let tooMany = GamePayload(g: gameType.rawValue,
-                                  p: (0...gameType.seatCount.upperBound).map { "seat\($0)" }, m: [], s: 42)
+        // Seeded, and a room's flags all open, so a game is refused for its
+        // seats, not its missing seed or flags.
+        func seats(_ count: Int) -> GamePayload {
+            GamePayload(g: gameType.rawValue, p: (0..<count).map { "seat\($0)" }, m: [], s: 42,
+                        su: gameType.joinsBeforePlaying ? [String?](repeating: nil, count: count) : nil)
+        }
+        let tooFew = seats(gameType.seatCount.lowerBound - 1)
+        let tooMany = seats(gameType.seatCount.upperBound + 1)
 
         #expect(GameLoad.load(url: try url(tooFew)) == .corrupt)
         #expect(GameLoad.load(url: try url(tooMany)) == .corrupt)
@@ -110,24 +114,30 @@ struct GameLoadTests {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 
-    @Test("A Crazy 8 table outside 2-6 seats, without a seed, or played before it's full can't be loaded",
+    @Test("A Crazy 8 room that's too big, unseeded, malformed or played before the deal can't be loaded",
           arguments: [
-        GamePayload(g: "c8x", p: ["bob"], m: [], s: 42),
-        GamePayload(g: "c8x", p: [nil, nil, nil, nil, nil, nil, "bob"], m: [], s: 42),
-        GamePayload(g: "c8x", p: [nil, "bob"], m: []),
+        GamePayload(g: "c8x", p: (0...6).map { "seat\($0)" }, m: [], s: 42,
+                    su: [String?](repeating: nil, count: 7)),
+        GamePayload(g: "c8x", p: ["bob"], m: [], su: [nil]),
+        GamePayload(g: "c8x", p: [nil, "bob"], m: [], s: 42, su: [nil, nil]),
+        GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", "ready"]),
         // Seat 0 of the seed-42 four-seat deal holds 3D, on the 3S starter.
-        GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: ["p:3D"], s: 42),
+        GamePayload(g: "c8x", p: ["alice", "carol", "dave", "bob"], m: ["p:3D"], s: 42, su: ["r", "r", "r", nil]),
     ])
-    func badCrazy8TableIsCorrupt(payload: GamePayload) throws {
+    func badCrazy8RoomIsCorrupt(payload: GamePayload) throws {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 
-    @Test("A Crazy 8 table loads at every size from 2 to 6", arguments: 2...6)
-    func crazy8TableLoads(seats: Int) throws {
-        let payload = GameType.crazy8.invitePayload(creatorToken: "bob", seats: seats, seed: 42)
-        let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
+    @Test("A Crazy 8 room loads at every size from 1 to 6, waiting or all ready", arguments: 1...6)
+    func crazy8RoomLoads(seats: Int) throws {
+        let tokens = (0..<seats).map { "seat\($0)" }
+        let waiting = GamePayload(g: "c8x", p: tokens, m: [], s: 42, su: [String?](repeating: nil, count: seats))
+        let ready = GamePayload(g: "c8x", p: tokens, m: [], s: 42, su: [String?](repeating: "r", count: seats))
 
-        #expect(GameLoad.load(url: try url(payload)) == .game(.crazy8, payload, snapshot))
+        for payload in [waiting, ready] {
+            let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
+            #expect(GameLoad.load(url: try url(payload)) == .game(.crazy8, payload, snapshot))
+        }
     }
 
     @Test("Each Sea Battle setup message loads", arguments: [

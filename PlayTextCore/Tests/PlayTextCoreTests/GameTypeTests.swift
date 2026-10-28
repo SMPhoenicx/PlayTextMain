@@ -20,12 +20,12 @@ import Testing
 @Suite("GameType")
 struct GameTypeTests {
 
-    /// A setup game's seats are both claimed, as its fleets must be, and so
-    /// are Crazy 8's: nobody moves while a seat is open.
+    /// A setup game's seats are both claimed, as its fleets must be, and
+    /// Crazy 8's room has dealt: nobody moves before both seats are ready.
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
-                               s: Crazy8EngineTests.twoSeats.seed)
+                               s: Crazy8EngineTests.twoSeats.seed, su: ["r", "r"])
         }
         guard gameType.hasSetupPhase else { return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves) }
         return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves, su: SeaBattleEngineTests.setup)
@@ -558,7 +558,7 @@ struct GameTypeTests {
         #expect(after == expected)
     }
 
-    // MARK: - invitePayload(creatorToken:seats:seed:)
+    // MARK: - invitePayload(creatorToken:seed:)
 
     @Test("An invite puts the creator in the last seat and leaves the rest open",
           arguments: GameType.allCases)
@@ -580,12 +580,11 @@ struct GameTypeTests {
         #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
     }
 
-    @Test("A Crazy 8 invite has the chosen seats, the creator last, and the seed", arguments: 2...6)
-    func crazy8Invite(seats: Int) {
-        let invite = GameType.crazy8.invitePayload(creatorToken: "bob", seats: seats, seed: 42)
+    @Test("A Crazy 8 invite is a room holding only its creator, not yet ready, with the seed")
+    func crazy8Invite() {
+        let invite = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42)
 
-        let open = [String?](repeating: nil, count: seats - 1)
-        #expect(invite == GamePayload(g: "c8x", p: open + ["bob"], m: [], s: 42))
+        #expect(invite == GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]))
     }
 
     @Test("Only Crazy 8 deals from a seed", arguments: GameType.allCases)
@@ -594,54 +593,71 @@ struct GameTypeTests {
         #expect((gameType.invitePayload(creatorToken: "bob", seed: 42).s != nil) == gameType.usesSeed)
     }
 
-    // MARK: - Crazy 8's table
+    // MARK: - Crazy 8's room
 
-    @Test("Crazy 8 seats 2 to 6, and only it joins before playing", arguments: GameType.allCases)
+    @Test("Crazy 8's room holds 1 to 6, and only it joins before playing", arguments: GameType.allCases)
     func seatsAndJoining(gameType: GameType) {
-        #expect(gameType.seatCount == (gameType == .crazy8 ? 2...6 : 2...2))
+        #expect(gameType.seatCount == (gameType == .crazy8 ? 1...6 : 2...2))
         #expect(gameType.joinsBeforePlaying == (gameType == .crazy8))
     }
 
-    /// Four seats, two filled: the creator and one joiner.
-    private static let halfFull = GamePayload(g: "c8x", p: ["alice", nil, nil, "bob"], m: [], s: 42)
+    /// The creator's fresh room: nobody else in it and nobody ready.
+    private static let room = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42)
 
-    @Test("While a Crazy 8 seat is open, the game loads with nobody to move")
-    func openSeatsHaveNobodyToMove() throws {
-        let snapshot = try #require(GameType.crazy8.snapshot(payload: Self.halfFull))
+    @Test("A room that hasn't dealt loads with nobody to move", arguments: [
+        GameTypeTests.room,
+        GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: ["r"]),
+        GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42, su: ["r", nil, "r"]),
+    ])
+    func roomHasNobodyToMove(room: GamePayload) throws {
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: room))
 
+        #expect(!GameType.crazy8.hasDealt(payload: room))
         #expect(snapshot.currentPlayer == nil)
         #expect(snapshot.outcome == .inProgress)
     }
 
-    @Test("No Crazy 8 move is legal or replays while a seat is open")
-    func noMoveWhileSeatsOpen() throws {
-        // Seat 0 of the seed-42 four-seat deal holds 3D, and the starter is 3S.
-        var full = Self.halfFull
-        full.p = ["alice", "carol", "dave", "bob"]
-        var played = Self.halfFull
-        played.m = ["p:3D"]
-
-        #expect(GameType.crazy8.isLegal(payload: full, move: "p:3D"))
-        #expect(!GameType.crazy8.isLegal(payload: Self.halfFull, move: "p:3D"))
-        #expect(GameType.crazy8.snapshot(payload: played) == nil)
+    @Test("A malformed room, or one played before the deal, has no snapshot", arguments: [
+        GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42),                     // no flags
+        GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: [nil]),          // too few flags
+        GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", "r", "r"]),
+        GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: ["r", "x"]),     // unknown flag
+        GamePayload(g: "c8x", p: [nil, "bob"], m: [], s: 42, su: [nil, nil]),         // an open seat
+        GamePayload(g: "c8x", p: [], m: [], s: 42, su: []),                           // an empty room
+        GamePayload(g: "c8x", p: ["bob", "bob"], m: [], s: 42, su: ["r", "r"]),       // a token twice
+        GamePayload(g: "c8x", p: (0...6).map { "seat\($0)" }, m: [], s: 42,            // 7 seats
+                    su: [String?](repeating: nil, count: 7)),
+        // Seat 0 of the seed-42 four-seat deal holds 3D, on the 3S starter.
+        GamePayload(g: "c8x", p: ["alice", "carol", "dave", "bob"], m: ["p:3D"], s: 42, su: ["r", "r", "r", nil]),
+    ])
+    func malformedRoom(payload: GamePayload) {
+        #expect(GameType.crazy8.snapshot(payload: payload) == nil)
     }
 
-    @Test("Once the last seat is claimed, seat 0 is to move")
-    func fullTableStarts() throws {
-        let claimed = Self.halfFull.claimingOpenSeat(for: "carol").claimingOpenSeat(for: "dave")
+    @Test("No Crazy 8 move is legal before the deal")
+    func noMoveBeforeDeal() {
+        let waiting = GamePayload(g: "c8x", p: ["alice", "carol", "dave", "bob"], m: [], s: 42,
+                                  su: ["r", "r", "r", nil])
+        var dealt = waiting
+        dealt.su = ["r", "r", "r", "r"]
 
-        let snapshot = try #require(GameType.crazy8.snapshot(payload: claimed))
-
-        #expect(claimed.p == ["alice", "carol", "dave", "bob"])
-        #expect(snapshot.currentPlayer == 1)
+        #expect(GameType.crazy8.isLegal(payload: dealt, move: "p:3D"))
+        #expect(!GameType.crazy8.isLegal(payload: waiting, move: "p:3D"))
     }
 
     @Test("A Crazy 8 payload without a seed doesn't load")
     func crazy8NeedsSeed() {
-        let unseeded = GamePayload(g: "c8x", p: ["alice", "bob"], m: [])
+        let unseeded = GamePayload(g: "c8x", p: ["alice", "bob"], m: [], su: ["r", "r"])
+        let unseededRoom = GamePayload(g: "c8x", p: ["bob"], m: [], su: [nil])
 
         #expect(GameType.crazy8.snapshot(payload: unseeded) == nil)
+        #expect(GameType.crazy8.snapshot(payload: unseededRoom) == nil)
         #expect(!GameType.crazy8.isLegal(payload: unseeded, move: "p:8H:H"))
+    }
+
+    @Test("Only a room waits to deal", arguments: GameType.allCases.filter { !$0.joinsBeforePlaying })
+    func otherGamesHaveDealt(gameType: GameType) {
+        #expect(gameType.hasDealt(payload: gameType.invitePayload(creatorToken: "bob", seed: 42)))
     }
 
     // MARK: - alternativeMove(to:)
