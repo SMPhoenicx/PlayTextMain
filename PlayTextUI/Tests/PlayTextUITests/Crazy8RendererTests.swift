@@ -3,9 +3,9 @@
 //  PlayTextUITests
 //
 //  The Crazy 8 bubble image: small enough for Messages, drawn only from the
-//  traits passed in, showing the piles and the win where they belong. It
-//  can't draw a hand because it never receives one: `Table` has no field
-//  for it.
+//  traits passed in, showing the piles and the win where they belong, and
+//  before the deal the room's seats and who's ready. It can't draw a hand
+//  because it never receives one: `Table` and `Room` have no field for it.
 //
 
 import PlayTextCore
@@ -177,5 +177,64 @@ struct Crazy8RendererTests {
         // Just inside the slab at either end of the row: felt.
         #expect(Self.near(bitmap.pixel(x: 17, y: 190), Self.felt))
         #expect(Self.near(bitmap.pixel(x: 283, y: 190), Self.felt))
+    }
+
+    // MARK: - Room
+
+    typealias Room = Crazy8Renderer.Room
+
+    /// A creator alone, two seats with one ready, and a full room all ready.
+    static let rooms: [Room] = [
+        Room(ready: [false]),
+        Room(ready: [true, false]),
+        Room(ready: [Bool](repeating: true, count: 6)),
+    ]
+
+    @Test("Every room renders within 300×300 pt", arguments: rooms)
+    func roomWithinBubbleLimit(room: Room) {
+        let image = Crazy8Renderer.image(for: room, traits: traits(.light, scale: 3))
+
+        #expect(image.size.width <= 300)
+        #expect(image.size.height <= 300)
+        #expect(image.size.width > 0 && image.size.height > 0)
+    }
+
+    @Test("A room's light traits draw the same bytes whatever the current mode", arguments: rooms)
+    func roomIgnoresCurrentTraits(room: Room) throws {
+        let light = traits(.light, scale: 2)
+        func png(current: UIUserInterfaceStyle) -> Data? {
+            var data: Data?
+            UITraitCollection(userInterfaceStyle: current).performAsCurrent {
+                data = Crazy8Renderer.image(for: room, traits: light).pngData()
+            }
+            return data
+        }
+
+        let underLight = try #require(png(current: .light))
+        let underDark = try #require(png(current: .dark))
+
+        #expect(underLight == underDark)
+    }
+
+    // With two seats, seat 0's chip spans x 55.5-120.3, y 80.4-171.1, and
+    // its check's long stroke crosses (94, 126), inside the back's border.
+    private static let roomCheck = (x: 94, y: 126)
+
+    @Test("A ready seat's chip carries a check; one not ready is a plain back")
+    func readyCheck() throws {
+        let ready = try #require(Bitmap(Crazy8Renderer.image(for: Room(ready: [true, false]), traits: Self.light)))
+        let waiting = try #require(Bitmap(Crazy8Renderer.image(for: Room(ready: [false, false]), traits: Self.light)))
+
+        #expect(Self.near(ready.pixel(x: Self.roomCheck.x, y: Self.roomCheck.y), Theme.current.onAccent))
+        #expect(Self.near(waiting.pixel(x: Self.roomCheck.x, y: Self.roomCheck.y), Theme.current.tile(hue: Self.hue)))
+    }
+
+    @Test("A room shows no piles")
+    func roomHasNoPiles() throws {
+        let bitmap = try #require(Bitmap(Crazy8Renderer.image(for: Room(ready: [false, false]), traits: Self.light)))
+
+        // Where the table's stock and discard sit, above the room's chips.
+        #expect(Self.near(bitmap.pixel(x: Self.stockEdge.x, y: 50), Self.felt))
+        #expect(Self.near(bitmap.pixel(x: Self.discardFace.x, y: Self.discardFace.y), Self.felt))
     }
 }

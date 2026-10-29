@@ -39,10 +39,11 @@
 //  claim) as its own message on the game's session. The phase is derived
 //  from the payload (`seatNeedingSetup`), never stored.
 //
-//  Seats and joining (Phase 8 Part D): a game that `joinsBeforePlaying` shows
-//  a join candidate the join screen, never the board: Join claims the seat
-//  and stages the updated invite. Since Part G2 such a game's invite is a
-//  room with no open seats, and the room screen replaces this in G3.
+//  Rooms (Phase 8 Part G3): a game that `joinsBeforePlaying` (Crazy 8) shows
+//  the room screen to anyone who taps it before the deal, never the board.
+//  Join, Ready and Leave each send on the bubble's session, like moves, and
+//  the screen stays open on the new room; the Ready that deals goes straight
+//  to the board.
 //
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
@@ -78,10 +79,11 @@ class MessagesViewController: MSMessagesAppViewController {
         case settings
     }
 
-    /// The bubble whose Join is staging right now, so a re-route keeps its
-    /// disabled screen instead of offering Join again. Cleared when the
-    /// stage finishes and on resign, so a reused controller starts fresh.
-    private var joining: URL?
+    /// The room screen whose Join, Ready or Leave is sending right now, so a
+    /// re-route keeps its disabled buttons instead of offering the action
+    /// again. Cleared when the send finishes and on resign, so a reused
+    /// controller starts fresh.
+    private weak var roomSend: RoomViewController?
 
     /// The placement in progress, in memory only like `lastSent`. A re-route
     /// keeps its screen, and the user's edits, while the bubble it began
@@ -114,6 +116,7 @@ class MessagesViewController: MSMessagesAppViewController {
                                     category: "routing")
 
     private static let notInGameToast = "You're not part of this game."
+    private static let moveFailedToast = "Couldn't send your move. Try again."
 
     // MARK: - Lifecycle (selectedMessage is the source of truth on open)
 
@@ -188,7 +191,7 @@ class MessagesViewController: MSMessagesAppViewController {
         // The controller can be reused: don't let a dropped expansion request
         // or a leftover sheet greet the next activation, which may be a game.
         pendingSheet = nil
-        joining = nil
+        roomSend = nil
         // A placement left by closing the extension: a reused controller
         // would otherwise reopen it over whatever bubble comes next.
         placing = nil
@@ -266,8 +269,10 @@ class MessagesViewController: MSMessagesAppViewController {
             let sameSession = selected.session == sent.session
             let samePayload = payload == sent.payload
             let isPrefix = payload.isStrictPrefix(of: sent.payload)
-            Self.log.notice("Re-route after send: same session \(sameSession), same payload \(samePayload), strict prefix \(isPrefix)")
-            if sameSession, samePayload || isPrefix {
+            // A room's Join and Leave shift seats, which no prefix survives.
+            let isRoomChange = payload.continuesRoom(as: sent.payload, by: PlayerIdentity.token)
+            Self.log.notice("Re-route after send: same session \(sameSession), same payload \(samePayload), strict prefix \(isPrefix), room change \(isRoomChange)")
+            if sameSession, samePayload || isPrefix || isRoomChange {
                 payload = sent.payload
                 snapshot = sent.snapshot
                 lastSent = sent
@@ -296,11 +301,9 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
-        // A table of more than two is joined on its own screen, never from
-        // the board (`GameType.joinsBeforePlaying`).
-        if case .joinCandidate(let seat) = role, gameType.joinsBeforePlaying {
-            showJoin(gameType: gameType, payload: payload, seat: seat, session: selected.session,
-                     selection: selected.url, conversation: conversation)
+        // Before the deal, a room has no board to show.
+        if gameType.joinsBeforePlaying, !gameType.hasDealt(payload: payload) {
+            showRoom(gameType: gameType, payload: payload, session: selected.session, conversation: conversation)
             return
         }
 
@@ -446,45 +449,55 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    // MARK: - Joining
+    // MARK: - Rooms
 
-    /// The join screen for `seat`, the open seat Join would claim. A
-    /// re-route for the bubble whose Join is staging keeps the screen, so
-    /// Join stays disabled; any other route builds a fresh one, wired to
+    /// The room screen for `payload`, offering this player whichever of
+    /// Join, Ready and Leave the room allows them (`GamePayload+Room`). A
+    /// re-route while one of them is sending keeps that screen, so its
+    /// buttons stay disabled; any other route builds a fresh one, wired to
     /// this activation's conversation.
-    private func showJoin(gameType: GameType, payload: GamePayload, seat: Int, session: MSSession?,
-                          selection: URL?, conversation: MSConversation) {
+    private func showRoom(gameType: GameType, payload: GamePayload, session: MSSession?,
+                          conversation: MSConversation) {
+        if let roomSend, currentChild === roomSend, session == displayedSession { return }
         displayedSession = session
-        if let shown = currentChild as? JoinViewController, let joining, shown.selection == joining,
-           joining == selection { return }
-        let screen = JoinViewController(gameType: gameType, seats: payload.p, joiningSeat: seat,
-                                        selection: selection) { [weak self] in
-            self?.join(payload, gameType: gameType, session: session, selection: selection,
-                       conversation: conversation)
+        let token = PlayerIdentity.token
+        let flags = payload.su ?? []
+        let seats = payload.p.indices.map { seat in
+            RoomViewController.Seat(isMine: payload.p[seat] == token,
+                                    isReady: flags.indices.contains(seat) && flags[seat] == GamePayload.readyFlag)
         }
-        setChild(screen)
+        func sending(_ next: GamePayload?) -> (() -> Void)? {
+            next.map { next in
+                { [weak self] in
+                    self?.sendRoomChange(next, gameType: gameType, session: session, conversation: conversation)
+                }
+            }
+        }
+        let actions = RoomViewController.Actions(join: sending(payload.joiningRoom(token: token)),
+                                                 ready: sending(payload.readying(token: token)),
+                                                 leave: sending(payload.leavingRoom(token: token)))
+        setChild(RoomViewController(gameType: gameType, seats: seats, actions: actions))
     }
 
-    /// Join claims the first open seat in the TAPPED message and stages it on
-    /// the game's session, then closes so the user can send it. Two people
-    /// can claim the same seat in different messages: that race comes from
-    /// the transport, and each later tap resolves its role from the message
-    /// tapped (`route`), so whichever claim a player opens is the one that
-    /// counts for them. The claim that fills the last seat starts the game:
-    /// the deal follows from the seed, and seat 0 plays on their next open.
-    private func join(_ payload: GamePayload, gameType: GameType, session: MSSession?, selection: URL?,
-                      conversation: MSConversation) {
-        let screen = currentChild as? JoinViewController
-        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
-        guard let url = claimed.encodeToURL() else {
+    /// Join, Ready or Leave sends the changed room on the bubble's session,
+    /// like a move, and the screen then shows the new room (`didSend`).
+    /// Two people can act on the same room in different messages: that race
+    /// comes from the transport, and each later tap resolves from the
+    /// message tapped (`route`), so whichever room a player opens is the one
+    /// that counts for them. The Ready that leaves every seat ready deals:
+    /// the deal follows from the seed, and seat 0 plays first.
+    private func sendRoomChange(_ next: GamePayload, gameType: GameType, session: MSSession?,
+                                conversation: MSConversation) {
+        let screen = currentChild as? RoomViewController
+        guard let url = next.encodeToURL() else {
             showToast("This game is too long to continue.")
-            screen?.joinFailed()
+            screen?.actionFailed()
             return
         }
-        // The tapped payload loaded, and a claim adds no move, so this always does.
-        guard let snapshot = gameType.snapshot(payload: claimed) else {
+        // The room transforms only return rooms that load, so this always does.
+        guard let snapshot = gameType.snapshot(payload: next) else {
             showToast("This game can't be loaded.")
-            screen?.joinFailed()
+            screen?.actionFailed()
             return
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -492,20 +505,14 @@ class MessagesViewController: MSMessagesAppViewController {
         let message = MessageComposer.makeMessage(
             url: url,
             session: session,                   // reuse so the bubble updates in place
-            caption: BubbleCaption.text(gameType: gameType, payload: claimed, outcome: snapshot.outcome),
-            boardImage: BoardImage.make(gameType: gameType, payload: claimed, traits: staticImageTraits))
-        joining = selection
-        MessageComposer.stage(message, in: conversation) { [weak self, weak screen] error in
-            self?.joining = nil
-            if let error {
-                Self.log.error("Staging a join failed: \(error.localizedDescription, privacy: .public)")
-                self?.showToast("Couldn't join the game. Try again.")
-                screen?.joinFailed()
-            } else {
-                // The keyboard comes up with the staged bubble for the user to send.
-                self?.dismiss()
-            }
-        }
+            caption: BubbleCaption.text(gameType: gameType, payload: next, outcome: snapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, payload: next, traits: staticImageTraits))
+        roomSend = screen
+        // `makeMessage` always gives the message a session, a new one if the
+        // bubble had none, and the screen now shows the room going out on it.
+        displayedSession = message.session
+        deliver(message, gameType: gameType, payload: next, snapshot: snapshot, in: conversation, gameVC: nil,
+                failureToast: "Couldn't update the room. Try again.")
     }
 
     // MARK: - Setup phase (placement)
@@ -556,7 +563,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // bubble had none, and the screen now shows the game going out on it.
         if let session = message.session { lastSent = (settled, snapshot, session) }
         displayedSession = message.session
-        deliver(message, gameType: gameType, payload: settled, snapshot: snapshot, in: conversation, gameVC: nil)
+        deliver(message, gameType: gameType, payload: settled, snapshot: snapshot, in: conversation, gameVC: nil,
+                failureToast: "Couldn't send your fleet. Try again.")
     }
 
     /// `.sent` and `.finishingSend` show the payload as the one this
@@ -757,7 +765,7 @@ class MessagesViewController: MSMessagesAppViewController {
 
         guard newSnapshot.outcome == .won(by: myNumber) else {
             deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
-                    in: conversation, gameVC: gameVC)
+                    in: conversation, gameVC: gameVC, failureToast: Self.moveFailedToast)
             return
         }
         // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
@@ -765,7 +773,7 @@ class MessagesViewController: MSMessagesAppViewController {
                                scores: gameType.scores(payload: newPayload)) {
             [weak self, weak gameVC] in
             self?.deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
-                          in: conversation, gameVC: gameVC)
+                          in: conversation, gameVC: gameVC, failureToast: Self.moveFailedToast)
         }
     }
 
@@ -781,28 +789,35 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Send straight to the thread and stay open on the sent board. If
     /// Messages refuses (no recent touch, not visible), stage it in the input
     /// field instead so the move isn't lost, and close so the user can reach
-    /// it; only if that fails too does the board revert. A fleet sent from
-    /// Done was already `lastSent`, which neither fallback may keep.
+    /// it; only if that fails too does the board revert, or, with no board
+    /// (a fleet or a room change), the screen re-route, with `failureToast`.
+    /// A fleet sent from Done was already `lastSent`, which neither fallback
+    /// may keep.
     private func deliver(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
-                         in conversation: MSConversation, gameVC: GameViewController?) {
+                         in conversation: MSConversation, gameVC: GameViewController?,
+                         failureToast: String) {
         MessageComposer.send(message, in: conversation) { [weak self, weak gameVC] error in
             guard error != nil else {
+                // A room's send is over, so the room `didSend` shows is live.
+                self?.roomSend = nil
                 self?.didSend(message, gameType: gameType, payload: payload, snapshot: snapshot,
                               in: conversation)
                 return
             }
             if self?.lastSent?.payload == payload { self?.lastSent = nil }
+            // `roomSend` holds through the stage, so a re-route can't offer the action again.
             MessageComposer.stage(message, in: conversation) { [weak self, weak gameVC] stageError in
+                self?.roomSend = nil
                 if let stageError {
                     Self.log.error("Staging a move failed: \(stageError.localizedDescription, privacy: .public)")
-                    self?.showToast(gameVC == nil ? "Couldn't send your fleet. Try again."
-                                                  : "Couldn't send your move. Try again.")
+                    self?.showToast(failureToast)
                     if let gameVC {
                         gameVC.revertToLive()
                     } else if let self {
-                        // A fleet: replace Done's locked screen, or a board a
-                        // re-route showed it on as sent, with the bubble again.
+                        // A fleet or a room change: replace the locked screen,
+                        // or a board a re-route showed it on as sent, with the
+                        // bubble again.
                         self.route(conversation: conversation, style: self.presentationStyle)
                     }
                 } else {
@@ -818,8 +833,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// have selected. `lastSent` covers later re-routes. The screen changes whenever
     /// this game is showing, even on a board rebuilt mid-send from the
     /// pre-move message, which would otherwise stay playable and fork the
-    /// game, or on the placement screen whose Done sent a fleet; a different
-    /// game on screen is left alone.
+    /// game, on the placement screen whose Done sent a fleet, or on the room
+    /// screen whose action sent; a different game on screen is left alone.
     private func didSend(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
                          in conversation: MSConversation) {
@@ -837,8 +852,14 @@ class MessagesViewController: MSMessagesAppViewController {
         // A placement a re-route opened on the pre-move bubble is over too.
         if let placing, placing.payload.isStrictPrefix(of: payload) { self.placing = nil }
         let showsThisGame = (currentChild as? GameViewController)?.gameType == gameType
-            || currentChild is PlacementViewController
+            || currentChild is PlacementViewController || currentChild is RoomViewController
         guard showsThisGame, displayedSession == session else { return }
+        // A room that hasn't dealt stays on the room screen; the Ready that
+        // deals goes on to the board.
+        if gameType.joinsBeforePlaying, !gameType.hasDealt(payload: payload) {
+            showRoom(gameType: gameType, payload: payload, session: session, conversation: conversation)
+            return
+        }
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
                  session: session, conversation: conversation, display: .finishingSend)

@@ -90,7 +90,25 @@ struct BubbleCaptionTests {
         #expect(BubbleCaption.text(gameType: .seaBattle, payload: payload, outcome: snapshot.outcome) == expected)
     }
 
-    // The room's own captions come with its screen (Phase 8 Part G3).
+    @Test("A Crazy 8 room counts its players, then who's ready", arguments: [
+        (GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]),
+         "Crazy 8 — 1 player in the room, tap to join!"),
+        (GamePayload(g: "c8x", p: ["alice", "bob"], m: [], s: 42, su: [nil, nil]),
+         "Crazy 8 — 2 players in the room, tap to join!"),
+        (GamePayload(g: "c8x", p: ["alice", "carol", "dave", "bob"], m: [], s: 42, su: [nil, "r", "r", "r"]),
+         "Crazy 8 — 3 of 4 ready"),
+        (GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: ["r"]), "Crazy 8 — 1 of 1 ready"),
+        // Full: nobody else can join.
+        (GamePayload(g: "c8x", p: ["a", "b", "c", "d", "e", "bob"], m: [], s: 42,
+                     su: [String?](repeating: nil, count: 6)),
+         "Crazy 8 — 6 players in the room"),
+    ])
+    func crazy8Room(payload: GamePayload, expected: String) throws {
+        let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
+
+        #expect(BubbleCaption.text(gameType: .crazy8, payload: payload, outcome: snapshot.outcome) == expected)
+    }
+
     @Test("A dealt Crazy 8 room gives the outcome's caption", arguments: [
         (GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42, su: ["r", "r", "r"]),
          "Crazy 8 — your move!"),

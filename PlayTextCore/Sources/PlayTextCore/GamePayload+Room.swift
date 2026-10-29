@@ -13,7 +13,7 @@ import Foundation
 
 extension GamePayload {
     /// A seat's `su` flag once that player is ready for the deal.
-    static let readyFlag = "r"
+    public static let readyFlag = "r"
 
     /// The room with `token` seated just before the last seat: while the
     /// creator is in the room they stay last and joiners fill from seat 0,
@@ -49,6 +49,22 @@ extension GamePayload {
         left.p.remove(at: seat)
         left.su?.remove(at: seat)
         return left
+    }
+
+    /// True when `other` is this room changed only by `token`'s own Joins,
+    /// Readies and Leaves, and possibly dealt and played on since. After a
+    /// room send, Messages may still have the pre-send bubble selected, and
+    /// this recognizes it the way `isStrictPrefix` does for moves. Every
+    /// other seat and its flag must match in order, so a newer bubble
+    /// carrying someone else's change never does.
+    public func continuesRoom(as other: GamePayload, by token: String) -> Bool {
+        guard let gameType = roomBeforeDeal, let flags = su, let otherFlags = other.su,
+              self != other, g == other.g, s == other.s, c == other.c,
+              otherFlags.count == other.p.count,
+              other.m.isEmpty || gameType.hasDealt(payload: other) else { return false }
+        let others = zip(p, flags).filter { $0.0 != token }
+        let otherOthers = zip(other.p, otherFlags).filter { $0.0 != token }
+        return others.elementsEqual(otherOthers) { $0 == $1 }
     }
 
     /// This payload's game, if the payload is a well-formed room that

@@ -14,7 +14,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 5 | Checkers, Chess | Done, verified on devices |
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | Parts A–C done; D–E (release config, checklist) deferred until later |
 | 7 | Sea Battle | Done, verified on devices |
-| 8 | Crazy 8 (2–6 players) | In progress (Parts A–D and F done; phone checks pending) |
+| 8 | Crazy 8 (2–6 players) | In progress (Parts A–F, G1–G3 done; phone checks pending) |
 | 9 | Darts, Anagrams | |
 | 10 | 8-Ball, Mini Golf | |
 | 11+ | Content: more games in existing families | |
@@ -31,7 +31,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 5 | Two-tap select → destination, `viewpoint` (board flips for P2), `clearSelection` | Moves with a source and a destination. |
 | 6 | Settings, sound, rules text | Shipping requirements. |
 | 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes is the easy case. |
-| 8 | Seeded deck (`s`); 2–6 seats; join screen; N-player header | Hidden information that changes every turn, plus group chats. |
+| 8 | Seeded deck (`s`); 2–6 seats; waiting room; N-player header | Hidden information that changes every turn, plus group chats. |
 | 9 | Local real-time rounds (`usesLocalRound`, pan input); result-bundle moves; bundled word list | Skill and score games. |
 | 10 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
 

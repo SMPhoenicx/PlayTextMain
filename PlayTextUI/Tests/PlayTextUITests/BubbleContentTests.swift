@@ -67,14 +67,12 @@ struct BubbleContentTests {
         #expect(content == .board(.seaBattle, payload, caption: "Sea Battle — tap to play!"))
     }
 
-    // The room's own caption comes with its screen (Phase 8 Part G3).
-    @Test("A Crazy 8 room that hasn't dealt still loads as a board")
+    @Test("A Crazy 8 room that hasn't dealt loads as a board with its room caption")
     func crazy8Room() throws {
         let payload = GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42, su: ["r", nil, nil])
         let content = BubbleContent.make(url: try #require(payload.encodeToURL()))
 
-        let caption = BubbleCaption.text(gameType: .crazy8, payload: payload, outcome: .inProgress)
-        #expect(content == .board(.crazy8, payload, caption: caption))
+        #expect(content == .board(.crazy8, payload, caption: "Crazy 8 — 1 of 3 ready"))
     }
 
     @Test("The worst-case Gomoku history still decodes")

@@ -63,13 +63,19 @@ public enum BoardImage {
             } ?? SeaBattleEngine.ShotMap()
             return SeaBattleRenderer.image(for: map, size: size, traits: traits)
         case .crazy8:
+            // Before the deal there are no cards, only who's in and ready.
+            guard gameType.hasDealt(payload: payload) else {
+                let flags = payload.su ?? []
+                let ready = payload.p.indices.map { flags.indices.contains($0) && flags[$0] == GamePayload.readyFlag }
+                return Crazy8Renderer.image(for: Crazy8Renderer.Room(ready: ready), size: size, traits: traits)
+            }
             // The renderer takes only the table's public counts, never a hand.
             return Crazy8Renderer.image(for: Crazy8Renderer.Table(crazy8Engine(payload)), size: size,
                                         traits: traits)
         }
     }
 
-    /// The payload's game, or a fresh two-seat deal when it doesn't replay.
+    /// The dealt payload's game, or a fresh two-seat deal when it doesn't replay.
     private static func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine {
         if let seed = payload.s,
            let engine = Crazy8Engine.replay(payload.m, setup: .init(seatCount: payload.p.count, seed: seed)) {

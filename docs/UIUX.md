@@ -57,7 +57,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Margins:** 16 pt horizontal for chrome. The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (rounded rect, `radius.board`, the game's board style) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
 - **Never add chrome per game.** Scores go through `scores(payload:)` into the header pills and the caption suffix. Overlays (suit picker, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
 - **Compact** = home menu and waiting-to-send states only. **Expanded** = boards, including the sent state and its waiting overlay. A tapped game bubble requests expanded. Never render a playable board in compact.
-- **Secondary full screens** (info and error screens today; placement, join and settings later): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
+- **Secondary full screens** (info, error, placement, the Crazy 8 room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
+  - **The room** (Phase 8 Part G3): a row per seat up to 6 ("You", "P2", …, then "Open"), each with a `win` check or "Not ready". The primary is Join (not in the room, room not full) or Ready (in, not ready); a ready player sees "Waiting for N players" instead. Leave sits in the secondary slot for members not alone in the room. Each action sends, and the screen stays open on the new room; the Ready that deals goes to the board. A Leave that deals (everyone left is ready) leaves the leaver spectating.
 
 ## 5. Buttons
 - **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7). SwiftUI screens (home menu, settings) use its twin, `LedgeButtonStyle`, with the same look and press.
@@ -70,6 +71,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - `rotate.right`: rotate (Sea Battle placement)
   - `shuffle`: randomize (Sea Battle placement)
   - `arrow.down.to.line`: keep (Crazy 8: keep a drawn card instead of playing it)
+  - `rectangle.portrait.and.arrow.right`: leave (the Crazy 8 room)
 - **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`), or Keep while Crazy 8 previews playing a drawn card (`GameType.alternativeMove`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
@@ -136,11 +138,12 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
   - "*Game* — tap to play!" (invite)
   - "*Game* — your move!"
   - "*Game* — game over!" or "*Game* — it's a draw!"
-  - "*Game* — 2 of 4 players, tap to join!"
+  - "*Game* — 2 players in the room, tap to join!" (a room before the deal; a full room drops "tap to join!")
+  - "*Game* — 3 of 4 ready" (a room once anyone is ready)
   - plus the optional score suffix, built from `scores(payload:)` ("12 – 9")
 - **Perspective and secrecy:** bubbles render from P1's perspective, show win highlights, and never show hidden information. A bubble shows at most what a spectator may see.
   - Sea Battle's bubble is one tracking grid: the newest shooter's (P1's before the first shot), so every turn shows in its bubble. Ships appear only once sunk, as outlines (decided 2026-10-24).
-  - Crazy 8's bubble is the table as a spectator sees it: the stock, the top discard (with the suit an 8 named) and one card-count chip per seat in seat order. Never a hand: its renderer only receives counts.
+  - Crazy 8's bubble is the table as a spectator sees it: the stock, the top discard (with the suit an 8 named) and one card-count chip per seat in seat order. Never a hand: its renderer only receives counts. Before the deal it's the felt with one chip per seat and no cards, checked once that seat is ready.
 - **Sessions:** replies reuse the tapped message's session, so the bubble updates in place. Only new games and rematches create sessions.
 
 ## 10. Copy voice
@@ -170,7 +173,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 ## 13. States checklist (each game renders every state that applies)
 - Home menu
 - Waiting to send (your own pending bubble)
-- Join or claim, including the N-seat join screen
+- Join or claim, including the room (join, ready, waiting, full)
 - Setup (placement)
 - Live, your turn
 - Live, their turn

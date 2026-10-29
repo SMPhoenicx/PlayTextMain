@@ -102,6 +102,80 @@ struct GamePayloadRoomTests {
         #expect(GameType.crazy8.snapshot(payload: left)?.currentPlayer == 1)
     }
 
+    @Test("A room continues as what its player's own actions made of it")
+    func continuesByOwnActions() throws {
+        let room = try joined(["alice"])
+        let joinedThenReady = try readied(["carol"], in: joined(["carol"], to: room))
+        let readyThenLeft = try #require(readied(["alice"], in: room).leavingRoom(token: "alice"))
+        let dealt = try readied(["alice"], in: readied(["bob"], in: room))
+        let afterMove = try #require(Self.firstPlay(in: dealt))
+
+        #expect(room.continuesRoom(as: try joined(["carol"], to: room), by: "carol"))
+        #expect(room.continuesRoom(as: joinedThenReady, by: "carol"))
+        #expect(room.continuesRoom(as: readyThenLeft, by: "alice"))
+        #expect(try readied(["bob"], in: room).continuesRoom(as: dealt, by: "alice"))
+        #expect(try readied(["bob"], in: room).continuesRoom(as: afterMove, by: "alice"))
+    }
+
+    @Test("A room doesn't continue as anyone else's change, or as itself")
+    func doesNotContinueOthers() throws {
+        let room = try joined(["alice"])
+        let carolJoined = try joined(["carol"], to: room)
+        let bobReady = try readied(["bob"], in: room)
+        let otherSeed = Self.c8x(room.p, room.su, s: 7)
+        let otherGame = GamePayload(g: "ttt", p: room.p, m: [], su: room.su)
+
+        #expect(!room.continuesRoom(as: carolJoined, by: "alice"))
+        #expect(!room.continuesRoom(as: bobReady, by: "alice"))
+        #expect(!room.continuesRoom(as: otherSeed, by: "alice"))
+        #expect(!room.continuesRoom(as: otherGame, by: "alice"))
+        #expect(!room.continuesRoom(as: room, by: "alice"))
+    }
+
+    @Test("A room doesn't continue as its player's change mixed with someone else's")
+    func doesNotContinueMixedChanges() throws {
+        let room = try joined(["alice"])
+        let mixed = try readied(["alice"], in: joined(["carol"], to: room))
+
+        #expect(!room.continuesRoom(as: mixed, by: "alice"))
+    }
+
+    @Test("A room doesn't continue under a different config")
+    func doesNotContinueOtherConfig() throws {
+        let room = try joined(["alice"])
+        var ready = try readied(["alice"], in: room)
+        ready.c = "x"
+
+        #expect(!room.continuesRoom(as: ready, by: "alice"))
+    }
+
+    @Test("A Leave that deals continues the room")
+    func leaveThatDealsContinues() throws {
+        let room = try readied(["alice", "bob"], in: joined(["alice", "carol"]))
+        let left = try #require(room.leavingRoom(token: "carol"))
+
+        #expect(room.continuesRoom(as: left, by: "carol"))
+    }
+
+    @Test("A dealt game doesn't continue as a room")
+    func dealtDoesNotContinue() throws {
+        let dealt = try readied(["alice", "bob"], in: joined(["alice"]))
+        let afterMove = try #require(Self.firstPlay(in: dealt))
+
+        #expect(!dealt.continuesRoom(as: afterMove, by: "alice"))
+    }
+
+    /// `payload` with seat 0's first legal play or draw appended.
+    private static func firstPlay(in payload: GamePayload) -> GamePayload? {
+        let candidates = Crazy8Engine.standard52.map { "p:\($0.code)" } + ["d"]
+        guard let move = candidates.first(where: { GameType.crazy8.isLegal(payload: payload, move: $0) }) else {
+            return nil
+        }
+        var next = payload
+        next.m.append(move)
+        return next
+    }
+
     enum Action: Sendable { case join, ready, leave }
 
     private static func apply(_ action: Action, _ token: String, to payload: GamePayload) -> GamePayload? {

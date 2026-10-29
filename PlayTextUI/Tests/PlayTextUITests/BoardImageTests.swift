@@ -175,6 +175,19 @@ struct BoardImageTests {
         #expect(image == expected.pngData())
     }
 
+    @Test("A Crazy 8 room that hasn't dealt draws its seats and ready flags, not a deal", arguments: [
+        GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]),
+        GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42, su: ["r", nil, "r"]),
+    ])
+    func crazy8Room(payload: GamePayload) throws {
+        let light = traits(.light, scale: 2)
+        let ready = payload.su?.map { $0 == GamePayload.readyFlag } ?? []
+
+        let image = try #require(BoardImage.make(gameType: .crazy8, payload: payload, traits: light).pngData())
+
+        #expect(image == Crazy8Renderer.image(for: Crazy8Renderer.Room(ready: ready), traits: light).pngData())
+    }
+
     // The bubble shows the grid the newest shot landed on, so every turn
     // shows in its bubble; an open invite has nothing to show yet.
     @Test("Sea Battle draws the newest shooter's tracking grid", arguments: [
