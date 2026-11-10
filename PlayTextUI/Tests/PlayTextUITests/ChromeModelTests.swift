@@ -108,21 +108,6 @@ struct ChromeModelTests {
         #expect(model.buttons == [.undo, .send])
     }
 
-    // Send plays the drawn card; Keep, in the secondary slot, keeps it.
-    @Test("Previewing a drawn Crazy 8 card to play: Keep and Send", arguments: ["dp:7C", "dp:8C:H"])
-    func previewingDrawnCard(move: String) {
-        let model = chrome(.previewing(move: move), game: .crazy8)
-
-        #expect(model.status == nil)
-        #expect(model.buttons == [.keep, .send])
-        #expect(model.accessibilitySummary == "Crazy 8. Send your move.")
-    }
-
-    @Test("Previewing any other Crazy 8 move: Send only", arguments: ["p:QS", "p:8H:D", "d", "x"])
-    func previewingCrazy8Move(move: String) {
-        #expect(chrome(.previewing(move: move), game: .crazy8).buttons == [.send])
-    }
-
     @Test("Sending: no status, no buttons")
     func sending() {
         let model = chrome(.sending)
@@ -187,6 +172,30 @@ struct ChromeModelTests {
     func noWaitingOverlay(mode: BoardMode, outcome: GameOutcome, role: PlayerRole, currentPlayer: Int?) {
         let model = chrome(mode, outcome: outcome, role: role, currentPlayer: currentPlayer)
 
+        #expect(model.waitingTitle == nil)
+    }
+
+    // The header's active pill is the turn signal, and off-turn taps toast.
+    @Test("A live game never shows the waiting overlay", arguments: [
+        (BoardMode.sent, PlayerRole.seated(0), 2),                          // just sent
+        (.live, .seated(1), 1),                                             // opened on their turn
+        (.live, .seated(0), 3),                                             // a table of 4
+    ])
+    func noWaitingOverlayWhenLive(mode: BoardMode, role: PlayerRole, currentPlayer: Int) {
+        let model = chrome(mode, role: role, currentPlayer: currentPlayer, seats: 4, game: .crazy8)
+
+        #expect(model.waitingTitle == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.header.seats.map(\.isActive) == (1...4).map { $0 == currentPlayer })
+    }
+
+    @Test("A finished live game shows Rematch and no overlay", arguments: [
+        GameOutcome.won(by: 1), .won(by: 3),
+    ])
+    func liveGameOver(outcome: GameOutcome) {
+        let model = chrome(outcome: outcome, role: .seated(0), currentPlayer: nil, seats: 4, game: .crazy8)
+
+        #expect(model.buttons == [.rematch])
         #expect(model.waitingTitle == nil)
     }
 

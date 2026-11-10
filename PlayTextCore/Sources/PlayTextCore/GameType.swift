@@ -166,14 +166,28 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether a move that passes the turn is previewed for Send. Not in
     /// Mancala: previewing every pit's sowing would work out the move for the
-    /// player, so the tap sends.
+    /// player, so the tap sends. Nor in Crazy 8, which `playsLive`.
     public var previewsMoves: Bool {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle,
-             .crazy8:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle:
             return true
-        case .mancala:
+        case .mancala, .crazy8:
             return false
+        }
+    }
+
+    /// Whether the game plays live: every move sends from its tap (it
+    /// doesn't `previewsMoves`), and no waiting overlay covers the board on
+    /// another seat's turn, so the header's active pill is the turn signal
+    /// and an off-turn tap toasts. Crazy 8 only, where turns are quick and a
+    /// table of up to 6 waits on everyone else most of the time.
+    public var playsLive: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle:
+            return false
+        case .crazy8:
+            return true
         }
     }
 
@@ -203,20 +217,6 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             return true
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .seaBattle, .crazy8:
             return false
-        }
-    }
-
-    /// The move the secondary button sends instead of a previewed one, or
-    /// nil. Crazy 8's drawn card that fits may be kept rather than played:
-    /// Send plays it, Keep sends the plain draw.
-    public func alternativeMove(to previewed: String) -> String? {
-        switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle:
-            return nil
-        case .crazy8:
-            guard case .drawAndPlay = Crazy8Engine.decodeMove(previewed) else { return nil }
-            return Crazy8Engine.encodeMove(.draw)
         }
     }
 

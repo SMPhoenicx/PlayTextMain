@@ -438,11 +438,12 @@ struct GameTypeTests {
 
     // MARK: - previewsMoves, previewsConsequences, hasUndo, movePlay(for:)
 
-    // Previewing every pit's sowing would solve Mancala, so its taps send.
-    @Test("Every game but Mancala previews the move that passes the turn", arguments: [
+    // Previewing every pit's sowing would solve Mancala, and Crazy 8 plays
+    // live, so their taps send.
+    @Test("Every game but Mancala and Crazy 8 previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, true), (.crazy8, true),
+        (.seaBattle, true), (.crazy8, false),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -464,6 +465,16 @@ struct GameTypeTests {
         #expect(gameType.hasUndo == [.chess, .checkers].contains(gameType))
     }
 
+    @Test("Only Crazy 8 plays live", arguments: GameType.allCases)
+    func playsLive(gameType: GameType) {
+        #expect(gameType.playsLive == (gameType == .crazy8))
+    }
+
+    @Test("A game that plays live never previews", arguments: GameType.allCases.filter(\.playsLive))
+    func playsLiveSendsFromTheTap(gameType: GameType) {
+        #expect(!gameType.previewsMoves)
+    }
+
     @Test("Only Sea Battle has a setup phase", arguments: GameType.allCases)
     func hasSetupPhase(gameType: GameType) {
         #expect(gameType.hasSetupPhase == (gameType == .seaBattle))
@@ -479,6 +490,9 @@ struct GameTypeTests {
         (.mancala, .keepsTurn, .commit),
         (.mancala, .passesTurn, .send),
         (.mancala, .winsForMover, .celebrateThenSend),
+        // Every Crazy 8 move passes the turn or wins, so every tap sends.
+        (.crazy8, .passesTurn, .send),
+        (.crazy8, .winsForMover, .celebrateThenSend),
         // Every shot shows only its target until Fire reveals it.
         (.seaBattle, .keepsTurn, .preview),
         (.seaBattle, .passesTurn, .preview),
@@ -658,23 +672,6 @@ struct GameTypeTests {
     @Test("Only a room waits to deal", arguments: GameType.allCases.filter { !$0.joinsBeforePlaying })
     func otherGamesHaveDealt(gameType: GameType) {
         #expect(gameType.hasDealt(payload: gameType.invitePayload(creatorToken: "bob", seed: 42)))
-    }
-
-    // MARK: - alternativeMove(to:)
-
-    @Test("Keeping is the alternative to playing a drawn card", arguments: [
-        ("dp:JC", "d"), ("dp:8C:H", "d"),
-    ])
-    func keepAlternative(previewed: String, expected: String) {
-        #expect(GameType.crazy8.alternativeMove(to: previewed) == expected)
-    }
-
-    @Test("Other previews have no alternative", arguments: [
-        (GameType.crazy8, "p:QS"), (.crazy8, "p:8H:D"), (.crazy8, "d"), (.crazy8, "x"), (.crazy8, "dp:ZZ"),
-        (.ticTacToe, "4"), (.chess, "e2e4"), (.seaBattle, "00"),
-    ])
-    func noAlternative(gameType: GameType, previewed: String) {
-        #expect(gameType.alternativeMove(to: previewed) == nil)
     }
 
     // MARK: - seatNeedingSetup(payload:role:)

@@ -27,7 +27,10 @@
 //  In Sea Battle (`GameType.previewsConsequences == false`) every shot
 //  previews as its target alone, and Fire reveals it: a hit joins the chain
 //  and the shooter fires again, a miss sends the whole turn from the Fire
-//  tap, and a win celebrates, then sends.
+//  tap, and a win celebrates, then sends. Crazy 8 plays live (Phase 8 Part
+//  G4, `GameType.playsLive`): it doesn't preview either, so every move sends
+//  from its tap, and with no waiting overlay an off-turn tap gets the "not
+//  your turn" toast from `validate`.
 //  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
@@ -687,7 +690,7 @@ class MessagesViewController: MSMessagesAppViewController {
     /// Tap → validate → play it by what it does to the turn and whether the
     /// game previews. A move that keeps the turn commits locally; one that
     /// passes it shows the local preview (no message staged yet), or in a game
-    /// that doesn't preview (Mancala) sends from the tap; one that wins for the mover
+    /// that doesn't preview (Mancala, Crazy 8) sends from the tap; one that wins for the mover
     /// skips the preview, because the placing tap is the user's send. The
     /// would-be payload is built the same way `sendMove` builds it, so the
     /// scores shown are the ones the bubble will carry. A game whose preview

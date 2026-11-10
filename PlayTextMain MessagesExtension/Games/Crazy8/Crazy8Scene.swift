@@ -8,13 +8,15 @@
 //  bottom. A spectator (`hidesHand`) sees every seat as a badge and no hand.
 //  Every device replays every hand; only the viewer's own is ever drawn.
 //
-//  Input is a single tap. A hand card proposes playing it; an 8 on the
-//  viewer's turn first opens the four-suit picker (a selection any render
-//  clears). The stock proposes the draw: on the viewer's turn with no
-//  playable card, the scene looks at the card a draw would take, as the
-//  rules allow (the draw is forced, so seeing it gives nothing away), and
-//  proposes playing it when it fits. The scene only draws and hit-tests; it
-//  never mutates game state.
+//  Input is a single tap, and the game plays live: every move it proposes
+//  sends from that tap. A hand card proposes playing it; an 8 on the
+//  viewer's turn first opens the four-suit picker. The stock proposes the
+//  draw: on the viewer's turn with no playable card, the scene looks at the
+//  card a draw would take, as the rules allow (the draw is forced, so seeing
+//  it gives nothing away). One that doesn't fit is kept at once; one that
+//  fits opens the Play / Keep choice, and Play on an 8 opens the suit picker
+//  next. Both overlays are selections any render clears. The scene only
+//  draws and hit-tests; it never mutates game state.
 //
 //  Animations are presentation-only and settle into the static `redraw()`.
 //  Turns are one move, so an entrance replays the newest move: a played card
@@ -45,7 +47,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
-    /// The suit picker, over everything.
+    /// The suit picker or the Play / Keep choice, over everything.
     private let overlayLayer = SKNode()
 
     /// The real state last rendered (under a preview too), and its newest
@@ -58,13 +60,21 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     /// An 8 waiting for the suit it names. Presentation-only: every render
     /// clears it.
     private var pendingEight: PendingEight?
+    /// A card just looked at on the stock that fits, waiting for Play or
+    /// Keep. Presentation-only, like `pendingEight`.
+    private var drawnChoice: Card?
 
     /// Where the last redraw put what can be tapped.
     private var handSlots: [(card: Card, rect: CGRect)] = []
     private var stockRect: CGRect = .zero
     private var suitButtons: [(suit: Suit, rect: CGRect)] = []
+    private var choiceButtons: [(choice: DrawChoice, rect: CGRect)] = []
 
     private typealias Newest = (seat: Int, move: Move, coveredTop: Card)
+
+    private enum DrawChoice {
+        case play, keep
+    }
 
     private enum PendingEight: Equatable {
         /// From the hand.
@@ -147,17 +157,33 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     func clearSelection() {
-        guard pendingEight != nil else { return }
+        guard pendingEight != nil || drawnChoice != nil else { return }
         pendingEight = nil
+        drawnChoice = nil
         redraw()
     }
 
     /// A hand card proposes playing it, the stock the draw (`stockMove`).
     /// An 8 on my turn asks for its suit first; while the picker is up, a
-    /// suit proposes the move and any other tap closes it. Off my turn
-    /// every card still proposes a move, so the owner's "not your turn"
-    /// toast fires; an 8 names its own suit there, which is moot.
+    /// suit proposes the move and any other tap closes it. The Play / Keep
+    /// choice works the same way. Off my turn every card still proposes a
+    /// move, so the owner's "not your turn" toast fires; an 8 names its own
+    /// suit there, which is moot.
     func move(atScenePoint point: CGPoint) -> String? {
+        if let drawn = drawnChoice {
+            let choice = choiceButtons.first { $0.rect.contains(point) }?.choice
+            drawnChoice = nil
+            if choice == .play, drawn.rank == .eight {
+                pick(.drawAndPlay(drawn))
+                return nil
+            }
+            redraw()
+            switch choice {
+            case .play: return Crazy8Engine.encodeMove(.drawAndPlay(drawn, named: nil))
+            case .keep: return Crazy8Engine.encodeMove(.draw)
+            case nil:   return nil
+            }
+        }
         if let pending = pendingEight {
             let suit = suitButtons.first { $0.rect.contains(point) }?.suit
             pendingEight = nil
@@ -183,6 +209,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         newest = replayed?.newest
         preview = nil
         pendingEight = nil
+        drawnChoice = nil
     }
 
     /// The engine after `moves` and its newest move, or nil when the setup
@@ -211,10 +238,10 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     }
 
     /// What tapping the stock proposes. Only on my turn with no playable
-    /// card does the scene look at the card a draw would take: then it's
-    /// played if it fits (an 8 asks for its suit first), else kept. With
-    /// nothing left to draw, the forced pass. Anywhere else a plain draw,
-    /// which the owner answers with the toast or a silent no-op.
+    /// card does the scene look at the card a draw would take: if it fits,
+    /// the player chooses to play or keep it, else it's kept. With nothing
+    /// left to draw, the forced pass. Anywhere else a plain draw, which the
+    /// owner answers with the toast or a silent no-op.
     private func stockMove() -> String? {
         guard let engine, let seat = mySeat, isMyTurn else { return Crazy8Engine.encodeMove(.draw) }
         guard engine.canDraw else {
@@ -225,15 +252,17 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         guard let drawn = peek.lastDrawnCard(seat: seat), engine.canPlay(drawn) else {
             return Crazy8Engine.encodeMove(.draw)
         }
-        guard drawn.rank != .eight else {
-            pick(.drawAndPlay(drawn))
-            return nil
-        }
-        return Crazy8Engine.encodeMove(.drawAndPlay(drawn, named: nil))
+        drawnChoice = drawn
+        openOverlay()
+        return nil
     }
 
     private func pick(_ eight: PendingEight) {
         pendingEight = eight
+        openOverlay()
+    }
+
+    private func openOverlay() {
         redraw()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         SoundPlayer.shared.play(.move)
@@ -331,6 +360,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         overlayLayer.removeAllChildren()
         handSlots = []
         suitButtons = []
+        choiceButtons = []
         stockRect = .zero
         guard size.width > 0, size.height > 0 else { return }
         let layout = layout(seatCount: engine?.seatCount ?? 2)
@@ -458,6 +488,9 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         if let pendingEight {
             drawPicker(for: pendingEight, layout: layout)
         }
+        if let drawnChoice {
+            drawChoice(for: drawnChoice, layout: layout)
+        }
     }
 
     /// The newest move's ring, or the win: rings on the winning card and,
@@ -499,31 +532,16 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     /// above the piles.
     private func drawPicker(for eight: PendingEight, layout: Layout) {
         let theme = Theme.current
-        let cardRect: CGRect
         switch eight {
         case .play(let card):
             guard let slot = handSlots.first(where: { $0.card == card }) else { return }
-            cardRect = slot.rect
+            drawSelectionRing(around: slot.rect)
         case .drawAndPlay(let card):
-            // Where a drawn card to be played previews: above the discard.
-            cardRect = layout.discard.offsetBy(dx: 0, dy: layout.discard.height * Self.drawnOffset)
-            overlayLayer.addChild(cardNode(card, in: cardRect))
+            drawLookedAt(card, layout: layout)
         }
-        let ring = SKShapeNode(path: PieceArt.cardPath(in: cardRect.insetBy(dx: -3, dy: -3)))
-        ring.strokeColor = theme.brand.resolvedColor(with: traits)
-        ring.fillColor = .clear
-        ring.lineWidth = 3
-        overlayLayer.addChild(ring)
 
-        let disc = min(layout.discard.width * 0.6, layout.slab.width * 0.17)
-        let spacing = disc * 1.25
-        let tray = CGRect(x: layout.slab.midX - spacing * 2, y: layout.discard.maxY + disc * 0.25,
-                          width: spacing * 4, height: disc * 1.3)
-        let trayNode = SKShapeNode(rect: tray, cornerRadius: tray.height / 2)
-        trayNode.fillColor = theme.surface.resolvedColor(with: traits)
-        trayNode.strokeColor = theme.line.resolvedColor(with: traits)
-        trayNode.lineWidth = 1
-        overlayLayer.addChild(trayNode)
+        let (tray, disc) = drawTray(layout: layout)
+        let spacing = tray.width / 4
         for (index, suit) in Self.suitOrder.enumerated() {
             let center = CGPoint(x: tray.minX + spacing * (CGFloat(index) + 0.5), y: tray.midY)
             overlayLayer.addChild(BoardNodes.piece(.dot, color: theme.markCream, diameter: disc, at: center,
@@ -533,6 +551,68 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
             suitButtons.append((suit, CGRect(x: center.x - spacing / 2, y: tray.minY,
                                              width: spacing, height: tray.height)))
         }
+    }
+
+    /// The drawn card that fits, on the discard with its ring, then Play
+    /// (the primary, in `brand`) and Keep (in `surfaceSunken`) in the tray,
+    /// like the two button kinds (UIUX §5).
+    private func drawChoice(for card: Card, layout: Layout) {
+        let theme = Theme.current
+        drawLookedAt(card, layout: layout)
+        let (tray, disc) = drawTray(layout: layout)
+        let inset = disc * 0.15
+        let half = tray.width / 2
+        let options: [(DrawChoice, String, UIColor, UIColor)] = [
+            (.play, "Play", theme.brand, theme.onAccent),
+            (.keep, "Keep", theme.surfaceSunken, theme.ink),
+        ]
+        for (index, (choice, title, fill, ink)) in options.enumerated() {
+            let slot = CGRect(x: tray.minX + half * CGFloat(index), y: tray.minY, width: half, height: tray.height)
+            let pill = slot.insetBy(dx: inset, dy: inset)
+            let node = SKShapeNode(rect: pill, cornerRadius: pill.height / 2)
+            node.fillColor = fill.resolvedColor(with: traits)
+            node.strokeColor = .clear
+            overlayLayer.addChild(node)
+            overlayLayer.addChild(label(title, ramp: .button, size: pill.height * 0.42, color: ink,
+                                        at: CGPoint(x: pill.midX, y: pill.midY), z: 0))
+            choiceButtons.append((choice, slot))
+        }
+    }
+
+    /// A card looked at on the stock, where a drawn card to be played goes:
+    /// above the discard, with the selection ring.
+    private func drawLookedAt(_ card: Card, layout: Layout) {
+        let rect = layout.discard.offsetBy(dx: 0, dy: layout.discard.height * Self.drawnOffset)
+        overlayLayer.addChild(cardNode(card, in: rect))
+        drawSelectionRing(around: rect)
+    }
+
+    private func drawSelectionRing(around rect: CGRect) {
+        let ring = SKShapeNode(path: PieceArt.cardPath(in: rect.insetBy(dx: -3, dy: -3)))
+        ring.strokeColor = Theme.current.brand.resolvedColor(with: traits)
+        ring.fillColor = .clear
+        ring.lineWidth = 3
+        overlayLayer.addChild(ring)
+    }
+
+    /// The overlay's `surface` tray above the piles, four suit discs wide,
+    /// and the disc size it's measured in. It clears a looked-at card, whose
+    /// corner index is what the player decides on, but stays on the slab.
+    private func drawTray(layout: Layout) -> (tray: CGRect, disc: CGFloat) {
+        let theme = Theme.current
+        let disc = min(layout.discard.width * 0.6, layout.slab.width * 0.17)
+        let spacing = disc * 1.25
+        let height = disc * 1.3
+        let lookedAtTop = layout.discard.maxY + layout.discard.height * Self.drawnOffset
+        let tray = CGRect(x: layout.slab.midX - spacing * 2,
+                          y: min(lookedAtTop + disc * 0.15, layout.slab.maxY - height - disc * 0.1),
+                          width: spacing * 4, height: height)
+        let trayNode = SKShapeNode(rect: tray, cornerRadius: tray.height / 2)
+        trayNode.fillColor = theme.surface.resolvedColor(with: traits)
+        trayNode.strokeColor = theme.line.resolvedColor(with: traits)
+        trayNode.lineWidth = 1
+        overlayLayer.addChild(trayNode)
+        return (tray, disc)
     }
 
     /// The preview's unconfirmed look (UIUX §6), with the appear when asked.
@@ -604,11 +684,13 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
 
     /// Attributed text rather than `fontName`: the theme's fallback system
     /// font has a private ".SF…" name that SpriteKit would resolve to Times.
-    private func label(_ text: String, size: CGFloat, at center: CGPoint, z: CGFloat) -> SKLabelNode {
+    /// `onAccent` on the felt unless `color` says otherwise.
+    private func label(_ text: String, ramp: FontRamp = .score, size: CGFloat, color: UIColor? = nil,
+                       at center: CGPoint, z: CGFloat) -> SKLabelNode {
         let label = SKLabelNode()
         label.attributedText = NSAttributedString(string: text, attributes: [
-            .font: Theme.sceneFont(.score, size: max(size, 1)),
-            .foregroundColor: Theme.current.onAccent.resolvedColor(with: traits),
+            .font: Theme.sceneFont(ramp, size: max(size, 1)),
+            .foregroundColor: (color ?? Theme.current.onAccent).resolvedColor(with: traits),
         ])
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center

@@ -9,14 +9,12 @@
 //  `onProposeMove`, and the owner (MessagesViewController) runs all
 //  seat/turn/move validation, then calls `commitLocally` for a move that keeps
 //  the turn, `showPreview` for one that passes it, or `playWinningMove` for
-//  one that wins for the mover. In a game that doesn't preview (Mancala) a
+//  one that wins for the mover. In a game that doesn't preview (Mancala, Crazy 8) a
 //  move that passes the turn goes to `playSendingMove` instead: the tap is
 //  the Send. Moves committed locally form the `chain`, which the
 //  owner sends together with the move that passes the turn. Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
-//  owner calls `showSent`. Keep, in the secondary slot, sends the game's
-//  alternative to the previewed move instead (Crazy 8: keep a drawn card
-//  rather than play it). In a game whose preview hides the consequences
+//  owner calls `showSent`. In a game whose preview hides the consequences
 //  (Sea Battle), every move previews, and the button (Fire) reports up via
 //  `onFireMove`: the owner commits a hit to the chain, or sends the turn on a
 //  miss, or celebrates a win, then sends. The Rematch button
@@ -24,7 +22,10 @@
 //  routed up so the user gets toast feedback instead of an unresponsive
 //  board; only sending, the waiting overlay and a chess or checkers preview
 //  (Undo is the way back) ignore taps. In every other game a tap during a
-//  preview proposes a new move, which replaces it.
+//  preview proposes a new move, which replaces it. A game that `playsLive`
+//  (Crazy 8) never previews and has no waiting overlay: every move sends
+//  from its tap, and on another seat's turn the board stays up and its taps
+//  get the owner's "not your turn" toast.
 //
 //  The view controller is engine-agnostic: it renders from a `moves: [String]`
 //  history and displays the turn/outcome the owner computed, so no concrete
@@ -123,7 +124,6 @@ final class GameViewController: UIViewController {
     private let headerView = TurnHeaderView()
     private let statusLabel = UILabel()
     private let undoButton = PressableButton(.icon(symbol: "arrow.uturn.backward", label: "Undo"))
-    private let keepButton = PressableButton(.icon(symbol: "arrow.down.to.line", label: "Keep"))
     /// Lazy: its title depends on `gameType`, which the owner sets first.
     private lazy var sendButton = PressableButton(.primary(title: ChromeModel.sendTitle(for: gameType)))
     private let rematchButton = PressableButton(.primary(title: "Rematch"))
@@ -227,7 +227,6 @@ final class GameViewController: UIViewController {
 
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
         undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
-        keepButton.addTarget(self, action: #selector(keepTapped), for: .touchUpInside)
         rematchButton.addTarget(self, action: #selector(rematchTapped), for: .touchUpInside)
 
         buttonStack.axis = .horizontal
@@ -235,7 +234,6 @@ final class GameViewController: UIViewController {
         buttonStack.spacing = 12
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
         buttonStack.addArrangedSubview(undoButton)
-        buttonStack.addArrangedSubview(keepButton)
         buttonStack.addArrangedSubview(sendButton)
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
@@ -572,7 +570,7 @@ final class GameViewController: UIViewController {
     }
 
     /// The owner calls this for a validated move that passes the turn in a
-    /// game that doesn't preview (Mancala), or a Sea Battle miss on Fire: the
+    /// game that doesn't preview (Mancala, Crazy 8), or a Sea Battle miss on Fire: the
     /// tap is the user's Send.
     /// It plays the move's consequences and reports up at once, while the
     /// touch is still fresh for `send`; `showSent` lets the animation finish.
@@ -600,7 +598,8 @@ final class GameViewController: UIViewController {
 
     /// After a successful send (Phase 4 F3): show the committed board from the
     /// sent payload. With the opponent to move that's `.sent` (waiting overlay,
-    /// no buttons, taps ignored); a finished game is live and shows Rematch.
+    /// no buttons, taps ignored; a game that `playsLive` has no overlay, so
+    /// its taps toast); a finished game is live and shows Rematch.
     /// Like `update`, a send in flight keeps its board and guard, unless
     /// `finishingSend` says this call is that send completing. A move sent
     /// from its tap may still be animating: the board stays `.sending` until
@@ -690,21 +689,9 @@ final class GameViewController: UIViewController {
             onFireMove?(move)
             return
         }
-        send(move)
-    }
-
-    /// Crazy 8's Keep: sends the kept draw in place of the previewed play.
-    @objc private func keepTapped() {
-        guard case .previewing(let move) = mode, let kept = gameType.alternativeMove(to: move) else { return }
-        send(kept)
-    }
-
-    /// Sends `move` as this turn's last, the preview's or its alternative.
-    private func send(_ move: String) {
         mode = .sending
         // The committed board, statically: the preview already showed the
-        // consequences, so only the placed piece's alpha changes (a kept
-        // card moves into the hand).
+        // consequences, so only the placed piece's alpha changes.
         outgoingMoves = boardMoves + [move]
         scene?.render(moves: outgoingMoves)
         // `pending` keeps the preview's scores in the pills.
@@ -745,7 +732,6 @@ final class GameViewController: UIViewController {
         headerView.configure(header: chrome.header, gameType: gameType)
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)
-        keepButton.isHidden = !chrome.buttons.contains(.keep)
         sendButton.isHidden = !chrome.buttons.contains(.send)
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary

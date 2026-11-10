@@ -20,6 +20,8 @@ import PlayTextCore
 /// move went out and the opponent is to move: the committed board under a
 /// waiting overlay, no buttons, no taps. A live board can also be waiting
 /// (`ChromeModel.waitingTitle`): an opened bubble on the opponent's turn.
+/// A game that `playsLive` never waits under an overlay, so its board takes
+/// taps in both, and they toast "It's not your turn."
 public enum BoardMode: Equatable, Sendable {
     case live
     case chaining
@@ -28,10 +30,8 @@ public enum BoardMode: Equatable, Sendable {
     case sent
 }
 
-/// `keep` sends the game's alternative to the previewed move (Crazy 8's
-/// kept draw) from the secondary slot.
 public enum ButtonKind: Equatable, Sendable {
-    case undo, keep, send, rematch
+    case undo, send, rematch
 }
 
 /// One seat's header pill. Colors and the mark come from the game's
@@ -73,6 +73,7 @@ public struct ChromeModel: Equatable, Sendable {
     /// The title of the overlay that dims and blocks the board while I wait
     /// for the opponent; nil hides it. "Sent" right after my send, "Their
     /// turn" when I open the game on their turn (my own invite included).
+    /// Never in a game that `playsLive`: there the active pill is the signal.
     public var waitingTitle: String?
 
     /// The title of the button that confirms a preview. "Fire" where the
@@ -117,13 +118,14 @@ public struct ChromeModel: Equatable, Sendable {
         return ChromeModel(header: HeaderModel(seats: seats), status: state.status,
                            buttons: state.buttons, accessibilitySummary: summary,
                            waitingTitle: waitingTitle(mode: mode, outcome: outcome, role: role,
-                                                      currentPlayer: currentPlayer))
+                                                      currentPlayer: currentPlayer, game: game))
     }
 
     /// Only a seated player waits: a join candidate isn't in the game yet, and
-    /// a spectator has nothing to wait for.
+    /// a spectator has nothing to wait for. A live game's board stays up.
     private static func waitingTitle(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                                     currentPlayer: Int?) -> String? {
+                                     currentPlayer: Int?, game: GameType) -> String? {
+        guard !game.playsLive else { return nil }
         switch mode {
         case .sent:
             return "Sent"
@@ -153,11 +155,10 @@ public struct ChromeModel: Equatable, Sendable {
         case .chaining:
             // A box, a store landing, a forced pass or a hit is final.
             return (nil, "Your move again", [])
-        case .previewing(let move):
+        case .previewing:
             // Without Undo, a tap on another move replaces the preview.
             let spoken = game.previewsConsequences ? "Send your move" : "Fire your shot"
-            if game.hasUndo { return (nil, spoken, [.undo, .send]) }
-            return (nil, spoken, game.alternativeMove(to: move) == nil ? [.send] : [.keep, .send])
+            return (nil, spoken, game.hasUndo ? [.undo, .send] : [.send])
         case .sending:
             if let me, outcome == .won(by: me) {
                 return ("You won! 🎉", "You won!", [])
