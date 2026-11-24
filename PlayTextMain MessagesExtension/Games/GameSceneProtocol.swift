@@ -89,9 +89,10 @@ extension GameSceneProtocol {
         set {}
     }
 
-    /// Only Mancala and Sea Battle report one: Mancala's moves that pass the
-    /// turn send from the tap, and a Sea Battle streak can outlast the chime's
-    /// floor. (A winning tap already waits about 1.5 s before sending.)
+    /// Only Mancala, Sea Battle and Connect Four report one: Mancala's moves
+    /// that pass the turn send from the tap, a Sea Battle streak can outlast
+    /// the chime's floor, and a top-row Connect Four drop plus its win line
+    /// and hops outlasts the winning tap's 1.5 s wait before sending.
     var lastAnimationDuration: TimeInterval { 0 }
 
     /// Static render convenience.

@@ -30,6 +30,9 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
+    /// The newest render's drop plus, on a win, the line and the hops, so a
+    /// winning tap's send doesn't settle the board mid-celebration.
+    private(set) var lastAnimationDuration: TimeInterval = 0
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -42,6 +45,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     func render(moves: [String], animatingLastMove: Bool) {
         load(moves)
+        lastAnimationDuration = 0
         guard animatingLastMove,
               let lastCol = lastColumn,
               let prior = ConnectFourEngine.replay(Array(moves.dropLast())),
@@ -64,10 +68,18 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         lastColumn = lastCol
 
         let player = prior.currentPlayerNumber ?? 1
-        let delay = full.winningCells == nil ? 0 : BoardNodes.winRevealDelay - BoardNodes.landingDuration
-        animateDrop(player: player, col: lastCol, row: row) { [weak self] in
+        let winCount = full.winningCells?.count ?? 0
+        let delay = winCount == 0 ? 0 : BoardNodes.winRevealDelay - BoardNodes.landingDuration
+        let drop = animateDrop(player: player, col: lastCol, row: row) { [weak self] in
             self?.redraw(revealingHighlightsAfter: delay)
         }
+        lastAnimationDuration = drop + delay + (winCount == 0 ? 0.2 : Self.celebrationDuration(winCount))
+    }
+
+    /// The win line drawing on, then each winning disc's hop.
+    private static func celebrationDuration(_ discs: Int) -> TimeInterval {
+        BoardNodes.winLineDrawDuration + BoardNodes.sequenceStep * Double(max(discs - 1, 0))
+            + BoardNodes.winHopDuration
     }
 
     /// Drop the previewed piece with the same fall animation, but translucent
@@ -147,10 +159,12 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
     // MARK: - Animation
 
     /// Fall from just above the board into (col, row), ease-in, then a 6%
-    /// squash on landing. `then` runs on the piece after it settles (e.g.
-    /// preview pulse); `completion` runs once, after settling.
+    /// squash on landing and a small bounce. `then` runs on the piece after
+    /// it settles (e.g. preview pulse); `completion` runs once, after
+    /// settling. Returns how long it takes to settle.
+    @discardableResult
     private func animateDrop(player: Int, col: Int, row: Int, alpha: CGFloat = 1,
-                             then: SKAction? = nil, completion: (() -> Void)? = nil) {
+                             then: SKAction? = nil, completion: (() -> Void)? = nil) -> TimeInterval {
         let target = cellRect(col: col, row: row)
         let node = pieceNode(for: player, in: target)
         let startY = boardRect.maxY + cellSide * 0.6
@@ -166,12 +180,22 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         squash.timingMode = .easeOut
         let settle = SKAction.scale(to: 1.0, duration: 0.08)
         settle.timingMode = .easeIn
+        // The rebound off the disc below (or the board's floor), back to the cell.
+        let rise = SKAction.moveTo(y: target.midY + cellSide * Self.bounceHeight, duration: Self.bounceLeg)
+        rise.timingMode = .easeOut
+        let drop = SKAction.moveTo(y: target.midY, duration: Self.bounceLeg)
+        drop.timingMode = .easeIn
 
-        var steps: [SKAction] = [fall, squash, settle]
+        var steps: [SKAction] = [fall, squash, settle, rise, drop]
         if let completion { steps.append(.run(completion)) }
         if let then { steps.append(then) }
         node.run(.sequence(steps))
+        return fall.duration + squash.duration + settle.duration + 2 * Self.bounceLeg
     }
+
+    /// The rebound after a drop lands: a tenth of a cell, 0.07 s up and down.
+    private static let bounceHeight: CGFloat = 0.1
+    private static let bounceLeg: TimeInterval = 0.07
 
     // MARK: - Drawing
 
@@ -196,24 +220,31 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             }
         }
 
-        var highlights: [SKNode] = []
         let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
+        var line: SKNode?
         if let start = ends.first, let end = ends.last {
             let a = cellRect(col: start.col, row: start.row), b = cellRect(col: end.col, row: end.row)
             // Under the discs.
-            let line = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
+            let node = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
                                           to: CGPoint(x: b.midX, y: b.midY), traits: traits)
-            boardLayer.addChild(line)
-            highlights.append(line)
+            boardLayer.addChild(node)
+            line = node
         }
 
+        // Keyed by position along the line, so the hops follow it as it draws.
+        var winningDiscs: [Int: SKNode] = [:]
         for col in 0..<ConnectFourEngine.columns {
             for row in 0..<ConnectFourEngine.rows {
                 guard let player = engine.grid[col][row] else { continue }
-                boardLayer.addChild(pieceNode(for: player, in: cellRect(col: col, row: row)))
+                let disc = pieceNode(for: player, in: cellRect(col: col, row: row))
+                boardLayer.addChild(disc)
+                if let order = ends.firstIndex(where: { $0.col == col && $0.row == row }) {
+                    winningDiscs[order] = disc
+                }
             }
         }
 
+        var highlights: [SKNode] = []
         if !winning.isEmpty {
             let rings = BoardNodes.winRings(around: winning.map { discRect(col: $0.col, row: $0.row) },
                                             traits: traits)
@@ -228,7 +259,15 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             highlights.append(ring)
         }
         if let delay {
-            highlights.forEach { BoardNodes.reveal($0, after: delay) }
+            // On a win the line draws on first, and the rings close around
+            // the discs as it reaches the end.
+            if let line { BoardNodes.drawOn(line, after: delay) }
+            let lineDrawn = delay + (line == nil ? 0 : BoardNodes.winLineDrawDuration)
+            highlights.forEach { BoardNodes.reveal($0, after: lineDrawn) }
+            // A loss gets no animation, so only the local winner's discs hop.
+            if let first = ends.first, engine.grid[first.col][first.row] == viewpoint {
+                BoardNodes.hop(ends.indices.compactMap { winningDiscs[$0] }, after: lineDrawn)
+            }
         }
 
         // Full-height invisible column hit-areas (mirrors ttt's cell-name pattern).
