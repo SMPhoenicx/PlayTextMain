@@ -63,8 +63,8 @@ struct GameTypeAppearanceTests {
 
         #expect(sea.accentHue == 235)
         #expect(sea.boardStyle == .tint)
-        #expect(sea.markKind(for: 1) == .disc)
-        #expect(sea.markKind(for: 2) == .disc)
+        #expect(sea.markKind(for: 1) == .ship)
+        #expect(sea.markKind(for: 2) == .ship)
     }
 
     @Test("Crazy 8 is solid felt at hue 20, with accent pills and card-back avatars")
