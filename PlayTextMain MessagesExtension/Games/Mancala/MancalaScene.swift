@@ -315,18 +315,25 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         counts[first] = 0
         redraw(counts: counts)
 
-        var steps: [SKAction] = []
+        // A beat on the emptied pit, then one stone flies from pit to pit,
+        // landing in each as its count ticks, like a hand sowing.
+        var steps: [SKAction] = [.wait(forDuration: Self.pickUpBeat)]
+        var from = stoneArea(first).center
         for (step, origin) in origins.enumerated() {
             if step > 0 {
                 counts[origin] = 0
-                steps.append(.wait(forDuration: 0.12))
+                steps.append(.wait(forDuration: Self.sowStep))
                 steps.append(tick(origin, to: 0))
+                from = stoneArea(origin).center
             }
             state.apply(origin)
             for pit in state.lastSowingPath {
                 counts[pit] += 1
-                steps.append(.wait(forDuration: 0.12))
+                let to = stoneArea(pit).center
+                steps.append(flyStone(from: from, to: to))
+                steps.append(.wait(forDuration: Self.sowStep))
                 steps.append(tick(pit, to: counts[pit]))
+                from = to
             }
         }
         // A beat on the last stone before captures snap in. Skipped on a
@@ -347,6 +354,30 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         sower.run(sowing)
     }
 
+    /// How long one sown stone takes to travel to the next pit, and the beat
+    /// on the emptied pit before the first leaves. Slower than UIUX §7's
+    /// 0.12 s sequence step: at that pace phones showed the counts jumping
+    /// with no visible sowing.
+    private static let sowStep: TimeInterval = 0.2
+    private static let pickUpBeat: TimeInterval = 0.15
+
+    /// A stone hopping from `start` to `end` over one `sowStep`, then gone:
+    /// the pit's own stones (and the pop) take over as it lands. It's on
+    /// `boardLayer`, so a redraw clears it with everything else.
+    private func flyStone(from start: CGPoint, to end: CGPoint) -> SKAction {
+        .run { [weak self] in
+            guard let self else { return }
+            let stone = BoardNodes.piece(.mancalaStone, color: Theme.current.stone(hue: self.game.accentHue),
+                                         diameter: self.stoneDiameter, at: start, traits: self.traits)
+            // Above the count labels (z 1).
+            stone.zPosition = 2
+            self.boardLayer.addChild(stone)
+            let move = SKAction.move(to: end, duration: Self.sowStep)
+            move.timingMode = .easeInEaseOut
+            stone.run(.sequence([BoardNodes.carried(move), .removeFromParent()]))
+        }
+    }
+
     /// Set a position's count label and give it a small pop. Ticks run on a
     /// child of `boardLayer`, so a redraw cancels them along with the labels
     /// they would update.
@@ -362,12 +393,13 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// A pit or store: `background` @ 25%, outlined in its owner's mark so
-    /// whose side is whose still reads.
+    /// A pit or store: sunk into the slab in its ledge shade (solid, so it
+    /// doesn't read as see-through), outlined in its owner's mark so whose
+    /// side is whose still reads.
     private func bowlNode(_ index: Int, owner: Int) -> SKShapeNode {
         let rect = bowlRect(index)
         let node = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        node.fillColor = Theme.current.background.resolvedColor(with: traits).withAlphaComponent(0.25)
+        node.fillColor = Theme.current.solidLedge(hue: game.accentHue).resolvedColor(with: traits)
         node.strokeColor = mark(for: owner)
         node.lineWidth = 2
         return node

@@ -8,8 +8,10 @@
 //  on "tap to load".
 //
 //  The image is a wide strip, not a square: the board is 8 columns by about
-//  3 tall, and a square canvas would leave most of the bubble empty. Counts
-//  only, no stones: at bubble size a heap of 12 stones doesn't read, a number does.
+//  3 tall, and a square canvas would leave most of the bubble empty. It
+//  draws what the scene draws: stones heaped in solid pits, with each count
+//  outside its pit (counts printed inside the pits read oddly in the
+//  transcript).
 //
 
 import UIKit
@@ -62,29 +64,51 @@ enum MancalaRenderer {
             cg.fill(CGRect(origin: .zero, size: canvas))
             BoardDrawing.slab(board, game: game, ctx: cg, traits: traits)
 
+            let stoneDiameter = column * 0.2
+            let stoneColor = theme.stone(hue: game.accentHue)
             for index in 0..<14 {
                 let isStore = index == MancalaEngine.storeIndex(for: 1)
                     || index == MancalaEngine.storeIndex(for: 2)
                 let owner = index < 7 ? 1 : 2
                 let slot = slot(index)
-                // Pits are circles centered in their slot; stores are capsules.
+                let isBottom = index < 7
+                // As in the scene: a store is a capsule; a pit is a circle
+                // pushed toward the board's middle, its count on the outer side.
                 let rect: CGRect
+                let labelCenter: CGPoint
+                let heapCenter: CGPoint
                 if isStore {
                     rect = slot.insetBy(dx: column * 0.12, dy: column * 0.12)
+                    labelCenter = CGPoint(x: rect.midX, y: rect.maxY - column * 0.38)
+                    heapCenter = CGPoint(x: rect.midX, y: rect.midY - column * 0.15)
                 } else {
                     let diameter = column * 0.8
-                    rect = CGRect(x: slot.midX - diameter / 2, y: slot.midY - diameter / 2,
-                                  width: diameter, height: diameter)
+                    let edge = column * 0.08
+                    let y = isBottom ? slot.minY + edge : slot.maxY - edge - diameter
+                    rect = CGRect(x: slot.midX - diameter / 2, y: y, width: diameter, height: diameter)
+                    labelCenter = CGPoint(x: slot.midX,
+                                          y: isBottom ? (rect.maxY + slot.maxY) / 2 : (slot.minY + rect.minY) / 2)
+                    heapCenter = CGPoint(x: rect.midX, y: rect.midY)
                 }
                 let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
-                theme.background.resolvedColor(with: traits).withAlphaComponent(0.25).setFill()
+                theme.solidLedge(hue: game.accentHue).resolvedColor(with: traits).setFill()
                 path.fill()
                 (owner == 1 ? game.marks.p1 : game.marks.p2).resolvedColor(with: traits).setStroke()
                 path.lineWidth = 2
                 path.stroke()
 
-                drawCount(engine.stones(inPit: index), in: rect,
-                          fontSize: column * (isStore ? 0.46 : 0.38), traits: traits)
+                // The scene's offsets are y-up; flip them so the heaps match it.
+                let count = engine.stones(inPit: index)
+                let heapRadius = rect.width / 2 - stoneDiameter * 0.6
+                for offset in MancalaStoneLayout.offsets(pit: index, count: count) {
+                    let center = CGPoint(x: heapCenter.x + offset.x * heapRadius,
+                                         y: heapCenter.y - offset.y * heapRadius)
+                    PieceArt.draw(.mancalaStone, color: stoneColor,
+                                  in: CGRect(x: center.x - stoneDiameter / 2, y: center.y - stoneDiameter / 2,
+                                             width: stoneDiameter, height: stoneDiameter),
+                                  ctx: cg, traits: traits)
+                }
+                drawCount(count, at: labelCenter, fontSize: column * (isStore ? 0.4 : 0.32), traits: traits)
 
                 if isStore, owner == winner {
                     BoardDrawing.winRings(around: [rect], cornerRadius: rect.width / 2, ctx: cg, traits: traits)
@@ -93,7 +117,7 @@ enum MancalaRenderer {
         }
     }
 
-    private static func drawCount(_ count: Int, in rect: CGRect, fontSize: CGFloat,
+    private static func drawCount(_ count: Int, at center: CGPoint, fontSize: CGFloat,
                                   traits: UITraitCollection) {
         let text = "\(count)" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
@@ -101,7 +125,7 @@ enum MancalaRenderer {
             .foregroundColor: Theme.current.onAccent.resolvedColor(with: traits),
         ]
         let textSize = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2),
+        text.draw(at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2),
                   withAttributes: attributes)
     }
 }
