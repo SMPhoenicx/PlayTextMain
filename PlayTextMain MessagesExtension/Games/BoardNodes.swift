@@ -24,6 +24,13 @@ enum BoardNodes {
     static let landingDuration: TimeInterval = 0.18
     /// UIUX §7: the win reveal comes 0.4 s after the piece lands.
     static let winRevealDelay: TimeInterval = landingDuration + 0.4
+    /// UIUX §7 "sequence steps": the gap between items that animate in turn.
+    static let sequenceStep: TimeInterval = 0.12
+    /// How long a win line takes to draw from its first piece to its last.
+    static let winLineDrawDuration: TimeInterval = 0.25
+    /// A winning piece's hop: up to the landing's overshoot and back.
+    static let winHopScale: CGFloat = 1.06
+    static let winHopDuration: TimeInterval = 0.18
 
     /// Squares per side of a `.squares` board.
     static let squaresPerSide = 8
@@ -135,11 +142,15 @@ enum BoardNodes {
 
     /// The `win` @ 55% capsule joining a winning line's end pieces. Add it
     /// before the pieces, so it reads as a band under them.
+    /// It's drawn along its local x axis from `start`, so `drawOn` can grow it
+    /// by scaling x alone.
     static func winLine(from start: CGPoint, to end: CGPoint, traits: UITraitCollection) -> SKShapeNode {
         let path = CGMutablePath()
-        path.move(to: start)
-        path.addLine(to: end)
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: hypot(end.x - start.x, end.y - start.y), y: 0))
         let node = SKShapeNode(path: path)
+        node.position = start
+        node.zRotation = atan2(end.y - start.y, end.x - start.x)
         node.strokeColor = Theme.current.win.resolvedColor(with: traits).withAlphaComponent(0.55)
         node.lineWidth = 10
         node.lineCap = .round
@@ -158,6 +169,49 @@ enum BoardNodes {
         node.run(.sequence([.wait(forDuration: delay),
                             .group([.fadeIn(withDuration: 0.08), grow]),
                             settle]))
+    }
+
+    /// The landing's scale keyframes with squash and stretch, over
+    /// `landingDuration`: from 0.3 it arrives tall, squashes wide on impact,
+    /// then settles at 1. Both stay inside the landing's 6% overshoot.
+    static var squashLanding: SKAction {
+        let stretch = SKAction.scaleX(to: 0.94, y: 1.06, duration: 0.08)
+        stretch.timingMode = .easeOut
+        let squash = SKAction.scaleX(to: 1.06, y: 0.94, duration: 0.05)
+        let settle = SKAction.scale(to: 1.0, duration: 0.05)
+        settle.timingMode = .easeIn
+        return .sequence([stretch, squash, settle])
+    }
+
+    /// `landingPop` with squash and stretch. Ends at scale 1, alpha 1.
+    static func squashPop(_ node: SKNode, after delay: TimeInterval = 0) {
+        node.alpha = 0
+        node.setScale(0.3)
+        node.run(.sequence([.wait(forDuration: delay),
+                            .group([.fadeIn(withDuration: 0.08), squashLanding])]))
+    }
+
+    /// A `winLine` hidden until `delay`, then drawn from its start to its end.
+    /// Ends at full length and alpha: the static render.
+    static func drawOn(_ line: SKNode, after delay: TimeInterval) {
+        line.alpha = 0
+        line.xScale = 0
+        let grow = SKAction.scaleX(to: 1, duration: winLineDrawDuration)
+        grow.timingMode = .easeOut
+        line.run(.sequence([.wait(forDuration: delay),
+                            .group([.fadeIn(withDuration: 0.08), grow])]))
+    }
+
+    /// Each piece hops in order, `sequenceStep` apart, starting after `delay`:
+    /// the winner's line celebrating. Each ends at scale 1.
+    static func hop(_ nodes: [SKNode], after delay: TimeInterval) {
+        let up = SKAction.scale(to: winHopScale, duration: winHopDuration / 2)
+        up.timingMode = .easeOut
+        let down = SKAction.scale(to: 1, duration: winHopDuration / 2)
+        down.timingMode = .easeIn
+        for (index, node) in nodes.enumerated() {
+            node.run(.sequence([.wait(forDuration: delay + sequenceStep * Double(index)), up, down]))
+        }
     }
 
     /// Hidden until `delay`, then faded in: for highlights that wait for a landing.

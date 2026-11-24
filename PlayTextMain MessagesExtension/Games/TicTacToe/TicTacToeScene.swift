@@ -60,8 +60,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         }
         node.alpha = 0
         node.setScale(0.3)
-        let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15),
-                                     .scale(to: 1.0, duration: 0.18)])
+        let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding])
         node.run(.sequence([appear, BoardNodes.previewPulse]))
     }
 
@@ -145,7 +144,9 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     // MARK: - Drawing
 
     /// Full static redraw. When `animatingLastMark`, the newest mark pops in
-    /// and its highlights (last-move ring, or the win) reveal after it lands.
+    /// and its highlights reveal after it lands: the last-move ring, or the
+    /// win line drawing on, then the rings, then (for the local winner only,
+    /// since a loss gets no animation) the winning marks hopping in order.
     private func redraw(animatingLastMark: Bool = false) {
         boardLayer.removeAllChildren()
         guard boardRect.width > 0 else { return }
@@ -171,35 +172,44 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         grid.lineCap = .round
         boardLayer.addChild(grid)
 
-        // Highlights wait for the animated mark to land.
-        var highlights: [SKNode] = []
+        // Under the marks.
+        var line: SKNode?
         if let first = winning.first, let last = winning.last {
-            // Under the marks.
-            let line = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), traits: traits)
-            boardLayer.addChild(line)
-            highlights.append(line)
+            let node = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), traits: traits)
+            boardLayer.addChild(node)
+            line = node
         }
 
+        var marks: [Int: SKNode] = [:]
         for index in 0..<9 {
             guard let player = engine.board[index] else { continue }
             let mark = markNode(for: player, in: frame(forCell: index))
             boardLayer.addChild(mark)
-            if index == animatedCell { BoardNodes.landingPop(mark) }
+            marks[index] = mark
+            if index == animatedCell { BoardNodes.squashPop(mark) }
         }
 
+        var rings: SKNode?
         if !winning.isEmpty {
-            let rings = BoardNodes.winRings(around: winning.map(markRect(forCell:)), traits: traits)
-            boardLayer.addChild(rings)
-            highlights.append(rings)
+            let node = BoardNodes.winRings(around: winning.map(markRect(forCell:)), traits: traits)
+            boardLayer.addChild(node)
+            rings = node
         }
+        var lastRing: SKNode?
         if let lastCell, (0..<9).contains(lastCell), !winning.contains(lastCell) {
-            let ring = BoardNodes.lastMoveRing(around: markRect(forCell: lastCell), traits: traits)
-            boardLayer.addChild(ring)
-            highlights.append(ring)
+            let node = BoardNodes.lastMoveRing(around: markRect(forCell: lastCell), traits: traits)
+            boardLayer.addChild(node)
+            lastRing = node
         }
-        if animatedCell != nil {
-            let delay = winning.isEmpty ? BoardNodes.landingDuration : BoardNodes.winRevealDelay
-            highlights.forEach { BoardNodes.reveal($0, after: delay) }
+
+        guard animatedCell != nil else { return }
+        if let lastRing { BoardNodes.reveal(lastRing, after: BoardNodes.landingDuration) }
+        if let line { BoardNodes.drawOn(line, after: BoardNodes.winRevealDelay) }
+        // The rings close around the marks as the line reaches the end.
+        let lineDrawn = BoardNodes.winRevealDelay + BoardNodes.winLineDrawDuration
+        if let rings { BoardNodes.reveal(rings, after: lineDrawn) }
+        if let first = winning.first, engine.board[first] == viewpoint {
+            BoardNodes.hop(winning.compactMap { marks[$0] }, after: lineDrawn)
         }
     }
 
