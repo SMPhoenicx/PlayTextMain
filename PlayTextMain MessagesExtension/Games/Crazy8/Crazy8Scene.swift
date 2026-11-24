@@ -624,23 +624,29 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         }
         node.alpha = 0
         node.setScale(0.3)
-        node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15), .scale(to: 1.0, duration: 0.18)]),
+        node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding]),
                             BoardNodes.previewPulse]))
     }
 
-    /// Moves `node` in from `start`, growing from half size: it ends where
-    /// the static render put it.
+    /// How far a tossed card starts tilted, in radians, leaning into its flight.
+    private static let tossTilt: CGFloat = 0.3
+
+    /// Tosses `node` in from `start`: growing from half size and tilted toward
+    /// where it's headed, straightening as it flies, then set down with a
+    /// small squash. It ends where the static render put it, unrotated.
     private func fly(_ node: SKNode, from start: CGPoint) {
         let end = node.position
         let z = node.zPosition
         node.position = start
         node.setScale(0.5)
+        node.zRotation = end.x < start.x ? Self.tossTilt : -Self.tossTilt
         node.zPosition = 50
-        let move = SKAction.group([.move(to: end, duration: Self.flight), .scale(to: 1, duration: Self.flight)])
+        let move = SKAction.group([.move(to: end, duration: Self.flight), .scale(to: 1, duration: Self.flight),
+                                   .rotate(toAngle: 0, duration: Self.flight, shortestUnitArc: true)])
         move.timingMode = .easeOut
         // Weak: a redraw mid-flight orphans the node, and a strong capture
         // would keep it, and its texture, alive with the unfinished action.
-        node.run(.sequence([move, .run { [weak node] in node?.zPosition = z }]))
+        node.run(.sequence([move, .run { [weak node] in node?.zPosition = z }, BoardNodes.setDown]))
     }
 
     // MARK: - Pieces
