@@ -206,7 +206,8 @@ final class ChessScene: SKScene, GameSceneProtocol {
             let node = pieceNode(captured.piece, at: captured.square)
             boardLayer.addChild(node)
             node.run(.sequence([.wait(forDuration: Self.slideDuration),
-                                .fadeOut(withDuration: Self.fadeDuration),
+                                .group([.fadeOut(withDuration: Self.fadeDuration),
+                                        .scale(to: Self.capturedShrink, duration: Self.fadeDuration)]),
                                 .removeFromParent()]))
         }
 
@@ -244,8 +245,14 @@ final class ChessScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// Slides `node` (already at its destination) in from `from`, swapping a
-    /// promoted pawn's glyph as it lands.
+    /// How much a piece grows while it's lifted off the board, and how far a
+    /// captured piece shrinks as it fades.
+    private static let liftScale: CGFloat = 1.08
+    private static let capturedShrink: CGFloat = 0.6
+
+    /// Slides `node` (already at its destination) in from `from`, lifted
+    /// slightly on the way, then set down with a small squash, swapping a
+    /// promoted pawn's glyph as it lands. Ends at scale 1: the static render.
     private func slide(_ node: SKSpriteNode, from: Int, to: Int,
                        startingAs before: ChessEngine.Piece, endingAs after: ChessEngine.Piece) {
         node.position = center(of: from)
@@ -253,8 +260,15 @@ final class ChessScene: SKScene, GameSceneProtocol {
         if before != after { node.texture = texture(for: before) }
         let move = SKAction.move(to: center(of: to), duration: Self.slideDuration)
         move.timingMode = .easeOut
+        let lift = SKAction.scale(to: Self.liftScale, duration: Self.slideDuration * 0.4)
+        lift.timingMode = .easeOut
+        let lower = SKAction.scale(to: 1, duration: Self.slideDuration * 0.6)
+        lower.timingMode = .easeIn
         let finalTexture = texture(for: after)
-        node.run(.sequence([move, .setTexture(finalTexture), .run { [weak node] in node?.zPosition = 0 }]))
+        node.run(.sequence([.group([move, .sequence([lift, lower])]),
+                            .setTexture(finalTexture),
+                            .run { [weak node] in node?.zPosition = 0 },
+                            BoardNodes.setDown]))
     }
 
     /// The preview's piece: translucent and pulsing (UIUX §6).
@@ -262,8 +276,7 @@ final class ChessScene: SKScene, GameSceneProtocol {
         if animated {
             node.alpha = 0
             node.setScale(0.3)
-            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15),
-                                        .scale(to: 1.0, duration: 0.18)]),
+            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding]),
                                 BoardNodes.previewPulse]))
         } else {
             node.alpha = 0.55

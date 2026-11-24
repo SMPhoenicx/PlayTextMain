@@ -189,6 +189,16 @@ enum BoardNodes {
         return .sequence([stretch, squash, settle])
     }
 
+    /// The squash a sliding piece makes as it's set down on its square
+    /// (0.1 s, 6%). Ends at scale 1.
+    static var setDown: SKAction {
+        let squash = SKAction.scaleX(to: 1.06, y: 0.94, duration: 0.05)
+        squash.timingMode = .easeOut
+        let settle = SKAction.scale(to: 1, duration: 0.05)
+        settle.timingMode = .easeIn
+        return .sequence([squash, settle])
+    }
+
     /// `landingPop` with squash and stretch. Ends at scale 1, alpha 1.
     static func squashPop(_ node: SKNode, after delay: TimeInterval = 0) {
         node.alpha = 0
