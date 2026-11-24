@@ -381,12 +381,18 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         for cell in map.misses {
             let node = missNode(at: cellRect(cell, in: grid))
             layer.addChild(node)
-            if let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] { BoardNodes.landingPop(node, after: delay) }
+            guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
+            BoardNodes.squashPop(node, after: delay)
+            ripple(at: cellRect(cell, in: grid), reach: Self.missRippleReach, color: Theme.current.inkMuted,
+                   into: layer, after: delay)
         }
         for cell in map.hits {
             let node = hitNode(in: discRect(cell, in: grid))
             layer.addChild(node)
-            if let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] { BoardNodes.landingPop(node, after: delay) }
+            guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
+            BoardNodes.squashPop(node, after: delay)
+            ripple(at: cellRect(cell, in: grid), reach: Self.hitRippleReach, color: Theme.current.brand,
+                   into: layer, after: delay)
         }
 
         if ringsLastShot, let last = map.lastShot {
@@ -422,6 +428,34 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             path.addLine(to: CGPoint(x: right, y: y))
         }
         return path
+    }
+
+    // MARK: - Animation
+
+    /// How far a shot's ripple spreads, in cell widths.
+    private static let hitRippleReach: CGFloat = 1.1
+    private static let missRippleReach: CGFloat = 0.7
+    private static let rippleDuration: TimeInterval = 0.4
+
+    /// A ring that spreads from a landing shot and fades, then removes itself,
+    /// so the board settles into exactly the static render.
+    private func ripple(at cell: CGRect, reach: CGFloat, color: UIColor, into layer: SKNode,
+                        after delay: TimeInterval) {
+        let radius = cell.width * reach / 2
+        let ring = SKShapeNode(circleOfRadius: radius)
+        ring.position = CGPoint(x: cell.midX, y: cell.midY)
+        ring.fillColor = .clear
+        ring.strokeColor = color.resolvedColor(with: traits)
+        ring.lineWidth = max(1.5, cell.width * 0.06)
+        ring.alpha = 0
+        ring.setScale(0.4)
+        layer.addChild(ring)
+        let spread = SKAction.scale(to: 1, duration: Self.rippleDuration)
+        spread.timingMode = .easeOut
+        ring.run(.sequence([.wait(forDuration: delay),
+                            .fadeAlpha(to: 0.8, duration: 0),
+                            .group([spread, .fadeOut(withDuration: Self.rippleDuration)]),
+                            .removeFromParent()]))
     }
 
     // MARK: - Pieces
