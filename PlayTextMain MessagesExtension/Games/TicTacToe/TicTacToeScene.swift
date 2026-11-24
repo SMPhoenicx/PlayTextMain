@@ -122,11 +122,15 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
-    /// The rect a mark fills inside its cell.
-    private func markRect(forCell index: Int) -> CGRect {
+    /// The rounded square the last-move and win rings trace: most of the
+    /// cell, so it frames an X's arms as well as an O (a circle hugging the
+    /// mark cut across the X's corners).
+    private func highlightRect(forCell index: Int) -> CGRect {
         let cell = frame(forCell: index)
-        return cell.insetBy(dx: cell.width * 0.22, dy: cell.width * 0.22)
+        return cell.insetBy(dx: cell.width * 0.1, dy: cell.width * 0.1)
     }
+
+    private var highlightRadius: CGFloat { cellSide * 0.8 * 0.22 }
 
     // MARK: - Hit testing
 
@@ -191,13 +195,15 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
         var rings: SKNode?
         if !winning.isEmpty {
-            let node = BoardNodes.winRings(around: winning.map(markRect(forCell:)), traits: traits)
+            let node = BoardNodes.winRings(around: winning.map(highlightRect(forCell:)),
+                                           cornerRadius: highlightRadius, gap: false, traits: traits)
             boardLayer.addChild(node)
             rings = node
         }
         var lastRing: SKNode?
         if let lastCell, (0..<9).contains(lastCell), !winning.contains(lastCell) {
-            let node = BoardNodes.lastMoveRing(around: markRect(forCell: lastCell), traits: traits)
+            let node = BoardNodes.lastMoveRing(around: highlightRect(forCell: lastCell),
+                                               cornerRadius: highlightRadius, traits: traits)
             boardLayer.addChild(node)
             lastRing = node
         }

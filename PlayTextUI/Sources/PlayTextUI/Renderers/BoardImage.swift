@@ -160,11 +160,13 @@ enum BoardDrawing {
 
     /// A 2 pt `background` gap, then a 2.5 pt `win` ring, around each piece.
     /// Every gap goes down before any ring: on a tight grid (Gomoku) one
-    /// piece's gap would otherwise cut into its neighbour's ring.
-    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil,
+    /// piece's gap would otherwise cut into its neighbour's ring. `gap: false`
+    /// drops it, for rings that sit clear of their piece (Tic-Tac-Toe's cells),
+    /// where it would only show as a dark outline on the board.
+    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, gap: Bool = true,
                          ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
-        for rect in rects {
+        for rect in rects where gap {
             stroke(rect, cornerRadius: cornerRadius, outset: 1, width: 2,
                    color: theme.background, ctx: ctx, traits: traits)
         }

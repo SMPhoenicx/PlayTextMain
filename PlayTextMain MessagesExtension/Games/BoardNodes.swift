@@ -132,14 +132,14 @@ enum BoardNodes {
     /// A 2 pt `background` gap, then a 2.5 pt `win` ring, around each piece,
     /// as one node so a reveal fades them together. Every gap goes under every
     /// ring: on a tight grid (Gomoku) one piece's gap would otherwise cut into
-    /// its neighbour's ring.
-    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil,
+    /// its neighbour's ring. `gap: false` drops it, as `BoardDrawing` does.
+    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, gap: Bool = true,
                          traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
         let background = theme.background.resolvedColor(with: traits)
         let win = theme.win.resolvedColor(with: traits)
-        for rect in rects {
+        for rect in rects where gap {
             node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 1, width: 2, color: background))
         }
         for rect in rects {

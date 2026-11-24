@@ -45,6 +45,11 @@ enum BoardRenderer {
             func markRect(_ index: Int) -> CGRect {
                 cell(index).insetBy(dx: cellSize * 0.22, dy: cellSize * 0.22)
             }
+            // As in the scene: the rings trace a rounded square, not the mark.
+            func highlightRect(_ index: Int) -> CGRect {
+                cell(index).insetBy(dx: cellSize * 0.1, dy: cellSize * 0.1)
+            }
+            let highlightRadius = cellSize * 0.8 * 0.22
 
             cg.setStrokeColor(theme.gridLine(hue: game.accentHue).resolvedColor(with: traits).cgColor)
             cg.setLineWidth(max(2, cellSize * 0.04))
@@ -72,9 +77,11 @@ enum BoardRenderer {
                               in: markRect(index), ctx: cg, traits: traits)
             }
 
-            BoardDrawing.winRings(around: (winning ?? []).map(markRect), ctx: cg, traits: traits)
+            BoardDrawing.winRings(around: (winning ?? []).map(highlightRect), cornerRadius: highlightRadius,
+                                  gap: false, ctx: cg, traits: traits)
             if let lastMove, (0..<9).contains(lastMove), winning?.contains(lastMove) != true {
-                BoardDrawing.lastMoveRing(around: markRect(lastMove), ctx: cg, traits: traits)
+                BoardDrawing.lastMoveRing(around: highlightRect(lastMove), cornerRadius: highlightRadius,
+                                          ctx: cg, traits: traits)
             }
         }
     }
