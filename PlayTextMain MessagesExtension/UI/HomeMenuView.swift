@@ -24,6 +24,9 @@ struct HomeMenuView: View {
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 13), count: 3)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Flips once on appear, so the tiles pop in one after another.
+    @State private var tilesShown = false
 
     var body: some View {
         let theme = Theme.current
@@ -61,20 +64,32 @@ struct HomeMenuView: View {
                 }
 
                 LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(GameType.allCases) { game in
+                    ForEach(Array(GameType.allCases.enumerated()), id: \.element) { index, game in
                         Button {
                             onSelectGame(game)
                         } label: {
                             Text(game.displayName)
                         }
                         .buttonStyle(GameTileStyle(game: game))
+                        // Effects, not layout, so the grid (and its scroll) never moves.
+                        .opacity(tilesShown ? 1 : 0)
+                        .scaleEffect(tilesShown ? 1 : Self.tileEntranceScale)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)
+                                       .delay(Self.tileStagger * Double(index)),
+                                   value: tilesShown)
                     }
                 }
             }
             .padding(theme.metrics.margin)
         }
         .background(Color(uiColor: theme.background))
+        .onAppear { tilesShown = true }
     }
+
+    /// Tiles pop in from 85%, in registry order, this far apart (UIUX §7's
+    /// sequence step, shortened: ten tiles at 0.12 s would take over a second).
+    private static let tileEntranceScale: CGFloat = 0.85
+    private static let tileStagger: Double = 0.03
 }
 
 /// The logo mark: a `brand` rounded square with an `onAccent` dot, on a ledge.
