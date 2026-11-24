@@ -179,7 +179,8 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         // Under the marks.
         var line: SKNode?
         if let first = winning.first, let last = winning.last {
-            let node = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), traits: traits)
+            let node = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), cell: cellSide,
+                                          traits: traits)
             boardLayer.addChild(node)
             line = node
         }
@@ -196,7 +197,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         var rings: SKNode?
         if !winning.isEmpty {
             let node = BoardNodes.winRings(around: winning.map(highlightRect(forCell:)),
-                                           cornerRadius: highlightRadius, gap: false, traits: traits)
+                                           cornerRadius: highlightRadius, traits: traits)
             boardLayer.addChild(node)
             rings = node
         }

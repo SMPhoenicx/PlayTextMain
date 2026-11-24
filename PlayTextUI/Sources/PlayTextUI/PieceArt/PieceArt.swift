@@ -7,11 +7,11 @@
 //  into a cached SKTexture. So the board, the header avatars and the bubble
 //  image agree by construction (UIUX §2).
 //
-//  Flat style: a solid fill and a darker crescent along the bottom, no
-//  gradients, gloss or outlines. The one outline is a `line` hairline on the
-//  cream mark (Reversi P2), so it reads on light boards. Chess glyphs are a
-//  placeholder with their own outline (see `drawChessGlyph`). Crazy 8 cards
-//  are cream with the same hairline (see `drawCardFace`).
+//  Game Night style (UIUX §11): matte chips (a contact shadow, a darker edge,
+//  a raised face, an optional ring) and marks with a darker drop, no
+//  highlights, gloss or gradients. Chess glyphs are a placeholder with their
+//  own outline (see `drawChessGlyph`). Crazy 8 cards are cream with a `line`
+//  hairline (see `drawCardFace`).
 //
 
 import CoreText
@@ -21,16 +21,30 @@ import UIKit
 
 public enum PieceArt {
 
-    /// Crescent depth as a fraction of the piece's height (≈2 pt on a 22 pt piece).
-    private static let crescentDepth: CGFloat = 0.09
-    private static let crescentLightness = -0.12
-    /// X and O stroke width as a fraction of the rect's width.
-    private static let markStroke: CGFloat = 0.18
-    /// A checker's inner ring: its inset and stroke as fractions of the width.
-    private static let checkerRingInset: CGFloat = 0.2
-    private static let checkerRingStroke: CGFloat = 0.05
-    /// A king's crown dot as a fraction of the checker's width.
-    private static let crownDot: CGFloat = 0.26
+    /// A chip's edge, and a mark's drop: the base color this much darker in
+    /// OKLCH lightness.
+    private static let edgeLightness = -0.12
+    /// A chip's radius is its rect's height over this: 2 r for the edge plus
+    /// 1.4 e for the lifted face and the shadow below, at e = 0.12 r.
+    private static let chipHeightRatio: CGFloat = 2.168
+    /// The face's lift `e` as a fraction of the radius, with a floor so a
+    /// small chip still reads as raised.
+    private static let chipLift: CGFloat = 0.12
+    private static let minChipLift: CGFloat = 1.5
+    /// The contact shadow's drop and the face's inset, in units of `e`.
+    private static let chipShadowDrop: CGFloat = 0.6
+    private static let chipFaceInset: CGFloat = 0.2
+    /// The ring on `.stone` and `.checker`: radius and stroke as fractions of
+    /// the chip's radius (stroke floored), white at 38%.
+    private static let chipRing: CGFloat = 0.62
+    private static let chipRingStroke: CGFloat = 0.09
+    private static let minChipRingStroke: CGFloat = 1.2
+    private static let chipRingAlpha: CGFloat = 0.38
+    /// X and O stroke width, and the drop under it, as fractions of the width.
+    private static let markStroke: CGFloat = 0.24
+    private static let markDrop: CGFloat = 0.04
+    /// A flat dot's or pebble's shadow drop as a fraction of its radius.
+    private static let flatShadowDrop: CGFloat = 0.19
     /// A card's corner radius, and a card back's inner border inset and
     /// stroke, as fractions of the card's width.
     private static let cardCorner: CGFloat = 0.1
@@ -50,46 +64,27 @@ public enum PieceArt {
         defer { ctx.restoreGState() }
 
         switch kind {
-        case .stone, .disc:
-            drawRound(CGPath(ellipseIn: rect, transform: nil), in: rect, base: base,
-                      ctx: ctx, traits: traits)
-        case .mancalaStone:
-            // A pebble: a little wider than tall.
-            let pebble = rect.insetBy(dx: 0, dy: rect.height * 0.08)
-            drawRound(CGPath(ellipseIn: pebble, transform: nil), in: pebble, base: base,
-                      ctx: ctx, traits: traits)
-        case .xMark:
-            let width = rect.width * markStroke
-            let arm = rect.insetBy(dx: width / 2, dy: width / 2)
-            ctx.setStrokeColor(base.cgColor)
-            ctx.setLineWidth(width)
-            ctx.setLineCap(.round)
-            ctx.move(to: CGPoint(x: arm.minX, y: arm.minY))
-            ctx.addLine(to: CGPoint(x: arm.maxX, y: arm.maxY))
-            ctx.move(to: CGPoint(x: arm.maxX, y: arm.minY))
-            ctx.addLine(to: CGPoint(x: arm.minX, y: arm.maxY))
-            ctx.strokePath()
-        case .oMark:
-            let width = rect.width * markStroke
-            ctx.setStrokeColor(base.cgColor)
-            ctx.setLineWidth(width)
-            ctx.strokeEllipse(in: rect.insetBy(dx: width / 2, dy: width / 2))
-        case .dot:
-            ctx.setFillColor(base.cgColor)
-            ctx.fillEllipse(in: rect)
+        case .stone:
+            drawChip(in: rect, base: base, ringed: true, ctx: ctx, traits: traits)
+        case .disc:
+            drawChip(in: rect, base: base, ringed: false, ctx: ctx, traits: traits)
         case .checker(let king):
-            drawRound(CGPath(ellipseIn: rect, transform: nil), in: rect, base: base,
-                      ctx: ctx, traits: traits)
-            let stroke = rect.width * checkerRingStroke
-            ctx.setStrokeColor(base.adjustingOKLCHLightness(by: crescentLightness).cgColor)
-            ctx.setLineWidth(stroke)
-            ctx.strokeEllipse(in: rect.insetBy(dx: rect.width * checkerRingInset,
-                                               dy: rect.height * checkerRingInset))
-            guard king else { break }
-            let dot = rect.width * crownDot
-            ctx.setFillColor(Theme.current.onAccent.resolvedColor(with: traits).cgColor)
-            ctx.fillEllipse(in: CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2,
-                                       width: dot, height: dot))
+            let chip = drawChip(in: rect, base: base, ringed: true, ctx: ctx, traits: traits)
+            if king { drawCrown(on: chip, ctx: ctx, traits: traits) }
+        case .mancalaStone:
+            // A pebble, a little wider than tall, with its shadow just under it.
+            let height = rect.height * 0.84
+            let drop = height / 2 * flatShadowDrop
+            let pebble = CGRect(x: rect.minX, y: rect.midY - (height + drop) / 2, width: rect.width, height: height)
+            drawFlat(CGPath(ellipseIn: pebble, transform: nil), drop: drop, base: base, ctx: ctx, traits: traits)
+        case .dot:
+            let diameter = min(rect.width, rect.height / (1 + flatShadowDrop / 2))
+            let drop = diameter / 2 * flatShadowDrop
+            let dot = CGRect(x: rect.midX - diameter / 2, y: rect.midY - (diameter + drop) / 2,
+                             width: diameter, height: diameter)
+            drawFlat(CGPath(ellipseIn: dot, transform: nil), drop: drop, base: base, ctx: ctx, traits: traits)
+        case .xMark, .oMark:
+            drawMark(isX: kind == .xMark, in: rect, base: base, ctx: ctx)
         case .chess(let glyph):
             drawChessGlyph(glyph, in: rect, base: base, ctx: ctx, traits: traits)
         case .card(let card):
@@ -258,33 +253,120 @@ public enum PieceArt {
         ctx.restoreGState()
     }
 
-    /// Solid fill with the darker crescent: the shape in the base color, then
-    /// (clipped to the shape) everything outside a raised copy of it in the
-    /// dark shade. Base first, so only the bottom edge's anti-aliasing mixes
-    /// in the dark shade; dark first would leave a faint rim all round.
-    private static func drawRound(_ shape: CGPath, in rect: CGRect, base: UIColor,
-                                  ctx: CGContext, traits: UITraitCollection) {
+    /// Where a chip sits in its rect: the edge circle's center (y-down), its
+    /// radius `r` and the face's lift `e`. The lift and the shadow fit inside
+    /// the rect, so a sprite keeps its size. A small chip, whose lift hits its
+    /// floor, shrinks a little to keep fitting.
+    private struct Chip {
+        let center: CGPoint
+        let r: CGFloat
+        let e: CGFloat
+
+        var faceCenter: CGPoint { CGPoint(x: center.x, y: center.y - e) }
+
+        init(in rect: CGRect) {
+            var r = rect.height / PieceArt.chipHeightRatio
+            let e = max(PieceArt.minChipLift, PieceArt.chipLift * r)
+            // Face top to shadow bottom is 2 r + (1 − 0.2 + 0.6) e; at e = 0.12 r
+            // this is a no-op.
+            let stack = 1 - PieceArt.chipFaceInset + PieceArt.chipShadowDrop
+            r = max(0, min(r, (rect.height - stack * e) / 2, rect.width / 2))
+            self.r = r
+            self.e = e
+            // The face's top, r − 0.2 e above a point e over the center, is the rect's top.
+            center = CGPoint(x: rect.midX, y: rect.minY + r + (1 - PieceArt.chipFaceInset) * e)
+        }
+    }
+
+    /// One chip (UIUX §11 rule 4): the contact shadow, the edge, the raised
+    /// face and, when `ringed`, the ring. Returns its geometry for a crown.
+    @discardableResult
+    private static func drawChip(in rect: CGRect, base: UIColor, ringed: Bool,
+                                 ctx: CGContext, traits: UITraitCollection) -> Chip {
+        let chip = Chip(in: rect)
+        func circle(_ center: CGPoint, _ radius: CGFloat) -> CGRect {
+            CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+        }
+
+        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillEllipse(in: circle(CGPoint(x: chip.center.x, y: chip.center.y + chipShadowDrop * chip.e), chip.r))
+        ctx.setFillColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
+        ctx.fillEllipse(in: circle(chip.center, chip.r))
+        ctx.setFillColor(base.cgColor)
+        ctx.fillEllipse(in: circle(chip.faceCenter, chip.r - chipFaceInset * chip.e))
+
+        if ringed {
+            let stroke = max(minChipRingStroke, chipRingStroke * chip.r)
+            ctx.setStrokeColor(Theme.current.onAccent.resolvedColor(with: traits)
+                .withAlphaComponent(chipRingAlpha).cgColor)
+            ctx.setLineWidth(stroke)
+            ctx.strokeEllipse(in: circle(chip.faceCenter, chipRing * chip.r))
+        }
+        return chip
+    }
+
+    /// A king's three-point crown on the face, in `win` over a `winLedge`
+    /// drop, as the mockup draws it (0.84 r wide).
+    private static func drawCrown(on chip: Chip, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let c = chip.faceCenter, r = chip.r
+        let points: [(CGFloat, CGFloat)] = [(-0.42, 0.2), (-0.42, -0.22), (-0.2, 0), (0, -0.32),
+                                            (0.2, 0), (0.42, -0.22), (0.42, 0.2)]
+        func crown(dropping drop: CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.addLines(between: points.map { CGPoint(x: c.x + $0.0 * r, y: c.y + ($0.1 + drop) * r) })
+            path.closeSubpath()
+            return path
+        }
+        ctx.addPath(crown(dropping: 0.06))
+        ctx.setFillColor(theme.winLedge.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
+        ctx.addPath(crown(dropping: 0))
+        ctx.setFillColor(theme.win.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
+    }
+
+    /// A flat shape over its contact shadow `drop` lower (rule 5).
+    private static func drawFlat(_ shape: CGPath, drop: CGFloat, base: UIColor,
+                                 ctx: CGContext, traits: UITraitCollection) {
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: drop)
+        ctx.addPath(shape)
+        ctx.restoreGState()
+        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
         ctx.addPath(shape)
         ctx.setFillColor(base.cgColor)
         ctx.fillPath()
+    }
 
-        ctx.saveGState()
-        ctx.addPath(shape)
-        ctx.clip()
-        ctx.addRect(rect.insetBy(dx: -1, dy: -1))
-        // The CTM applies as a path is added, so only the copy is raised.
-        ctx.translateBy(x: 0, y: -rect.height * crescentDepth)
-        ctx.addPath(shape)
-        ctx.setFillColor(base.adjustingOKLCHLightness(by: crescentLightness).cgColor)
-        ctx.fillPath(using: .evenOdd)
-        ctx.restoreGState()
-
-        let theme = Theme.current
-        guard RGBA8(base) == RGBA8(theme.markCream.resolvedColor(with: traits)) else { return }
-        let hairline: CGFloat = 1
-        ctx.setStrokeColor(theme.line.resolvedColor(with: traits).cgColor)
-        ctx.setLineWidth(hairline)
-        ctx.strokeEllipse(in: rect.insetBy(dx: hairline / 2, dy: hairline / 2))
+    /// An X or O (rule 5): stroked in the edge color `markDrop` lower, then in
+    /// the base color. The square they're drawn in leaves room for the drop.
+    private static func drawMark(isX: Bool, in rect: CGRect, base: UIColor, ctx: CGContext) {
+        let width = rect.width * markStroke
+        let drop = rect.width * markDrop
+        let side = min(rect.width, rect.height - drop)
+        let box = CGRect(x: rect.midX - side / 2, y: rect.minY, width: side, height: side)
+            .insetBy(dx: width / 2, dy: width / 2)
+        let path = CGMutablePath()
+        if isX {
+            path.move(to: CGPoint(x: box.minX, y: box.minY))
+            path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+            path.move(to: CGPoint(x: box.maxX, y: box.minY))
+            path.addLine(to: CGPoint(x: box.minX, y: box.maxY))
+        } else {
+            path.addEllipse(in: box)
+        }
+        ctx.setLineWidth(width)
+        ctx.setLineCap(.round)
+        for (offset, color) in [(drop, base.adjustingOKLCHLightness(by: edgeLightness)), (0, base)] {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: offset)
+            ctx.addPath(path)
+            ctx.restoreGState()
+            ctx.setStrokeColor(color.cgColor)
+            ctx.strokePath()
+        }
     }
 
     // MARK: - Scene textures
@@ -295,8 +377,8 @@ public enum PieceArt {
         let width: CGFloat
         let height: CGFloat
         let scale: CGFloat
-        // The cream hairline's `line` differs by mode even when the piece
-        // color doesn't, so the style is part of the key.
+        // Every board token is the same in both modes today, but a theme
+        // that draws differently per mode mustn't get the other's texture.
         let style: UIUserInterfaceStyle
     }
 

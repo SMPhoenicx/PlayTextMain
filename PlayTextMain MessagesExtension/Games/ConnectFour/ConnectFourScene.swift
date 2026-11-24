@@ -212,7 +212,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
             let a = cellRect(col: start.col, row: start.row), b = cellRect(col: end.col, row: end.row)
             // Under the discs.
             let node = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
-                                          to: CGPoint(x: b.midX, y: b.midY), traits: traits)
+                                          to: CGPoint(x: b.midX, y: b.midY), cell: cellSide, traits: traits)
             boardLayer.addChild(node)
             line = node
         }

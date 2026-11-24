@@ -67,7 +67,7 @@ enum BoardRenderer {
             if let winning, let start = winning.first, let end = winning.last {
                 BoardDrawing.winLine(from: CGPoint(x: cell(start).midX, y: cell(start).midY),
                                      to: CGPoint(x: cell(end).midX, y: cell(end).midY),
-                                     ctx: cg, traits: traits)
+                                     cell: cellSize, ctx: cg, traits: traits)
             }
 
             for index in 0..<9 {
@@ -78,7 +78,7 @@ enum BoardRenderer {
             }
 
             BoardDrawing.winRings(around: (winning ?? []).map(highlightRect), cornerRadius: highlightRadius,
-                                  gap: false, ctx: cg, traits: traits)
+                                  ctx: cg, traits: traits)
             if let lastMove, (0..<9).contains(lastMove), winning?.contains(lastMove) != true {
                 BoardDrawing.lastMoveRing(around: highlightRect(lastMove), cornerRadius: highlightRadius,
                                           ctx: cg, traits: traits)

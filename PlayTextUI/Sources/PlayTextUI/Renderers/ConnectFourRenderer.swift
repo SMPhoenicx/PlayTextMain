@@ -60,7 +60,7 @@ enum ConnectFourRenderer {
             if let start = ends.first, let end = ends.last {
                 let a = slot(col: start.col, row: start.row), b = slot(col: end.col, row: end.row)
                 BoardDrawing.winLine(from: CGPoint(x: a.midX, y: a.midY), to: CGPoint(x: b.midX, y: b.midY),
-                                     ctx: cg, traits: traits)
+                                     cell: cell, ctx: cg, traits: traits)
             }
 
             for col in 0..<cols {

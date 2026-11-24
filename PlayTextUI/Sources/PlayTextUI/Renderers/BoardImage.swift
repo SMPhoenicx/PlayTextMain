@@ -94,9 +94,34 @@ public enum BoardImage {
     }
 }
 
-/// Slabs and highlight rings every renderer draws the same way, so the bubble
-/// images share the scenes' vocabulary (spec Part E). Fixed point sizes, like
-/// the scenes: a 300 pt bubble is close to on-screen board scale.
+/// A well's outline (UIUX §11 rule 3), shared by `BoardDrawing` and the
+/// scenes' `BoardNodes` so a hole looks the same on screen and in a bubble.
+public enum WellShape: Sendable {
+    /// A circle, or a capsule in a rect that isn't square (Mancala's stores).
+    case round
+    /// A rounded square, like Sea Battle's cells.
+    case rounded(cornerRadius: CGFloat)
+
+    public func path(in rect: CGRect) -> CGPath {
+        let limit = min(rect.width, rect.height) / 2
+        let radius: CGFloat
+        switch self {
+        case .round:                    radius = limit
+        case .rounded(let cornerRadius): radius = min(cornerRadius, limit)
+        }
+        return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    /// How far the well's face sits below its rim, leaving the dark crescent:
+    /// `max(2, 0.14 r)` with r half the short side.
+    public static func depth(for rect: CGRect) -> CGFloat {
+        max(2, 0.14 * min(rect.width, rect.height) / 2)
+    }
+}
+
+/// Slabs, wells and highlight rings every renderer draws the same way, so the
+/// bubble images share the scenes' vocabulary (UIUX §11). Fixed point sizes,
+/// like the scenes: a 300 pt bubble is close to on-screen board scale.
 enum BoardDrawing {
 
     /// Squares per side of a `.squares` board.
@@ -104,30 +129,44 @@ enum BoardDrawing {
     /// Fill alphas on a `.squares` board, as in the scenes.
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
+    /// How far a `.squares` slab reaches past its 8×8 squares, as a fraction
+    /// of their width, and the squares' own corner radius. 3.3% rather than
+    /// the spec's "about 3.5%" keeps a 300 pt bubble's ledge inside the image.
+    static let squaresOutset: CGFloat = 0.033
+    static let squaresCornerRadius: CGFloat = 8
+    /// The slab's 1 pt inner highlight, white at this alpha.
+    static let slabHighlightAlpha: CGFloat = 0.35
 
-    /// The board slab, with the ledge under a `.bone` or `.colored` one. `rect` is the slab
-    /// itself; the ledge hangs `boardLedge` below it, so leave room. A
-    /// `.squares` slab is the 8×8 board itself, its light squares where
-    /// row + col (row 0 at the top) is even, the corners clipped round.
+    /// The board slab (UIUX §11 rule 2) over its ledge, with the 1 pt inner
+    /// highlight and no drop shadow (it would be cut off at the image's edge).
+    /// `rect` is the slab; the ledge hangs `boardLedge` below it, so leave
+    /// room. For `.squares`, `rect` is the 8×8 board: the bone slab reaches
+    /// `squaresOutset` past it, and the light squares sit where row + col
+    /// (row 0 at the top) is even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
-        let radius = theme.radius.board
         let style = game.boardStyle
+        let face: CGRect
         switch style {
-        case .bone, .colored:
-            ctx.setFillColor(theme.slabLedge(style).resolvedColor(with: traits).cgColor)
-            ctx.addPath(UIBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
-                                     cornerRadius: radius).cgPath)
-            ctx.fillPath()
-            ctx.setFillColor(theme.slab(style).resolvedColor(with: traits).cgColor)
-        case .squares:
-            // Until Part C outsets the bone around it, the board is its squares.
-            ctx.setFillColor(theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+        case .bone, .colored: face = rect
+        case .squares:        face = rect.insetBy(dx: -rect.width * squaresOutset, dy: -rect.width * squaresOutset)
         }
-        ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
+        let radius = min(theme.radius.board, face.width / 2, face.height / 2)
+        ctx.setFillColor(theme.slabLedge(style).resolvedColor(with: traits).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: face.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
+                                 cornerRadius: radius).cgPath)
         ctx.fillPath()
+        ctx.setFillColor(theme.slab(style).resolvedColor(with: traits).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: face, cornerRadius: radius).cgPath)
+        ctx.fillPath()
+        ctx.setStrokeColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(slabHighlightAlpha).cgColor)
+        ctx.setLineWidth(1)
+        ctx.addPath(UIBezierPath(roundedRect: face.insetBy(dx: 1, dy: 1), cornerRadius: max(radius - 1, 0)).cgPath)
+        ctx.strokePath()
 
         guard case .squares = style else { return }
+        // The dark squares fill the board; the light ones go over them.
+        squareFill(rect, color: theme.marking(hue: game.accentHue), board: rect, ctx: ctx, traits: traits)
         let side = rect.width / CGFloat(squaresPerSide)
         let light = theme.boneSquare
         for row in 0..<squaresPerSide {
@@ -144,44 +183,54 @@ enum BoardDrawing {
     static func squareFill(_ square: CGRect, color: UIColor, board: CGRect,
                            ctx: CGContext, traits: UITraitCollection) {
         ctx.saveGState()
-        ctx.addPath(UIBezierPath(roundedRect: board, cornerRadius: Theme.current.radius.board).cgPath)
+        ctx.addPath(UIBezierPath(roundedRect: board, cornerRadius: squaresCornerRadius).cgPath)
         ctx.clip()
         ctx.setFillColor(color.resolvedColor(with: traits).cgColor)
         ctx.fill(square)
         ctx.restoreGState()
     }
 
-    /// A 3 pt `lastMove` ring hugging a piece. `cornerRadius` nil = a circle.
+    /// A sunken hole (UIUX §11 rule 3): the shadow shape, then the well
+    /// shape `WellShape.depth` lower, clipped to the first, which leaves a
+    /// dark crescent along the top. `colors` come from `Theme.wells(on:)`.
+    static func well(_ rect: CGRect, shape: WellShape, colors: (well: UIColor, shadow: UIColor),
+                     ctx: CGContext, traits: UITraitCollection) {
+        let path = shape.path(in: rect)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        ctx.setFillColor(colors.shadow.resolvedColor(with: traits).cgColor)
+        ctx.fill(rect)
+        ctx.translateBy(x: 0, y: WellShape.depth(for: rect))
+        ctx.addPath(path)
+        ctx.setFillColor(colors.well.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    /// A 3 pt gold `lastMove` ring 4 pt outside a piece. `cornerRadius` nil = a circle.
     static func lastMoveRing(around rect: CGRect, cornerRadius: CGFloat? = nil,
                              ctx: CGContext, traits: UITraitCollection) {
-        stroke(rect, cornerRadius: cornerRadius, outset: 1.5, width: 3,
+        stroke(rect, cornerRadius: cornerRadius, outset: 4, width: 3,
                color: Theme.current.lastMove, ctx: ctx, traits: traits)
     }
 
-    /// A 2 pt `background` gap, then a 2.5 pt `win` ring, around each piece.
-    /// Every gap goes down before any ring: on a tight grid (Gomoku) one
-    /// piece's gap would otherwise cut into its neighbour's ring. `gap: false`
-    /// drops it, for rings that sit clear of their piece (Tic-Tac-Toe's cells),
-    /// where it would only show as a dark outline on the board.
-    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, gap: Bool = true,
+    /// A 2.5 pt gold `win` ring around each piece.
+    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil,
                          ctx: CGContext, traits: UITraitCollection) {
-        let theme = Theme.current
-        for rect in rects where gap {
-            stroke(rect, cornerRadius: cornerRadius, outset: 1, width: 2,
-                   color: theme.background, ctx: ctx, traits: traits)
-        }
         for rect in rects {
             stroke(rect, cornerRadius: cornerRadius, outset: 2 + 1.25, width: 2.5,
-                   color: theme.win, ctx: ctx, traits: traits)
+                   color: Theme.current.win, ctx: ctx, traits: traits)
         }
     }
 
-    /// The `win` @ 55% capsule joining a winning line's end pieces. Draw it
-    /// before the pieces, so it reads as a band under them.
-    static func winLine(from start: CGPoint, to end: CGPoint, ctx: CGContext, traits: UITraitCollection) {
+    /// The gold capsule joining a winning line's end pieces, `max(6, 0.12 cell)`
+    /// wide. Draw it after the pieces, so it reads over them.
+    static func winLine(from start: CGPoint, to end: CGPoint, cell: CGFloat,
+                        ctx: CGContext, traits: UITraitCollection) {
         ctx.saveGState()
-        ctx.setStrokeColor(Theme.current.win.resolvedColor(with: traits).withAlphaComponent(0.55).cgColor)
-        ctx.setLineWidth(10)
+        ctx.setStrokeColor(Theme.current.win.resolvedColor(with: traits).cgColor)
+        ctx.setLineWidth(max(6, 0.12 * cell))
         ctx.setLineCap(.round)
         ctx.move(to: start)
         ctx.addLine(to: end)

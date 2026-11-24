@@ -2,7 +2,7 @@
 //  PieceArtTests.swift
 //  PlayTextUITests
 //
-//  The piece drawing (flat fill, bottom crescent, inside its rect) and the
+//  The piece drawing (Game Night chips and marks, inside their rect) and the
 //  scene texture cache's keying.
 //
 
@@ -31,16 +31,18 @@ struct PieceArtTests {
         #expect(first === second)
     }
 
+    // The caption bar is the one token left that changes with the mode.
     @Test("A dynamic color under a new style gets a new texture")
     func styleChangeNewTexture() {
         PieceArt.purge()
-        let lightInk = PieceArt.texture(.dot, color: theme.ink, pointSize: 12, traits: light)
-        let darkInk = PieceArt.texture(.dot, color: theme.ink, pointSize: 12, traits: dark)
+        let lightBar = PieceArt.texture(.dot, color: theme.captionBar, pointSize: 12, traits: light)
+        let darkBar = PieceArt.texture(.dot, color: theme.captionBar, pointSize: 12, traits: dark)
 
-        #expect(lightInk !== darkInk)
+        #expect(lightBar !== darkBar)
     }
 
-    // markCream is the same in both modes, but its `line` hairline isn't.
+    // The style stays in the key so a theme that draws differently per mode
+    // (`.claude/rules/ui.md`) can't be served the other mode's texture.
     @Test("A static color under a new style gets a new texture")
     func staticColorStyleChangeNewTexture() {
         PieceArt.purge()
@@ -189,51 +191,80 @@ struct PieceArtTests {
         }
     }
 
-    @Test("A stone has a darker crescent along its bottom")
-    func stoneCrescent() throws {
-        let bitmap = try #require(Bitmap(render(.stone, color: theme.markP1)))
-        let middle = bitmap.width / 2
+    // UIUX §11 rule 4 in a 60 pt rect: r = 60 / 2.168 ≈ 27.7, e = 0.12 r ≈ 3.3.
+    // The edge circle is centered r + 0.8 e ≈ 30.3 down, the face e above it
+    // (≈ 27.0) at radius r − 0.2 e. So down the middle column the face ends
+    // at y ≈ 54.0, the edge at ≈ 58.0 and the contact shadow at 60.
+    private static let chip = (r: 60 / 2.168, e: 0.12 * 60 / 2.168)
+    private static var faceCenterY: Int { Int((chip.r - 0.2 * chip.e).rounded()) }
 
-        let center = bitmap.pixel(x: middle, y: bitmap.height / 2)
-        // 9% crescent: 3% up from the bottom edge is inside it.
-        let crescent = bitmap.pixel(x: middle, y: bitmap.height - 1 - bitmap.height * 3 / 100)
+    @Test("A chip's face is lighter than its edge, with a contact shadow below", arguments: [
+        PieceKind.stone, .disc, .checker(king: false),
+    ])
+    func chipLayers(kind: PieceKind) throws {
+        let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
+        func brightness(_ pixel: Bitmap.Pixel) -> Int { Int(pixel.r) + Int(pixel.g) + Int(pixel.b) }
 
-        #expect(center.a == 255 && crescent.a == 255)
-        #expect(Int(crescent.r) + Int(crescent.g) + Int(crescent.b)
-                < Int(center.r) + Int(center.g) + Int(center.b))
+        let face = bitmap.pixel(x: 30, y: 5)
+        let edge = bitmap.pixel(x: 30, y: 56)
+        let shadow = bitmap.pixel(x: 30, y: 59)
+
+        #expect(face.a == 255 && edge.a == 255)
+        #expect(brightness(face) > brightness(edge), "face over edge")
+        #expect(shadow.a > 0 && shadow.a < 255, "a translucent shadow under the edge")
+        #expect(brightness(shadow) < brightness(edge))
     }
 
-    // Dark mode, where `line` (#353743) is far from every disc and crescent
-    // color, so a pixel close to it can only be the hairline. 2× so the 1 pt
-    // hairline fully covers some pixels.
-    @Test("Only the cream mark gets a hairline")
-    func creamHairline() throws {
-        let darkTwoX = traits(.dark, scale: 2)
-        let line = RGBA8(theme.line.resolvedColor(with: darkTwoX))
-        func hairlinePixels(_ color: UIColor) throws -> Int {
-            let bitmap = try #require(Bitmap(render(.disc, color: color, using: darkTwoX)))
-            return bitmap.count { pixel in
-                pixel.a == 255 && zip(pixel.rgb, [line.r, line.g, line.b])
-                    .allSatisfy { abs(Int($0) - Int($1)) <= 12 }
-            }
-        }
+    @Test("A stone has its ring at 0.62 r; a disc has none")
+    func stoneRing() throws {
+        let stone = try #require(Bitmap(render(.stone, color: theme.markP1)))
+        let disc = try #require(Bitmap(render(.disc, color: theme.markP1)))
+        let x = 30 + Int((0.62 * Self.chip.r).rounded()), y = Self.faceCenterY
+        func brightness(_ pixel: Bitmap.Pixel) -> Int { Int(pixel.r) + Int(pixel.g) + Int(pixel.b) }
 
-        #expect(try hairlinePixels(theme.markCream) > 10)
-        #expect(try hairlinePixels(theme.markP1) == 0)
-        #expect(try hairlinePixels(theme.markDark) == 0)
+        // White @ 38% over markP1 lifts every channel.
+        #expect(brightness(stone.pixel(x: x, y: y)) > brightness(disc.pixel(x: x, y: y)) + 60)
+        #expect(stone.pixel(x: 30, y: y).rgb == disc.pixel(x: 30, y: y).rgb, "inside the ring is bare face")
     }
 
-    @Test("A king checker has an onAccent crown dot; a man doesn't")
-    func checkerCrownDot() throws {
-        let onAccent = RGBA8(theme.onAccent.resolvedColor(with: traits(.light, scale: 1)))
-        func centerIsCrown(king: Bool) throws -> Bool {
+    @Test("A king checker carries a gold crown; a man doesn't")
+    func checkerCrown() throws {
+        let gold = RGBA8(theme.win.resolvedColor(with: traits(.light, scale: 1)))
+        func centerIsGold(king: Bool) throws -> Bool {
             let bitmap = try #require(Bitmap(render(.checker(king: king), color: theme.markP1)))
-            let center = bitmap.pixel(x: bitmap.width / 2, y: bitmap.height / 2)
-            return center.a == 255 && center.rgb == [onAccent.r, onAccent.g, onAccent.b]
+            let center = bitmap.pixel(x: 30, y: Self.faceCenterY)
+            return center.a == 255 && zip(center.rgb, [gold.r, gold.g, gold.b]).allSatisfy { abs(Int($0) - Int($1)) <= 3 }
         }
 
-        #expect(try centerIsCrown(king: true))
-        #expect(try !centerIsCrown(king: false))
+        #expect(try centerIsGold(king: true))
+        #expect(try !centerIsGold(king: false))
+    }
+
+    // Rule 5: a dot is flat over a shadow 0.19 r lower. In 60 pt, r ≈ 27.4,
+    // so the dot ends at y ≈ 54.8 and its shadow at 60.
+    @Test("A dot is flat, with a contact shadow below it")
+    func dotShadow() throws {
+        let bitmap = try #require(Bitmap(render(.dot, color: theme.markDark)))
+        let dark = RGBA8(theme.markDark.resolvedColor(with: traits(.light, scale: 1)))
+
+        #expect(bitmap.pixel(x: 30, y: 52).rgb == [dark.r, dark.g, dark.b], "no edge crescent")
+        let shadow = bitmap.pixel(x: 30, y: 58)
+        #expect(shadow.a > 0 && shadow.a < 255)
+    }
+
+    // Rule 5: an X is stroked twice, the edge color 0.04 w lower. Below the
+    // bottom-left arm's end the drop shows darker than the arm itself.
+    @Test("An X mark has a darker drop under its strokes")
+    func markDrop() throws {
+        let bitmap = try #require(Bitmap(render(.xMark, color: theme.markP2)))
+        func brightness(_ pixel: Bitmap.Pixel) -> Int { Int(pixel.r) + Int(pixel.g) + Int(pixel.b) }
+
+        // The stroke is 14.4 pt wide; its cap ends at y ≈ 57.6, the drop at 60.
+        let face = bitmap.pixel(x: 30, y: 30)
+        let drop = bitmap.pixel(x: 10, y: 58)
+
+        #expect(face.a == 255 && drop.a == 255)
+        #expect(brightness(drop) < brightness(face))
     }
 
     // Light mode, where the cream fill and markDark are far apart: the

@@ -64,7 +64,7 @@ enum GomokuRenderer {
                                       width: 2 * starRadius, height: 2 * starRadius))
 
             if let start = winning.min(), let end = winning.max() {
-                BoardDrawing.winLine(from: center(of: start), to: center(of: end), ctx: cg, traits: traits)
+                BoardDrawing.winLine(from: center(of: start), to: center(of: end), cell: pitch, ctx: cg, traits: traits)
             }
 
             for (index, player) in engine.cells.enumerated() {

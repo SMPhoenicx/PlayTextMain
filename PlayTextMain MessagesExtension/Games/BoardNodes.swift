@@ -2,7 +2,7 @@
 //  BoardNodes.swift
 //  PlayTextMain MessagesExtension
 //
-//  The board vocabulary every scene shares (spec Part E): the slab, piece
+//  The board vocabulary every scene shares (UIUX §11): the slab, wells, piece
 //  sprites, the last-move and win rings, the win line, and the landing pop.
 //  The scene-side twin of PlayTextUI's `BoardDrawing`, so a board on screen and
 //  its bubble image look the same. Each scene still owns its piece factory;
@@ -44,33 +44,49 @@ enum BoardNodes {
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
 
-    /// The board slab, with the ledge under a `.bone` or `.colored` one. The ledge hangs
-    /// `boardLedge` below `rect`, so leave room. A `.squares` slab is the 8×8
-    /// board itself, its light squares where row + col (row 0 at the top) is
-    /// even, the corners clipped round.
+    /// How far a `.squares` slab reaches past its squares, and the squares'
+    /// corner radius, as in `BoardDrawing`.
+    static let squaresOutset: CGFloat = 0.033
+    static let squaresCornerRadius: CGFloat = 8
+    /// The slab's 1 pt inner highlight, white at this alpha.
+    private static let slabHighlightAlpha: CGFloat = 0.35
+
+    /// The board slab (UIUX §11 rule 2): a drop shadow, the ledge, the face
+    /// and a 1 pt inner highlight. The ledge hangs `boardLedge` below `rect`,
+    /// so leave room. For `.squares`, `rect` is the 8×8 board: the bone slab
+    /// reaches `squaresOutset` past it, and the light squares sit where
+    /// row + col (row 0 at the top) is even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
         let style = game.boardStyle
-        let face: UIColor
+        let face: CGRect
         switch style {
-        case .bone, .colored:
-            let ledge = SKShapeNode(rect: rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge),
-                                    cornerRadius: theme.radius.board)
-            ledge.fillColor = theme.slabLedge(style).resolvedColor(with: traits)
-            ledge.strokeColor = .clear
-            node.addChild(ledge)
-            face = theme.slab(style)
-        case .squares:
-            // Until Part C outsets the bone around it, the board is its squares.
-            face = theme.marking(hue: game.accentHue)
+        case .bone, .colored: face = rect
+        case .squares:        face = rect.insetBy(dx: -rect.width * squaresOutset, dy: -rect.width * squaresOutset)
         }
-        let slab = SKShapeNode(rect: rect, cornerRadius: theme.radius.board)
-        slab.fillColor = face.resolvedColor(with: traits)
+        // CGPath traps on a radius over half the side (a board before layout).
+        let radius = min(theme.radius.board, face.width / 2, face.height / 2)
+        let ledgeRect = face.offsetBy(dx: 0, dy: -theme.metrics.boardLedge)
+
+        node.addChild(dropShadow(under: ledgeRect))
+        let ledge = SKShapeNode(rect: ledgeRect, cornerRadius: radius)
+        ledge.fillColor = theme.slabLedge(style).resolvedColor(with: traits)
+        ledge.strokeColor = .clear
+        node.addChild(ledge)
+        let slab = SKShapeNode(rect: face, cornerRadius: radius)
+        slab.fillColor = theme.slab(style).resolvedColor(with: traits)
         slab.strokeColor = .clear
         node.addChild(slab)
+        let highlight = SKShapeNode(rect: face.insetBy(dx: 1, dy: 1), cornerRadius: max(radius - 1, 0))
+        highlight.fillColor = .clear
+        highlight.strokeColor = theme.onAccent.resolvedColor(with: traits).withAlphaComponent(slabHighlightAlpha)
+        highlight.lineWidth = 1
+        node.addChild(highlight)
 
         guard case .squares = style else { return node }
+        node.addChild(squareShape(CGPath(rect: rect, transform: nil), color: theme.marking(hue: game.accentHue),
+                                  board: rect, traits: traits))
         let side = rect.width / CGFloat(squaresPerSide)
         let light = CGMutablePath()
         for row in 0..<squaresPerSide {
@@ -81,8 +97,106 @@ enum BoardNodes {
                                      width: side, height: side))
             }
         }
-        node.addChild(squareShape(light, color: theme.boneSquare, board: rect,
-                                  traits: traits))
+        node.addChild(squareShape(light, color: theme.boneSquare, board: rect, traits: traits))
+        return node
+    }
+
+    // MARK: Drop shadow
+
+    /// The slab's drop shadow, as the mockup draws it: the ledge's shape
+    /// `shadowDrop` lower, Gaussian-blurred (σ `shadowBlur`), black at
+    /// `shadowAlpha`. On screen only: a bubble has no room for it.
+    private static let shadowDrop: CGFloat = 8
+    private static let shadowBlur: CGFloat = 9
+    private static let shadowAlpha: CGFloat = 0.35
+    /// How far the blur reaches either side of the shape's edge (3σ).
+    private static let shadowReach: CGFloat = 3 * shadowBlur
+    /// The texture's shape: just big enough that its corners and both sides'
+    /// falloff fit, so the 9-slice stretches only a flat middle.
+    private static let shadowCore: CGFloat = 2 * shadowReach + 2
+    private static var shadowTexture: SKTexture?
+
+    /// A 9-slice sprite covering `ledge`'s shadow: one small pre-blurred
+    /// texture stretched by `centerRect`, rather than an `SKEffectNode` or a
+    /// board-sized texture, to keep extension memory down.
+    private static func dropShadow(under ledge: CGRect) -> SKSpriteNode {
+        let texture = shadowTexture ?? makeShadowTexture()
+        shadowTexture = texture
+        let side = texture.size().width
+        let sprite = SKSpriteNode(texture: texture)
+        let inner = (side / 2 - 1) / side
+        sprite.centerRect = CGRect(x: inner, y: inner, width: 2 / side, height: 2 / side)
+        // 9-slice applies through the scale, not `size`.
+        let shadow = ledge.offsetBy(dx: 0, dy: -shadowDrop).insetBy(dx: -shadowReach, dy: -shadowReach)
+        sprite.xScale = shadow.width / side
+        sprite.yScale = shadow.height / side
+        sprite.position = CGPoint(x: shadow.midX, y: shadow.midY)
+        return sprite
+    }
+
+    /// A rounded square's blurred shadow, built from thin rings at the
+    /// Gaussian edge's alpha for their distance from the edge (no Core
+    /// Image). At 1×: it's a blur, so extra pixels add nothing.
+    private static func makeShadowTexture() -> SKTexture {
+        let side = shadowCore + 2 * shadowReach
+        let shape = CGRect(x: shadowReach, y: shadowReach, width: shadowCore, height: shadowCore)
+        let radius = Theme.current.radius.board
+        let black = Theme.current.contactShadow.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        // The outline `d` points outside the shape's edge (inside when negative).
+        func outline(_ d: CGFloat) -> CGPath {
+            let rect = shape.insetBy(dx: -d, dy: -d)
+            let corner = min(max(radius + d, 0), rect.width / 2, rect.height / 2)
+            return CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        }
+        // A blurred edge's coverage at `d` outside it: Φ(−d / σ).
+        func alpha(_ d: CGFloat) -> CGFloat {
+            shadowAlpha * 0.5 * CGFloat(erfc(Double(d / shadowBlur) / 2.0.squareRoot()))
+        }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            let cg = context.cgContext
+            cg.addPath(outline(-shadowReach))
+            cg.setFillColor(black.withAlphaComponent(alpha(-shadowReach)).cgColor)
+            cg.fillPath()
+            let step: CGFloat = 1.5
+            var d = -shadowReach
+            while d < shadowReach {
+                cg.addPath(outline(d + step))
+                cg.addPath(outline(d))
+                cg.setFillColor(black.withAlphaComponent(alpha(d + step / 2)).cgColor)
+                cg.fillPath(using: .evenOdd)
+                d += step
+            }
+        }
+        return SKTexture(image: image)
+    }
+
+    // MARK: Wells
+
+    /// Every hole on a board (UIUX §11 rule 3) as two shape nodes: one
+    /// compound path of shadow shapes and, over it, one of well faces, each
+    /// `WellShape.depth` lower and clipped to its hole. Two nodes for the
+    /// whole board rather than two per hole: Sea Battle has 100.
+    static func wells(_ rects: [CGRect], shape: WellShape, colors: (well: UIColor, shadow: UIColor),
+                      traits: UITraitCollection) -> SKNode {
+        let shadows = CGMutablePath()
+        let faces = CGMutablePath()
+        for rect in rects where rect.width > 0 && rect.height > 0 {
+            let hole = shape.path(in: rect)
+            shadows.addPath(hole)
+            // SpriteKit's y grows up, so "lower" is −y.
+            let depth = WellShape.depth(for: rect)
+            faces.addPath(hole.intersection(shape.path(in: rect.offsetBy(dx: 0, dy: -depth))))
+        }
+        let node = SKNode()
+        for (path, color) in [(shadows, colors.shadow), (faces, colors.well)] {
+            let layer = SKShapeNode(path: path)
+            layer.fillColor = color.resolvedColor(with: traits)
+            layer.strokeColor = .clear
+            node.addChild(layer)
+        }
         return node
     }
 
@@ -105,7 +219,7 @@ enum BoardNodes {
     private static func squareShape(_ path: CGPath, color: UIColor, board: CGRect,
                                     traits: UITraitCollection) -> SKShapeNode {
         // CGPath traps on a radius over half the side (a board before layout).
-        let radius = min(Theme.current.radius.board, board.width / 2, board.height / 2)
+        let radius = min(squaresCornerRadius, board.width / 2, board.height / 2)
         let rounded = CGPath(roundedRect: board, cornerWidth: radius, cornerHeight: radius, transform: nil)
         let node = SKShapeNode(path: path.intersection(rounded))
         node.fillColor = color.resolvedColor(with: traits)
@@ -124,45 +238,39 @@ enum BoardNodes {
         return node
     }
 
-    /// A 3 pt `lastMove` ring hugging the piece in `rect`. `cornerRadius` nil = a circle.
+    /// A 3 pt gold `lastMove` ring 4 pt outside the piece in `rect`. `cornerRadius` nil = a circle.
     static func lastMoveRing(around rect: CGRect, cornerRadius: CGFloat? = nil,
                              traits: UITraitCollection) -> SKNode {
-        ring(around: rect, cornerRadius: cornerRadius, outset: 1.5, width: 3,
+        ring(around: rect, cornerRadius: cornerRadius, outset: 4, width: 3,
              color: Theme.current.lastMove.resolvedColor(with: traits))
     }
 
-    /// A 2 pt `background` gap, then a 2.5 pt `win` ring, around each piece,
-    /// as one node so a reveal fades them together. Every gap goes under every
-    /// ring: on a tight grid (Gomoku) one piece's gap would otherwise cut into
-    /// its neighbour's ring. `gap: false` drops it, as `BoardDrawing` does.
-    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, gap: Bool = true,
+    /// A 2.5 pt gold `win` ring around each piece, as one node so a reveal
+    /// fades them together.
+    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil,
                          traits: UITraitCollection) -> SKNode {
-        let theme = Theme.current
         let node = SKNode()
-        let background = theme.background.resolvedColor(with: traits)
-        let win = theme.win.resolvedColor(with: traits)
-        for rect in rects where gap {
-            node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 1, width: 2, color: background))
-        }
+        let win = Theme.current.win.resolvedColor(with: traits)
         for rect in rects {
             node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 2 + 1.25, width: 2.5, color: win))
         }
         return node
     }
 
-    /// The `win` @ 55% capsule joining a winning line's end pieces. Add it
-    /// before the pieces, so it reads as a band under them.
+    /// The gold capsule joining a winning line's end pieces, `max(6, 0.12 cell)`
+    /// wide, as in `BoardDrawing`. Add it after the pieces, so it reads over them.
     /// It's drawn along its local x axis from `start`, so `drawOn` can grow it
     /// by scaling x alone.
-    static func winLine(from start: CGPoint, to end: CGPoint, traits: UITraitCollection) -> SKShapeNode {
+    static func winLine(from start: CGPoint, to end: CGPoint, cell: CGFloat,
+                        traits: UITraitCollection) -> SKShapeNode {
         let path = CGMutablePath()
         path.move(to: .zero)
         path.addLine(to: CGPoint(x: hypot(end.x - start.x, end.y - start.y), y: 0))
         let node = SKShapeNode(path: path)
         node.position = start
         node.zRotation = atan2(end.y - start.y, end.x - start.x)
-        node.strokeColor = Theme.current.win.resolvedColor(with: traits).withAlphaComponent(0.55)
-        node.lineWidth = 10
+        node.strokeColor = Theme.current.win.resolvedColor(with: traits)
+        node.lineWidth = max(6, 0.12 * cell)
         node.lineCap = .round
         return node
     }

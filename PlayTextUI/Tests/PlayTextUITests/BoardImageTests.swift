@@ -246,4 +246,33 @@ struct BoardImageTests {
         #expect(try differs(ReversiRenderer.image(for: rev, lastMove: 19, traits: light),
                             ReversiRenderer.image(for: rev, lastMove: nil, traits: light)))
     }
+
+    // UIUX §11 rule 3, drawn on its slab: a 60 pt well (r 30, depth 4.2)
+    // leaves the shadow crescent along y 20-24.2 at the top.
+    @Test("A well is darker than its slab, with a darker crescent at the top",
+          arguments: [BoardStyle.bone, .colored(hue: 150), .colored(hue: 75), .colored(hue: 249)])
+    func wellIsSunken(style: BoardStyle) throws {
+        let light = traits(.light, scale: 1)
+        let theme = Theme.current
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100),
+                                            format: UIGraphicsImageRendererFormat(for: light)).image { context in
+            let cg = context.cgContext
+            cg.setFillColor(theme.slab(style).resolvedColor(with: light).cgColor)
+            cg.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            BoardDrawing.well(CGRect(x: 20, y: 20, width: 60, height: 60), shape: .round,
+                              colors: theme.wells(on: style), ctx: cg, traits: light)
+        }
+        let bitmap = try #require(Bitmap(image))
+        func brightness(x: Int, y: Int) -> Int {
+            let pixel = bitmap.pixel(x: x, y: y)
+            return Int(pixel.r) + Int(pixel.g) + Int(pixel.b)
+        }
+
+        let crescent = brightness(x: 50, y: 21)
+        let center = brightness(x: 50, y: 50)
+        let slab = brightness(x: 5, y: 5)
+
+        #expect(crescent < center, "the crescent is darker than the well's face")
+        #expect(center < slab, "the well is darker than its slab")
+    }
 }

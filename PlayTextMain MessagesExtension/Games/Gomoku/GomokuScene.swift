@@ -166,7 +166,8 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         var line: SKNode?
         if let start = ordered.first, let end = ordered.last {
             // Under the stones.
-            let node = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), traits: traits)
+            let node = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), cell: pitch,
+                                          traits: traits)
             boardLayer.addChild(node)
             line = node
         }
