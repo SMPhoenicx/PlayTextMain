@@ -11,7 +11,11 @@
 //          0  1  2  3  4  5               7  8  9 10 11 12
 //
 //  The flip remaps slots rather than rotating the layer, so labels stay
-//  upright. On my turn my playable pits pulse softly in my color: a turn cue
+//  upright. A scene taller than wide (the expanded tray) lays the same
+//  board out and turns the layer a quarter turn clockwise: my pits run down
+//  the left, my store sits at the bottom, nearest me, and each label turns
+//  back upright. The slab is drawn unturned, so its ledge stays underneath.
+//  On my turn my playable pits pulse softly in my color: a turn cue
 //  and a move hint in one.
 //
 //  Input is a single tap on a pit through named `pit-N` hit nodes; the stores
@@ -39,6 +43,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
+    /// The slab, outside `boardLayer` so a vertical board's ledge still hangs
+    /// below it on screen.
+    private let slabLayer = SKNode()
     /// Count label per board position (stores included), rebuilt by `redraw`.
     private var countLabels: [Int: SKLabelNode] = [:]
     /// The stones shown in each position, rebuilt by `redraw` and on each tick.
@@ -51,6 +58,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     override func didMove(to view: SKView) {
         backgroundColor = .clear
         scaleMode = .resizeFill
+        addChild(slabLayer)
         addChild(boardLayer)
         redraw()
     }
@@ -164,19 +172,49 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     // MARK: - Geometry
 
     /// Eight columns (store, six pits, store) by two pit rows, in units of the
-    /// column width: 8 wide, 2 × 1.4 tall.
-    private static let rowHeightRatio: CGFloat = 1.4
+    /// column width: 8 wide, 2 × at least 1.4 tall. Rows grow to 1.8 where
+    /// there's room across the board, so a vertical board fills more of it.
+    private static let minRowRatio: CGFloat = 1.4
+    private static let maxRowRatio: CGFloat = 1.8
+
+    /// Taller than wide: lay the board along the screen's height.
+    private var isVertical: Bool { size.height > size.width }
+
+    /// The size the board is laid out in, before a vertical board's turn:
+    /// the columns run along its width.
+    private var layoutSize: CGSize { isVertical ? CGSize(width: size.height, height: size.width) : size }
+
+    /// The ledge hangs down the screen: across the rows of a horizontal
+    /// board, along the columns of a vertical one.
+    private var ledgeAlongColumns: CGFloat { isVertical ? Theme.current.metrics.boardLedge : 0 }
+    private var ledgeAcrossRows: CGFloat { isVertical ? 0 : Theme.current.metrics.boardLedge }
 
     private var columnWidth: CGFloat {
-        let ledge = Theme.current.metrics.boardLedge
-        return max(min(size.width * 0.95 / 8, (size.height * 0.95 - ledge) / (2 * Self.rowHeightRatio)), 0)
+        let layout = layoutSize
+        return max(min((layout.width * 0.95 - ledgeAlongColumns) / 8,
+                       (layout.height * 0.95 - ledgeAcrossRows) / (2 * Self.minRowRatio)), 0)
     }
 
-    /// The slab, centered, with room for the ledge below it.
+    private var rowHeightRatio: CGFloat {
+        guard columnWidth > 0 else { return Self.minRowRatio }
+        let room = (layoutSize.height * 0.95 - ledgeAcrossRows) / (2 * columnWidth)
+        return min(max(room, Self.minRowRatio), Self.maxRowRatio)
+    }
+
+    /// The slab in layout coordinates, centered with room for the ledge.
     private var boardRect: CGRect {
-        let ledge = Theme.current.metrics.boardLedge
-        let w = columnWidth * 8, h = columnWidth * 2 * Self.rowHeightRatio
-        return CGRect(x: (size.width - w) / 2, y: (size.height - h + ledge) / 2, width: w, height: h)
+        let layout = layoutSize
+        let w = columnWidth * 8, h = columnWidth * 2 * rowHeightRatio
+        // A vertical board's ledge lies toward +x here (down the screen once turned).
+        return CGRect(x: (layout.width - w - ledgeAlongColumns) / 2, y: (layout.height - h + ledgeAcrossRows) / 2,
+                      width: w, height: h)
+    }
+
+    /// `rect` (layout coordinates) on screen: turned a quarter clockwise
+    /// for a vertical board, as `boardLayer` is.
+    private func sceneRect(_ rect: CGRect) -> CGRect {
+        guard isVertical else { return rect }
+        return CGRect(x: rect.minY, y: size.height - rect.maxX, width: rect.height, height: rect.width)
     }
 
     /// P2 sees the board turned 180°, with their own pits nearest.
@@ -189,7 +227,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     /// The column-by-row slot a board position occupies. Stores span both rows.
     private func slotRect(_ index: Int) -> CGRect {
-        let rowHeight = columnWidth * Self.rowHeightRatio
+        let rowHeight = columnWidth * rowHeightRatio
         var column: Int, row: Int?   // P1's view: row 0 = bottom (P1), 1 = top (P2), nil = store
         switch index {
         case 0...5:  column = index + 1; row = 0
@@ -256,11 +294,15 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// drawn only in the static state (a preview adds its own ring).
     private func redraw(counts: [Int]? = nil) {
         boardLayer.removeAllChildren()
+        slabLayer.removeAllChildren()
         countLabels = [:]
         stoneLayers = [:]
         guard columnWidth > 0 else { return }
 
-        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
+        // Layout (x, y) lands at (y, height - x): a quarter turn clockwise.
+        boardLayer.zRotation = isVertical ? -.pi / 2 : 0
+        boardLayer.position = isVertical ? CGPoint(x: 0, y: size.height) : .zero
+        slabLayer.addChild(BoardNodes.slab(sceneRect(boardRect), game: game, traits: traits))
 
         var winner: Int?
         if counts == nil, case .won(let player) = engine.outcome { winner = player }
@@ -462,6 +504,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center
         label.position = center
+        // Upright on screen when the board is turned.
+        label.zRotation = isVertical ? .pi / 2 : 0
         // Above the preview overlay, which is added later.
         label.zPosition = 1
         return label
