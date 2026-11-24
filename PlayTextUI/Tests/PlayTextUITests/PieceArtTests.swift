@@ -191,12 +191,22 @@ struct PieceArtTests {
         }
     }
 
-    // UIUX §11 rule 4 in a 60 pt rect: r = 60 / 2.168 ≈ 27.7, e = 0.12 r ≈ 3.3.
-    // The edge circle is centered r + 0.8 e ≈ 30.3 down, the face e above it
-    // (≈ 27.0) at radius r − 0.2 e. So down the middle column the face ends
-    // at y ≈ 54.0, the edge at ≈ 58.0 and the contact shadow at 60.
+    // UIUX §11 rule 4 in a 60 pt rect: r = 60 / 2.168 ≈ 27.7. A ringed chip
+    // lifts e = 0.12 r ≈ 3.3; a disc is thinner, e = max(1, 0.06 r) ≈ 1.7.
+    // The stack (face top r + 0.8 e above the edge's center, shadow bottom
+    // r + 0.6 e below it) is centered, so the edge's center is 30 + 0.1 e
+    // down and the face e above it at radius r − 0.2 e.
     private static let chip = (r: 60 / 2.168, e: 0.12 * 60 / 2.168)
     private static var faceCenterY: Int { Int((chip.r - 0.2 * chip.e).rounded()) }
+
+    /// Where a chip's layers end down the middle column of the 60 pt render.
+    private static func chipRows(_ kind: PieceKind) -> (faceBottom: Double, edgeBottom: Double,
+                                                         shadowBottom: Double) {
+        let r = chip.r
+        let e = kind == .disc ? max(1, 0.06 * r) : chip.e
+        let center = 30 + 0.1 * e
+        return (center - e + r - 0.2 * e, center + r, center + r + 0.6 * e)
+    }
 
     @Test("A chip's face is lighter than its edge, with a contact shadow below", arguments: [
         PieceKind.stone, .disc, .checker(king: false),
@@ -204,15 +214,36 @@ struct PieceArtTests {
     func chipLayers(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
         func brightness(_ pixel: Bitmap.Pixel) -> Int { Int(pixel.r) + Int(pixel.g) + Int(pixel.b) }
+        let rows = Self.chipRows(kind)
 
         let face = bitmap.pixel(x: 30, y: 5)
-        let edge = bitmap.pixel(x: 30, y: 56)
-        let shadow = bitmap.pixel(x: 30, y: 59)
+        let edge = bitmap.pixel(x: 30, y: Int((rows.faceBottom + rows.edgeBottom) / 2))
+        let shadow = bitmap.pixel(x: 30, y: Int((rows.edgeBottom + min(rows.shadowBottom, 60)) / 2))
 
         #expect(face.a == 255 && edge.a == 255)
         #expect(brightness(face) > brightness(edge), "face over edge")
         #expect(shadow.a > 0 && shadow.a < 255, "a translucent shadow under the edge")
         #expect(brightness(shadow) < brightness(edge))
+    }
+
+    // Reversi's ringless discs read as stretched tall at the ringed chips' lift.
+    @Test("A disc's outline is close to round; a ringed chip stands taller")
+    func discOutline() throws {
+        func aspect(_ kind: PieceKind) throws -> Double {
+            let bitmap = try #require(Bitmap(render(kind, color: theme.markDark)))
+            var rows = Set<Int>(), columns = Set<Int>()
+            for y in 0..<bitmap.height {
+                for x in 0..<bitmap.width where bitmap.pixel(x: x, y: y).a > 0 {
+                    rows.insert(y)
+                    columns.insert(x)
+                }
+            }
+            return Double(rows.count) / Double(columns.count)
+        }
+        let disc = try aspect(.disc), stone = try aspect(.stone)
+
+        #expect(disc <= 1.05, "disc is \(disc) times as tall as wide")
+        #expect(disc < stone)
     }
 
     @Test("A stone has its ring at 0.62 r; a disc has none")

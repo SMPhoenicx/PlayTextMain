@@ -31,6 +31,12 @@ public enum PieceArt {
     /// small chip still reads as raised.
     private static let chipLift: CGFloat = 0.12
     private static let minChipLift: CGFloat = 1.5
+    /// A `.disc` is a thin chip: with the ringed chips' lift its outline
+    /// (2 r + 1.4 e tall, 2 r wide) read as stretched tall on Reversi, where
+    /// nothing breaks up the shape. Its floor is lower too, or a Reversi-sized
+    /// disc would sit on it.
+    private static let discLift: CGFloat = 0.06
+    private static let minDiscLift: CGFloat = 1
     /// The contact shadow's drop and the face's inset, in units of `e`.
     private static let chipShadowDrop: CGFloat = 0.6
     private static let chipFaceInset: CGFloat = 0.2
@@ -65,11 +71,11 @@ public enum PieceArt {
 
         switch kind {
         case .stone:
-            drawChip(in: rect, base: base, ringed: true, ctx: ctx, traits: traits)
+            drawChip(in: rect, base: base, ringed: true, thin: false, ctx: ctx, traits: traits)
         case .disc:
-            drawChip(in: rect, base: base, ringed: false, ctx: ctx, traits: traits)
+            drawChip(in: rect, base: base, ringed: false, thin: true, ctx: ctx, traits: traits)
         case .checker(let king):
-            let chip = drawChip(in: rect, base: base, ringed: true, ctx: ctx, traits: traits)
+            let chip = drawChip(in: rect, base: base, ringed: true, thin: false, ctx: ctx, traits: traits)
             if king { drawCrown(on: chip, ctx: ctx, traits: traits) }
         case .mancalaStone:
             // A pebble, a little wider than tall, with its shadow just under it.
@@ -235,7 +241,8 @@ public enum PieceArt {
     /// Where a chip sits in its rect: the edge circle's center (y-down), its
     /// radius `r` and the face's lift `e`. The lift and the shadow fit inside
     /// the rect, so a sprite keeps its size. A small chip, whose lift hits its
-    /// floor, shrinks a little to keep fitting.
+    /// floor, shrinks a little to keep fitting. The stack (face top to shadow
+    /// bottom) is centered, so a thin disc's shorter stack doesn't sit high.
     private struct Chip {
         let center: CGPoint
         let r: CGFloat
@@ -243,26 +250,31 @@ public enum PieceArt {
 
         var faceCenter: CGPoint { CGPoint(x: center.x, y: center.y - e) }
 
-        init(in rect: CGRect) {
+        init(in rect: CGRect, thin: Bool) {
             var r = rect.height / PieceArt.chipHeightRatio
-            let e = max(PieceArt.minChipLift, PieceArt.chipLift * r)
+            let e = thin ? max(PieceArt.minDiscLift, PieceArt.discLift * r)
+                         : max(PieceArt.minChipLift, PieceArt.chipLift * r)
             // Face top to shadow bottom is 2 r + (1 − 0.2 + 0.6) e; at e = 0.12 r
             // this is a no-op.
             let stack = 1 - PieceArt.chipFaceInset + PieceArt.chipShadowDrop
             r = max(0, min(r, (rect.height - stack * e) / 2, rect.width / 2))
             self.r = r
             self.e = e
-            // The face's top, r − 0.2 e above a point e over the center, is the rect's top.
-            center = CGPoint(x: rect.midX, y: rect.minY + r + (1 - PieceArt.chipFaceInset) * e)
+            // The stack runs from r + 0.8 e above the center to r + 0.6 e below
+            // it, so its middle is 0.1 e above the center. For a ringed chip
+            // this puts the face's top on the rect's top, as before.
+            center = CGPoint(x: rect.midX,
+                             y: rect.midY + (1 - PieceArt.chipFaceInset - PieceArt.chipShadowDrop) / 2 * e)
         }
     }
 
     /// One chip (UIUX §11 rule 4): the contact shadow, the edge, the raised
-    /// face and, when `ringed`, the ring. Returns its geometry for a crown.
+    /// face and, when `ringed`, the ring. A `thin` chip (a disc) lifts less.
+    /// Returns its geometry for a crown.
     @discardableResult
-    private static func drawChip(in rect: CGRect, base: UIColor, ringed: Bool,
+    private static func drawChip(in rect: CGRect, base: UIColor, ringed: Bool, thin: Bool,
                                  ctx: CGContext, traits: UITraitCollection) -> Chip {
-        let chip = Chip(in: rect)
+        let chip = Chip(in: rect, thin: thin)
         func circle(_ center: CGPoint, _ radius: CGFloat) -> CGRect {
             CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
         }

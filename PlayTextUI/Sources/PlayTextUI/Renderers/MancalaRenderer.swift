@@ -22,6 +22,10 @@ enum MancalaRenderer {
     /// Same proportions as the scene: eight columns (store, six pits, store)
     /// by two pit rows, each 1.4 columns tall.
     private static let rowHeightRatio: CGFloat = 1.4
+    /// A store's capsule, as in the scene: this fraction of the board's
+    /// height, centered, and this fraction of a column wide.
+    private static let storeHeight: CGFloat = 0.7
+    private static let storeWidth: CGFloat = 0.76
 
     static func image(for engine: MancalaEngine, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
@@ -72,24 +76,23 @@ enum MancalaRenderer {
                 let owner = index < 7 ? 1 : 2
                 let slot = slot(index)
                 let isBottom = index < 7
-                // As in the scene: a store is a capsule; a pit is a circle
-                // pushed toward the board's middle, its count on the outer side.
+                // As in the scene: a store is a capsule shorter than the board;
+                // a pit is a circle pushed toward the board's middle. Every
+                // count sits outside its bowl, on the owner's side: below for
+                // P1, above for P2.
                 let rect: CGRect
-                let labelCenter: CGPoint
-                let heapCenter: CGPoint
                 if isStore {
-                    rect = slot.insetBy(dx: column * 0.12, dy: column * 0.12)
-                    labelCenter = CGPoint(x: rect.midX, y: rect.maxY - column * 0.38)
-                    heapCenter = CGPoint(x: rect.midX, y: rect.midY - column * 0.15)
+                    let width = column * storeWidth, height = slot.height * storeHeight
+                    rect = CGRect(x: slot.midX - width / 2, y: slot.midY - height / 2, width: width, height: height)
                 } else {
                     let diameter = column * 0.8
                     let edge = column * 0.08
                     let y = isBottom ? slot.minY + edge : slot.maxY - edge - diameter
                     rect = CGRect(x: slot.midX - diameter / 2, y: y, width: diameter, height: diameter)
-                    labelCenter = CGPoint(x: slot.midX,
-                                          y: isBottom ? (rect.maxY + slot.maxY) / 2 : (slot.minY + rect.minY) / 2)
-                    heapCenter = CGPoint(x: rect.midX, y: rect.midY)
                 }
+                let labelCenter = CGPoint(x: slot.midX,
+                                          y: isBottom ? (rect.maxY + slot.maxY) / 2 : (slot.minY + rect.minY) / 2)
+                let heapCenter = CGPoint(x: rect.midX, y: rect.midY)
                 // A round well; a store's is a capsule.
                 BoardDrawing.well(rect, shape: .round, colors: wells, ctx: cg, traits: traits)
 
@@ -105,7 +108,7 @@ enum MancalaRenderer {
                                              width: stoneDiameter, height: stoneDiameter),
                                   ctx: cg, traits: traits)
                 }
-                drawCount(count, at: labelCenter, fontSize: column * (isStore ? 0.4 : 0.32), traits: traits)
+                drawCount(count, at: labelCenter, fontSize: column * 0.32, traits: traits)
 
                 if isStore, owner == winner {
                     BoardDrawing.winRings(around: [rect], cornerRadius: rect.width / 2, ctx: cg, traits: traits)

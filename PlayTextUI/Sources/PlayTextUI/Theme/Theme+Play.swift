@@ -65,7 +65,7 @@ extension Theme {
             squareSelection:   AccentShade(l: 0.66, c: 0.09),
             pill:              AccentShade(l: 0.58, c: 0.12)
         ),
-        radius: Radius(button: 16, tile: 22, board: 18, card: 22, icon: 12, badge: 8, bowlBoard: 26),
+        radius: Radius(button: 16, tile: 22, board: 18, card: 22, icon: 12, badge: 8, bowlBoard: 18),
         metrics: Metrics(ledge: 4, boardLedge: 6, margin: 16, buttonHeight: 54),
         fontSpec: { ramp in
             switch ramp {

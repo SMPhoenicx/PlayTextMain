@@ -318,4 +318,29 @@ struct BoardImageTests {
             #expect(shows(tone), "pebbles[\(index)]")
         }
     }
+
+    // P1's store is column 7 (x 255.75-291) over the whole board (y 9-107.7).
+    // Its well is 70% of that, centered: y 23.8-92.9, x 260.0-286.8. The
+    // freed end nearest P1 (the bottom) holds its "0".
+    @Test("A Mancala store is shorter than the board, with its count outside, on its owner's end")
+    func mancalaStoreCountOutside() throws {
+        let light = traits(.light, scale: 1)
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: .mancala, payload: Self.payload(.mancala, []),
+                                                         traits: light)))
+        func matches(_ pixel: Bitmap.Pixel, _ color: UIColor) -> Bool {
+            let want = RGBA8(color.resolvedColor(with: light))
+            return pixel.a == 255 && zip(pixel.rgb, [want.r, want.g, want.b]).allSatisfy { abs(Int($0) - Int($1)) <= 3 }
+        }
+        let theme = Theme.current
+
+        #expect(matches(bitmap.pixel(x: 273, y: 16), theme.slab(GameType.mancala.boardStyle)),
+                "the store's top end is bare slab")
+        var inkBelowWell = false
+        for y in 95..<107 {
+            for x in 262..<285 where matches(bitmap.pixel(x: x, y: y), theme.ink) {
+                inkBelowWell = true
+            }
+        }
+        #expect(inkBelowWell, "the count sits below the well")
+    }
 }

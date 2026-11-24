@@ -93,7 +93,9 @@ public struct Theme: Sendable {
         public let icon: CGFloat
         /// The logo mark.
         public let badge: CGFloat
-        /// A board of bowls (Mancala): rounder, like a carved tray.
+        /// A board of bowls (Mancala). Was rounder (26), like a carved tray,
+        /// until phone review asked for squarer corners (Phase 8.5 G). It matches `board`
+        /// for now and stays separate to tune.
         public let bowlBoard: CGFloat
     }
 

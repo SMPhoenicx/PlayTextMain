@@ -251,12 +251,18 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         index == MancalaEngine.storeIndex(for: 1) || index == MancalaEngine.storeIndex(for: 2)
     }
 
+    /// A store's capsule: this fraction of the board's height, centered, so
+    /// its count fits outside it, and this fraction of a column wide.
+    private static let storeHeight: CGFloat = 0.7
+    private static let storeWidth: CGFloat = 0.76
+
     /// The visible bowl: a store's capsule, or a pit's circle pushed toward
     /// the board's middle so its count label fits on the outer side.
     private func bowlRect(_ index: Int) -> CGRect {
         let slot = slotRect(index)
         guard !Self.isStore(index) else {
-            return slot.insetBy(dx: columnWidth * 0.12, dy: columnWidth * 0.12)
+            let width = columnWidth * Self.storeWidth, height = slot.height * Self.storeHeight
+            return CGRect(x: slot.midX - width / 2, y: slot.midY - height / 2, width: width, height: height)
         }
         let diameter = columnWidth * 0.8
         let edge = columnWidth * 0.08
@@ -265,13 +271,12 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         return CGRect(x: slot.midX - diameter / 2, y: y, width: diameter, height: diameter)
     }
 
-    /// Where a position's count label sits: below or above a pit (the board's
-    /// outer side), or near the bottom of a store.
+    /// Where a position's count label sits, outside its bowl: below or above
+    /// a pit (the board's outer side), and past the end of a store nearest
+    /// its owner's pits.
     private func labelCenter(_ index: Int) -> CGPoint {
         let slot = slotRect(index), bowl = bowlRect(index)
-        if Self.isStore(index) {
-            return CGPoint(x: bowl.midX, y: bowl.minY + columnWidth * 0.38)
-        }
+        // A store's owner row is the near one exactly when its pits are.
         let y = isNearRow(index) ? (slot.minY + bowl.minY) / 2 : (bowl.maxY + slot.maxY) / 2
         return CGPoint(x: slot.midX, y: y)
     }
@@ -279,12 +284,10 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private var stoneDiameter: CGFloat { columnWidth * 0.2 }
 
     /// The circle a position's stones heap inside: a pit's whole bowl, or a
-    /// store's width just above its label.
+    /// store's width at its middle.
     private func stoneArea(_ index: Int) -> (center: CGPoint, radius: CGFloat) {
         let bowl = bowlRect(index)
-        let radius = bowl.width / 2 - stoneDiameter * 0.6
-        guard Self.isStore(index) else { return (CGPoint(x: bowl.midX, y: bowl.midY), radius) }
-        return (CGPoint(x: bowl.midX, y: bowl.midY + columnWidth * 0.15), radius)
+        return (CGPoint(x: bowl.midX, y: bowl.midY), bowl.width / 2 - stoneDiameter * 0.6)
     }
 
     // MARK: - Drawing
@@ -329,7 +332,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
             stoneLayers[index] = stones
             fillStones(index, count: count)
 
-            let label = countLabel(count, at: labelCenter(index), isStore: isStore)
+            let label = countLabel(count, at: labelCenter(index))
             boardLayer.addChild(label)
             countLabels[index] = label
 
@@ -432,7 +435,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private func tick(_ index: Int, to count: Int) -> SKAction {
         .run { [weak self] in
             guard let self, let label = self.countLabels[index] else { return }
-            self.setCount(count, on: label, isStore: Self.isStore(index))
+            self.setCount(count, on: label)
             self.fillStones(index, count: count, poppingNewStone: true)
             label.run(.sequence([.scale(to: 1.12, duration: 0.06),
                                  .scale(to: 1.0, duration: 0.06)]))
@@ -493,9 +496,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         return BoardNodes.winRings(around: [rect], cornerRadius: rect.width / 2, traits: traits)
     }
 
-    private func countLabel(_ count: Int, at center: CGPoint, isStore: Bool) -> SKLabelNode {
+    private func countLabel(_ count: Int, at center: CGPoint) -> SKLabelNode {
         let label = SKLabelNode()
-        setCount(count, on: label, isStore: isStore)
+        setCount(count, on: label)
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center
         label.position = center
@@ -508,8 +511,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     /// Attributed text rather than `fontName`: the theme's fallback system
     /// font has a private ".SF…" name that SpriteKit would resolve to Times.
-    private func setCount(_ count: Int, on label: SKLabelNode, isStore: Bool) {
-        let font = Theme.sceneFont(.score, size: columnWidth * (isStore ? 0.4 : 0.32))
+    /// Stores and pits share one size, now that both counts sit outside.
+    private func setCount(_ count: Int, on label: SKLabelNode) {
+        let font = Theme.sceneFont(.score, size: columnWidth * 0.32)
         label.attributedText = NSAttributedString(string: "\(count)", attributes: [
             .font: font,
             .foregroundColor: Theme.current.ink.resolvedColor(with: traits),
