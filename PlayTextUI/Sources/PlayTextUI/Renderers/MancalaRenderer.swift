@@ -62,10 +62,10 @@ enum MancalaRenderer {
 
             cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
-            BoardDrawing.slab(board, game: game, ctx: cg, traits: traits)
+            BoardDrawing.slab(board, game: game, cornerRadius: theme.radius.bowlBoard, ctx: cg, traits: traits)
 
             let stoneDiameter = column * 0.2
-            let stoneColor = theme.pebbles[0]
+            let wells = theme.wells(on: game.boardStyle)
             for index in 0..<14 {
                 let isStore = index == MancalaEngine.storeIndex(for: 1)
                     || index == MancalaEngine.storeIndex(for: 2)
@@ -90,20 +90,17 @@ enum MancalaRenderer {
                                           y: isBottom ? (rect.maxY + slot.maxY) / 2 : (slot.minY + rect.minY) / 2)
                     heapCenter = CGPoint(x: rect.midX, y: rect.midY)
                 }
-                let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
-                theme.wells(on: game.boardStyle).well.resolvedColor(with: traits).setFill()
-                path.fill()
-                (owner == 1 ? game.marks.p1 : game.marks.p2).resolvedColor(with: traits).setStroke()
-                path.lineWidth = 2
-                path.stroke()
+                // A round well; a store's is a capsule.
+                BoardDrawing.well(rect, shape: .round, colors: wells, ctx: cg, traits: traits)
 
                 // The scene's offsets are y-up; flip them so the heaps match it.
                 let count = engine.stones(inPit: index)
                 let heapRadius = rect.width / 2 - stoneDiameter * 0.6
-                for offset in MancalaStoneLayout.offsets(pit: index, count: count) {
+                // Tones by position in the pattern, as in the scene.
+                for (i, offset) in MancalaStoneLayout.offsets(pit: index, count: count).enumerated() {
                     let center = CGPoint(x: heapCenter.x + offset.x * heapRadius,
                                          y: heapCenter.y - offset.y * heapRadius)
-                    PieceArt.draw(.mancalaStone, color: stoneColor,
+                    PieceArt.draw(.mancalaStone, color: theme.pebbles[i % theme.pebbles.count],
                                   in: CGRect(x: center.x - stoneDiameter / 2, y: center.y - stoneDiameter / 2,
                                              width: stoneDiameter, height: stoneDiameter),
                                   ctx: cg, traits: traits)
@@ -122,7 +119,7 @@ enum MancalaRenderer {
         let text = "\(count)" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: Theme.sceneFont(.score, size: fontSize),
-            .foregroundColor: Theme.current.onAccent.resolvedColor(with: traits),
+            .foregroundColor: Theme.current.ink.resolvedColor(with: traits),
         ]
         let textSize = text.size(withAttributes: attributes)
         text.draw(at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2),

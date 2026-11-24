@@ -180,7 +180,7 @@ struct PieceArtTests {
           arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot,
                       .checker(king: false), .checker(king: true),
                       .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
-                      .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts), .ship])
+                      .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts)])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 

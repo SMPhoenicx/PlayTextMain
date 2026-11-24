@@ -92,37 +92,39 @@ struct SeaBattleRendererTests {
     /// down column 0 (cells 0, 10, 20, 30).
     static let sinking = ["11", "33", "00", "10", "20", "30"]
 
-    /// On the left edge of B's 4: its outline runs down x ≈ 28.8, beside the
-    /// hit discs (30.5-45.9).
-    private static let outlinePixel = (x: 28, y: 63)
+    /// On B's 4, down column 0: below cell 0's hit disc (y 30.5-45.9) and
+    /// inside its well (y 27.3-49.1), so the wreck over a darkened cell.
+    private static let wreckPixel = (x: 38, y: 48)
 
-    @Test("A hit is a brand disc in its cell; an untouched cell is bare board")
+    private static let wells = Theme.current.wells(on: GameType.seaBattle.boardStyle)
+
+    @Test("A hit is a markP2 disc in its cell; an untouched cell is a bare well")
     func hitLandsInItsCell() throws {
         let bitmap = try Self.bitmap(["00", "11"])
         func pixel(_ cell: Int) -> Bitmap.Pixel { bitmap.pixel(x: Self.center(cell).x, y: Self.center(cell).y) }
-        let board = Theme.current.slab(GameType.seaBattle.boardStyle)
 
-        #expect(Self.near(pixel(0), Theme.current.brand), "the hit on B's 4")
-        #expect(Self.near(pixel(10), board), "the rest of the 4 stays hidden")
-        #expect(Self.near(pixel(99), board))
+        #expect(Self.near(pixel(0), Theme.current.markP2), "the hit on B's 4")
+        #expect(Self.near(pixel(10), Self.wells.well), "the rest of the 4 stays hidden")
+        #expect(Self.near(pixel(99), Self.wells.well))
     }
 
-    @Test("A sinking outlines the ship in ink and dots the cells around it")
-    func sinkingOutlinesAndClears() throws {
+    @Test("A sinking lays a cream wreck on darkened cells and dots the cells around it")
+    func sinkingShowsWreckAndClears() throws {
         let bitmap = try Self.bitmap(Self.sinking)
         let cleared = Self.center(1)
+        let cream = Theme.current.markCream.resolvedColor(with: Self.light).withAlphaComponent(0.6)
 
-        #expect(Self.near(bitmap.pixel(x: Self.outlinePixel.x, y: Self.outlinePixel.y), Theme.current.ink))
-        let slab = Theme.current.slab(GameType.seaBattle.boardStyle)
-        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Self.over(Theme.current.inkMuted, slab)),
+        #expect(Self.near(bitmap.pixel(x: Self.wreckPixel.x, y: Self.wreckPixel.y), Self.over(cream, Self.wells.shadow)))
+        let ink = Theme.current.ink.resolvedColor(with: Self.light).withAlphaComponent(0.75)
+        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Self.over(ink, Self.wells.well)),
                 "cell 1 is known empty")
     }
 
-    @Test("A fleet that's all down is outlined in win")
-    func wonFleetOutlinesInWin() throws {
+    @Test("A fleet that's all down is a gold wreck")
+    func wonFleetIsGold() throws {
         let bitmap = try Self.bitmap(Self.histories[2])
 
-        #expect(Self.near(bitmap.pixel(x: Self.outlinePixel.x, y: Self.outlinePixel.y), Theme.current.win))
+        #expect(Self.near(bitmap.pixel(x: Self.wreckPixel.x, y: Self.wreckPixel.y), Theme.current.win))
     }
 
     @Test("The newest shot gets the last-move ring")
@@ -134,8 +136,8 @@ struct SeaBattleRendererTests {
         #expect(Self.near(bitmap.pixel(x: x, y: 103), Theme.current.lastMove))
     }
 
-    /// `color` composited over opaque `base`: what a translucent token leaves
-    /// on the slab.
+    /// `color` composited over opaque `base`: what a translucent color leaves
+    /// on the cell under it.
     private static func over(_ color: UIColor, _ base: UIColor) -> UIColor {
         var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
         var (br, bg, bb, ba): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)

@@ -302,7 +302,14 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         // Layout (x, y) lands at (y, height - x): a quarter turn clockwise.
         boardLayer.zRotation = isVertical ? -.pi / 2 : 0
         boardLayer.position = isVertical ? CGPoint(x: 0, y: size.height) : .zero
-        slabLayer.addChild(BoardNodes.slab(sceneRect(boardRect), game: game, traits: traits))
+        let theme = Theme.current
+        slabLayer.addChild(BoardNodes.slab(sceneRect(boardRect), game: game,
+                                           cornerRadius: theme.radius.bowlBoard, traits: traits))
+        // Pits and stores are round wells (a store's is a capsule). On the
+        // unturned slab layer, so a vertical board's crescents still sit at
+        // the top of each bowl.
+        slabLayer.addChild(BoardNodes.wells((0..<14).map { sceneRect(bowlRect($0)) }, shape: .round,
+                                            colors: theme.wells(on: game.boardStyle), traits: traits))
 
         var winner: Int?
         if counts == nil, case .won(let player) = engine.outcome { winner = player }
@@ -312,7 +319,6 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         for index in 0..<14 {
             let isStore = Self.isStore(index)
             let owner = index < 7 ? 1 : 2
-            boardLayer.addChild(bowlNode(index, owner: owner))
             if cued, engine.isLegal(index) {
                 boardLayer.addChild(turnCue(index))
             }
@@ -435,18 +441,6 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// A pit or store: sunk into the slab in its well shade (solid, so it
-    /// doesn't read as see-through), outlined in its owner's mark so whose
-    /// side is whose still reads.
-    private func bowlNode(_ index: Int, owner: Int) -> SKShapeNode {
-        let rect = bowlRect(index)
-        let node = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        node.fillColor = Theme.current.wells(on: game.boardStyle).well.resolvedColor(with: traits)
-        node.strokeColor = mark(for: owner)
-        node.lineWidth = 2
-        return node
-    }
-
     /// A soft fill in my color on a pit I can play, under its stones. Slower
     /// and fainter than the preview pulse, so it never reads as one.
     private func turnCue(_ index: Int) -> SKShapeNode {
@@ -480,12 +474,13 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         let shownBefore = layer.children.count
         layer.removeAllChildren()
         let area = stoneArea(index)
-        let color = Theme.current.pebbles[0]
-        for offset in MancalaStoneLayout.offsets(pit: index, count: count) {
+        let pebbles = Theme.current.pebbles
+        // Tones by position in the fixed pattern, so a redraw never recolors a stone.
+        for (i, offset) in MancalaStoneLayout.offsets(pit: index, count: count).enumerated() {
             let center = CGPoint(x: area.center.x + offset.x * area.radius,
                                  y: area.center.y + offset.y * area.radius)
-            layer.addChild(BoardNodes.piece(.mancalaStone, color: color, diameter: stoneDiameter,
-                                            at: center, traits: traits))
+            layer.addChild(BoardNodes.piece(.mancalaStone, color: pebbles[i % pebbles.count],
+                                            diameter: stoneDiameter, at: center, traits: traits))
         }
         if poppingNewStone, layer.children.count == shownBefore + 1, let newest = layer.children.last {
             BoardNodes.squashPop(newest)
@@ -517,7 +512,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         let font = Theme.sceneFont(.score, size: columnWidth * (isStore ? 0.4 : 0.32))
         label.attributedText = NSAttributedString(string: "\(count)", attributes: [
             .font: font,
-            .foregroundColor: Theme.current.onAccent.resolvedColor(with: traits),
+            .foregroundColor: Theme.current.ink.resolvedColor(with: traits),
         ])
     }
 

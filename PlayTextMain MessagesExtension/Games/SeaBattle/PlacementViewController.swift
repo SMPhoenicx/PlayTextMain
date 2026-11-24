@@ -193,14 +193,18 @@ private func styleShip(_ shipLayer: CAShapeLayer, isSelected: Bool, traits: UITr
 
 // MARK: - Grid
 
-/// The 10×10 board: a tinted slab with grid lines, a capsule layer per ship
-/// slot, and a `danger` layer that flashes a rejected position.
+/// The 10×10 board, drawn like the scene's: a colored slab on its ledge with
+/// a rounded-square well per cell, a capsule layer per ship slot, and a
+/// `danger` layer that flashes a rejected position.
 private final class PlacementGridView: UIView {
 
     var onTapCell: ((Int) -> Void)?
 
+    private let ledgeLayer = CAShapeLayer()
     private let slabLayer = CAShapeLayer()
-    private let linesLayer = CAShapeLayer()
+    /// Every well's shadow shape, then every face over it (UIUX §11 rule 3).
+    private let wellShadowLayer = CAShapeLayer()
+    private let wellFaceLayer = CAShapeLayer()
     private let shipLayers = SeaBattleEngine.fleet.map { _ in CAShapeLayer() }
     private let flashLayer = CAShapeLayer()
 
@@ -211,8 +215,10 @@ private final class PlacementGridView: UIView {
 
     init() {
         super.init(frame: .zero)
+        layer.addSublayer(ledgeLayer)
         layer.addSublayer(slabLayer)
-        layer.addSublayer(linesLayer)
+        layer.addSublayer(wellShadowLayer)
+        layer.addSublayer(wellFaceLayer)
         shipLayers.forEach { layer.addSublayer($0) }
         flashLayer.opacity = 0
         layer.addSublayer(flashLayer)
@@ -240,6 +246,13 @@ private final class PlacementGridView: UIView {
                width: cellSize, height: cellSize)
     }
 
+    /// As in the scene: the mockup's 2 pt inset and 6 pt radius on its 33 pt cells, scaled.
+    private func wellRect(_ cell: Int) -> CGRect {
+        cellRect(cell).insetBy(dx: cellSize * 0.06, dy: cellSize * 0.06)
+    }
+
+    private var wellShape: WellShape { .rounded(cornerRadius: cellSize * 0.18) }
+
     func render(ships: [SeaBattleEngine.Ship?], selected: Int?) {
         self.ships = ships
         self.selected = selected
@@ -259,8 +272,7 @@ private final class PlacementGridView: UIView {
     func flash(cells: [Int]) {
         let path = CGMutablePath()
         for cell in cells {
-            path.addPath(UIBezierPath(roundedRect: cellRect(cell).insetBy(dx: 1, dy: 1),
-                                      cornerRadius: Theme.current.radius.cell).cgPath)
+            path.addPath(wellShape.path(in: wellRect(cell)))
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -292,19 +304,26 @@ private final class PlacementGridView: UIView {
         // A resize redraws without implicit animations.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        slabLayer.path = UIBezierPath(roundedRect: bounds, cornerRadius: Theme.current.radius.board).cgPath
+        let theme = Theme.current
+        let slab = UIBezierPath(roundedRect: bounds, cornerRadius: theme.radius.board).cgPath
+        slabLayer.path = slab
+        // The ledge hangs into the 12 pt gap below the grid.
+        ledgeLayer.path = UIBezierPath(roundedRect: bounds.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
+                                       cornerRadius: theme.radius.board).cgPath
 
-        let lines = CGMutablePath()
-        let start = inset, end = bounds.width - inset
-        for i in 1..<Self.size {
-            let offset = inset + CGFloat(i) * cellSize
-            lines.move(to: CGPoint(x: offset, y: start))
-            lines.addLine(to: CGPoint(x: offset, y: end))
-            lines.move(to: CGPoint(x: start, y: offset))
-            lines.addLine(to: CGPoint(x: end, y: offset))
+        let shadows = CGMutablePath(), faces = CGMutablePath()
+        if bounds.width > 0 {
+            let shape = wellShape
+            for cell in 0..<SeaBattleEngine.cellCount {
+                let rect = wellRect(cell)
+                let hole = shape.path(in: rect)
+                shadows.addPath(hole)
+                // UIKit's y grows down, so the face sits `depth` lower at +y.
+                faces.addPath(hole.intersection(shape.path(in: rect.offsetBy(dx: 0, dy: WellShape.depth(for: rect)))))
+            }
         }
-        linesLayer.path = lines
-        linesLayer.lineWidth = 1
+        wellShadowLayer.path = shadows
+        wellFaceLayer.path = faces
         layoutShips()
         CATransaction.commit()
     }
@@ -328,8 +347,11 @@ private final class PlacementGridView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let game = GameType.seaBattle
+        ledgeLayer.fillColor = theme.slabLedge(game.boardStyle).resolvedColor(with: traitCollection).cgColor
         slabLayer.fillColor = theme.slab(game.boardStyle).resolvedColor(with: traitCollection).cgColor
-        linesLayer.strokeColor = theme.marking(hue: game.accentHue).resolvedColor(with: traitCollection).cgColor
+        let wells = theme.wells(on: game.boardStyle)
+        wellShadowLayer.fillColor = wells.shadow.resolvedColor(with: traitCollection).cgColor
+        wellFaceLayer.fillColor = wells.well.resolvedColor(with: traitCollection).cgColor
         for (slot, shipLayer) in shipLayers.enumerated() {
             styleShip(shipLayer, isSelected: slot == selected, traits: traitCollection)
         }

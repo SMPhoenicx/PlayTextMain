@@ -93,8 +93,8 @@ public struct Theme: Sendable {
         public let icon: CGFloat
         /// The logo mark.
         public let badge: CGFloat
-        /// Reversi cells.
-        public let cell: CGFloat
+        /// A board of bowls (Mancala): rounder, like a carved tray.
+        public let bowlBoard: CGFloat
     }
 
     public struct Metrics: Sendable {

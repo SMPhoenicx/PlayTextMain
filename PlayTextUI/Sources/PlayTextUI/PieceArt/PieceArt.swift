@@ -94,28 +94,7 @@ public enum PieceArt {
         case .suit(let suit):
             drawText(suit.glyph, font: Theme.sceneFont(.body, size: rect.height),
                      color: suitColor(suit).resolvedColor(with: traits), in: rect, leading: false, ctx: ctx)
-        case .ship:
-            ctx.setFillColor(base.cgColor)
-            ctx.addPath(shipSilhouette(in: rect))
-            ctx.fillPath()
         }
-    }
-
-    /// A flat side-on boat filling `rect` (y-down): a hull narrowing to its
-    /// keel, a cabin on deck and a funnel on the cabin. Three plain shapes,
-    /// so it still reads as a boat at a 14 pt avatar.
-    private static func shipSilhouette(in rect: CGRect) -> CGPath {
-        let w = rect.width, h = rect.height
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * w, y: rect.minY + y * h) }
-        let path = CGMutablePath()
-        // The deck runs the full width; the bow (right) rakes back more than the stern.
-        path.addLines(between: [point(0, 0.56), point(1, 0.56), point(0.8, 0.86), point(0.12, 0.86)])
-        path.closeSubpath()
-        let cabin = CGRect(x: rect.minX + 0.26 * w, y: rect.minY + 0.34 * h, width: 0.4 * w, height: 0.24 * h)
-        path.addPath(CGPath(roundedRect: cabin, cornerWidth: 0.04 * w, cornerHeight: 0.04 * w, transform: nil))
-        let funnel = CGRect(x: rect.minX + 0.4 * w, y: rect.minY + 0.16 * h, width: 0.13 * w, height: 0.2 * h)
-        path.addPath(CGPath(roundedRect: funnel, cornerWidth: 0.03 * w, cornerHeight: 0.03 * w, transform: nil))
-        return path
     }
 
     // ASSET: card faces and back

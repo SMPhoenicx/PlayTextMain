@@ -73,14 +73,15 @@ struct GameTypeAppearanceTests {
         }
     }
 
-    // The board hue (249) is its own: the tile keeps 235. The scene's hits
-    // move to discs in E2; until then the header's `markKind` is the ship.
-    @Test("Sea Battle is a colored slab at hue 249 with its tile at 235")
+    // The board hue (249) is its own: the tile keeps 235. Hits are discs.
+    @Test("Sea Battle is a colored slab at hue 249 with its tile at 235, and disc hits")
     func seaBattleAppearance() {
         let sea = GameType.seaBattle
 
         #expect(sea.accentHue == 235)
         #expect(sea.boardStyle == .colored(hue: 249))
+        #expect(sea.markKind(for: 1) == .disc)
+        #expect(sea.markKind(for: 2) == .disc)
     }
 
     @Test("Crazy 8 is colored felt at hue 20, with accent pills and card-back avatars")

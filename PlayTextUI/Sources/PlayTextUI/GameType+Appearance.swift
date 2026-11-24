@@ -96,10 +96,8 @@ public extension GameType {
         switch self {
         case .ticTacToe:            return player == 1 ? .xMark : .oMark
         case .connectFour:          return .stone
-        case .gomoku, .reversi:     return .disc
-        // Every shot is `brand` whoever fired, so a disc said nothing about
-        // the board; the header avatar is the only place this shows.
-        case .seaBattle:            return .ship
+        // Sea Battle's hits, `markP2` whoever fired.
+        case .gomoku, .reversi, .seaBattle: return .disc
         case .mancala:              return .mancalaStone
         case .dotsAndBoxes:         return .dot
         case .chess:                return .chess(.king)

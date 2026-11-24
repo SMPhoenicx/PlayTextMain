@@ -291,4 +291,31 @@ struct BoardImageTests {
 
         #expect(brightness(x: 34, y: 51) < brightness(x: 53, y: 51))
     }
+
+    // At 300 pt the columns are 282/8 = 35.25 pt from x 9, so P1's first pit
+    // (bottom row, column 1) is the 28.2 pt circle at x 47.8-76.0, y 61.2-89.4.
+    // Its four stones take the tones 0, 1, 2, 0, and each shows somewhere.
+    @Test("A Mancala stone draws in a pebbles tone, cycling through all three")
+    func mancalaStonesUsePebbles() throws {
+        let light = traits(.light, scale: 1)
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: .mancala, payload: Self.payload(.mancala, []),
+                                                         traits: light)))
+        func shows(_ tone: UIColor) -> Bool {
+            let want = RGBA8(tone.resolvedColor(with: light))
+            for y in 62..<89 {
+                for x in 48..<76 {
+                    let pixel = bitmap.pixel(x: x, y: y)
+                    if pixel.a == 255,
+                       zip(pixel.rgb, [want.r, want.g, want.b]).allSatisfy({ abs(Int($0) - Int($1)) <= 3 }) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        for (index, tone) in Theme.current.pebbles.enumerated() {
+            #expect(shows(tone), "pebbles[\(index)]")
+        }
+    }
 }

@@ -17,9 +17,6 @@ import PlayTextCore
 
 enum ReversiRenderer {
 
-    /// Space between cells, as in the scene.
-    private static let cellGap: CGFloat = 4
-
     static func image(for engine: ReversiEngine, lastMove: Int?, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let game = GameType.reversi
@@ -40,22 +37,36 @@ enum ReversiRenderer {
             BoardDrawing.slab(slab, game: game, ctx: cg, traits: traits)
 
             let inner = slab.insetBy(dx: side * 0.035, dy: side * 0.035)
-            let cell = (inner.width - CGFloat(cells - 1) * cellGap) / CGFloat(cells)
+            let cell = inner.width / CGFloat(cells)
             // Row 0 is the top in both the engine and Core Graphics.
             func cellRect(_ index: Int) -> CGRect {
-                CGRect(x: inner.minX + CGFloat(index % cells) * (cell + cellGap),
-                       y: inner.minY + CGFloat(index / cells) * (cell + cellGap),
+                CGRect(x: inner.minX + CGFloat(index % cells) * cell,
+                       y: inner.minY + CGFloat(index / cells) * cell,
                        width: cell, height: cell)
             }
             func discRect(_ index: Int) -> CGRect {
                 cellRect(index).insetBy(dx: cell * 0.1, dy: cell * 0.1)
             }
 
-            cg.setFillColor(theme.wells(on: game.boardStyle).well.resolvedColor(with: traits).cgColor)
-            for index in 0..<ReversiEngine.cellCount {
-                cg.addPath(UIBezierPath(roundedRect: cellRect(index), cornerRadius: theme.radius.cell).cgPath)
+            // One field, as in the scene: interior lines at black @ 18% and
+            // star points at black @ 25% (`contactShadow` is the theme's black).
+            let black = theme.contactShadow.resolvedColor(with: traits)
+            cg.setStrokeColor(black.withAlphaComponent(0.18).cgColor)
+            cg.setLineWidth(cell * 0.048)
+            for i in 1..<cells {
+                let offset = CGFloat(i) * cell
+                cg.move(to: CGPoint(x: inner.minX + offset, y: inner.minY))
+                cg.addLine(to: CGPoint(x: inner.minX + offset, y: inner.maxY))
+                cg.move(to: CGPoint(x: inner.minX, y: inner.minY + offset))
+                cg.addLine(to: CGPoint(x: inner.maxX, y: inner.minY + offset))
             }
-            cg.fillPath()
+            cg.strokePath()
+            cg.setFillColor(black.withAlphaComponent(0.25).cgColor)
+            let star = cell * 0.096
+            for (row, col) in [(2, 2), (2, 6), (6, 2), (6, 6)] {
+                let c = CGPoint(x: inner.minX + CGFloat(col) * cell, y: inner.minY + CGFloat(row) * cell)
+                cg.fillEllipse(in: CGRect(x: c.x - star, y: c.y - star, width: 2 * star, height: 2 * star))
+            }
 
             for (index, player) in engine.cells.enumerated() {
                 guard let player else { continue }

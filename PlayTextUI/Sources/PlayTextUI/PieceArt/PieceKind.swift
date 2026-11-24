@@ -24,8 +24,6 @@ public enum PieceKind: Hashable, Sendable {
     case cardBack
     /// A suit glyph alone, in its suit's color (`color` is ignored).
     case suit(Crazy8Engine.Suit)
-    /// A boat seen side-on: Sea Battle's header avatar.
-    case ship
 }
 
 /// A chess piece's shape; its color is the player's mark.

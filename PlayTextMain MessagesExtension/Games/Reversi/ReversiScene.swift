@@ -117,9 +117,6 @@ final class ReversiScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// Space between cells.
-    private static let cellGap: CGFloat = 4
-
     /// The square slab, centered, with room for the ledge below it.
     private var boardRect: CGRect {
         let ledge = Theme.current.metrics.boardLedge
@@ -133,19 +130,14 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         boardRect.insetBy(dx: boardRect.width * 0.035, dy: boardRect.width * 0.035)
     }
 
-    private var cellSide: CGFloat {
-        max((gridRect.width - CGFloat(ReversiEngine.size - 1) * Self.cellGap) / CGFloat(ReversiEngine.size), 0)
-    }
-
-    /// Cell plus gap: the distance between neighbouring cells' origins.
-    private var cellPitch: CGFloat { cellSide + Self.cellGap }
+    private var cellSide: CGFloat { gridRect.width / CGFloat(ReversiEngine.size) }
 
     /// Frame of cell `index`. Row 0 is the TOP; SpriteKit's y grows up, so rows
     /// count down from `maxY`.
     private func cellRect(_ index: Int) -> CGRect {
         let row = index / ReversiEngine.size, col = index % ReversiEngine.size
-        return CGRect(x: gridRect.minX + CGFloat(col) * cellPitch,
-                      y: gridRect.maxY - CGFloat(row) * cellPitch - cellSide,
+        return CGRect(x: gridRect.minX + CGFloat(col) * cellSide,
+                      y: gridRect.maxY - CGFloat(row + 1) * cellSide,
                       width: cellSide, height: cellSide)
     }
 
@@ -169,16 +161,26 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         let theme = Theme.current
         boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
-        let cellColor = theme.wells(on: game.boardStyle).well.resolvedColor(with: traits)
+        // One felt-green field, no wells: the mockup's 2 pt lines at black
+        // @ 18%, and 4 pt star points at black @ 25%, on its 41.75 pt cells.
+        // `contactShadow` is the theme's black; only its alpha changes.
+        let grid = SKShapeNode(path: gridPath())
+        grid.strokeColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(0.18)
+        grid.lineWidth = cellSide * 0.048
+        boardLayer.addChild(grid)
+        let starColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(0.25)
+        for (row, col) in [(2, 2), (2, 6), (6, 2), (6, 6)] {
+            let star = SKShapeNode(circleOfRadius: cellSide * 0.096)
+            star.position = CGPoint(x: gridRect.minX + CGFloat(col) * cellSide,
+                                    y: gridRect.maxY - CGFloat(row) * cellSide)
+            star.fillColor = starColor
+            star.strokeColor = .clear
+            boardLayer.addChild(star)
+        }
+
         for index in 0..<ReversiEngine.cellCount {
             let rect = cellRect(index)
-            let cell = SKShapeNode(rect: rect, cornerRadius: theme.radius.cell)
-            cell.fillColor = cellColor
-            cell.strokeColor = .clear
-            boardLayer.addChild(cell)
-
-            // Pitch-sized, so a tap in a gap still lands on a cell.
-            let hit = SKSpriteNode(color: .clear, size: CGSize(width: cellPitch, height: cellPitch))
+            let hit = SKSpriteNode(color: .clear, size: rect.size)
             hit.position = CGPoint(x: rect.midX, y: rect.midY)
             hit.name = "cell-\(index)"
             boardLayer.addChild(hit)
@@ -212,7 +214,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         let hint = theme.hint.resolvedColor(with: traits)
         for index in engine.legalMoves() where index != hiddenHint {
             let rect = cellRect(index)
-            let dot = SKShapeNode(circleOfRadius: Self.hintDiameter / 2)
+            let dot = SKShapeNode(circleOfRadius: cellSide * Self.hintRadius)
             dot.position = CGPoint(x: rect.midX, y: rect.midY)
             dot.fillColor = hint
             dot.strokeColor = .clear
@@ -225,7 +227,23 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         }
     }
 
-    private static let hintDiameter: CGFloat = 11
+    /// The mockup's hint radius, 13% of the cell.
+    private static let hintRadius: CGFloat = 0.13
+
+    /// The seven interior lines each way; the slab's edge closes the field.
+    private func gridPath() -> CGPath {
+        let path = CGMutablePath()
+        let field = gridRect
+        for i in 1..<ReversiEngine.size {
+            let x = field.minX + CGFloat(i) * cellSide
+            path.move(to: CGPoint(x: x, y: field.minY))
+            path.addLine(to: CGPoint(x: x, y: field.maxY))
+            let y = field.minY + CGFloat(i) * cellSide
+            path.move(to: CGPoint(x: field.minX, y: y))
+            path.addLine(to: CGPoint(x: field.maxX, y: y))
+        }
+        return path
+    }
 
     /// Chebyshev distance in cells: every flipped disc lies on a straight or
     /// diagonal line from the placed one.

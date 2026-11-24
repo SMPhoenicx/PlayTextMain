@@ -313,6 +313,15 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             .insetBy(dx: inset, dy: inset)
     }
 
+    /// A cell's well: the mockup's 2 pt inset and 6 pt radius on its 33 pt
+    /// cells, scaled, so neighbouring wells leave a strip of slab between them.
+    private func wellRect(_ index: Int, in grid: Grid) -> CGRect {
+        let rect = cellRect(index, in: grid)
+        return rect.insetBy(dx: rect.width * 0.06, dy: rect.width * 0.06)
+    }
+
+    private func wellShape(in grid: Grid) -> WellShape { .rounded(cornerRadius: cellSide(in: grid) * 0.18) }
+
     /// The square a hit disc fills, which the last-shot ring hugs.
     private func discRect(_ cell: Int, in grid: Grid) -> CGRect {
         let rect = cellRect(cell, in: grid)
@@ -348,24 +357,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                       sinkDelays: [Mark: TimeInterval], ringsLastShot: Bool) {
         let theme = Theme.current
         let map = shotMap(of: grid.owner)
-        let side = cellSide(in: grid)
 
-        // CGPath traps on a radius over half the side; the small grid caps it lower.
+        let wells = theme.wells(on: Self.game.boardStyle)
+
+        // The small grid gets a smaller corner, in proportion.
         let radius = min(theme.radius.board, grid.rect.width * 0.08)
-        // The ledge, as `BoardNodes.slab` draws it under the other boards.
-        let ledge = SKShapeNode(rect: grid.rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge), cornerRadius: radius)
-        ledge.fillColor = theme.slabLedge(Self.game.boardStyle).resolvedColor(with: traits)
-        ledge.strokeColor = .clear
-        layer.addChild(ledge)
-        let slab = SKShapeNode(rect: grid.rect, cornerRadius: radius)
-        slab.fillColor = theme.slab(Self.game.boardStyle).resolvedColor(with: traits)
-        slab.strokeColor = .clear
-        layer.addChild(slab)
-
-        let lines = SKShapeNode(path: gridPath(grid))
-        lines.strokeColor = theme.marking(hue: Self.game.accentHue).resolvedColor(with: traits)
-        lines.lineWidth = 1
-        layer.addChild(lines)
+        layer.addChild(BoardNodes.slab(grid.rect, game: Self.game, cornerRadius: radius, traits: traits))
+        layer.addChild(BoardNodes.wells((0..<SeaBattleEngine.cellCount).map { wellRect($0, in: grid) },
+                                        shape: wellShape(in: grid), colors: wells, traits: traits))
 
         if grid.showsShips {
             for ship in ships(of: grid.owner) {
@@ -384,25 +383,38 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         for (ship, delay) in sunk {
             let rect = shipRect(ship, in: grid)
             let group = SKNode()
-            group.addChild(sunkOutlineNode(in: rect, cellSide: side,
-                                           isWin: map.isFleetSunk && winDelay == nil))
+            // The sunk cells go dark under the wreck.
+            let cells = CGMutablePath()
+            for cell in ship.cells { cells.addPath(wellShape(in: grid).path(in: wellRect(cell, in: grid))) }
+            let sunkCells = SKShapeNode(path: cells)
+            sunkCells.fillColor = wells.shadow.resolvedColor(with: traits)
+            sunkCells.strokeColor = .clear
+            group.addChild(sunkCells)
+            group.addChild(sunkShipNode(in: rect, isWin: map.isFleetSunk && winDelay == nil))
+            let cleared = SKNode()
+            cleared.alpha = Self.missAlpha
             for cell in SeaBattleEngine.surroundingCells(of: ship) where map.cleared.contains(cell) {
                 guard clearedShown.insert(cell).inserted else { continue }
-                group.addChild(missNode(at: cellRect(cell, in: grid)))
+                cleared.addChild(missNode(at: cellRect(cell, in: grid)))
             }
+            group.addChild(cleared)
             layer.addChild(group)
             if let delay { BoardNodes.reveal(group, after: delay) }
             if map.isFleetSunk, let winDelay {
-                // Over the `ink` outline, the same path and width.
-                let win = sunkOutlineNode(in: rect, cellSide: side, isWin: true)
+                // Over the cream wreck, the same capsule.
+                let win = sunkShipNode(in: rect, isWin: true)
                 layer.addChild(win)
                 BoardNodes.reveal(win, after: winDelay)
             }
         }
 
+        // One translucent layer, so each dot's own pop still runs to alpha 1.
+        let misses = SKNode()
+        misses.alpha = Self.missAlpha
+        layer.addChild(misses)
         for cell in map.misses {
             let node = missNode(at: cellRect(cell, in: grid))
-            layer.addChild(node)
+            misses.addChild(node)
             guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
             let rect = cellRect(cell, in: grid)
             shell(onto: rect, into: layer, landingAfter: delay)
@@ -439,22 +451,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             hit.name = "cell-\(cell)"
             layer.addChild(hit)
         }
-    }
-
-    private func gridPath(_ grid: Grid) -> CGPath {
-        let path = CGMutablePath()
-        let inset = inset(of: grid), side = cellSide(in: grid)
-        let left = grid.rect.minX + inset, right = grid.rect.maxX - inset
-        let bottom = grid.rect.minY + inset, top = grid.rect.maxY - inset
-        for i in 1..<Self.side {
-            let x = left + CGFloat(i) * side
-            path.move(to: CGPoint(x: x, y: bottom))
-            path.addLine(to: CGPoint(x: x, y: top))
-            let y = bottom + CGFloat(i) * side
-            path.move(to: CGPoint(x: left, y: y))
-            path.addLine(to: CGPoint(x: right, y: y))
-        }
-        return path
     }
 
     // MARK: - Animation
@@ -552,30 +548,35 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         return node
     }
 
-    /// A sunk ship's outline: `ink`, or `win` for a fleet that's all down.
-    private func sunkOutlineNode(in rect: CGRect, cellSide: CGFloat, isWin: Bool) -> SKShapeNode {
+    /// A sunk ship: a `markCream` capsule at 60%, or solid `win` for a fleet
+    /// that's all down.
+    private func sunkShipNode(in rect: CGRect, isWin: Bool) -> SKShapeNode {
         let theme = Theme.current
         let node = SKShapeNode(path: PieceArt.shipPath(in: rect))
-        node.fillColor = .clear
-        node.strokeColor = (isWin ? theme.win : theme.ink).resolvedColor(with: traits)
-        node.lineWidth = max(1.5, cellSide * 0.07)
+        node.fillColor = isWin ? theme.win.resolvedColor(with: traits)
+                               : theme.markCream.resolvedColor(with: traits).withAlphaComponent(0.6)
+        node.strokeColor = .clear
         return node
     }
 
-    /// A hit: a `brand` disc, centered so the landing pop pivots on it.
+    /// A hit: a `markP2` disc, centered so the landing pop pivots on it.
     private func hitNode(in rect: CGRect) -> SKNode {
-        BoardNodes.piece(.disc, color: Theme.current.brand, diameter: rect.width,
+        BoardNodes.piece(.disc, color: Theme.current.markP2, diameter: rect.width,
                          at: CGPoint(x: rect.midX, y: rect.midY), traits: traits)
     }
 
-    /// A miss, or a cell known empty beside a sunk ship: a small `inkMuted` dot.
+    /// Misses and known-empty cells show at this alpha, set on their layer.
+    private static let missAlpha: CGFloat = 0.75
+
+    /// A miss, or a cell known empty beside a sunk ship: a small `ink` dot,
+    /// added to a layer at `missAlpha`.
     private func missNode(at cell: CGRect) -> SKNode {
-        BoardNodes.piece(.dot, color: Theme.current.inkMuted, diameter: cell.width * 0.26,
+        BoardNodes.piece(.dot, color: Theme.current.ink, diameter: cell.width * 0.26,
                          at: CGPoint(x: cell.midX, y: cell.midY), traits: traits)
     }
 
-    /// The preview's crosshair, drawn around its origin: a `brand` ring with
-    /// four ticks crossing it.
+    /// The preview's crosshair, drawn around its origin: a gold ring with
+    /// four ticks crossing it (gold marks the aim, UIUX §2).
     private func crosshairNode(cellSide: CGFloat) -> SKShapeNode {
         let radius = cellSide * 0.3
         let path = CGMutablePath()
@@ -585,7 +586,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             path.addLine(to: CGPoint(x: dx * radius * 1.4, y: dy * radius * 1.4))
         }
         let node = SKShapeNode(path: path)
-        node.strokeColor = Theme.current.brand.resolvedColor(with: traits)
+        node.strokeColor = Theme.current.win.resolvedColor(with: traits)
         node.lineWidth = max(2, cellSide * 0.08)
         node.lineCap = .round
         return node

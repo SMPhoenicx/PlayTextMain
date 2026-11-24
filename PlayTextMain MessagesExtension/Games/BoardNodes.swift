@@ -56,7 +56,9 @@ enum BoardNodes {
     /// so leave room. For `.squares`, `rect` is the 8×8 board: the bone slab
     /// reaches `squaresOutset` past it, and the light squares sit where
     /// row + col (row 0 at the top) is even, the corners clipped round.
-    static func slab(_ rect: CGRect, game: GameType, traits: UITraitCollection) -> SKNode {
+    /// `cornerRadius` nil = `radius.board`.
+    static func slab(_ rect: CGRect, game: GameType, cornerRadius: CGFloat? = nil,
+                     traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
         let style = game.boardStyle
@@ -66,7 +68,7 @@ enum BoardNodes {
         case .squares:        face = rect.insetBy(dx: -rect.width * squaresOutset, dy: -rect.width * squaresOutset)
         }
         // CGPath traps on a radius over half the side (a board before layout).
-        let radius = min(theme.radius.board, face.width / 2, face.height / 2)
+        let radius = min(cornerRadius ?? theme.radius.board, face.width / 2, face.height / 2)
         let ledgeRect = face.offsetBy(dx: 0, dy: -theme.metrics.boardLedge)
 
         node.addChild(dropShadow(under: ledgeRect))

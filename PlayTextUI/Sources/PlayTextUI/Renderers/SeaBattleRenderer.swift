@@ -20,7 +20,7 @@ enum SeaBattleRenderer {
     static func image(for map: SeaBattleEngine.ShotMap, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
-        let hue = GameType.seaBattle.accentHue
+        let wells = theme.wells(on: GameType.seaBattle.boardStyle)
         let lines = SeaBattleEngine.gridSize
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -50,35 +50,43 @@ enum SeaBattleRenderer {
                 cellRect(index).insetBy(dx: side * 0.37, dy: side * 0.37)
             }
 
-            cg.setStrokeColor(theme.marking(hue: hue).resolvedColor(with: traits).cgColor)
-            cg.setLineWidth(1)
-            for i in 1..<lines {
-                let offset = CGFloat(i) * side
-                cg.move(to: CGPoint(x: cells.minX + offset, y: cells.minY))
-                cg.addLine(to: CGPoint(x: cells.minX + offset, y: cells.maxY))
-                cg.move(to: CGPoint(x: cells.minX, y: cells.minY + offset))
-                cg.addLine(to: CGPoint(x: cells.maxX, y: cells.minY + offset))
+            // Rounded-square wells, as in the scene: the mockup's 2 pt inset
+            // and 6 pt radius on its 33 pt cells, scaled.
+            func wellRect(_ index: Int) -> CGRect {
+                cellRect(index).insetBy(dx: side * 0.06, dy: side * 0.06)
             }
-            cg.strokePath()
+            let wellShape = WellShape.rounded(cornerRadius: side * 0.18)
+            for cell in 0..<SeaBattleEngine.cellCount {
+                BoardDrawing.well(wellRect(cell), shape: wellShape, colors: wells, ctx: cg, traits: traits)
+            }
 
-            // A sunk ship's outline: `ink`, or `win` once the whole fleet is down.
-            cg.saveGState()
-            cg.setStrokeColor((map.isFleetSunk ? theme.win : theme.ink).resolvedColor(with: traits).cgColor)
-            cg.setLineWidth(max(1.5, side * 0.07))
+            // A sunk ship darkens its cells, then lies on them as a
+            // `markCream` capsule at 60%, or solid `win` once the fleet is down.
             for ship in map.sunk {
                 let shipCells = ship.cells
+                cg.setFillColor(wells.shadow.resolvedColor(with: traits).cgColor)
+                for cell in shipCells { cg.addPath(wellShape.path(in: wellRect(cell))) }
+                cg.fillPath()
                 let rect = cellRect(shipCells[0]).union(cellRect(shipCells[shipCells.count - 1]))
                     .insetBy(dx: side * 0.12, dy: side * 0.12)
+                let wreck = map.isFleetSunk ? theme.win.resolvedColor(with: traits)
+                    : theme.markCream.resolvedColor(with: traits).withAlphaComponent(0.6)
+                cg.setFillColor(wreck.cgColor)
                 cg.addPath(PieceArt.shipPath(in: rect))
+                cg.fillPath()
             }
-            cg.strokePath()
-            cg.restoreGState()
 
+            // `ink` dots at 75%, as one layer so each dot's shadow stays under its face.
+            cg.saveGState()
+            cg.setAlpha(0.75)
+            cg.beginTransparencyLayer(auxiliaryInfo: nil)
             for cell in map.misses.union(map.cleared) {
-                PieceArt.draw(.dot, color: theme.inkMuted, in: dotRect(cell), ctx: cg, traits: traits)
+                PieceArt.draw(.dot, color: theme.ink, in: dotRect(cell), ctx: cg, traits: traits)
             }
+            cg.endTransparencyLayer()
+            cg.restoreGState()
             for cell in map.hits {
-                PieceArt.draw(.disc, color: theme.brand, in: discRect(cell), ctx: cg, traits: traits)
+                PieceArt.draw(.disc, color: theme.markP2, in: discRect(cell), ctx: cg, traits: traits)
             }
 
             if let last = map.lastShot {
