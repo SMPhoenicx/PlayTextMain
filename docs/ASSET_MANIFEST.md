@@ -20,7 +20,7 @@ Marker: `PlayTextMain MessagesExtension/Audio/SoundPlayer.swift`. Files live bes
 
 ### Messages app icon
 
-Catalog: `PlayTextMain MessagesExtension/Assets.xcassets/iMessage App Icon.stickersiconset`. These are PNGs with no transparency; the Messages icons are wider than they are tall. Part D adds placeholders so the archive validates.
+Catalog: `PlayTextMain MessagesExtension/Assets.xcassets/iMessage App Icon.stickersiconset`. These are PNGs with no transparency; the Messages icons are wider than they are tall. A placeholder fills every slot here and in the container app's icon (below): a white speech bubble with a dark gamepad, on `brand`. `docs/design/make_placeholder_icon.py <out_dir>` redraws them (the file names match the catalogs); real art replaces the PNGs and needs no code change.
 
 | Slot | Points | Scales | Pixels |
 |---|---|---|---|
