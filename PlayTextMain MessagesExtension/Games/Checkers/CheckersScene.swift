@@ -246,8 +246,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
                 boardLayer.addChild(node)
                 // Gone once the mover lands beyond it.
                 node.run(.sequence([.wait(forDuration: Self.slideDuration * Double(index + 1)),
-                                    .fadeOut(withDuration: Self.fadeDuration),
-                                    .removeFromParent()]))
+                                    BoardNodes.capturedExit(duration: Self.fadeDuration)]))
             }
         }
 
@@ -281,7 +280,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
             node.position = center(of: from)
             let slide = SKAction.move(to: center(of: current), duration: Self.slideDuration)
             slide.timingMode = .easeOut
-            node.run(slide)
+            node.run(.sequence([BoardNodes.carried(slide), BoardNodes.setDown]))
         } else {
             node.position = center(of: current)
         }
@@ -307,7 +306,9 @@ final class CheckersScene: SKScene, GameSceneProtocol {
     // MARK: - Animation
 
     /// Slides `node` (already at its landing) along `path`, one segment at a
-    /// time, swapping a newly crowned man for a king as it lands.
+    /// time, each a hop of its own (lifted, then lowered), swapping a newly
+    /// crowned man for a king as it lands and setting it down with a squash.
+    /// Ends at scale 1: the static render.
     private func slide(_ node: SKSpriteNode, along path: [Int],
                        startingAs before: CheckersEngine.Piece, endingAs after: CheckersEngine.Piece) {
         node.position = center(of: path[0])
@@ -316,10 +317,11 @@ final class CheckersScene: SKScene, GameSceneProtocol {
         let segments = path.dropFirst().map { square -> SKAction in
             let move = SKAction.move(to: center(of: square), duration: Self.slideDuration)
             move.timingMode = .easeInEaseOut
-            return move
+            return BoardNodes.carried(move)
         }
         node.run(.sequence(segments + [.setTexture(texture(for: after)),
-                                       .run { [weak node] in node?.zPosition = 0 }]))
+                                       .run { [weak node] in node?.zPosition = 0 },
+                                       BoardNodes.setDown]))
     }
 
     /// Dims a jumped piece and holds: at once when `delay` is nil.

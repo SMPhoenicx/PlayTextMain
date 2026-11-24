@@ -189,6 +189,27 @@ enum BoardNodes {
         return .sequence([stretch, squash, settle])
     }
 
+    /// How much a piece grows while it's carried over the board, and how far
+    /// a captured piece shrinks as it fades.
+    static let liftScale: CGFloat = 1.08
+    static let capturedShrink: CGFloat = 0.6
+
+    /// `move` with the piece lifted on the way: it grows to `liftScale` and
+    /// is lowered back to 1 by the time it arrives.
+    static func carried(_ move: SKAction) -> SKAction {
+        let lift = SKAction.scale(to: liftScale, duration: move.duration * 0.4)
+        lift.timingMode = .easeOut
+        let lower = SKAction.scale(to: 1, duration: move.duration * 0.6)
+        lower.timingMode = .easeIn
+        return .group([move, .sequence([lift, lower])])
+    }
+
+    /// A captured piece fading out as it shrinks, then removed.
+    static func capturedExit(duration: TimeInterval) -> SKAction {
+        .sequence([.group([.fadeOut(withDuration: duration), .scale(to: capturedShrink, duration: duration)]),
+                   .removeFromParent()])
+    }
+
     /// The squash a sliding piece makes as it's set down on its square
     /// (0.1 s, 6%). Ends at scale 1.
     static var setDown: SKAction {
