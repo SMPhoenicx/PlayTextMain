@@ -125,7 +125,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
             // and above the slab (zPosition -2).
             box.zPosition = -1
             boardLayer.addChild(box)
-            if animated { BoardNodes.landingPop(box, after: 0.18 + 0.12 * Double(step)) }
+            if animated { BoardNodes.squashPop(box, after: 0.18 + 0.12 * Double(step)) }
         }
     }
 
@@ -212,7 +212,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
                 let box = boxNode(boxRect(row: row, col: col), owner: owner)
                 boardLayer.addChild(box)
                 if let delay = boxDelays[row * side + col] {
-                    BoardNodes.landingPop(box, after: delay)
+                    BoardNodes.squashPop(box, after: delay)
                 }
             }
         }
@@ -228,7 +228,8 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
                 if let delay = edgeDelays[index] {
                     setLength(of: node, along: edge, to: 0)
                     node.run(.sequence([.wait(forDuration: delay),
-                                        lengthen(along: edge, duration: Self.edgeGrow)]))
+                                        lengthen(along: edge, duration: Self.edgeGrow),
+                                        snap(across: edge)]))
                 }
             } else {
                 let length = spacing * 0.8
@@ -265,6 +266,27 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         case .horizontal: node.xScale = scale
         case .vertical:   node.yScale = scale
         }
+    }
+
+    /// How much thicker an edge gets for a moment once it reaches both dots.
+    private static let snapThickness: CGFloat = 1.3
+    private static let snapLeg: TimeInterval = 0.06
+
+    /// A quick thicken-and-settle across the edge, as it clicks into place.
+    /// Scaling a stroked path's cross axis scales its stroke. Ends at scale 1.
+    private func snap(across edge: Edge) -> SKAction {
+        let out: SKAction, back: SKAction
+        switch edge {
+        case .horizontal:
+            out = .scaleY(to: Self.snapThickness, duration: Self.snapLeg)
+            back = .scaleY(to: 1, duration: Self.snapLeg)
+        case .vertical:
+            out = .scaleX(to: Self.snapThickness, duration: Self.snapLeg)
+            back = .scaleX(to: 1, duration: Self.snapLeg)
+        }
+        out.timingMode = .easeOut
+        back.timingMode = .easeIn
+        return .sequence([out, back])
     }
 
     private func lengthen(along edge: Edge, duration: TimeInterval) -> SKAction {
