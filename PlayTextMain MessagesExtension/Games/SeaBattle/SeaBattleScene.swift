@@ -69,6 +69,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     /// The beat between shots in a replayed streak.
     private static let shotStep: TimeInterval = 0.3
+    /// How long a shell takes to fall onto its cell before the shot lands.
+    private static let shellFall: TimeInterval = 0.22
     /// A sinking's outline and cleared cells, and the last-shot ring, fade
     /// in over this long (`BoardNodes.reveal`).
     private static let sinkReveal: TimeInterval = 0.2
@@ -110,7 +112,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         // outline and cleared cells follow its last hit.
         var shotDelays: [Mark: TimeInterval] = [:]
         var sinkDelays: [Mark: TimeInterval] = [:]
-        var time: TimeInterval = 0
+        // The first shot lands once its shell has fallen.
+        var time: TimeInterval = Self.shellFall
         var end: TimeInterval = 0
         // `engine` replayed, so every move decodes and is legal.
         for cell in moves[start...].compactMap(SeaBattleEngine.decodeMove) {
@@ -128,16 +131,31 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             }
             time += Self.shotStep
         }
-        redraw(shotDelays: shotDelays, sinkDelays: sinkDelays)
+        let swapped = landsOnMyFleet(after: moves[..<start])
+        redraw(shotDelays: shotDelays, sinkDelays: sinkDelays, swapped: swapped)
         lastAnimationDuration = end
-        guard landsOnMyFleet(after: moves[..<start]) else { return }
-        showGridsSwapped()
-        // Eased on the swap alone: on the sequence it would bend the wait too.
-        let swap = SKAction.group([.move(to: .zero, duration: Self.swapDuration),
-                                   .scale(to: 1, duration: Self.swapDuration)])
-        swap.timingMode = .easeInEaseOut
-        let swapBack = SKAction.sequence([.wait(forDuration: end + Self.swapHold), swap])
-        gridLayers.values.forEach { $0.run(swapBack) }
+        guard swapped else { return }
+        // Each grid was drawn natively at the other's place, so the replay
+        // on my enlarged fleet is crisp (scaling the small grid up blurred
+        // it). Each layer then shrinks or grows to its own place, and a
+        // static redraw replaces the scaled layers with the exact board.
+        for grid in grids {
+            guard let layer = gridLayers[grid.owner],
+                  let place = drawnGrids(swapped: true).first(where: { $0.owner == grid.owner })?.rect,
+                  place.width > 0 else { continue }
+            let scale = grid.rect.width / place.width
+            let target = CGPoint(x: grid.rect.minX - scale * place.minX, y: grid.rect.minY - scale * place.minY)
+            // Eased on the swap alone: on the sequence it would bend the wait too.
+            let swap = SKAction.group([.move(to: target, duration: Self.swapDuration),
+                                       .scale(to: scale, duration: Self.swapDuration)])
+            swap.timingMode = .easeInEaseOut
+            layer.run(.sequence([.wait(forDuration: end + Self.swapHold), swap]))
+        }
+        // On the scene, not a grid layer: the redraw removes the layers.
+        let settle = SKNode()
+        boardLayer.addChild(settle)
+        settle.run(.sequence([.wait(forDuration: end + Self.swapHold + Self.swapDuration),
+                              .run { [weak self] in self?.redraw() }]))
         lastAnimationDuration = end + Self.swapHold + Self.swapDuration
     }
 
@@ -149,7 +167,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         render(moves: Array(moves.prefix(start)))
         guard start < moves.count, landsOnMyFleet(after: moves[..<start]) else { return }
         swapsBeforeEntrance = true
-        showGridsSwapped()
+        redraw()
     }
 
     /// Draw the real state, then a pulsing crosshair on the target cell.
@@ -188,7 +206,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// No shot while the grids are swapped or swapping back: the tracking
     /// grid isn't where the player expects it.
     func move(atScenePoint point: CGPoint) -> String? {
-        guard gridLayers.values.allSatisfy({ !$0.hasActions() && $0.xScale == 1 }) else { return nil }
+        guard !swapsBeforeEntrance, gridLayers.values.allSatisfy({ !$0.hasActions() }) else { return nil }
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
@@ -211,17 +229,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         return opponent(of: shooter) == viewpoint
     }
 
-    /// Shows each grid's nodes at the other grid's place and size: my fleet
-    /// large on top, the tracking grid small. Moving back to the identity
-    /// transform is exactly the static board.
-    private func showGridsSwapped() {
+    /// The grids as drawn: `grids`, or with each at the other's place and
+    /// size (my fleet large on top, the tracking grid small).
+    private func drawnGrids(swapped: Bool) -> [Grid] {
         let grids = grids
-        guard grids.count == 2, grids[0].rect.width > 0, grids[1].rect.width > 0 else { return }
-        for (grid, place) in [(grids[0], grids[1].rect), (grids[1], grids[0].rect)] {
-            guard let layer = gridLayers[grid.owner] else { continue }
-            let scale = place.width / grid.rect.width
-            layer.setScale(scale)
-            layer.position = CGPoint(x: place.minX - scale * grid.rect.minX, y: place.minY - scale * grid.rect.minY)
+        guard swapped, grids.count == 2 else { return grids }
+        return [(grids[0], grids[1].rect), (grids[1], grids[0].rect)].map { grid, place in
+            Grid(owner: grid.owner, rect: place, showsShips: grid.showsShips, isTarget: grid.isTarget)
         }
     }
 
@@ -310,10 +324,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// Full static redraw. Each shot in `shotDelays` lands after its delay,
     /// and each sinking in `sinkDelays` reveals its outline and cleared
     /// cells after its own. The end state is identical.
-    private func redraw(shotDelays: [Mark: TimeInterval] = [:], sinkDelays: [Mark: TimeInterval] = [:]) {
+    /// `swapped` draws each grid at the other's place; it defaults to the
+    /// pre-entrance swap, so a relayout keeps that but drops a replay's.
+    private func redraw(shotDelays: [Mark: TimeInterval] = [:], sinkDelays: [Mark: TimeInterval] = [:],
+                        swapped: Bool? = nil) {
         boardLayer.removeAllChildren()
         gridLayers = [:]
-        let grids = grids
+        let grids = drawnGrids(swapped: swapped ?? swapsBeforeEntrance)
         guard let first = grids.first, first.rect.width > 0 else { return }
 
         // One ring, on the grid the newest shot landed on.
@@ -325,7 +342,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             draw(grid, into: layer, shotDelays: shotDelays, sinkDelays: sinkDelays,
                  ringsLastShot: grid.owner == ringOwner)
         }
-        if swapsBeforeEntrance { showGridsSwapped() }
     }
 
     private func draw(_ grid: Grid, into layer: SKNode, shotDelays: [Mark: TimeInterval],
@@ -388,17 +404,22 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             let node = missNode(at: cellRect(cell, in: grid))
             layer.addChild(node)
             guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
+            let rect = cellRect(cell, in: grid)
+            shell(onto: rect, into: layer, landingAfter: delay)
             BoardNodes.squashPop(node, after: delay)
-            ripple(at: cellRect(cell, in: grid), reach: Self.missRippleReach, color: Theme.current.inkMuted,
-                   into: layer, after: delay)
+            ripple(at: rect, reach: Self.missRippleReach, color: Theme.current.inkMuted, into: layer, after: delay)
+            splash(at: rect, droplets: 6, reach: 0.75, color: Theme.current.inkMuted, into: layer, after: delay)
         }
         for cell in map.hits {
             let node = hitNode(in: discRect(cell, in: grid))
             layer.addChild(node)
             guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
+            let rect = cellRect(cell, in: grid)
+            shell(onto: rect, into: layer, landingAfter: delay)
             BoardNodes.squashPop(node, after: delay)
-            ripple(at: cellRect(cell, in: grid), reach: Self.hitRippleReach, color: Theme.current.brand,
-                   into: layer, after: delay)
+            ripple(at: rect, reach: Self.hitRippleReach, color: Theme.current.brand, into: layer, after: delay)
+            flash(at: rect, into: layer, after: delay)
+            splash(at: rect, droplets: 8, reach: 1.0, color: Theme.current.brand, into: layer, after: delay)
         }
 
         if ringsLastShot, let last = map.lastShot {
@@ -463,6 +484,62 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                             .group([spread, .fadeOut(withDuration: Self.rippleDuration)]),
                             .removeFromParent()]))
     }
+
+    /// A shell seen from above, falling onto `cell`: it starts large (near
+    /// the viewer) and faint, and shrinks and darkens until it lands at
+    /// `delay`, then vanishes into the shot's mark.
+    private func shell(onto cell: CGRect, into layer: SKNode, landingAfter delay: TimeInterval) {
+        let shell = BoardNodes.piece(.dot, color: Theme.current.ink, diameter: cell.width * 0.4,
+                                     at: CGPoint(x: cell.midX, y: cell.midY), traits: traits)
+        shell.alpha = 0
+        shell.setScale(2.4)
+        layer.addChild(shell)
+        let fall = SKAction.group([.scale(to: 0.6, duration: Self.shellFall),
+                                   .fadeAlpha(to: 0.85, duration: Self.shellFall)])
+        fall.timingMode = .easeIn
+        shell.run(.sequence([.wait(forDuration: max(delay - Self.shellFall, 0)), fall, .removeFromParent()]))
+    }
+
+    /// Droplets (or sparks) thrown out from `cell` in a ring, shrinking and
+    /// fading as they go, then removed. `reach` is in cell widths. The angles
+    /// turn with the cell, so neighbouring splashes don't look stamped.
+    private func splash(at cell: CGRect, droplets: Int, reach: CGFloat, color: UIColor, into layer: SKNode,
+                        after delay: TimeInterval) {
+        let center = CGPoint(x: cell.midX, y: cell.midY)
+        let phase = Double(Int(cell.minX + cell.minY) % 7) * 0.4
+        for index in 0..<droplets {
+            let angle = phase + Double(index) * 2 * .pi / Double(droplets)
+            let drop = BoardNodes.piece(.dot, color: color, diameter: cell.width * 0.16, at: center, traits: traits)
+            drop.alpha = 0
+            layer.addChild(drop)
+            let distance = cell.width * reach * (index.isMultiple(of: 2) ? 1 : 0.7)
+            let fly = SKAction.move(by: CGVector(dx: cos(angle) * distance, dy: sin(angle) * distance),
+                                    duration: Self.splashDuration)
+            fly.timingMode = .easeOut
+            drop.run(.sequence([.wait(forDuration: delay),
+                                .fadeAlpha(to: 1, duration: 0),
+                                .group([fly, .scale(to: 0.3, duration: Self.splashDuration),
+                                        .fadeOut(withDuration: Self.splashDuration)]),
+                                .removeFromParent()]))
+        }
+    }
+
+    /// A hit's flash: a `brand` disc that blooms past the cell and fades.
+    private func flash(at cell: CGRect, into layer: SKNode, after delay: TimeInterval) {
+        let flash = BoardNodes.piece(.disc, color: Theme.current.brand, diameter: cell.width,
+                                     at: CGPoint(x: cell.midX, y: cell.midY), traits: traits)
+        flash.alpha = 0
+        flash.setScale(0.4)
+        layer.addChild(flash)
+        let bloom = SKAction.scale(to: 1.4, duration: Self.splashDuration)
+        bloom.timingMode = .easeOut
+        flash.run(.sequence([.wait(forDuration: delay),
+                             .fadeAlpha(to: 0.6, duration: 0),
+                             .group([bloom, .fadeOut(withDuration: Self.splashDuration)]),
+                             .removeFromParent()]))
+    }
+
+    private static let splashDuration: TimeInterval = 0.35
 
     // MARK: - Pieces
 
