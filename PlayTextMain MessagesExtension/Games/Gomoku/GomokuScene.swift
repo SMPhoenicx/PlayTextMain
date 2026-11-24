@@ -27,6 +27,9 @@ final class GomokuScene: SKScene, GameSceneProtocol {
     /// The newest stone, for the last-move highlight. nil before the first move.
     private var lastCell: Int?
     private let boardLayer = SKNode()
+    /// On a win, until the last winning stone's hop settles, so the winning
+    /// tap's send doesn't settle the board mid-celebration.
+    private(set) var lastAnimationDuration: TimeInterval = 0
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -40,6 +43,9 @@ final class GomokuScene: SKScene, GameSceneProtocol {
     func render(moves: [String], animatingLastMove: Bool) {
         load(moves)
         redraw(animatingLastStone: animatingLastMove)
+        let winCount = engine.winningCells?.count ?? 0
+        lastAnimationDuration = animatingLastMove && winCount > 0
+            ? BoardNodes.winRevealDelay + BoardNodes.celebrationDuration(pieces: winCount) : 0
     }
 
     /// Draw the real state, then the previewed stone translucent and pulsing.
@@ -60,8 +66,7 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         }
         node.alpha = 0
         node.setScale(0.3)
-        let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15),
-                                     .scale(to: 1.0, duration: 0.18)])
+        let appear = SKAction.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding])
         node.run(.sequence([appear, BoardNodes.previewPulse]))
     }
 
@@ -156,34 +161,47 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         let winning = engine.winningCells ?? []
         let animatedCell = animatingLastStone ? lastCell : nil
 
-        var highlights: [SKNode] = []
-        if let start = winning.min(), let end = winning.max() {
+        // Indices rise along any straight line, so sorted is line order.
+        let ordered = winning.sorted()
+        var line: SKNode?
+        if let start = ordered.first, let end = ordered.last {
             // Under the stones.
-            let line = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), traits: traits)
-            boardLayer.addChild(line)
-            highlights.append(line)
+            let node = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), traits: traits)
+            boardLayer.addChild(node)
+            line = node
         }
 
+        var stones: [Int: SKNode] = [:]
         for (index, player) in engine.cells.enumerated() {
             guard let player else { continue }
             let stone = stoneNode(for: player, at: center(ofCell: index))
             boardLayer.addChild(stone)
-            if index == animatedCell { BoardNodes.landingPop(stone) }
+            stones[index] = stone
+            if index == animatedCell { BoardNodes.squashPop(stone) }
         }
 
+        var rings: SKNode?
         if !winning.isEmpty {
-            let rings = BoardNodes.winRings(around: winning.map(stoneRect(ofCell:)), traits: traits)
-            boardLayer.addChild(rings)
-            highlights.append(rings)
+            let node = BoardNodes.winRings(around: winning.map(stoneRect(ofCell:)), traits: traits)
+            boardLayer.addChild(node)
+            rings = node
         }
+        var lastRing: SKNode?
         if let lastCell, (0..<GomokuEngine.cellCount).contains(lastCell), !winning.contains(lastCell) {
-            let ring = BoardNodes.lastMoveRing(around: stoneRect(ofCell: lastCell), traits: traits)
-            boardLayer.addChild(ring)
-            highlights.append(ring)
+            let node = BoardNodes.lastMoveRing(around: stoneRect(ofCell: lastCell), traits: traits)
+            boardLayer.addChild(node)
+            lastRing = node
         }
-        if animatedCell != nil {
-            let delay = winning.isEmpty ? BoardNodes.landingDuration : BoardNodes.winRevealDelay
-            highlights.forEach { BoardNodes.reveal($0, after: delay) }
+
+        // As in Tic-Tac-Toe: the line draws on, the rings close as it ends,
+        // and only the local winner's stones hop (a loss gets no animation).
+        guard animatedCell != nil else { return }
+        if let lastRing { BoardNodes.reveal(lastRing, after: BoardNodes.landingDuration) }
+        if let line { BoardNodes.drawOn(line, after: BoardNodes.winRevealDelay) }
+        let lineDrawn = BoardNodes.winRevealDelay + BoardNodes.winLineDrawDuration
+        if let rings { BoardNodes.reveal(rings, after: lineDrawn) }
+        if let first = ordered.first, engine.cells[first] == viewpoint {
+            BoardNodes.hop(ordered.compactMap { stones[$0] }, after: lineDrawn)
         }
     }
 

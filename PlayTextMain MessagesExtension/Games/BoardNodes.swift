@@ -32,6 +32,12 @@ enum BoardNodes {
     static let winHopScale: CGFloat = 1.06
     static let winHopDuration: TimeInterval = 0.18
 
+    /// From the win line starting to draw until the last of `pieces` hops
+    /// has settled.
+    static func celebrationDuration(pieces: Int) -> TimeInterval {
+        winLineDrawDuration + sequenceStep * Double(max(pieces - 1, 0)) + winHopDuration
+    }
+
     /// Squares per side of a `.squares` board.
     static let squaresPerSide = 8
     /// Fill alphas on a `.squares` board, as in the bubble images.

@@ -73,13 +73,8 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         let drop = animateDrop(player: player, col: lastCol, row: row) { [weak self] in
             self?.redraw(revealingHighlightsAfter: delay)
         }
-        lastAnimationDuration = drop + delay + (winCount == 0 ? 0.2 : Self.celebrationDuration(winCount))
-    }
-
-    /// The win line drawing on, then each winning disc's hop.
-    private static func celebrationDuration(_ discs: Int) -> TimeInterval {
-        BoardNodes.winLineDrawDuration + BoardNodes.sequenceStep * Double(max(discs - 1, 0))
-            + BoardNodes.winHopDuration
+        lastAnimationDuration = drop + delay
+            + (winCount == 0 ? 0.2 : BoardNodes.celebrationDuration(pieces: winCount))
     }
 
     /// Drop the previewed piece with the same fall animation, but translucent
