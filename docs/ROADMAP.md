@@ -53,7 +53,8 @@ Each one reuses an existing family and goes through `/add-game`.
 - **Picking a game gives no feedback.** The invite is staged but the tray stays open on the menu, so nothing seems to happen. Fix: pass `dismissAfterStaging: true` from `startNewGame` in `MessagesViewController` (Rematch already does), so the tray closes onto the staged bubble. Check it's still fine to change your mind and pick another game. Found 2026-11-24.
 
 - **Entrance replays sometimes play too fast on iPhone (fine on iPad).** Likely cause: `GameViewController.playEntrance` starts the replay a fixed 0.45 s after first layout, but the iPhone expand transition can still be running, so part of the animation plays during it. Fix idea: start it from `didTransition(to: .expanded)` instead of a fixed delay. Found 2026-11-24.
-- **Sea Battle on iPad:** the fleet grid below the tracking grid shows as a clipped strip. Found 2026-11-24.
+- **Sea Battle on iPad:** the fleet grid below the tracking grid shows as a clipped strip. Found 2026-11-24. Suman's proposed fix (2026-11-24): show **one grid at a time** and swap between "their waters" and "your fleet" (a toggle, plus the existing swap when shots land on your fleet), instead of both at once. It's tight on iPhone too. This changes `SeaBattleScene`'s layout and hit-testing, which Phase 8.5 doesn't allow, so it needs its own small spec after Part H.
+- **Sea Battle power-ups (idea).** Suman wants power-ups later (e.g. a multi-cell shot). This is engine and wire-format work (new move kinds, `PAYLOAD_POLICY.md` after 1.0), so it's a content phase, not polish.
 
 ## Decisions (and why)
 

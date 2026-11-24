@@ -231,4 +231,144 @@ for(const dark of [false,true]){
 }
 document.getElementById('grid').innerHTML=html;
 </script>
+
+<!-- ================= Home menu (Phase 8.5 Part F) =================
+     Colors are the Theme+Play OKLCH tokens, written as CSS oklch(), so this
+     frame matches what the Swift draws rather than the hex sheet above. -->
+<h1 style="margin-top:36px">Home menu</h1>
+<div class="sub">Tiles are small slabs (tile face, tileLedge ledge, inner highlight, contact shadow) · each mini sits on an inset of its own board · left: expanded, right: compact</div>
+<div class="grid" id="menu" style="grid-template-columns:repeat(2,390px)"></div>
+<style>
+.menu{width:390px;padding:16px;border-radius:8px;position:relative;overflow:hidden;
+  background:radial-gradient(120% 80% at 50% 42%,oklch(0.393 0.060 167) 0%,oklch(0.319 0.045 175) 65%,oklch(0.248 0.032 175) 100%)}
+.mhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.brandrow{display:flex;align-items:center;gap:10px}
+.badge{width:26px;height:26px;border-radius:8px;background:oklch(0.681 0.170 34);box-shadow:0 3px 0 oklch(0.567 0.159 34);display:flex;align-items:center;justify-content:center}
+.badge i{width:10px;height:10px;border-radius:5px;background:#fff}
+.word{font-family:'Bricolage Grotesque';font-weight:800;font-size:24px;color:oklch(0.945 0.019 83)}
+.gear{width:36px;height:36px;margin:4px;border-radius:12px;background:rgba(255,255,255,.08);box-shadow:0 4px 0 rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);column-gap:13px;row-gap:14px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:10px}
+.tname{font-family:Figtree;font-weight:600;font-size:13px;color:oklch(0.945 0.019 83);white-space:nowrap}
+</style>
+<script>
+{
+const OK=(l,c,h,a)=>`oklch(${l} ${c} ${h}${a==null?'':' / '+a})`;
+// Theme+Play tokens
+const T={
+  tile:(h,c=.13)=>OK(.72,c,h), tileLedge:(h,c=.13)=>OK(.60,c,h), marking:h=>OK(.74,.07,h),
+  slab:h=>OK(.60,.072,h), ledge:h=>OK(.48,.068,h), well:h=>OK(.51,.058,h), wellSh:h=>OK(.41,.047,h),
+  bone:OK(.927,.026,85), boneLedge:OK(.809,.040,84), boneWell:OK(.837,.040,84), boneWellSh:OK(.731,.051,84),
+  boneSquare:OK(.945,.023,85), gold:OK(.853,.152,89), goldLedge:OK(.711,.138,85),
+  cream:OK(.945,.019,83), shadow:'rgba(0,0,0,.28)',
+  pebbles:[OK(.932,.034,91),OK(.872,.060,87),OK(.951,.025,87)],
+};
+// [face, edge]; edge = base at L - 0.12 (C.1 rule 4)
+const P1=[OK(.582,.16,259.5),OK(.462,.16,259.5)], P2=[OK(.681,.17,34),OK(.561,.17,34)],
+      DK=[OK(.296,.029,296),OK(.176,.029,296)], CR=[OK(.959,.018,86),OK(.839,.018,86)];
+let id=0;
+// C.1 rule 4, with an optional gold crown (C.2)
+function mchip(cx,cy,r,[face,edge],{ring=true,king=false}={}){
+  const e=Math.max(1.5,r*.12);
+  let s=`<circle cx="${cx}" cy="${cy+e*.6}" r="${r}" fill="${T.shadow}"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="${edge}"/><circle cx="${cx}" cy="${cy-e}" r="${r-e*.2}" fill="${face}"/>`;
+  if(ring)s+=`<circle cx="${cx}" cy="${cy-e}" r="${r*.62}" fill="none" stroke="rgba(255,255,255,.38)" stroke-width="${Math.max(1.2,r*.09)}"/>`;
+  if(king){const y=cy-e,w=r*.45,hh=r*.32,k=(dy,f)=>`<path d="M${cx-w} ${y+hh*.6+dy}V${y-hh*.5+dy}L${cx-w/2} ${y+dy}L${cx} ${y-hh+dy}L${cx+w/2} ${y+dy}L${cx+w} ${y-hh*.5+dy}V${y+hh*.6+dy}Z" fill="${f}" stroke-linejoin="round"/>`;
+    s+=k(1,T.goldLedge)+k(0,T.gold);}
+  return s;
+}
+// C.1 rule 3: shadow shape, then the well shape shifted down and clipped
+function mwell(shape,[well,sh]){const c='mw'+(id++),d=Math.max(2,shape.r*.14);
+  return `<clipPath id="${c}">${shape.svg(0)}</clipPath>${shape.svg(0,sh)}<g clip-path="url(#${c})">${shape.svg(d,well)}</g>`;}
+const circ=(cx,cy,r)=>({r,svg:(dy,f='#000')=>`<circle cx="${cx}" cy="${cy+dy}" r="${r}" fill="${f}"/>`});
+const rrect=(x,y,w,h,rad)=>({r:Math.min(w,h)/2,svg:(dy,f='#000')=>`<rect x="${x}" y="${y+dy}" width="${w}" height="${h}" rx="${rad}" fill="${f}"/>`});
+// C.1 rule 5: a mark drawn in the edge color shifted down, then the face
+function mark(kind,cx,cy,w,[face,edge]){const sw=w*.24,s=(w-sw)/2,dy=w*.04;
+  const one=(o,f)=>kind==='x'?`<path d="M${cx-s*.78} ${cy-s*.78+o}L${cx+s*.78} ${cy+s*.78+o}M${cx+s*.78} ${cy-s*.78+o}L${cx-s*.78} ${cy+s*.78+o}" stroke="${f}" stroke-width="${sw}" stroke-linecap="round" fill="none"/>`
+    :`<circle cx="${cx}" cy="${cy+o}" r="${s}" stroke="${f}" stroke-width="${sw}" fill="none"/>`;
+  return one(dy,edge)+one(0,face);}
+const flatDot=(cx,cy,r,f)=>`<circle cx="${cx}" cy="${cy+r*.19}" r="${r}" fill="${T.shadow}"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="${f}"/>`;
+
+// The inset: a mini slab (C.1 rule 2, no drop shadow) in the board's colors.
+const INSET_LEDGE=3, INSET_R=12;
+function inset(w,h,fill,ledge){return `<rect x="0" y="${INSET_LEDGE}" width="${w}" height="${h}" rx="${INSET_R}" fill="${ledge}"/><rect width="${w}" height="${h}" rx="${INSET_R}" fill="${fill}"/><rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="${INSET_R-.5}" fill="none" stroke="rgba(255,255,255,.35)"/>`;}
+
+// ---- minis, in an S×S inset box ----
+const minis={
+ ticTacToe(S){const p=8,c=(S-2*p)/3,m=T.marking(340);let s=inset(S,S,T.bone,T.boneLedge);
+   for(let i=1;i<3;i++)s+=`<rect x="${p+c*i-1.5}" y="${p+3}" width="3" height="${c*3-6}" rx="1.5" fill="${m}"/><rect x="${p+3}" y="${p+c*i-1.5}" width="${c*3-6}" height="3" rx="1.5" fill="${m}"/>`;
+   const at=(col,row)=>[p+c*(col+.5),p+c*(row+.5)];
+   [[0,0,'x'],[1,1,'o'],[2,1,'x'],[0,2,'o']].forEach(([cl,rw,k])=>{const [x,y]=at(cl,rw);s+=mark(k,x,y,c*.64,k==='x'?P1:P2);});
+   return s;},
+ connectFour(S){const p=7,g=(S-2*p)/4,r=g*.42;let s=inset(S,S,T.bone,T.boneLedge);
+   const rows=[[0,0,0,0],[0,1,0,0],[0,2,1,0],[2,1,2,1]];
+   rows.forEach((row,ri)=>row.forEach((v,ci)=>{const x=p+g*(ci+.5),y=p+g*(ri+.5);s+=mwell(circ(x,y,r),[T.boneWell,T.boneWellSh]);
+     if(v)s+=mchip(x,y,r,v===1?P1:P2);}));return s;},
+ gomoku(S){const p=13,st=(S-2*p)/4,r=st*.42,m=T.marking(250);let s=inset(S,S,T.bone,T.boneLedge);
+   for(let i=0;i<5;i++)s+=`<line x1="${p+i*st}" y1="${p}" x2="${p+i*st}" y2="${S-p}" stroke="${m}" stroke-width="1.5"/><line y1="${p+i*st}" x1="${p}" y2="${p+i*st}" x2="${S-p}" stroke="${m}" stroke-width="1.5"/>`;
+   [[0,4,1],[1,3,1],[2,2,1],[3,1,1],[2,3,2],[3,2,2],[4,0,2]].forEach(([cl,rw,t])=>s+=mchip(p+cl*st,p+rw*st,r,t===1?P1:P2,{ring:false}));return s;},
+ reversi(S){const p=7,c=(S-2*p)/4;let s=inset(S,S,T.slab(150),T.ledge(150));
+   for(let i=1;i<4;i++)s+=`<rect x="${p+c*i-.75}" y="${p}" width="1.5" height="${c*4}" fill="rgba(0,0,0,.18)"/><rect y="${p+c*i-.75}" x="${p}" height="1.5" width="${c*4}" fill="rgba(0,0,0,.18)"/>`;
+   [[0,0,0,0],[0,2,1,0],[1,1,1,0],[0,0,2,0]].forEach((row,ri)=>row.forEach((v,ci)=>{if(v)s+=mchip(p+c*(ci+.5),p+c*(ri+.5),c*.4,v===1?DK:CR,{ring:false});}));
+   s+=`<circle cx="${p+c*3.5}" cy="${p+c*.5}" r="${c*.13}" fill="rgba(255,255,255,.4)"/><circle cx="${p+c*.5}" cy="${p+c*3.5}" r="${c*.13}" fill="rgba(255,255,255,.4)"/>`;return s;},
+ mancala(S){const H=S*.74,p=6,sw=S*.12,g=3,pit=(S-2*p-2*sw-4*g)/3,r=pit/2,top=(H-(pit*2+g))/2;let s=inset(S,H,T.slab(75),T.ledge(75));
+   const W=[T.well(75),T.wellSh(75)];
+   const peb=(cx,cy,n)=>{const pts=[[0,0],[-.2,.12],[.2,.12],[0,-.2]].slice(n===1?0:1,n===1?1:1+n);return pts.map(([dx,dy],i)=>flatDot(cx+dx*pit,cy+dy*pit,pit*.17,T.pebbles[i%3])).join('');};
+   [p,S-p-sw].forEach((x,i)=>{s+=mwell(rrect(x,top,sw,pit*2+g,sw/2),W);s+=peb(x+sw/2,top+pit+g/2,i?3:2);});
+   [[2,0,3],[1,3,2]].forEach((row,ri)=>row.forEach((n,ci)=>{const cx=p+sw+g+r+ci*(pit+g),cy=top+r+ri*(pit+g);s+=mwell(circ(cx,cy,r),W);if(n)s+=peb(cx,cy,n);}));
+   return s;},
+ dotsAndBoxes(S){const p=10,st=(S-2*p)/3,d=(c,r)=>[p+c*st,p+r*st];let s=inset(S,S,T.bone,T.boneLedge);
+   s+=`<rect x="${p+3}" y="${p+3}" width="${st-6}" height="${st-6}" rx="4" fill="${P1[0]}" opacity=".22"/>`;
+   const L=[[[0,0],[1,0],1],[[0,1],[1,1],1],[[0,0],[0,1],1],[[1,0],[1,1],1],[[1,0],[2,0],2],[[2,1],[2,2],2],[[1,2],[2,2],1],[[0,2],[0,3],2],[[2,3],[3,3],2]];
+   L.forEach(([a,b,t])=>{const [x1,y1]=d(...a),[x2,y2]=d(...b);s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${t===1?P1[0]:P2[0]}" stroke-width="4" stroke-linecap="round"/>`;});
+   for(let r=0;r<4;r++)for(let c=0;c<4;c++){const [x,y]=d(c,r);s+=flatDot(x,y,3.4,DK[0]);}return s;},
+ chess(S){const p=6,c=(S-2*p)/4;let s=inset(S,S,T.bone,T.boneLedge);const cl='mc'+(id++);
+   s+=`<clipPath id="${cl}"><rect x="${p}" y="${p}" width="${c*4}" height="${c*4}" rx="7"/></clipPath><g clip-path="url(#${cl})"><rect x="${p}" y="${p}" width="${c*4}" height="${c*4}" fill="${T.boneSquare}"/>`;
+   for(let r=0;r<4;r++)for(let k=0;k<4;k++)if((r+k)%2)s+=`<rect x="${p+k*c}" y="${p+r*c}" width="${c}" height="${c}" fill="${T.marking(300)}"/>`;
+   s+=`</g>`;
+   // ASSET: placeholder knight glyph until the chess redo
+   const fs=c*2.5,x=S/2,y=S/2+fs*.36;
+   s+=`<text x="${x}" y="${y+2.5}" text-anchor="middle" font-size="${fs}" fill="${DK[1]}" font-family="DejaVu Sans">♞</text><text x="${x}" y="${y}" text-anchor="middle" font-size="${fs}" fill="${DK[0]}" font-family="DejaVu Sans">♞</text>`;
+   return s;},
+ checkers(S){const p=6,c=(S-2*p)/4;let s=inset(S,S,T.bone,T.boneLedge);const cl='mc'+(id++);
+   s+=`<clipPath id="${cl}"><rect x="${p}" y="${p}" width="${c*4}" height="${c*4}" rx="7"/></clipPath><g clip-path="url(#${cl})"><rect x="${p}" y="${p}" width="${c*4}" height="${c*4}" fill="${T.boneSquare}"/>`;
+   for(let r=0;r<4;r++)for(let k=0;k<4;k++)if((r+k)%2)s+=`<rect x="${p+k*c}" y="${p+r*c}" width="${c}" height="${c}" fill="${T.marking(60)}"/>`;
+   s+=`</g>`;
+   [[1,0,2],[3,0,2],[2,1,2,1],[1,2,1],[0,3,1],[2,3,1]].forEach(([k,r,t,king])=>s+=mchip(p+c*(k+.5),p+c*(r+.5),c*.4,t===1?P1:P2,{king:!!king}));
+   return s;},
+ seaBattle(S){const p=7,c=(S-2*p)/4,h=249,cell=(k,r)=>[p+k*c+1.5,p+r*c+1.5,c-3];let s=inset(S,S,T.slab(h),T.ledge(h));
+   for(let r=0;r<4;r++)for(let k=0;k<4;k++){const [x,y,w]=cell(k,r);s+=mwell(rrect(x,y,w,w,4),[T.well(h),T.wellSh(h)]);}
+   // a sunk 3 down the left: darkened cells, then the cream wreck at 60%
+   for(let r=0;r<3;r++){const [x,y,w]=cell(0,r);s+=`<rect x="${x}" y="${y}" width="${w}" height="${w}" rx="4" fill="${T.wellSh(h)}"/>`;}
+   s+=`<rect x="${p+c*.14}" y="${p+c*.14}" width="${c*.72}" height="${c*2.72}" rx="${c*.36}" fill="${CR[0]}" opacity=".6"/>`;
+   [[1,0],[1,1],[1,3],[3,1],[0,3]].forEach(([k,r])=>s+=flatDot(p+c*(k+.5),p+c*(r+.5),c*.13,'oklch(0.945 0.019 83 / .75)'));
+   [[0,0],[0,1],[0,2],[2,2],[3,2]].forEach(([k,r])=>s+=mchip(p+c*(k+.5),p+c*(r+.5),c*.3,P2,{ring:false}));
+   return s;},
+};
+// Crazy 8 keeps today's card mini (no restyle until the Chess + Crazy 8 redo).
+function crazy8(T_,S){const h=S*.84,w=h/1.4,ox=(T_-S)/2,oy=(T_-S)/2;
+  return `<g transform="translate(${ox} ${oy})"><rect x="${S*.12}" y="0" width="${w}" height="${h}" rx="7" fill="${T.tileLedge(20)}" stroke="#fff" stroke-width="2.5"/>
+  <rect x="${S*.88-w}" y="${S-h}" width="${w}" height="${h}" rx="7" fill="${CR[0]}"/>
+  <text x="${S*.88-w+8}" y="${S-h+20}" font-family="Figtree" font-weight="700" font-size="16" fill="${P2[1]}">8</text>
+  <text x="${S*.88-w/2}" y="${S-h/2+12}" text-anchor="middle" font-size="30" fill="${P2[0]}">♥</text></g>`;}
+
+const games=[['ticTacToe','Tic-Tac-Toe',340],['connectFour','Connect Four',55],['gomoku','Gomoku',250],['reversi','Reversi',150],
+ ['mancala','Mancala',110],['dotsAndBoxes','Dots & Boxes',180],['chess','Chess',300],['checkers','Checkers',60,.10],['seaBattle','Sea Battle',235],['crazy8','Crazy 8',20]];
+const TS=(358-26)/3, LEDGE=4, M=12, S=TS-2*M;
+function tile([key,name,hue,chroma]){
+  const f=T.tile(hue,chroma),l=T.tileLedge(hue,chroma);
+  let art;
+  if(key==='crazy8')art=crazy8(TS,S);
+  else{const ih=key==='mancala'?S*.74:S;art=`<g transform="translate(${M} ${(TS-ih-INSET_LEDGE)/2})">${minis[key](S)}</g>`;}
+  return `<div class="tile"><svg width="${TS}" height="${TS+LEDGE}" viewBox="0 0 ${TS} ${TS+LEDGE}" style="overflow:visible">
+   <defs><filter id="tdrop" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000" flood-opacity=".3"/></filter></defs>
+   <rect y="${LEDGE}" width="${TS}" height="${TS}" rx="22" fill="${l}" filter="url(#tdrop)"/>
+   <rect width="${TS}" height="${TS}" rx="22" fill="${f}"/>
+   <rect x=".5" y=".5" width="${TS-1}" height="${TS-1}" rx="21.5" fill="none" stroke="rgba(255,255,255,.35)"/>
+   ${art}</svg><div class="tname">${name}</div></div>`;}
+const gear=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${T.cream}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+const screen=`<div class="mhead"><div class="brandrow"><div class="badge"><i></i></div><div class="word">PlayText</div></div><div class="gear">${gear}</div></div>
+ <div class="tiles">${games.map(tile).join('')}</div>`;
+document.getElementById('menu').innerHTML=`<div class="menu" style="height:700px">${screen}</div><div class="menu" style="height:300px">${screen}</div>`;
+}
+</script>
 </body></html>

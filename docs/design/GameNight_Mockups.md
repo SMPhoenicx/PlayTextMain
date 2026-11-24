@@ -120,7 +120,7 @@ The board positions are illustrative, not legal game histories, so don't reuse t
 
 - **Chess silhouettes** are font glyphs here, and the cream pieces have weak contrast on bone. The final art (still `// ASSET:`) needs a darker outline or edge for the light side.
 - **Light mode.** The mockup keeps the dark felt in light mode, treating it as a table rather than system chrome. A lighter "daylight felt" variant hasn't been drawn. The owner decides.
-- **Home and menu screen** game tiles were only drawn in the first three-direction comparison, not in the all-games sheet.
+- **Home menu:** drawn for Phase 8.5 Part F (the "Home menu" section of the HTML; `GameNight_Menu.png` is the expanded frame). Its colors are the `Theme+Play` OKLCH tokens, not the hex table above. Crazy 8's tile keeps today's card mini until the Chess + Crazy 8 redo.
 - **Motion** isn't covered here. Existing `UIUX.md` §7 timings still apply.
 - **Colors** still need converting to OKLCH and checking against `UIUX.md` contrast rules (§2, §12).
 

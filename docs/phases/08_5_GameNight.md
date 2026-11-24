@@ -291,6 +291,40 @@ The mockup doesn't draw the menu (`GameNight_Mockups.md`, "Known gaps"). **Start
 
 Then implement `HomeMenuView` / `GameTileArt` to match, through `PieceArt`, with every mini drawn in the new style.
 
+**Status (2026-11-24):** the frame is drawn ("Home menu" in `GameNight_Mockups.html`, render in `GameNight_Menu.png`) and Suman approved it. The Swift is next. What the approved frame decides:
+- The screen is on `FeltView` (Part D), not the flat `background`.
+- Tiles: face `tile`, ledge `tileLedge` at `metrics.ledge`, a 1 pt white @ 35% inner stroke, and a contact shadow (y 5, blur 4, black @ 30%) under the ledge.
+- Each mini sits on an **inset**: a mini slab in its board's colors (`bone`/`boneLedge`, or `coloredSlab`/`coloredLedge` at the `boardStyle` hue), corner radius 12, a 3 pt ledge, the 1 pt highlight and no drop shadow. It's inset 12 pt from the tile's edge. Mancala's inset is 0.74 of the width tall, centered.
+- Pieces are the C.1 chips and marks in the seat colors (P1 blue, P2 coral), not `onAccent`/`markDark`. Holes, pits and Sea Battle cells are C.1 wells. Squares boards use `boneSquare` and `marking(hue:)`. The checkers king has the gold crown.
+- Chess: the knight in `markDark` (placeholder, keep the `// ASSET:`). Crazy 8: today's card mini on the bare tile, unchanged.
+- Sea Battle's mini follows Part H once that lands. Build it as mocked for now.
+
+---
+
+## Part G — Device feedback: Mancala stores, Reversi discs (planned 2026-11-24)
+
+From Suman's phone review of E2. Scene and renderer drawing only, inside the existing allowed list.
+
+- **Mancala stores are too big.** Shrink the store well so it no longer fills its whole slot: about 70% of the board's height, centered. Move the store's count label **outside** the well, into the freed space at the end nearest its owner. Use the pits' size (`0.32 × columnWidth`, not `0.4`). Change both `MancalaScene` (`bowlRect`, `labelCenter`, `stoneArea`, `setCount`) and `MancalaRenderer`.
+- **"Less rounded corners" means the board's corners, not the divots** (Suman, 2026-11-24). Lower the slab's `bowlBoard` radius (26) toward `radius.board` (18); try 18 first. The pits stay round and the stores stay capsules. Confirm with a screenshot before tuning further.
+- **Reversi discs look stretched vertically.** Likely cause: a ringless chip shows its face raised by `e` over the edge circle, so its outline is about 6% taller than wide, and with no ring nothing breaks up the shape. Check first that the flip's `flipLift` y-scale can't be left behind (a redraw mid-flip). Likely fix: a smaller lift for `.disc` only, since Reversi discs are thin, so the outline is close to round. Gomoku's stones and Sea Battle's hits share `.disc`, so check them too. Update `PieceArtTests` if the disc geometry changes.
+
+## Part H — Sea Battle restyle: flat water, real ships, pegs (planned 2026-11-24)
+
+Suman's review: wells read wrong for open water, and the capsule ships, with the cells showing through under them, feel odd. The reference is the classic board (peg holes, pegs) as Hasbro's digital version draws it: a flat 2D grid where only the things *on* it (ships, pegs, splash) have depth. Keep it within Game Night (no texture, gloss or perspective).
+
+**Start with a mockup frame** (a "Sea Battle" section in `GameNight_Mockups.html`) and get Suman's OK before any Swift, as in F. Proposal to draw:
+- **Flat cells.** No wells. The `coloredSlab` stays, with a flat grid of thin lines or slightly lighter flat cells. Optionally a small dark **peg hole** dot in each cell, the one nod to the classic board.
+- **Ships, one silhouette per length (2–5),** top-down: a pointed bow, a squared stern, and one or two deck shapes (a bridge block, a turret dot) so lengths read differently. Drawn as a slab: a darker hull edge with a raised deck face offset up, plus a contact shadow, matching the chip's lift rule. Ships are **opaque** and sit over the cells. No see-through capsule.
+- **Pegs.** A hit is a coral chip peg and a miss a small cream peg, both with the C.1 lift and shadow.
+- **Sunk ship:** the ship silhouette in a darker, desaturated tone with the hit pegs still on it, or in gold once the fleet is down (as today).
+
+Implementation once approved:
+- `PieceArt.shipPath(in:)` becomes a ship drawing (hull + deck + shadow) chosen by length and orientation. One factory, used by `SeaBattleScene`, `SeaBattleRenderer`, `PlacementViewController` and the home-menu mini.
+- Cells drop `BoardNodes.wells` and `BoardDrawing.well` for flat drawing.
+- **Allowed-changes addition:** `PlacementViewController`'s ship drawing (its board is already allowed). There are no layout or hit-test changes. The board swap is separate (`ROADMAP.md` "Later").
+- Tests: `PieceArtTests` covers the ship painting inside its rect for each length and both orientations. `BoardImageTests`: a Sea Battle cell's center is no darker than the slab (no well).
+
 ---
 
 ## Out of scope (don't build)

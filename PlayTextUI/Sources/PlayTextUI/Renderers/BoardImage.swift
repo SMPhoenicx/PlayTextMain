@@ -120,9 +120,10 @@ public enum WellShape: Sendable {
 }
 
 /// Slabs, wells and highlight rings every renderer draws the same way, so the
-/// bubble images share the scenes' vocabulary (UIUX §11). Fixed point sizes,
+/// bubble images share the scenes' vocabulary (UIUX §11). The home menu's
+/// tile minis use `well` and `slabHighlightAlpha` too. Fixed point sizes,
 /// like the scenes: a 300 pt bubble is close to on-screen board scale.
-enum BoardDrawing {
+public enum BoardDrawing {
 
     /// Squares per side of a `.squares` board.
     static let squaresPerSide = 8
@@ -135,7 +136,7 @@ enum BoardDrawing {
     static let squaresOutset: CGFloat = 0.033
     static let squaresCornerRadius: CGFloat = 8
     /// The slab's 1 pt inner highlight, white at this alpha.
-    static let slabHighlightAlpha: CGFloat = 0.35
+    public static let slabHighlightAlpha: CGFloat = 0.35
 
     /// The board slab (UIUX §11 rule 2) over its ledge, with the 1 pt inner
     /// highlight and no drop shadow (it would be cut off at the image's edge).
@@ -195,7 +196,7 @@ enum BoardDrawing {
     /// A sunken hole (UIUX §11 rule 3): the shadow shape, then the well
     /// shape `WellShape.depth` lower, clipped to the first, which leaves a
     /// dark crescent along the top. `colors` come from `Theme.wells(on:)`.
-    static func well(_ rect: CGRect, shape: WellShape, colors: (well: UIColor, shadow: UIColor),
+    public static func well(_ rect: CGRect, shape: WellShape, colors: (well: UIColor, shadow: UIColor),
                      ctx: CGContext, traits: UITraitCollection) {
         let path = shape.path(in: rect)
         ctx.saveGState()
