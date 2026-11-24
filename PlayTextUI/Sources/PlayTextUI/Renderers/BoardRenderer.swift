@@ -52,7 +52,8 @@ enum BoardRenderer {
             let highlightRadius = cellSize * 0.8 * 0.22
 
             cg.setStrokeColor(theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor)
-            cg.setLineWidth(max(2, cellSize * 0.04))
+            // The mockup's 6 pt bars on its 107 pt cells, as in the scene.
+            cg.setLineWidth(cellSize * 0.056)
             cg.setLineCap(.round)
             for i in 1...2 {
                 let x = lattice.minX + cellSize * CGFloat(i)
@@ -64,17 +65,18 @@ enum BoardRenderer {
             }
             cg.strokePath()
 
-            if let winning, let start = winning.first, let end = winning.last {
-                BoardDrawing.winLine(from: CGPoint(x: cell(start).midX, y: cell(start).midY),
-                                     to: CGPoint(x: cell(end).midX, y: cell(end).midY),
-                                     cell: cellSize, ctx: cg, traits: traits)
-            }
-
             for index in 0..<9 {
                 guard let player = engine.board[index] else { continue }
                 PieceArt.draw(game.markKind(for: player),
                               color: player == 1 ? game.marks.p1 : game.marks.p2,
                               in: markRect(index), ctx: cg, traits: traits)
+            }
+
+            // Over the marks (UIUX §11 rule 6).
+            if let winning, let start = winning.first, let end = winning.last {
+                BoardDrawing.winLine(from: CGPoint(x: cell(start).midX, y: cell(start).midY),
+                                     to: CGPoint(x: cell(end).midX, y: cell(end).midY),
+                                     cell: cellSize, ctx: cg, traits: traits)
             }
 
             BoardDrawing.winRings(around: (winning ?? []).map(highlightRect), cornerRadius: highlightRadius,

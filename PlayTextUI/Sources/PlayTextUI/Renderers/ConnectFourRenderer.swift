@@ -49,18 +49,12 @@ enum ConnectFourRenderer {
                        width: cell, height: cell).insetBy(dx: cell * 0.14, dy: cell * 0.14)
             }
 
-            cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
+            // Every hole is a well, filled or not: a disc sits in its well.
+            let wells = theme.wells(on: game.boardStyle)
             for col in 0..<cols {
-                for row in 0..<rows where engine.grid[col][row] == nil {
-                    cg.fillEllipse(in: slot(col: col, row: row))
+                for row in 0..<rows {
+                    BoardDrawing.well(slot(col: col, row: row), shape: .round, colors: wells, ctx: cg, traits: traits)
                 }
-            }
-
-            let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
-            if let start = ends.first, let end = ends.last {
-                let a = slot(col: start.col, row: start.row), b = slot(col: end.col, row: end.row)
-                BoardDrawing.winLine(from: CGPoint(x: a.midX, y: a.midY), to: CGPoint(x: b.midX, y: b.midY),
-                                     cell: cell, ctx: cg, traits: traits)
             }
 
             for col in 0..<cols {
@@ -70,6 +64,14 @@ enum ConnectFourRenderer {
                                   color: player == 1 ? game.marks.p1 : game.marks.p2,
                                   in: slot(col: col, row: row), ctx: cg, traits: traits)
                 }
+            }
+
+            // Over the discs (UIUX §11 rule 6).
+            let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
+            if let start = ends.first, let end = ends.last {
+                let a = slot(col: start.col, row: start.row), b = slot(col: end.col, row: end.row)
+                BoardDrawing.winLine(from: CGPoint(x: a.midX, y: a.midY), to: CGPoint(x: b.midX, y: b.midY),
+                                     cell: cell, ctx: cg, traits: traits)
             }
 
             BoardDrawing.winRings(around: winning.map { slot(col: $0.col, row: $0.row) }, ctx: cg, traits: traits)

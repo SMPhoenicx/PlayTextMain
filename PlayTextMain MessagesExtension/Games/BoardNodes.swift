@@ -41,7 +41,7 @@ enum BoardNodes {
     /// Squares per side of a `.squares` board.
     static let squaresPerSide = 8
     /// Fill alphas on a `.squares` board, as in the bubble images.
-    static let lastMoveSquareAlpha: CGFloat = 0.45
+    static let lastMoveSquareAlpha: CGFloat = 0.55
     static let checkSquareAlpha: CGFloat = 0.55
 
     /// How far a `.squares` slab reaches past its squares, and the squares'
@@ -207,11 +207,13 @@ enum BoardNodes {
         squareShape(CGPath(rect: square, transform: nil), color: color, board: board, traits: traits)
     }
 
-    /// A legal-destination dot: `ink` @ 25%, a third of the square, centered.
+    /// A legal-destination dot: `markDark` @ 35%, a third of the square,
+    /// centered. Dark, not `ink`: `ink` is the felt's text color and would
+    /// vanish on the light squares.
     static func destinationDot(in square: CGRect, traits: UITraitCollection) -> SKShapeNode {
         let dot = SKShapeNode(circleOfRadius: square.width / 6)
         dot.position = CGPoint(x: square.midX, y: square.midY)
-        dot.fillColor = Theme.current.ink.resolvedColor(with: traits).withAlphaComponent(0.25)
+        dot.fillColor = Theme.current.markDark.resolvedColor(with: traits).withAlphaComponent(0.35)
         dot.strokeColor = .clear
         return dot
     }

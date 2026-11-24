@@ -27,7 +27,9 @@ enum DotsAndBoxesRenderer {
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
         // Same proportions as the scene: the dots span 85% of the side, on a
-        // slab spanning 95%.
+        // slab spanning 95%. Dots, edges and boxes scale with the spacing as
+        // the scene's do (the mockup's 16 pt dots, 9 pt edges, boxes inset
+        // 6 pt with a 10 pt radius, on its 72.5 pt spacing).
         let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.025, dy: size * 0.025)
         let grid = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.075, dy: size * 0.075)
         let spacing = grid.width / CGFloat(boxes)
@@ -50,12 +52,16 @@ enum DotsAndBoxesRenderer {
             for row in 0..<boxes {
                 for col in 0..<boxes {
                     guard let owner = engine.boxOwner(row: row, col: col) else { continue }
+                    let box = CGRect(origin: dot(row: row, col: col), size: CGSize(width: spacing, height: spacing))
+                        .insetBy(dx: spacing * 0.083, dy: spacing * 0.083)
                     cg.setFillColor(mark(owner).withAlphaComponent(0.22).cgColor)
-                    cg.fill(CGRect(origin: dot(row: row, col: col), size: CGSize(width: spacing, height: spacing)))
+                    cg.addPath(CGPath(roundedRect: box, cornerWidth: spacing * 0.138, cornerHeight: spacing * 0.138,
+                                      transform: nil))
+                    cg.fillPath()
                 }
             }
 
-            cg.setLineWidth(4)
+            cg.setLineWidth(spacing * 0.124)
             cg.setLineCap(.round)
             for index in 0..<DotsAndBoxesEngine.edgeCount {
                 guard let owner = engine.edgeOwner(index), let edge = Edge(index: index) else { continue }
@@ -73,11 +79,11 @@ enum DotsAndBoxesRenderer {
             }
 
             // Dots last, so they cap the line ends.
-            let radius = spacing * 0.07
+            let radius = spacing * 0.11
             for row in 0...boxes {
                 for col in 0...boxes {
                     let c = dot(row: row, col: col)
-                    PieceArt.draw(.dot, color: theme.ink,
+                    PieceArt.draw(.dot, color: theme.markDark,
                                   in: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius),
                                   ctx: cg, traits: traits)
                 }

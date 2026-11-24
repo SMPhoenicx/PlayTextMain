@@ -121,9 +121,9 @@ final class GomokuScene: SKScene, GameSceneProtocol {
                        y: latticeRect.maxY - (CGFloat(row) + 0.5) * pitch)
     }
 
-    /// The square a stone fills: 82% of the pitch.
+    /// The square a stone fills: 88% of the pitch (the mockup's 0.44 radius).
     private func stoneRect(ofCell index: Int) -> CGRect {
-        let c = center(ofCell: index), radius = pitch * 0.41
+        let c = center(ofCell: index), radius = pitch * 0.44
         return CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)
     }
 
@@ -141,7 +141,7 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         let gridColor = Theme.current.marking(hue: game.accentHue).resolvedColor(with: traits)
         let grid = SKShapeNode(path: gridPath())
         grid.strokeColor = gridColor
-        grid.lineWidth = 1
+        grid.lineWidth = 1.5
         boardLayer.addChild(grid)
 
         let star = SKShapeNode(circleOfRadius: pitch * 0.18)
@@ -165,11 +165,8 @@ final class GomokuScene: SKScene, GameSceneProtocol {
         let ordered = winning.sorted()
         var line: SKNode?
         if let start = ordered.first, let end = ordered.last {
-            // Under the stones.
-            let node = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), cell: pitch,
-                                          traits: traits)
-            boardLayer.addChild(node)
-            line = node
+            line = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), cell: pitch,
+                                      traits: traits)
         }
 
         var stones: [Int: SKNode] = [:]
@@ -180,6 +177,8 @@ final class GomokuScene: SKScene, GameSceneProtocol {
             stones[index] = stone
             if index == animatedCell { BoardNodes.squashPop(stone) }
         }
+        // Over the stones (UIUX §11 rule 6).
+        if let line { boardLayer.addChild(line) }
 
         var rings: SKNode?
         if !winning.isEmpty {
@@ -226,6 +225,6 @@ final class GomokuScene: SKScene, GameSceneProtocol {
     private func stoneNode(for player: Int, at center: CGPoint) -> SKNode {
         BoardNodes.piece(game.markKind(for: player),
                          color: player == 1 ? game.marks.p1 : game.marks.p2,
-                         diameter: pitch * 0.82, at: center, traits: traits)
+                         diameter: pitch * 0.88, at: center, traits: traits)
     }
 }

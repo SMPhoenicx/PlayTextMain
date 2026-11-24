@@ -41,13 +41,13 @@ enum GomokuRenderer {
                         y: lattice.minY + (CGFloat(index / lines) + 0.5) * pitch)
             }
             func stoneRect(_ index: Int) -> CGRect {
-                let c = center(of: index), radius = pitch * 0.41
+                let c = center(of: index), radius = pitch * 0.44
                 return CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)
             }
 
             let gridColor = theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor
             cg.setStrokeColor(gridColor)
-            cg.setLineWidth(1)
+            cg.setLineWidth(1.5)
             let near = pitch / 2, far = lattice.width - pitch / 2
             for i in 0..<lines {
                 let offset = near + CGFloat(i) * pitch
@@ -63,15 +63,16 @@ enum GomokuRenderer {
             cg.fillEllipse(in: CGRect(x: star.x - starRadius, y: star.y - starRadius,
                                       width: 2 * starRadius, height: 2 * starRadius))
 
-            if let start = winning.min(), let end = winning.max() {
-                BoardDrawing.winLine(from: center(of: start), to: center(of: end), cell: pitch, ctx: cg, traits: traits)
-            }
-
             for (index, player) in engine.cells.enumerated() {
                 guard let player else { continue }
                 PieceArt.draw(game.markKind(for: player),
                               color: player == 1 ? game.marks.p1 : game.marks.p2,
                               in: stoneRect(index), ctx: cg, traits: traits)
+            }
+
+            // Over the stones (UIUX §11 rule 6).
+            if let start = winning.min(), let end = winning.max() {
+                BoardDrawing.winLine(from: center(of: start), to: center(of: end), cell: pitch, ctx: cg, traits: traits)
             }
 
             BoardDrawing.winRings(around: winning.map(stoneRect), ctx: cg, traits: traits)

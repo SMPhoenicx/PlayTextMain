@@ -233,11 +233,6 @@ final class CheckersScene: SKScene, GameSceneProtocol {
                     board: board, traits: traits))
             }
         }
-        if let current = path.last {
-            boardLayer.addChild(BoardNodes.squareFill(
-                squareRect(current), color: theme.squareSelection(hue: game.accentHue, chroma: game.accentChroma),
-                board: board, traits: traits))
-        }
 
         // Captured pieces go down first, so the arriving piece passes over them.
         if let entrance {
@@ -262,6 +257,14 @@ final class CheckersScene: SKScene, GameSceneProtocol {
 
         if path.count > 1 {
             drawChainInProgress(steppingFrom: steppingFrom)
+        }
+        // The selected piece wears the gold last-move ring, over the pieces.
+        // Mid-chain it waits for the piece to land on its newest square.
+        if let current = path.last {
+            let ring = BoardNodes.lastMoveRing(around: pieceRect(at: current), traits: traits)
+            ring.zPosition = 2
+            boardLayer.addChild(ring)
+            if steppingFrom != nil, path.count > 1 { BoardNodes.reveal(ring, after: Self.slideDuration) }
         }
         for square in nextLandings() {
             boardLayer.addChild(BoardNodes.destinationDot(in: squareRect(square), traits: traits))
@@ -347,6 +350,11 @@ final class CheckersScene: SKScene, GameSceneProtocol {
     }
 
     private var pieceSide: CGFloat { cellSide * 0.76 }
+
+    private func pieceRect(at square: Int) -> CGRect {
+        let c = center(of: square)
+        return CGRect(x: c.x - pieceSide / 2, y: c.y - pieceSide / 2, width: pieceSide, height: pieceSide)
+    }
 
     private func color(for piece: CheckersEngine.Piece) -> UIColor {
         piece.player == 1 ? game.marks.p1 : game.marks.p2

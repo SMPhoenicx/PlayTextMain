@@ -172,17 +172,15 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
         let grid = SKShapeNode(path: gridPath())
         grid.strokeColor = theme.marking(hue: game.accentHue).resolvedColor(with: traits)
-        grid.lineWidth = max(2, cellSide * 0.04)
+        // The mockup's 6 pt bars on its 107 pt cells, scaled to ours.
+        grid.lineWidth = cellSide * 0.056
         grid.lineCap = .round
         boardLayer.addChild(grid)
 
-        // Under the marks.
         var line: SKNode?
         if let first = winning.first, let last = winning.last {
-            let node = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), cell: cellSide,
-                                          traits: traits)
-            boardLayer.addChild(node)
-            line = node
+            line = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), cell: cellSide,
+                                      traits: traits)
         }
 
         var marks: [Int: SKNode] = [:]
@@ -193,6 +191,8 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
             marks[index] = mark
             if index == animatedCell { BoardNodes.squashPop(mark) }
         }
+        // Over the marks (UIUX §11 rule 6).
+        if let line { boardLayer.addChild(line) }
 
         var rings: SKNode?
         if !winning.isEmpty {

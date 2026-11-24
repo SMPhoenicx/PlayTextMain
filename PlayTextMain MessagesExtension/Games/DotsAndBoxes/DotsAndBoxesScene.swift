@@ -249,7 +249,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         // which is added after this redraw.
         for row in 0..<Self.dotsPerSide {
             for col in 0..<Self.dotsPerSide {
-                let node = BoardNodes.piece(.dot, color: Theme.current.ink, diameter: spacing * 0.14,
+                let node = BoardNodes.piece(.dot, color: Theme.current.markDark, diameter: spacing * Self.dotScale,
                                             at: dot(row: row, col: col), traits: traits)
                 node.zPosition = 1
                 boardLayer.addChild(node)
@@ -301,6 +301,13 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
+    // The mockup's proportions on its 72.5 pt spacing: 16 pt dots, 9 pt
+    // edges, and boxes inset 6 pt with a 10 pt radius.
+    private static let dotScale: CGFloat = 0.22
+    private static let edgeScale: CGFloat = 0.124
+    private static let boxInset: CGFloat = 0.083
+    private static let boxRadius: CGFloat = 0.138
+
     /// A claimed edge, positioned at its midpoint and drawn around its origin.
     private func edgeNode(_ edge: Edge, player: Int) -> SKShapeNode {
         let half = spacing / 2
@@ -316,16 +323,18 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         let node = SKShapeNode(path: path)
         node.position = midpoint(edge)
         node.strokeColor = mark(for: player)
-        node.lineWidth = 4
+        node.lineWidth = spacing * Self.edgeScale
         node.lineCap = .round
         return node
     }
 
-    /// A completed box: the owner's mark at 22%, positioned at the box center
-    /// and drawn around its origin so it can pop in.
+    /// A completed box: a rounded square in the owner's mark at 22%,
+    /// positioned at the box center and drawn around its origin so it can pop in.
     private func boxNode(_ rect: CGRect, owner: Int) -> SKNode {
+        let inset = rect.width * Self.boxInset
         let node = SKShapeNode(rect: CGRect(x: -rect.width / 2, y: -rect.height / 2,
-                                            width: rect.width, height: rect.height))
+                                            width: rect.width, height: rect.height).insetBy(dx: inset, dy: inset),
+                               cornerRadius: rect.width * Self.boxRadius)
         node.position = CGPoint(x: rect.midX, y: rect.midY)
         node.fillColor = mark(for: owner).withAlphaComponent(0.22)
         node.strokeColor = .clear

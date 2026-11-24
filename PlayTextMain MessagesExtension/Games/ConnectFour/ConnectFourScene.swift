@@ -194,27 +194,19 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
         let winning = engine.winningCells ?? []
-        let background = Theme.current.background.resolvedColor(with: traits)
-        for col in 0..<ConnectFourEngine.columns {
-            for row in 0..<ConnectFourEngine.rows where engine.grid[col][row] == nil {
-                let rect = cellRect(col: col, row: row)
-                let hole = SKShapeNode(circleOfRadius: rect.width * 0.36)
-                hole.position = CGPoint(x: rect.midX, y: rect.midY)
-                hole.fillColor = background
-                hole.strokeColor = .clear
-                boardLayer.addChild(hole)
-            }
+        // All 42 holes, filled or not: a disc sits in its well.
+        let holes = (0..<ConnectFourEngine.columns).flatMap { col in
+            (0..<ConnectFourEngine.rows).map { row in discRect(col: col, row: row) }
         }
+        boardLayer.addChild(BoardNodes.wells(holes, shape: .round,
+                                             colors: Theme.current.wells(on: game.boardStyle), traits: traits))
 
         let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
         var line: SKNode?
         if let start = ends.first, let end = ends.last {
             let a = cellRect(col: start.col, row: start.row), b = cellRect(col: end.col, row: end.row)
-            // Under the discs.
-            let node = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
-                                          to: CGPoint(x: b.midX, y: b.midY), cell: cellSide, traits: traits)
-            boardLayer.addChild(node)
-            line = node
+            line = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
+                                      to: CGPoint(x: b.midX, y: b.midY), cell: cellSide, traits: traits)
         }
 
         // Keyed by position along the line, so the hops follow it as it draws.
@@ -229,6 +221,8 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
                 }
             }
         }
+        // Over the discs (UIUX §11 rule 6).
+        if let line { boardLayer.addChild(line) }
 
         var highlights: [SKNode] = []
         if !winning.isEmpty {
@@ -273,6 +267,8 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         return cell.insetBy(dx: cell.width * 0.14, dy: cell.width * 0.14)
     }
 
+    /// A ringed chip at its hole's size: its contact shadow and lift fit in
+    /// the hole's rect, so the well's rim shows around it.
     private func pieceNode(for player: Int, in rect: CGRect) -> SKSpriteNode {
         BoardNodes.piece(game.markKind(for: player),
                          color: player == 1 ? game.marks.p1 : game.marks.p2,

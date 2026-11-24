@@ -275,4 +275,20 @@ struct BoardImageTests {
         #expect(crescent < center, "the crescent is darker than the well's face")
         #expect(center < slab, "the well is darker than its slab")
     }
+
+    // At 300 pt the cells are 270/7 ≈ 38.6 pt from (15, 31.3), so the top-left
+    // hole is centered at (34.3, 50.6) and the slab between it and the next
+    // hole's rim is at x ≈ 53.6 on the same row.
+    @Test("A Connect Four bubble's empty hole is darker than the slab beside it")
+    func connectFourHoleIsSunken() throws {
+        let light = traits(.light, scale: 1)
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: .connectFour,
+                                                         payload: Self.payload(.connectFour, []), traits: light)))
+        func brightness(x: Int, y: Int) -> Int {
+            let pixel = bitmap.pixel(x: x, y: y)
+            return Int(pixel.r) + Int(pixel.g) + Int(pixel.b)
+        }
+
+        #expect(brightness(x: 34, y: 51) < brightness(x: 53, y: 51))
+    }
 }

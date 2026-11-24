@@ -127,7 +127,7 @@ enum BoardDrawing {
     /// Squares per side of a `.squares` board.
     static let squaresPerSide = 8
     /// Fill alphas on a `.squares` board, as in the scenes.
-    static let lastMoveSquareAlpha: CGFloat = 0.45
+    static let lastMoveSquareAlpha: CGFloat = 0.55
     static let checkSquareAlpha: CGFloat = 0.55
     /// How far a `.squares` slab reaches past its 8×8 squares, as a fraction
     /// of their width, and the squares' own corner radius. 3.3% rather than
