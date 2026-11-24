@@ -1,0 +1,319 @@
+# Phase 8.5 — Game Night restyle
+
+**Ships:** no new games and no behavior changes. Every shipped game moves from the flat look (Phase 4.5) to **Game Night**: a dark felt table, bone boards, sunken holes, matte chips, one gold highlight, and per-game color only in the board markings.
+
+**Prerequisite:** none in the phase order. This is the polish track, run while Phase 8's two-phone checks wait on a second device. It doesn't touch Crazy 8's flow, so Phase 8 can finish in parallel.
+
+**Visual reference:** `docs/design/GameNight_Mockups.png` (render) and `GameNight_Mockups.html` (source: every size and color is inline), with the style rules in `GameNight_Mockups.md`. Where this doc and the mockup disagree, this doc wins (see "Differences from the mockup").
+
+Order: A → B → C → D → E1 → E2 → F. One Part per session, one commit per Part. B through E change the look in steps, so the app looks half-restyled between Parts; that's expected and only matters on device after E2.
+
+---
+
+## Decisions (Suman, 2026-11-24)
+
+1. **No player names.** The pills stay "You" / "Them" (`ChromeModel`). The mockup's "Alex", "Waiting for Alex" and the Dots & Boxes box initials aren't built; owned boxes are tinted with no letter.
+2. **Gold is the one highlight.** It replaces green for wins and yellow for the last move. The winner's pill keeps its " 🏆" (UIUX §12: color is never the only signal).
+3. **No status labels in the header.** The mockup's top-right "Your move" / "Alex's turn" aren't built. The status line stays conditional (UIUX §4, `ChromeModel`), and nothing in `ChromeModel` changes.
+4. **Always felt.** The extension looks the same in light and dark mode: it's a table, not system chrome. The one exception is the live bubble's caption bar, which matches the chat it sits in.
+
+## Differences from the mockup
+
+- **Sea Battle cells are sunken wells** (darker than the slab), like every other hole. The mockup draws them lighter, which breaks its own rule 3.
+- **Gomoku lines are in Gomoku's hue,** not the mockup's taupe, so rule 6 ("per-game color only in markings") holds everywhere. The same rule drives every marking color from the game's `accentHue` at one shared lightness and chroma, so checkers' squares come out tan rather than salmon and chess's lavender rather than sage. Compare on device in E1; if a hue reads wrong, change the shade, not the rule.
+- **Seat colors don't change.** P1 is blue and P2 is red in every game, as today. The mockup's "You is always red" is just how it was drawn.
+- **Header avatars become chips** in every game except Crazy 8. This retires Sea Battle's ship avatar (commit 277cf94), as the mockup shows.
+- **Bubble images get the ledge but no drop shadow.** A shadow would be cut off at the image's edge.
+- **The waiting / disabled bottom button with a hint** ("Choose where to move", "Tap a pit") isn't built: it's a status line in another place (decision 3). The button slot stays empty when there's no action, as today.
+- **Chess pieces and selection, and all of Crazy 8, wait for the Chess + Crazy 8 redo.** Chess gets the new board here; Crazy 8 only has to stay legible on felt.
+- **Mancala keeps its vertical layout on tall screens.** The mockup only shows the horizontal one.
+
+## Allowed changes
+
+- **`PlayTextUI`:**
+  - `Theme`, `Theme+Play`: tokens and accent shades (B).
+  - `BoardStyle`'s cases (B).
+  - `GameType+Appearance`: `boardStyle`, `markKind(for:)` (Gomoku only), `pillColor`, `avatarIsMark`, plus a new `avatarKind(for:)` (B).
+  - `PieceArt`: the chip, mark and pebble drawing, and the crown (C).
+  - `BoardDrawing` (in `BoardImage.swift`): slab, well, rings and win line (C).
+  - Each renderer's draw block (E1, E2).
+  - `TranscriptBubbleViewController`'s caption bar colors (D).
+  - Their tests.
+- **Extension:**
+  - `BoardNodes`: slab, well, rings and win line (C).
+  - Each scene's piece factory and board drawing (E1, E2). If anything else needs touching, the structure is wrong: stop and flag it.
+  - Chrome restyle: `TurnHeaderView`, `PressableButton` (a `.highlight` kind for Rematch), `GameViewController`'s background and button mapping, `CardView`, the toast, the sent overlay, `ConfettiView`, `InfoViewController`, `RoomViewController`, `SettingsView`, `PlacementViewController`'s board, `WaitingDotsView` (D, E2).
+  - A new `UI/FeltView.swift` (D).
+  - `MessagesViewController`: only setting `overrideUserInterfaceStyle` on the children it shows (D).
+  - `HomeMenuView` and `GameTileArt` (F).
+- **Docs:** `UIUX.md`, `CLAUDE.md`, `ROADMAP.md`, `.claude/rules/ui.md`, the `/add-game` skill, `docs/design/README.md` (A).
+- **Not allowed:** PlayTextCore (engines, `GamePayload`, the wire format, the registry's shape), `ChromeModel`, the move flow, hit-testing and layout math in scenes, animation timings, theme switching or settings UI.
+
+---
+
+## Part A — Spec edits (docs only)
+
+Replace, don't append:
+- **`docs/UIUX.md`:**
+  - **§2:** the token table below. The reserved meanings become gold = win, last move, aim and crowns, and `danger` red = check. The active pill becomes `surfaceActive` + a 2 pt `pillColor` ring.
+  - **§4:** the winner pill is `win` @ 20% + a 2 pt `win` ring + " 🏆".
+  - **§5:** the `.highlight` button kind (Rematch).
+  - **§9:** bubbles are the board on felt, with no drop shadow, and the live caption bar follows the chat's mode.
+  - **§11:** replace "Flat style" with the Game Night rules (C.1). Keep the `// ASSET:` rule.
+  - **§1, §7, §12:** fix wherever they mention light/dark variants of the extension.
+- **`CLAUDE.md`:** the opening line ("a flat, geometric look") becomes "the Game Night look (felt table, bone boards, matte chips)".
+- **`docs/ROADMAP.md`:** add the 8.5 row. Its intro line ("every game is drawn in the final flat, geometric look") changes to match.
+- **`.claude/rules/ui.md`:**
+  - Scenes still resolve with `traits` and keep `applyTheme`, even though no token changes with the mode today.
+  - "The sent image always uses light traits" stays. It's now harmless, and the mono theme may need it back.
+- **`/add-game`:** a new game picks a `BoardStyle` (`.bone`, `.colored(hue:)` or `.squares`) and puts every hole on `BoardDrawing.well` / `BoardNodes.wells`.
+- **`docs/design/README.md`:** Game Night is now the target look. `PlayText_Mockups.html` `#t1` is history, and `#t2` stays the future mono theme.
+
+---
+
+## Part B — Tokens and board styles (tests first)
+
+### B.1 Tokens — `Theme+Play`
+
+Every token is the same in both modes (`.dynamic` stays in `Theme.swift` for the caption bar and a future theme). Values are OKLCH, converted from the mockup's hex. The hex values are the test fixtures (±1/255 per channel).
+
+| Token | OKLCH | Hex | Use |
+|---|---|---|---|
+| `background` | 0.319 0.045 175 | `#163A31` | felt; bubble margin |
+| `feltHi` (new) | 0.393 0.060 167 | `#21503F` | felt gradient center |
+| `feltLo` (new) | 0.248 0.032 175 | `#0F2620` | felt gradient edge |
+| `surface` | white @ 7% | | cards, inactive pills |
+| `surfaceSunken` | white @ 8% | | icon button, empty slots |
+| `surfaceActive` (new) | white @ 12% | | active pill |
+| `ink` | 0.945 0.019 83 | `#F3ECDF` | text and symbols on felt |
+| `inkMuted` | `ink` @ 65% | | secondary text |
+| `line` | white @ 12% | | hairlines, card borders, icon-button ledge |
+| `brand` | 0.681 0.170 34 | `#EE6A4C` | primary button |
+| `brandLedge` | 0.567 0.159 34 | `#C24A30` | primary button ledge |
+| `win` | 0.853 0.152 89 | `#F6C945` | gold: win line and rings, winner pill, Rematch, crown, aim |
+| `winLedge` (new) | 0.711 0.138 85 | `#C99A1E` | Rematch ledge, crown edge |
+| `lastMove` | = `win` | `#F6C945` | last-move ring and square |
+| `danger` | 0.60 0.20 25 | unchanged | check |
+| `markP1` | 0.582 0.160 259 | `#3C78D8` | P1 chips and marks |
+| `markP2` | 0.681 0.170 34 | `#EE6A4C` | P2 chips and marks |
+| `markDark` | 0.296 0.029 296 | `#2E2A3A` | dark chips, dots, text on gold or bone |
+| `markCream` | 0.959 0.018 86 | `#F7F1E4` | light chips |
+| `onAccent` | 1 0 0 | `#FFFFFF` | text on `brand` |
+| `hint` | white @ 40% | | Reversi legal-move dots |
+| `scrim` | black @ 45% | | waiting overlay |
+| `contactShadow` (new) | black @ 28% | | under chips, dots, pebbles |
+| `bone` (new) | 0.927 0.026 85 | `#EFE6D4` | default slab |
+| `boneLedge` (new) | 0.809 0.040 84 | `#CDBFA4` | its ledge |
+| `well` (new) | 0.837 0.040 84 | `#D6C8AD` | holes on bone |
+| `wellShadow` (new) | 0.731 0.051 84 | `#B7A684` | the holes' top crescent |
+| `boneSquare` (new) | 0.945 0.023 85 | `#F4ECDC` | light squares |
+| `pebbles` (new, 3) | 0.932 0.034 91 · 0.872 0.060 87 · 0.951 0.025 87 | `#F1E8CF` `#E6D3A8` `#F6EEDC` | Mancala stones |
+| `captionBar` (new, dynamic) | light 0.937 0.002 286 / dark 0.262 0.002 286 | `#E9E9EB` / `#262628` | live bubble caption bar |
+| `captionInk` (new, dynamic) | light 0.20 0 0 / dark 0.98 0 0 | | its text |
+
+`brand` and `markP2` are the same color on purpose: the Send button belongs to the table, not to a seat. White on `brand` is 3.1:1, which passes for 17 pt bold (large text), as today.
+
+**Metrics:** `boardLedge` 5 → 6. Board slabs use `radius.board` 18 (Mancala 26: see E2). Everything else is unchanged.
+
+### B.2 Accent shades (per hue)
+
+| Shade | L, C | Use |
+|---|---|---|
+| `tile`, `tileLedge` | unchanged | home tiles (F may retune) |
+| `marking` (new) | 0.74, 0.07 | Tic-Tac-Toe bars, Gomoku lines, dark squares |
+| `coloredSlab` (new) | 0.60, 0.072 | a `.colored` slab |
+| `coloredLedge` (new) | 0.48, 0.068 | its ledge |
+| `coloredWell` / `coloredWellShadow` (new) | 0.51, 0.058 / 0.41, 0.047 | holes on a colored slab |
+| `squareSelection` | 0.66, 0.09 | a selected square (chess) |
+| `pill` | unchanged | Crazy 8's pills |
+
+Delete `tintBoard`, `tintLedge`, `tintGrid`, `solidBoard`, `solidCell`, `solidLedge`, `stone`, `squareLight` and `squareDark`, along with their `Theme` methods. The compiler then lists every caller for C and E.
+
+The mockup's colored slabs share one lightness and chroma: Reversi `#5E8C6A` (0.597 0.072 152) and Mancala `#9A7A4E` (0.600 0.072 75). Sea Battle's darker `#2D5B86` is brought onto the same shade.
+
+### B.3 `BoardStyle` and per-game appearance
+
+```swift
+public enum BoardStyle: Sendable, Equatable {
+    case bone                    // bone slab: sunken wells or marking-colored lines
+    case colored(hue: Double)    // a slab in a game color
+    case squares                 // bone slab, boneSquare + marking squares
+}
+```
+
+| Game | `boardStyle` | Board markings | Pieces (`markKind`) | `pillColor` |
+|---|---|---|---|---|
+| ttt | `.bone` | 4 bars in `marking` | X / O | marks |
+| c4 | `.bone` | wells | `.stone` (ringed chip) | marks |
+| gmk | `.bone` | lines in `marking` | **`.disc`** (plain chip), was `.stone` | marks |
+| rev | `.colored(hue: 150)` | grid black @ 18%, 4 star points | `.disc` | **`ink`** for both seats |
+| man | `.colored(hue: 75)` (walnut) | colored wells, capsule stores | `.mancalaStone` in `pebbles` | marks |
+| dab | `.bone` | `markDark` dots | `.dot` | marks |
+| chs | `.squares` | `marking` dark squares | unchanged (redo later) | **`ink`** for both seats |
+| chk | `.squares` | `marking` dark squares | `.checker` (ringed chip, gold crown) | marks |
+| sea | `.colored(hue: 249)` | colored wells, rounded squares | hits `.disc` in `markP2`, misses `ink` @ 75% dots | marks |
+| c8x | `.colored(hue: 20)` | unchanged | unchanged | unchanged (`accentPill`) |
+
+- **`accentHue` doesn't change** for any game, so the tile adjacency test is untouched. The `.colored` hues are separate on purpose: Mancala's walnut (75) would sit 20° from Connect Four's tile.
+- **`avatarKind(for:)`** (new) returns the header avatar's piece:
+  - `.stone` (ringed chip) in the seat's `pillColor` for every game except Reversi, Chess and Crazy 8
+  - Reversi and Chess (`avatarIsMark`): `.stone` in the mark's color (`markDark` / `markCream`)
+  - Crazy 8: `.cardBack`, as today
+  - Exhaustive switch, no `default:`.
+
+### B.4 Tests (write first)
+
+- **`ThemeTests` / `ThemeFixtures`:** every B.1 token at its hex, in both modes and equal across modes, except `captionBar` and `captionInk`, which are tested per mode. Update the `hint` and `scrim` tests.
+- **Accent shades:** `marking`, `coloredSlab`, `coloredLedge` and `coloredWell` at a sample hue.
+- **`GameTypeAppearanceTests`:**
+  - Every game's `boardStyle` per B.3.
+  - Gomoku's mark is `.disc`.
+  - Reversi and Chess pills are `ink`.
+  - `avatarKind` for every game.
+  - Replace the Sea Battle and Crazy 8 tests that pin `.tint` and `.solid`.
+
+After B the project must compile, with every old call site moved to the nearest new shade (for example `board(.solid, …)` → `coloredSlab`). C and E then draw them properly. Don't restyle anything in B.
+
+---
+
+## Part C — Chips and board primitives
+
+### C.1 The rules (UIUX §11's replacement)
+
+1. **The table** is a radial gradient `feltHi` (center, at 42% of the height) → `background` → `feltLo` (edges). No texture. It's the only gradient in the style, and it appears only behind full screens, never in a bubble.
+2. **A slab** is a rounded rect in the board color, with:
+   - a ledge: the same rect 6 pt lower, in the ledge color, drawn underneath
+   - a drop shadow under the ledge (offset y 8, blur 9, black @ 35%), on screen only
+   - a 1 pt inner highlight stroke, white @ 35%
+3. **A well** (hole, pit, cell) is always darker than its slab. Draw a `wellShadow` shape, then the `well` shape shifted down by `depth = max(2, 0.14 r)` and clipped to the first, which leaves a dark crescent along the top. Rounded squares (Sea Battle) use the same rule.
+4. **A chip** (`stone`, `disc`, `checker`) is drawn, in order:
+   - **Contact shadow:** a circle shifted down `0.6 e`, in `contactShadow`
+   - **Edge:** a full circle in the base color at L −0.12 (today's `crescentLightness`)
+   - **Face:** a circle of radius `r − 0.2 e`, raised by `e = max(1.5, 0.12 r)`, in the base color
+   - **Ring** (`.stone`, `.checker` and avatars only): radius `0.62 r`, stroke `max(1.2, 0.09 r)`, white @ 38%
+
+   No highlights, gloss or gradients on pieces. The lift and the shadow fit inside the piece's rect: `r = rect.height / 2.168`, centered horizontally, so a sprite keeps its size. The cream hairline goes; the edge does its job.
+5. **Marks** (X, O): stroke `0.24` of the rect's width, round caps, drawn twice: in the edge color shifted down `0.04 × width`, then in the face color. A `.dot` (D&B) and `.mancalaStone` are flat shapes over a contact shadow shifted down `0.19 r`.
+6. **Gold** marks the last move (a 3 pt ring at `r + 4`), a win, the Sea Battle aim reticle, checkers crowns, chess's last-move squares (55%) and Rematch. Nothing else is gold.
+
+### C.2 `PieceArt`
+
+- `stone`, `disc` and `checker` share one private chip path, with `ringed` passed in; `stone` and `checker` are ringed.
+- **`checker(king: true)`:** a gold crown on the face (a three-point crown, `win` over a `winLedge` drop, about 0.45 r wide) in place of the `onAccent` dot.
+- `xMark` / `oMark` / `dot` / `mancalaStone` per C.1 rule 5.
+- `ship` is no longer used by the header, but keep the case while `SeaBattleScene` or tests reference it. Delete it in E2 if nothing does.
+- Chess glyphs and card art: unchanged.
+
+### C.3 `BoardDrawing` (renderers) and `BoardNodes` (scenes), side by side
+
+- **`slab(_:game:)`:** per C.1 rule 2, in the colors `boardStyle` picks. `BoardDrawing` draws no drop shadow.
+  - In `BoardNodes`, the shadow is a small pre-blurred rounded-rect texture stretched with `centerRect` (9-slice). Not an `SKEffectNode`, and not a full-board texture: extension memory.
+  - A `.squares` slab is drawn **outset** about 3.5% around the scene's existing 8×8 rect, with the squares inside at corner radius 8. The squares' geometry and hit-testing don't move.
+- **`well(s)`:** `BoardDrawing.well(rect, shape:, colors:)`. `BoardNodes.wells([CGRect], shape:, colors:)` returns **two** shape nodes for a whole board (one compound path of crescents, one of faces), not two per hole: Sea Battle has 100.
+- **`lastMoveRing`:** 3 pt gold, outset 4.
+- **`winRings`:** 2.5 pt gold with no gap ring (delete the `gap` parameter and the `background` gap).
+- **`winLine`:** gold at 100%, width `max(6, 0.12 × cell)`, round caps, added **above** the pieces (scenes move one `addChild` in E1).
+
+### C.4 Tests
+
+- **`PieceArtTests`:**
+  - A chip's top edge is lighter (the face) than its bottom edge (the edge color), and there's shadow below the edge.
+  - `.stone` has ring pixels at `0.62 r`; `.disc` doesn't.
+  - Every kind still paints inside its rect with the corners clear.
+  - A king checker's center is gold.
+  - Replace "Only the cream mark gets a hairline" and "A king checker has an onAccent crown dot", which are obsolete.
+- **`BoardDrawing.well`:** a pixel just inside the top of a well is darker than its center, and both are darker than the slab.
+- **`BoardImageTests`:** "Dark traits draw a different image" becomes "Light and dark traits draw the same image" (decision 4). The other renderer tests stay.
+
+---
+
+## Part D — Chrome on felt
+
+- **`FeltView`** (new, `UI/FeltView.swift`): a `UIView` whose layer is a radial `CAGradientLayer` (C.1 rule 1), placed behind `GameViewController`, `InfoViewController`, `RoomViewController` and `PlacementViewController`. `HomeMenuView` and `SettingsView` use a SwiftUI `RadialGradient` with the same stops (F does the menu).
+- **Dark system controls:** set `overrideUserInterfaceStyle = .dark` on each full-screen child that `MessagesViewController` shows (game, menu, info, room, settings, placement). Then toggles, scroll indicators and alerts match the felt. Not on `MessagesViewController.view`, because the transcript child must follow the chat (decision 4).
+- **`TurnHeaderView`:**
+  - Pills: inactive is `surface` with no ring. Active is `surfaceActive` + a 2 pt inner `pillColor` ring. The winner is `win` @ 20% + a 2 pt `win` ring + " 🏆".
+  - Labels in `ink`, scores in `.score` `ink`, "vs" in `inkMuted`.
+  - The avatar is `PieceArt` `avatarKind(for:)` at 30 pt, with no circle behind it.
+  - The pill bounce is unchanged.
+- **`PressableButton`:**
+  - `.primary`: `brand` / `brandLedge` (values only).
+  - `.icon`: `surfaceSunken` fill, an `ink` symbol, a `line` ledge.
+  - New `.highlight(title:)`: `win` fill, `winLedge` ledge, `markDark` text. Rematch uses it (`GameViewController`'s button mapping). Send stays `.primary`.
+- **Cards** (`CardView`, the sent overlay, `InfoViewController`, `RoomViewController` rows, `SettingsView` sections): `surface` fill, 1 pt `line` border, `ink` / `inkMuted` text.
+- **Toast:** a `markCream` capsule with `markDark` `.caption` text.
+- **Waiting overlay:** `scrim` over the board, and `WaitingDotsView` in `inkMuted`.
+- **Confetti:** the tile colors plus `win`.
+- **`TranscriptBubbleViewController`:** the caption bar is `captionBar` with `captionInk` text. The image is whatever `BoardImage.make` draws, so it's on felt with no extra work.
+- **Grep check:** no `.white`, `.black`, `.systemX`, hex or RGB outside `Theme+Play.swift` (as in 4.5).
+- **Run the `reviewer`** on this Part: it touches `MessagesViewController` and the transcript route.
+
+---
+
+## Part E1 — Bone boards: Connect Four, Tic-Tac-Toe, Gomoku, Dots & Boxes, Checkers, Chess
+
+For each game, change only its piece factory and board drawing in the scene, and the renderer's draw block. Animation code stays; only what it animates looks different.
+
+| Game | Scene and renderer |
+|---|---|
+| c4 | Bone slab. The 42 holes are wells (`BoardNodes.wells`). Discs are `.stone` at the hole's size. The preview ghost is the chip at the existing preview alpha. |
+| ttt | Bone slab. 4 bars in `marking`, 6 pt at the scene's size (scale from the cell), round caps. Marks per C.1 rule 5. Gold win line over the marks. |
+| gmk | Bone slab. 15×15 lines, 1.5 pt, in `marking`; the star point too. `.disc` at 88% of the cell (the mockup's `0.44 × cell` radius; today 82%). |
+| dab | Bone slab. `markDark` dots with a contact shadow. Claimed edges 9 pt (scaled) in mark colors, round caps. Owned boxes in the owner's mark @ 22%, no letter. A previewed edge @ 35%. |
+| chk | `.squares` slab. `.checker` chips. Legal destinations are `markDark` @ 35% dots (`BoardNodes.destinationDot`'s color). The selected piece gets the gold last-move ring, replacing the `squareSelection` square. |
+| chs | `.squares` slab. Last-move squares `lastMove` @ 55%; check stays `danger`. Pieces and selection unchanged (redo later). |
+
+**Tests:** the existing `BoardImageTests` pass unchanged (orientation tests read square colors through `Theme`, so they follow the new shades). Add one: in the Connect Four bubble, an empty hole's center is darker than the slab beside it.
+
+## Part E2 — Colored boards: Reversi, Mancala, Sea Battle
+
+| Game | Scene and renderer |
+|---|---|
+| rev | `.colored(hue: 150)` slab, square cells without wells (the board is one felt-green field). Grid lines black @ 18%, and 4 star points black @ 25% at the 2/6 intersections. `.disc` chips. Hints are `hint` dots at 13% of the cell. Flip animation unchanged. |
+| man | `.colored(hue: 75)` slab at radius 26. Pits are round wells; stores are capsule wells. Stones are `.mancalaStone` in `pebbles[i % 3]` with the existing jitter, so redraws don't shuffle. Count labels in `ink`. The turn cue (Phase 4.5 I.3) uses the mark color as today. Both layouts (horizontal and vertical). |
+| sea | `.colored(hue: 249)` slab. Cells are rounded-square wells (radius 6 at the mockup's size, scaled). Sunk cells are `coloredWellShadow`. A sunk ship is a capsule in `markCream` @ 60%. Hits are `.disc` in `markP2`, misses `ink` @ 75% dots. The aim reticle is gold. `PlacementViewController`'s grid matches. |
+
+**Crazy 8:** only check that the scene and its renderer compile against B's shades and stay legible on felt. No restyle.
+
+**Tests:** existing renderer tests (Sea Battle's newest-grid test, Mancala layout) pass unchanged. Add one: a Mancala stone draws in a `pebbles` tone.
+
+**Run the `reviewer`** on E2 only if `PlacementViewController` needs more than colors.
+
+---
+
+## Part F — Home menu
+
+The mockup doesn't draw the menu (`GameNight_Mockups.md`, "Known gaps"). **Start the session by adding a home-menu frame to `docs/design/GameNight_Mockups.html`** (the current grid, on felt) and getting Suman's OK on a render, before any Swift. The proposal to draw:
+- A felt background, the wordmark in `ink`, and the logo badge in `brand`.
+- **Tiles:** square, `radius.tile`, the game's `tile` shade with its `tileLedge` ledge, the C.1 inner highlight, and a contact shadow (the tile is a small slab).
+- **Minis** use `PieceArt` chips and marks on a small bone or colored inset where the game's board is bone or colored, so a tile previews its board.
+- Names in `.tileName` `ink`.
+
+Then implement `HomeMenuView` / `GameTileArt` to match, through `PieceArt`, with every mini drawn in the new style.
+
+---
+
+## Out of scope (don't build)
+
+Player names, header status labels, the hint button, the chess piece art and selection, any Crazy 8 restyle, a light "daylight felt" variant, theme switching, new motion, sound, snapshot tests (the visual tooling track), the app icon.
+
+## Tests to run
+
+- **Core:** `swift test` in `PlayTextCore/` (unchanged by this phase; run it as a sanity check).
+- **UI:** the `PlayTextUI` tests (Suman runs them on a simulator): `ThemeTests`, `GameTypeAppearanceTests`, `PieceArtTests`, `BoardImageTests`, plus whatever each Part adds.
+
+## Acceptance criteria
+
+- All `PlayTextUI` tests green, including B.4, C.4 and E's additions.
+- The grep check from D passes.
+- **On device:**
+  - Every game renders every applicable UIUX §13 state on felt, the same in light and dark mode.
+  - Holes are visibly sunken, and no hole is lighter than its board.
+  - The only gold is last move, win, aim, crown, chess last-move squares and Rematch.
+  - The winner pill shows 🏆.
+  - Reversi's and Chess's active pill ring reads on felt.
+- **Bubbles:**
+  - In a light chat and a dark chat, the bubble stands out on felt.
+  - The live caption bar matches the chat's mode and follows a mode toggle with the thread open.
+  - Notifications show the static image.
+- Crazy 8 is legible and plays as before.

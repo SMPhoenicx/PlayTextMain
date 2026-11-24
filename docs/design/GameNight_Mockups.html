@@ -1,0 +1,234 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --felt:#163a31;--felt-hi:#21503f;--felt-lo:#0f2620;
+  --cream:#F3ECDF;--bone:#EFE6D4;--bone-ledge:#CDBFA4;--well:#D6C8AD;--well-sh:#B7A684;
+  --taupe:#C9B593;--ink:#262231;
+  --red:#EE6A4C;--red-edge:#C24A30;--blue:#3C78D8;--blue-edge:#2A58A8;
+  --gold:#F6C945;
+}
+body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:var(--cream)}
+h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
+.sub{margin:0 0 20px 4px;color:#ddd;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(4,390px);gap:20px}
+.card{width:390px;height:600px;padding:20px 16px;border-radius:8px;
+  background:radial-gradient(120% 80% at 50% 30%,var(--felt-hi) 0%,var(--felt) 65%,var(--felt-lo) 100%);
+  position:relative;overflow:hidden}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin:0 4px 14px}
+.name{font-family:'Bricolage Grotesque';font-weight:800;font-size:20px}
+.status{font-size:13px;font-weight:600;color:rgba(243,236,223,.65)}
+.pills{display:flex;gap:10px;margin-bottom:18px}
+.pill{flex:1;height:46px;border-radius:23px;display:flex;align-items:center;padding:0 16px 0 7px;gap:10px;font-weight:600;font-size:15px;background:rgba(255,255,255,.07)}
+.pill.on{background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 2px var(--on,#EE6A4C)}
+.pill .sc{margin-left:auto;font-family:'Bricolage Grotesque';font-weight:800;font-size:19px}
+.send{position:absolute;left:16px;right:16px;bottom:20px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;background:var(--red);color:#fff;box-shadow:0 4px 0 var(--red-edge)}
+.send.wait{background:rgba(255,255,255,.08);color:rgba(243,236,223,.7);box-shadow:none}
+.send.win{background:var(--gold);color:var(--ink);box-shadow:0 4px 0 #C99A1E}
+svg{display:block;overflow:visible}
+
+/* chat mock */
+.chat{height:auto;min-height:600px;padding-bottom:24px;background:#fff;color:#111;font-family:-apple-system,Figtree,sans-serif}
+.chat.dark{background:#000;color:#fff}
+.msgs{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.b-in{align-self:flex-start;background:#E9E9EB;color:#111;padding:8px 13px;border-radius:18px;font-size:16px;max-width:70%}
+.dark .b-in{background:#262628;color:#fff}
+.b-out{align-self:flex-end;background:#1D8BFF;color:#fff;padding:8px 13px;border-radius:18px;font-size:16px}
+.bubble{align-self:flex-start;width:220px;border-radius:18px;overflow:hidden;background:#E9E9EB}
+.dark .bubble{background:#262628}
+.bubble.out{align-self:flex-end}
+.cap{padding:8px 12px 10px;font-size:14px}
+.cap b{display:block;font-size:15px}
+.cap span{opacity:.6}
+.chathead{text-align:center;font-size:13px;opacity:.5;margin-bottom:8px}
+</style></head><body>
+<h1>Game Night</h1>
+<div class="sub">Dark felt table · bone boards · matte chips · per-game colour only in markings · no texture, no gloss</div>
+<div class="grid" id="grid"></div>
+<script>
+const C=getComputedStyle(document.documentElement);const v=n=>C.getPropertyValue('--'+n).trim();
+let uid=0;
+// ---------- primitives ----------
+function slab(w,h,fill,ledge,r=18){
+  return `<rect x="0" y="6" width="${w}" height="${h}" rx="${r}" fill="${ledge}" filter="url(#drop)"/>
+          <rect x="0" y="0" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>
+          <rect x="1" y="1" width="${w-2}" height="${h-2}" rx="${r-1}" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1"/>`;
+}
+function well(cx,cy,r,fill,shadow,depth){
+  const id='w'+(uid++);depth=depth??Math.max(2,r*.14);
+  return `<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>
+   <circle cx="${cx}" cy="${cy}" r="${r}" fill="${shadow}"/>
+   <circle cx="${cx}" cy="${cy+depth}" r="${r}" fill="${fill}" clip-path="url(#${id})"/>`;
+}
+function chip(cx,cy,r,fill,edge,opts={}){
+  const e=Math.max(1.5,r*.12);const ring=opts.ring??true;
+  let s=`<g opacity="${opts.ghost?0.45:1}">
+   <circle cx="${cx}" cy="${cy+e*.6}" r="${r}" fill="rgba(0,0,0,.28)" />
+   <circle cx="${cx}" cy="${cy}" r="${r}" fill="${edge}"/>
+   <circle cx="${cx}" cy="${cy-e}" r="${r-e*.2}" fill="${fill}"/>`;
+  if(ring) s+=`<circle cx="${cx}" cy="${cy-e}" r="${r*.62}" fill="none" stroke="${opts.ringColor||'rgba(255,255,255,.38)'}" stroke-width="${Math.max(1.2,r*.09)}"/>`;
+  if(opts.glyph) s+=`<text x="${cx}" y="${cy-e+r*.36}" text-anchor="middle" font-size="${r*1.15}" fill="${opts.glyphColor}" font-family="DejaVu Sans, sans-serif">${opts.glyph}</text>`;
+  if(opts.crown) s+=`<path d="M${cx-r*.42} ${cy-e+r*.2} L${cx-r*.42} ${cy-e-r*.22} L${cx-r*.2} ${cy-e} L${cx} ${cy-e-r*.32} L${cx+r*.2} ${cy-e} L${cx+r*.42} ${cy-e-r*.22} L${cx+r*.42} ${cy-e+r*.2} Z" fill="${v('gold')}"/>`;
+  s+='</g>';
+  if(opts.last) s+=`<circle cx="${cx}" cy="${cy-e/2}" r="${r+4}" fill="none" stroke="${v('gold')}" stroke-width="3"/>`;
+  return s;
+}
+const RED=[v('red'),v('red-edge')],BLUE=[v('blue'),v('blue-edge')],
+      INK=['#2E2A3A','#16131D'],CREAM=['#F7F1E4','#CDBFA4'];
+function svg(w,h,body){return `<svg width="${w}" height="${h+8}" viewBox="0 0 ${w} ${h+8}">
+ <defs><filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".35"/></filter></defs>${body}</svg>`}
+
+// ---------- boards ----------
+const W=358;
+function connectFour(){
+  const rows=[".......","...B...","..RRg..","..BRB..",".RBBBR.","RBRBRBB"];
+  const pad=14,cell=(W-pad*2)/7,r=cell*.42,H=pad*2+cell*6;let b=slab(W,H,v('bone'),v('bone-ledge'));
+  rows.forEach((row,ri)=>[...row].forEach((c,ci)=>{const x=pad+cell*(ci+.5),y=pad+cell*(ri+.5);
+    b+=well(x,y,r,v('well'),v('well-sh'));
+    if(c==='R'||c==='g')b+=chip(x,y,r,...RED,{ghost:c==='g'});
+    if(c==='B')b+=chip(x,y,r,...BLUE,{last:ri===1});}));
+  return svg(W,H,b);
+}
+function ticTacToe(){
+  const pad=18,H=W,cell=(W-pad*2)/3;let b=slab(W,H,v('bone'),v('bone-ledge'));
+  const accent='#C98AA8';
+  for(let i=1;i<3;i++){b+=`<rect x="${pad+cell*i-3}" y="${pad+6}" width="6" height="${cell*3-12}" rx="3" fill="${accent}"/>`;
+    b+=`<rect y="${pad+cell*i-3}" x="${pad+6}" height="6" width="${cell*3-12}" rx="3" fill="${accent}"/>`;}
+  const marks=["X.O","OX.","..X"];
+  marks.forEach((row,ri)=>[...row].forEach((c,ci)=>{const x=pad+cell*(ci+.5),y=pad+cell*(ri+.5),s=cell*.26;
+    if(c==='X')b+=`<g stroke-linecap="round" stroke-width="18"><path d="M${x-s} ${y-s+3}L${x+s} ${y+s+3}M${x+s} ${y-s+3}L${x-s} ${y+s+3}" stroke="${v('red-edge')}"/><path d="M${x-s} ${y-s}L${x+s} ${y+s}M${x+s} ${y-s}L${x-s} ${y+s}" stroke="${v('red')}"/></g>`;
+    if(c==='O')b+=`<circle cx="${x}" cy="${y+3}" r="${s}" fill="none" stroke="${v('blue-edge')}" stroke-width="17"/><circle cx="${x}" cy="${y}" r="${s}" fill="none" stroke="${v('blue')}" stroke-width="17"/>`;}));
+  // win line
+  const a=pad+cell*.5,z=pad+cell*2.5;
+  b+=`<line x1="${a-14}" y1="${a-14}" x2="${z+14}" y2="${z+14}" stroke="${v('gold')}" stroke-width="10" stroke-linecap="round" opacity=".95"/>`;
+  return svg(W,H,b);
+}
+function checkers(){
+  const pad=12,H=W,cell=(W-pad*2)/8;let b=slab(W,H,v('bone'),v('bone-ledge'));
+  b+=`<rect x="${pad}" y="${pad}" width="${cell*8}" height="${cell*8}" rx="8" fill="#F4ECDC"/>`;
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++)if((r+c)%2)b+=`<rect x="${pad+c*cell}" y="${pad+r*cell}" width="${cell}" height="${cell}" fill="#D8A38F"/>`;
+  const p={"0,1":"I","0,3":"I","0,7":"I","1,2":"I","1,4":"I","2,1":"I","2,5":"I","3,4":"I","3,6":"K",
+   "4,3":"R","5,0":"R","5,2":"R","5,6":"R","6,1":"R","6,5":"R","6,7":"R","7,2":"R","7,4":"RK"};
+  for(const k in p){const [r,c]=k.split(',').map(Number);const x=pad+cell*(c+.5),y=pad+cell*(r+.5),t=p[k];
+    const col=t[0]==='R'?RED:INK;b+=chip(x,y,cell*.4,...col,{crown:t.includes('K'),last:k==='4,3'});}
+  // selection
+  b+=`<rect x="${pad+3*cell+2}" y="${pad+4*cell+2}" width="${cell-4}" height="${cell-4}" rx="6" fill="none" stroke="${v('gold')}" stroke-width="0"/>`;
+  b+=`<circle cx="${pad+cell*4.5}" cy="${pad+cell*3.5}" r="${cell*.14}" fill="rgba(38,34,49,.35)"/>`;
+  b+=`<circle cx="${pad+cell*2.5}" cy="${pad+cell*3.5}" r="${cell*.14}" fill="rgba(38,34,49,.35)"/>`;
+  return svg(W,H,b);
+}
+function chess(){
+  const pad=12,H=W,cell=(W-pad*2)/8;let b=slab(W,H,v('bone'),v('bone-ledge'));
+  b+=`<rect x="${pad}" y="${pad}" width="${cell*8}" height="${cell*8}" rx="8" fill="#F4ECDC"/>`;
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++)if((r+c)%2)b+=`<rect x="${pad+c*cell}" y="${pad+r*cell}" width="${cell}" height="${cell}" fill="#9FB3A0"/>`;
+  // last move squares e2->e4
+  [[6,4],[4,4]].forEach(([r,c])=>b+=`<rect x="${pad+c*cell}" y="${pad+r*cell}" width="${cell}" height="${cell}" fill="${v('gold')}" opacity=".55"/>`);
+  const back="♜♞♝♛♚♝♞♜";
+  const board=[back,"♟♟♟♟.♟♟♟","....♟...","........","....♙...","........","♙♙♙♙.♙♙♙","♖♘♗♕♔♗♘♖"];
+  // fix: black pawn advanced e5
+  board[1]="♟♟♟♟.♟♟♟";board[2]="........";board[3]="....♟...";
+  board.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==='.')return;const x=pad+cell*(c+.5),y=pad+cell*(r+.5);
+    const white="♙♖♘♗♕♔".includes(ch);const solid={"♙":"♟","♖":"♜","♘":"♞","♗":"♝","♕":"♛","♔":"♚"}[ch]||ch;
+    const fs=cell*.9,f=white?'#F7F1E4':'#2E2A3A',e=white?'#B8A886':'#0E0C12';
+    b+=`<text x="${x}" y="${y+fs*.36+2.5}" text-anchor="middle" font-size="${fs}" fill="${e}" font-family="DejaVu Sans">${solid}</text>`;
+    b+=`<text x="${x}" y="${y+fs*.36}" text-anchor="middle" font-size="${fs}" fill="${f}" stroke="${e}" stroke-width="1" paint-order="stroke" font-family="DejaVu Sans">${solid}</text>`;}));
+  return svg(W,H,b);
+}
+function reversi(){
+  const pad=12,H=W,cell=(W-pad*2)/8;let b=slab(W,H,'#5E8C6A','#3F6A4B');
+  for(let i=1;i<8;i++){b+=`<rect x="${pad+cell*i-1}" y="${pad}" width="2" height="${cell*8}" fill="rgba(0,0,0,.18)"/>`;
+    b+=`<rect y="${pad+cell*i-1}" x="${pad}" height="2" width="${cell*8}" fill="rgba(0,0,0,.18)"/>`;}
+  [[2,2],[2,6],[6,2],[6,6]].forEach(([r,c])=>b+=`<circle cx="${pad+c*cell}" cy="${pad+r*cell}" r="4" fill="rgba(0,0,0,.25)"/>`);
+  const g=["........","........","..WB....","...WB...","...BBB..","....W...","........","........"];
+  g.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==='.')return;const x=pad+cell*(c+.5),y=pad+cell*(r+.5);
+    b+=chip(x,y,cell*.4,...(ch==='W'?CREAM:INK),{ring:false,last:r===4&&c===5});}));
+  [[1,1],[4,2],[5,5],[6,4]].forEach(([r,c])=>b+=`<circle cx="${pad+cell*(c+.5)}" cy="${pad+cell*(r+.5)}" r="${cell*.13}" fill="rgba(255,255,255,.4)"/>`);
+  return svg(W,H,b);
+}
+function mancala(){
+  const H=190;let b=slab(W,H,'#9A7A4E','#6E5434',26);
+  const stones=[[4,4,0,5,4,4],[4,5,4,4,1,4]];const store=[[3],[6]];
+  const pit=(cx,cy,r,n,rx)=>{let s='';
+    if(rx){const id='w'+(uid++);s+=`<clipPath id="${id}"><rect x="${cx-r}" y="${cy-rx}" width="${r*2}" height="${rx*2}" rx="${r}"/></clipPath><rect x="${cx-r}" y="${cy-rx}" width="${r*2}" height="${rx*2}" rx="${r}" fill="#5E4630"/><rect x="${cx-r}" y="${cy-rx+5}" width="${r*2}" height="${rx*2}" rx="${r}" fill="#7C6141" clip-path="url(#${id})"/>`;}
+    else s+=well(cx,cy,r,'#7C6141','#5E4630',4);
+    const pts=[[0,0],[-.45,-.4],[.45,-.35],[-.4,.45],[.42,.42],[0,-.62],[0,.62]];
+    for(let i=0;i<n;i++){const [dx,dy]=pts[i%pts.length];const sx=cx+dx*(r*.75),sy=cy+dy*(rx?rx*.75:r*.75);
+      const tone=['#F1E8CF','#E6D3A8','#F6EEDC'][i%3];s+=`<circle cx="${sx}" cy="${sy+1.5}" r="${r*.22}" fill="rgba(0,0,0,.3)"/><circle cx="${sx}" cy="${sy}" r="${r*.22}" fill="${tone}"/>`;}
+    return s;};
+  b+=pit(30,H/2,20,store[1][0],66);b+=pit(W-30,H/2,20,store[0][0],66);
+  for(let i=0;i<6;i++){const x=68+i*44.5;b+=pit(x,52,19,stones[0][5-i]);b+=pit(x,H-52,19,stones[1][i]);}
+  return svg(W,H,b);
+}
+function gomoku(){
+  const pad=14,H=W,n=15,cell=(W-pad*2)/(n-1);let b=slab(W,H,v('bone'),v('bone-ledge'));
+  for(let i=0;i<n;i++){b+=`<line x1="${pad+i*cell}" y1="${pad}" x2="${pad+i*cell}" y2="${pad+cell*(n-1)}" stroke="#CDB98F" stroke-width="1.5"/>`;
+    b+=`<line y1="${pad+i*cell}" x1="${pad}" y2="${pad+i*cell}" x2="${pad+cell*(n-1)}" stroke="#CDB98F" stroke-width="1.5"/>`;}
+  const st=[[7,7,'B'],[7,8,'R'],[6,8,'B'],[8,6,'R'],[6,6,'B'],[5,5,'R'],[8,8,'B'],[9,9,'R'],[5,9,'B'],[6,7,'R'],[4,10,'B'],[7,6,'R'],[3,11,'B']];
+  st.forEach(([r,c,t],i)=>b+=chip(pad+c*cell,pad+r*cell,cell*.44,...(t==='R'?RED:BLUE),{ring:false,last:i===st.length-1}));
+  return svg(W,H,b);
+}
+function dots(){
+  const pad=34,H=W,n=5,cell=(W-pad*2)/(n-1);let b=slab(W,H,v('bone'),v('bone-ledge'));
+  const boxes={"0,0":"R","0,1":"R","1,0":"B"};
+  for(const k in boxes){const [r,c]=k.split(',').map(Number);const col=boxes[k]==='R'?v('red'):v('blue');
+    b+=`<rect x="${pad+c*cell+6}" y="${pad+r*cell+6}" width="${cell-12}" height="${cell-12}" rx="10" fill="${col}" opacity=".22"/>`;
+    b+=`<text x="${pad+(c+.5)*cell}" y="${pad+(r+.5)*cell+9}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="800" font-size="26" fill="${col}">${boxes[k]==='R'?'Y':'A'}</text>`;}
+  const lines=[["h",0,0,"R"],["h",0,1,"R"],["h",0,2,"B"],["v",0,0,"R"],["v",0,1,"R"],["v",0,2,"R"],["h",1,0,"B"],["h",1,1,"R"],["v",1,0,"B"],["v",1,1,"B"],["h",2,0,"B"],["h",2,3,"R"],["v",2,3,"B"],["v",0,4,"R"],["h",3,2,"B"]];
+  lines.forEach(([d,r,c,t],i)=>{const col=t==='R'?v('red'):v('blue');const x=pad+c*cell,y=pad+r*cell;
+    const [x2,y2]=d==='h'?[x+cell,y]:[x,y+cell];
+    b+=`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="9" stroke-linecap="round"/>`;
+    if(i===lines.length-1)b+=`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${v('gold')}" stroke-width="17" stroke-linecap="round" opacity=".5"/><line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="9" stroke-linecap="round"/>`;});
+  // ghost preview
+  b+=`<line x1="${pad+cell*3}" y1="${pad+cell*3}" x2="${pad+cell*4}" y2="${pad+cell*3}" stroke="${v('red')}" stroke-width="9" stroke-linecap="round" opacity=".35"/>`;
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)b+=`<circle cx="${pad+c*cell}" cy="${pad+r*cell+1.5}" r="8" fill="rgba(0,0,0,.25)"/><circle cx="${pad+c*cell}" cy="${pad+r*cell}" r="8" fill="#2E2A3A"/>`;
+  return svg(W,H,b);
+}
+function seaBattle(){
+  const pad=14,H=W,n=10,cell=(W-pad*2)/n;let b=slab(W,H,'#2D5B86','#1E4163');
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)b+=`<rect x="${pad+c*cell+2}" y="${pad+r*cell+2}" width="${cell-4}" height="${cell-4}" rx="6" fill="#3A6B98"/>`;
+  const miss=[[1,1],[2,6],[4,3],[7,2],[8,7],[5,8],[0,4]],hit=[[3,5],[3,6],[3,7]],sunk=[[6,4],[7,4]];
+  miss.forEach(([r,c])=>b+=`<circle cx="${pad+(c+.5)*cell}" cy="${pad+(r+.5)*cell}" r="${cell*.13}" fill="rgba(243,236,223,.75)"/>`);
+  sunk.forEach(([r,c])=>b+=`<rect x="${pad+c*cell+2}" y="${pad+r*cell+2}" width="${cell-4}" height="${cell-4}" rx="6" fill="#24486B"/>`);
+  b+=`<rect x="${pad+4*cell+5}" y="${pad+6*cell+5}" width="${cell-10}" height="${cell*2-10}" rx="${(cell-10)/2}" fill="#9AA6B2"/>`;
+  hit.concat(sunk).forEach(([r,c])=>b+=chip(pad+(c+.5)*cell,pad+(r+.5)*cell,cell*.3,...RED,{ring:false,last:r===3&&c===7}));
+  // aim
+  const ax=pad+8.5*cell,ay=pad+2.5*cell;b+=`<circle cx="${ax}" cy="${ay}" r="${cell*.36}" fill="none" stroke="${v('gold')}" stroke-width="3"/><path d="M${ax-cell*.5} ${ay}H${ax-cell*.2}M${ax+cell*.2} ${ay}H${ax+cell*.5}M${ax} ${ay-cell*.5}V${ay-cell*.2}M${ax} ${ay+cell*.2}V${ay+cell*.5}" stroke="${v('gold')}" stroke-width="3" stroke-linecap="round"/>`;
+  return svg(W,H,b);
+}
+// ---------- cards ----------
+const avatar=(c)=>`<svg width="32" height="34" viewBox="-16 -16 32 34">${chip(0,0,15,...c,{ring:true})}</svg>`;
+const games=[
+ {n:'Connect Four',s:'Your move',f:connectFour,p:[RED,BLUE],sc:[1,2],btn:'Send'},
+ {n:'Tic-Tac-Toe',s:'You won!',f:ticTacToe,p:[RED,BLUE],btn:'Rematch',cls:'win'},
+ {n:'Checkers',s:'Pick a square',f:checkers,p:[RED,INK],sc:[12,9],btn:'Send',cls:'wait',btnText:'Choose where to move'},
+ {n:'Chess',s:'Alex’s turn',f:chess,p:[CREAM,INK],btn:'Waiting for Alex',cls:'wait',on:1},
+ {n:'Reversi',s:'Your move',f:reversi,p:[INK,CREAM],sc:[5,3],btn:'Send'},
+ {n:'Mancala',s:'Your move',f:mancala,p:[RED,BLUE],sc:[6,3],btn:'Tap a pit',cls:'wait'},
+ {n:'Gomoku',s:'Your move',f:gomoku,p:[BLUE,RED],btn:'Send'},
+ {n:'Dots & Boxes',s:'Your move',f:dots,p:[RED,BLUE],sc:[2,1],btn:'Send'},
+ {n:'Sea Battle',s:'Aim and fire',f:seaBattle,p:[RED,BLUE],sc:['3','1'],btn:'Fire'},
+];
+let html='';
+for(const g of games){
+  const on=g.on??0;const sc=g.sc||['',''];
+  html+=`<div class="card"><div class="head"><div class="name">${g.n}</div><div class="status">${g.s}</div></div>
+  <div class="pills"><div class="pill ${on===0?'on':''}" style="--on:${g.p[0][0]}">${avatar(g.p[0])}You<span class="sc">${sc[0]}</span></div>
+  <div class="pill ${on===1?'on':''}" style="--on:${g.p[1][0]}">${avatar(g.p[1])}Alex<span class="sc">${sc[1]}</span></div></div>
+  ${g.f()}
+  <div class="send ${g.cls||''}">${g.btnText||g.btn}</div></div>`;
+}
+// bubble (board on felt, as a 300pt image scaled to 250)
+function bubbleImg(fn,h){const k=(220-28)/W;return `<div style="background:radial-gradient(120% 90% at 50% 30%,${v('felt-hi')},${v('felt')} 70%);padding:14px 14px 16px"><div style="transform:scale(${k});transform-origin:0 0;width:${W}px;height:${(h+8)*k}px">${fn()}</div></div>`}
+for(const dark of [false,true]){
+  html+=`<div class="card chat ${dark?'dark':''}"><div class="chathead">Alex · iMessage ${dark?'(dark mode)':''}</div><div class="msgs">
+  <div class="b-in">your move 😤</div>
+  <div class="bubble">${bubbleImg(connectFour,14*2+(W-28)/7*6)}<div class="cap"><b>Connect Four</b><span>Your turn · 1 – 2</span></div></div>
+  
+  <div class="bubble out">${bubbleImg(chess,W)}<div class="cap"><b>Chess</b><span>Alex’s turn</span></div></div>
+  </div></div>`;
+}
+document.getElementById('grid').innerHTML=html;
+</script>
+</body></html>
