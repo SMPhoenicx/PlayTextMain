@@ -354,7 +354,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         .run { [weak self] in
             guard let self, let label = self.countLabels[index] else { return }
             self.setCount(count, on: label, isStore: Self.isStore(index))
-            self.fillStones(index, count: count)
+            self.fillStones(index, count: count, poppingNewStone: true)
             label.run(.sequence([.scale(to: 1.12, duration: 0.06),
                                  .scale(to: 1.0, duration: 0.06)]))
         }
@@ -398,8 +398,12 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// Replaces a position's stones with `count` of them (at most
     /// `MancalaStoneLayout.maxStones`; the label carries the rest), in the
     /// position's fixed pattern so redraws never shuffle them.
-    private func fillStones(_ index: Int, count: Int) {
+    /// With `poppingNewStone`, a stone that has just been sown in (one more
+    /// shown than before) lands with the squash pop. Only ticks ask for it,
+    /// so a static redraw never animates.
+    private func fillStones(_ index: Int, count: Int, poppingNewStone: Bool = false) {
         guard let layer = stoneLayers[index] else { return }
+        let shownBefore = layer.children.count
         layer.removeAllChildren()
         let area = stoneArea(index)
         let color = Theme.current.stone(hue: game.accentHue)
@@ -408,6 +412,9 @@ final class MancalaScene: SKScene, GameSceneProtocol {
                                  y: area.center.y + offset.y * area.radius)
             layer.addChild(BoardNodes.piece(.mancalaStone, color: color, diameter: stoneDiameter,
                                             at: center, traits: traits))
+        }
+        if poppingNewStone, layer.children.count == shownBefore + 1, let newest = layer.children.last {
+            BoardNodes.squashPop(newest)
         }
     }
 
