@@ -753,7 +753,7 @@ final class GameViewController: UIViewController {
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
                                         currentPlayer: shown.currentPlayer, scores: shown.scores,
                                         accessibilityNote: note, seatCount: seatCount, game: gameType)
-        headerView.configure(header: chrome.header, gameType: gameType)
+        headerView.configure(header: chrome.header, gameType: gameType, mySeat: myNumber)
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)
         sendButton.isHidden = !chrome.buttons.contains(.send)

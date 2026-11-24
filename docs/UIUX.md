@@ -52,7 +52,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 │  [icon] [ Primary        ]   │  buttons, 22 pt bottom
 └──────────────────────────────┘
 ```
-- **The header is the turn signal.** The active pill (the mover's `pillColor` at 18% + 2 pt stroke) says whose turn it is; the winner pill (`win` at 20% + stroke + " 🏆") says who won.
+- **The header is the turn signal.** At two seats, "You" is always the left pill; each pill keeps its seat's color and mark. The active pill (the mover's `pillColor` at 18% + 2 pt stroke) says whose turn it is; the winner pill (`win` at 20% + stroke + " 🏆") says who won.
 - **The status line is conditional.** It's hidden in live, previewing, sending and sent states, and shown for results, spectating and errors. `ChromeModel` decides, per the table in `docs/phases/04_5_VisualFoundation.md` D.2. The full sentence always goes to accessibility (§12).
 - **Margins:** 16 pt horizontal for chrome. The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (rounded rect, `radius.board`, the game's board style) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
 - **Never add chrome per game.** Scores go through `scores(payload:)` into the header pills and the caption suffix. Overlays (suit picker, Crazy 8's Play / Keep choice, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
@@ -105,7 +105,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   |---|---|
   | Micro (fades, selection) | 0.12–0.2 s |
   | Move, slide, pop | 0.16–0.25 s |
-  | Sequence steps | about 0.12 s per item |
+  | Sequence steps | about 0.12 s per item (Mancala sowing: 0.2 s, one stone flying pit to pit) |
   | Entrance replay | starts 0.45 s after stable layout |
   | Win-line reveal | 0.4 s after the mark lands |
   | Confetti | about 1 s emit, cleaned up after 4 s |

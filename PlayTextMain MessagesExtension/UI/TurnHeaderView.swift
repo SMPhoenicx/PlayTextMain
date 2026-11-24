@@ -38,13 +38,17 @@ final class TurnHeaderView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(header: HeaderModel, gameType: GameType) {
+    /// `mySeat` is the local player's number, nil for a spectator. At two
+    /// seats "You" always takes the left pill, so which side is yours reads
+    /// at a glance; each pill keeps its seat's colors and mark.
+    func configure(header: HeaderModel, gameType: GameType, mySeat: Int?) {
         // A table's size never changes mid-game, so this rebuilds only for a
         // new game: the board doesn't resize under an animation.
         if header.seats.count != pills.count {
             buildPills(count: header.seats.count)
         }
-        for (index, pill) in pills.enumerated() {
+        let order = header.seats.count == 2 && mySeat == 2 ? [1, 0] : Array(header.seats.indices)
+        for (pill, index) in zip(pills, order) {
             pill.configure(seat: header.seats[index], gameType: gameType, player: index + 1)
         }
     }
