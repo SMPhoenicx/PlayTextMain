@@ -164,6 +164,7 @@ private final class PlayerPill: UIView {
     }
 
     func configure(seat: SeatModel, gameType: GameType, player: Int) {
+        let previous = self.seat
         self.seat = seat
         // Seats past 2 take p2's color: only Crazy 8 has them, and its pills are all the accent.
         pillColor = player == 1 ? gameType.pillColor.p1 : gameType.pillColor.p2
@@ -173,6 +174,23 @@ private final class PlayerPill: UIView {
         scoreLabel.isHidden = seat.score == nil
         accessibilityLabel = seat.accessibilityLabel
         UIView.animate(withDuration: 0.25) { self.applyColors() }
+        // Only a change bounces: a game opening on someone's turn doesn't.
+        if let previous, (seat.isActive && !previous.isActive) || (seat.isWinner && !previous.isWinner) {
+            bounce()
+        }
+    }
+
+    /// Up to 106% and springs back: the turn (or the win) just arrived here.
+    private func bounce() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
+        } completion: { _ in
+            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction]) {
+                self.transform = .identity
+            }
+        }
     }
 
     private func applyColors() {

@@ -131,10 +131,14 @@ final class GameViewController: UIViewController {
     /// Dims and blocks the board while I wait for the opponent, with a card
     /// on top. Shown exactly when `ChromeModel.waitingTitle` is set.
     private let waitingOverlay = UIView()
+    private let waitingCard = CardView()
     private let waitingTitle = UILabel()
+    private let waitingDots = WaitingDotsView()
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
+    /// The board settles in once, on the first stable layout.
+    private var hasRevealedBoard = false
     private var lastLayoutSize: CGSize = .zero
     private var didCelebrate = false
     private var didPlayLose = false
@@ -291,13 +295,14 @@ final class GameViewController: UIViewController {
         subtitle.adjustsFontSizeToFitWidth = true
         subtitle.minimumScaleFactor = 0.7
 
-        let stack = UIStackView(arrangedSubviews: [waitingTitle, subtitle])
+        let stack = UIStackView(arrangedSubviews: [waitingDots, waitingTitle, subtitle])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 6
+        stack.setCustomSpacing(12, after: waitingDots)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let card = CardView()
+        let card = waitingCard
         card.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(stack)
 
@@ -384,6 +389,10 @@ final class GameViewController: UIViewController {
             redrawCurrentMode()
         }
 
+        if !hasRevealedBoard {
+            hasRevealedBoard = true
+            revealBoard()
+        }
         if !hasPlayedEntrance {
             hasPlayedEntrance = true
             playEntrance()
@@ -402,6 +411,21 @@ final class GameViewController: UIViewController {
         scene.relayout()
         if case .previewing(let move) = mode {
             scene.renderPreview(realMoves: boardMoves, previewMove: move, animated: false)
+        }
+    }
+
+    /// The board rises in when the game opens: from 96% and transparent to
+    /// its place, with a small spring, inside the 0.45 s before the entrance
+    /// replay starts. A transform doesn't change the view's bounds, so the
+    /// scene doesn't relayout under it.
+    private func revealBoard() {
+        guard !reduceMotion else { return }
+        skView.alpha = 0
+        skView.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction]) {
+            self.skView.alpha = 1
+            self.skView.transform = .identity
         }
     }
 
@@ -748,8 +772,9 @@ final class GameViewController: UIViewController {
         }
     }
 
-    /// Fades in when waiting starts; hides at once when it ends. Unhidden
-    /// before the fade, so taps are blocked from the start.
+    /// Fades in when waiting starts, the card popping up from 92%; hides at
+    /// once when it ends. Unhidden before the fade, so taps are blocked from
+    /// the start. The dots bounce only while it shows.
     private func refreshWaitingOverlay(title: String?) {
         if let title { waitingTitle.text = title }
         let shouldShow = title != nil
@@ -757,10 +782,21 @@ final class GameViewController: UIViewController {
         guard shouldShow != isShown else { return }
         if shouldShow {
             waitingOverlay.isHidden = false
+            waitingDots.start(animated: !reduceMotion)
+            guard !reduceMotion else {
+                waitingOverlay.alpha = 1
+                return
+            }
+            waitingCard.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
             UIView.animate(withDuration: 0.2) { self.waitingOverlay.alpha = 1 }
+            UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0) {
+                self.waitingCard.transform = .identity
+            }
         } else {
             waitingOverlay.isHidden = true
             waitingOverlay.alpha = 0
+            waitingCard.transform = .identity
+            waitingDots.stop()
         }
     }
 
@@ -772,6 +808,12 @@ final class GameViewController: UIViewController {
         UIView.transition(with: statusLabel, duration: 0.2,
                           options: .transitionCrossDissolve) {
             self.statusLabel.text = shown
+        }
+        // New words pop up from 90%, so a result or "Your move again" is noticed.
+        guard text != nil, !reduceMotion else { return }
+        statusLabel.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0) {
+            self.statusLabel.transform = .identity
         }
     }
 }
