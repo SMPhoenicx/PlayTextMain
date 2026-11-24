@@ -320,15 +320,18 @@ final class GameViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -24),
 
-            card.centerYAnchor.constraint(equalTo: waitingOverlay.centerYAnchor),
+            // Centered on the board, which the scrim now extends past.
+            card.centerYAnchor.constraint(equalTo: skView.centerYAnchor),
             card.leadingAnchor.constraint(equalTo: waitingOverlay.leadingAnchor, constant: 40),
             card.trailingAnchor.constraint(equalTo: waitingOverlay.trailingAnchor, constant: -40),
 
-            // Over the board only: the header stays readable above it.
-            waitingOverlay.topAnchor.constraint(equalTo: skView.topAnchor),
-            waitingOverlay.bottomAnchor.constraint(equalTo: skView.bottomAnchor),
-            waitingOverlay.leadingAnchor.constraint(equalTo: skView.leadingAnchor),
-            waitingOverlay.trailingAnchor.constraint(equalTo: skView.trailingAnchor)
+            // Everything below the header, to the screen's edges: a scrim
+            // over the board alone showed as a hard-edged band. The header
+            // stays readable above it. No button shows while waiting.
+            waitingOverlay.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 8),
+            waitingOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            waitingOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            waitingOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
     }
 
