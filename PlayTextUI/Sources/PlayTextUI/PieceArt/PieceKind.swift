@@ -24,6 +24,10 @@ public enum PieceKind: Hashable, Sendable {
     case cardBack
     /// A suit glyph alone, in its suit's color (`color` is ignored).
     case suit(Crazy8Engine.Suit)
+    /// A Sea Battle ship seen from above, filling its rect: bow right, or up
+    /// when `vertical`. Its deck details change with `length` (1-4). Fills
+    /// any rect, so scenes take it through the `size:` texture.
+    case ship(length: Int, vertical: Bool)
 }
 
 /// A chess piece's shape; its color is the player's mark.

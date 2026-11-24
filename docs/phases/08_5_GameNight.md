@@ -327,6 +327,13 @@ Implementation once approved:
 - **Allowed-changes addition:** `PlacementViewController`'s ship drawing (its board is already allowed). There are no layout or hit-test changes. The board swap is separate (`ROADMAP.md` "Later").
 - Tests: `PieceArtTests` covers the ship painting inside its rect for each length and both orientations. `BoardImageTests`: a Sea Battle cell's center is no darker than the slab (no well).
 
+**Status (2026-11-24):** Suman asked for H and one combined phone check of F, G and H, so the mockup ("Sea Battle" in `GameNight_Mockups.html`, render `GameNight_SeaBattle.png`) was drawn as the reference but not approved before the Swift. Built as drawn:
+- The fleet is lengths 1-4 (`SeaBattleEngine.fleet`), not 2-5. A ship is `PieceKind.ship(length:vertical:)`; `PieceArt.shipPath(in:)` is now its hull outline (the placement screen's selection ring).
+- Cells are flat with grid lines; no peg holes, so a cell's center stays slab-colored.
+- Misses are cream pegs. Cells known empty beside a sunk ship stay flat `ink` dots, since nobody shot there.
+- Ships afloat are `markCream` (were `inkMuted`). Sunk cells no longer darken: the opaque ship covers them.
+- The no-darker-than-slab test is in `SeaBattleRendererTests` (with the other Sea Battle pixel tests), not `BoardImageTests`.
+
 ---
 
 ## Out of scope (don't build)

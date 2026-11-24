@@ -100,6 +100,8 @@ public enum PieceArt {
         case .suit(let suit):
             drawText(suit.glyph, font: Theme.sceneFont(.body, size: rect.height),
                      color: suitColor(suit).resolvedColor(with: traits), in: rect, leading: false, ctx: ctx)
+        case .ship(let length, let vertical):
+            drawShip(length: length, vertical: vertical, in: rect, base: base, ctx: ctx, traits: traits)
         }
     }
 
@@ -360,6 +362,112 @@ public enum PieceArt {
         }
     }
 
+    // MARK: - Ships
+
+    /// A ship's deck details along its length, from the stern (0) to the
+    /// bow tip (1): a turret dot or a bridge block. Lengths outside 1-4 use
+    /// the nearest. The bow ones sit short of the tip, where the hull narrows.
+    private enum DeckPart { case turret, bridge }
+    private static let decks: [[(DeckPart, CGFloat)]] = [
+        [(.turret, 0.42)],
+        [(.bridge, 0.3), (.turret, 0.72)],
+        [(.turret, 0.17), (.bridge, 0.47), (.turret, 0.77)],
+        [(.turret, 0.13), (.bridge, 0.38), (.turret, 0.62), (.turret, 0.8)]
+    ]
+
+    /// Maps a ship drawn in its own frame (length along +x from the stern at
+    /// 0, beam along +y) into `box`: as is for a horizontal ship (bow right),
+    /// turned a quarter counterclockwise for a vertical one (bow up). Returns
+    /// the frame's length and beam too.
+    private static func shipFrame(in box: CGRect, vertical: Bool)
+        -> (transform: CGAffineTransform, length: CGFloat, beam: CGFloat) {
+        guard vertical else {
+            return (CGAffineTransform(translationX: box.minX, y: box.minY), box.width, box.height)
+        }
+        // (u, v) → (minX + v, maxY − u): the stern at the bottom, the bow at the top.
+        return (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: box.minX, ty: box.maxY), box.height, box.width)
+    }
+
+    /// The hull in its own frame: a stern with rounded corners, straight
+    /// sides, and an ogive bow at most 0.9 beams (or 45% of the length) long.
+    private static func hullPath(length: CGFloat, beam: CGFloat, transform: CGAffineTransform) -> CGPath {
+        let r = 0.28 * beam
+        let bow = min(0.9 * beam, 0.45 * length)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: r, y: 0), transform: transform)
+        path.addLine(to: CGPoint(x: length - bow, y: 0), transform: transform)
+        path.addQuadCurve(to: CGPoint(x: length, y: beam / 2),
+                          control: CGPoint(x: length - 0.35 * bow, y: 0), transform: transform)
+        path.addQuadCurve(to: CGPoint(x: length - bow, y: beam),
+                          control: CGPoint(x: length - 0.35 * bow, y: beam), transform: transform)
+        path.addLine(to: CGPoint(x: r, y: beam), transform: transform)
+        path.addQuadCurve(to: CGPoint(x: 0, y: beam - r), control: CGPoint(x: 0, y: beam), transform: transform)
+        path.addLine(to: CGPoint(x: 0, y: r), transform: transform)
+        path.addQuadCurve(to: CGPoint(x: r, y: 0), control: .zero, transform: transform)
+        path.closeSubpath()
+        return path
+    }
+
+    /// A ship's hull outline filling `rect`: bow right, or up when the rect
+    /// is taller than wide. The placement screen strokes it around a
+    /// selected ship.
+    public static func shipPath(in rect: CGRect) -> CGPath {
+        let frame = shipFrame(in: rect, vertical: rect.height > rect.width)
+        return hullPath(length: frame.length, beam: frame.beam, transform: frame.transform)
+    }
+
+    /// A ship as a slab (UIUX §11 rules 2 and 4, Part H): a contact shadow,
+    /// the hull in the edge color, the deck face raised `e` above it, and
+    /// flat deck details in the edge color. Like a chip, the lift and the
+    /// shadow fit inside `rect`, and the lift is always up the screen, so a
+    /// vertical ship isn't the horizontal one turned.
+    private static func drawShip(length: Int, vertical: Bool, in rect: CGRect, base: UIColor,
+                                 ctx: CGContext, traits: UITraitCollection) {
+        let beam = vertical ? rect.width : rect.height
+        let e = max(minChipLift, chipLift * beam / 2)
+        let stack = 1 - chipFaceInset + chipShadowDrop
+        // The edge hull, with room for the face's lift above and the shadow below.
+        let hull = CGRect(x: rect.minX, y: rect.minY + (1 - chipFaceInset) * e,
+                          width: rect.width, height: rect.height - stack * e)
+        let face = hull.insetBy(dx: chipFaceInset * e, dy: chipFaceInset * e).offsetBy(dx: 0, dy: -e)
+        guard hull.width > 0, hull.height > 0, face.width > 0, face.height > 0 else { return }
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+
+        func fill(_ path: CGPath, _ color: UIColor) {
+            ctx.addPath(path)
+            ctx.setFillColor(color.cgColor)
+            ctx.fillPath()
+        }
+        let hullFrame = shipFrame(in: hull, vertical: vertical)
+        let edgePath = hullPath(length: hullFrame.length, beam: hullFrame.beam, transform: hullFrame.transform)
+        var drop = CGAffineTransform(translationX: 0, y: chipShadowDrop * e)
+        fill(edgePath.copy(using: &drop) ?? edgePath, Theme.current.contactShadow.resolvedColor(with: traits))
+        fill(edgePath, edge)
+
+        let faceFrame = shipFrame(in: face, vertical: vertical)
+        fill(hullPath(length: faceFrame.length, beam: faceFrame.beam, transform: faceFrame.transform), base)
+
+        let deck = CGMutablePath()
+        let l = faceFrame.length, b = faceFrame.beam
+        let parts = decks[min(max(length, 1), decks.count) - 1]
+        for (part, at) in parts {
+            let center = CGPoint(x: l * at, y: b / 2)
+            switch part {
+            case .turret:
+                let r = 0.2 * b
+                deck.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r),
+                                transform: faceFrame.transform)
+            case .bridge:
+                let width = min(0.77 * b, l / CGFloat(parts.count) * 0.6), height = 0.52 * b
+                deck.addRoundedRect(in: CGRect(x: center.x - width / 2, y: center.y - height / 2,
+                                               width: width, height: height),
+                                    cornerWidth: min(0.14 * b, width / 2), cornerHeight: min(0.14 * b, height / 2),
+                                    transform: faceFrame.transform)
+            }
+        }
+        fill(deck, edge)
+    }
+
     // MARK: - Scene textures
 
     private struct TextureKey: Hashable {
@@ -409,14 +517,6 @@ public enum PieceArt {
         let texture = SKTexture(image: image)
         cache[key] = texture
         return texture
-    }
-
-    /// A Sea Battle ship filling `rect`, in its cells inset about 12%: a flat
-    /// capsule, filled for a ship afloat and stroked for a sunk one. The
-    /// placement screen, the scene and the bubble all draw this one shape.
-    /// // ASSET: ship art
-    public static func shipPath(in rect: CGRect) -> CGPath {
-        UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2).cgPath
     }
 
     /// Drops every cached texture. `GameViewController` calls it on teardown

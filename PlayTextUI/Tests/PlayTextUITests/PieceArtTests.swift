@@ -246,6 +246,37 @@ struct PieceArtTests {
         #expect(disc < stone)
     }
 
+    // A ship 23 pt across (a 30 pt cell inset 12% each side), 30 pt per
+    // cell along. Its lift is 1.5 pt, so the face ends 2.7 pt above the
+    // rect's bottom and the hull's edge shows below it, down to 0.9 pt above
+    // the bottom. Deck details stay within 0.26 of the beam of its
+    // axis, so a point 0.15 of the beam in from the face's side is bare deck.
+    @Test("A ship paints inside its rect with its corners clear, deck over hull, each length both ways",
+          arguments: [1, 2, 3, 4], [false, true])
+    func shipPaintsInsideRect(length: Int, vertical: Bool) throws {
+        let long = CGFloat(length) * 30 - 7, beam: CGFloat = 23
+        let size = vertical ? CGSize(width: beam, height: long) : CGSize(width: long, height: beam)
+        let light = traits(.light, scale: 1)
+        let image = UIGraphicsImageRenderer(size: size, format: UIGraphicsImageRendererFormat(for: light))
+            .image { context in
+                PieceArt.draw(.ship(length: length, vertical: vertical), color: theme.markP1,
+                              in: CGRect(origin: .zero, size: size), ctx: context.cgContext, traits: light)
+            }
+        let bitmap = try #require(Bitmap(image))
+        func brightness(_ pixel: Bitmap.Pixel) -> Int { Int(pixel.r) + Int(pixel.g) + Int(pixel.b) }
+
+        #expect(bitmap.opaquePixelCount > 0)
+        for (x, y) in [(0, 0), (bitmap.width - 1, 0), (0, bitmap.height - 1),
+                       (bitmap.width - 1, bitmap.height - 1)] {
+            #expect(bitmap.pixel(x: x, y: y).a == 0, "corner (\(x), \(y))")
+        }
+        let deck = vertical ? bitmap.pixel(x: 3, y: bitmap.height / 2) : bitmap.pixel(x: bitmap.width / 2, y: 3)
+        // The hull edge shows just above the shadow along the bottom: the keel or the stern.
+        let edge = bitmap.pixel(x: bitmap.width / 2, y: bitmap.height - 2)
+        #expect(deck.a == 255 && edge.a == 255)
+        #expect(brightness(deck) > brightness(edge), "deck over hull")
+    }
+
     @Test("A stone has its ring at 0.62 r; a disc has none")
     func stoneRing() throws {
         let stone = try #require(Bitmap(render(.stone, color: theme.markP1)))

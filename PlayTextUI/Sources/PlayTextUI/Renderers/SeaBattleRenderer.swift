@@ -3,7 +3,7 @@
 //  PlayTextUI
 //
 //  Pure Core Graphics renderer for the Sea Battle bubble image: one tracking
-//  grid, with its hits, misses and sunk ships, in the scene's marks. NOT a
+//  grid, with its hit and miss pegs and sunk ships, as the scene draws them. NOT a
 //  screenshot of the scene. It takes only a `ShotMap`, which holds no ship
 //  still afloat, so the bubble can't show a fleet. Keep the image small
 //  (≲ 300×300pt): an oversized layout image is a known cause of bubbles stuck
@@ -15,12 +15,23 @@ import PlayTextCore
 
 enum SeaBattleRenderer {
 
-    /// The last shot gets the last-move ring; a fully sunk fleet's outlines
-    /// are `win`.
+    /// The grid's lines: `contactShadow` (the theme's black) at this alpha.
+    static let lineAlpha: CGFloat = 0.15
+    /// Peg and dot sizes as fractions of a cell, as in the scene: a hit's
+    /// coral peg, a miss's cream peg, and the flat dot on a cell known empty.
+    static let hitPeg: CGFloat = 0.52
+    static let missPeg: CGFloat = 0.35
+    static let clearedDot: CGFloat = 0.26
+    /// The square the last-shot ring hugs, a little outside a hit peg.
+    static let ringSquare: CGFloat = 0.62
+
+    /// Water is flat (Phase 8.5 Part H): thin lines, no wells. Only what sits
+    /// on it has depth: sunk ships in `markDark` (gold once the fleet is
+    /// down) with their hit pegs on them, and the pegs. The last shot gets
+    /// the last-move ring.
     static func image(for map: SeaBattleEngine.ShotMap, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
-        let wells = theme.wells(on: GameType.seaBattle.boardStyle)
         let lines = SeaBattleEngine.gridSize
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -43,54 +54,50 @@ enum SeaBattleRenderer {
                        y: cells.minY + CGFloat(index / lines) * side,
                        width: side, height: side)
             }
-            func discRect(_ index: Int) -> CGRect {
-                cellRect(index).insetBy(dx: side * 0.19, dy: side * 0.19)
-            }
-            func dotRect(_ index: Int) -> CGRect {
-                cellRect(index).insetBy(dx: side * 0.37, dy: side * 0.37)
+            func centered(_ index: Int, _ fraction: CGFloat) -> CGRect {
+                cellRect(index).insetBy(dx: side * (1 - fraction) / 2, dy: side * (1 - fraction) / 2)
             }
 
-            // Rounded-square wells, as in the scene: the mockup's 2 pt inset
-            // and 6 pt radius on its 33 pt cells, scaled.
-            func wellRect(_ index: Int) -> CGRect {
-                cellRect(index).insetBy(dx: side * 0.06, dy: side * 0.06)
+            let grid = CGMutablePath()
+            for i in 0...lines {
+                let at = CGFloat(i) * side
+                grid.move(to: CGPoint(x: cells.minX + at, y: cells.minY))
+                grid.addLine(to: CGPoint(x: cells.minX + at, y: cells.maxY))
+                grid.move(to: CGPoint(x: cells.minX, y: cells.minY + at))
+                grid.addLine(to: CGPoint(x: cells.maxX, y: cells.minY + at))
             }
-            let wellShape = WellShape.rounded(cornerRadius: side * 0.18)
-            for cell in 0..<SeaBattleEngine.cellCount {
-                BoardDrawing.well(wellRect(cell), shape: wellShape, colors: wells, ctx: cg, traits: traits)
-            }
+            cg.addPath(grid)
+            cg.setStrokeColor(theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(lineAlpha).cgColor)
+            cg.setLineWidth(1)
+            cg.strokePath()
 
-            // A sunk ship darkens its cells, then lies on them as a
-            // `markCream` capsule at 60%, or solid `win` once the fleet is down.
+            let wreck = map.isFleetSunk ? theme.win : theme.markDark
             for ship in map.sunk {
                 let shipCells = ship.cells
-                cg.setFillColor(wells.shadow.resolvedColor(with: traits).cgColor)
-                for cell in shipCells { cg.addPath(wellShape.path(in: wellRect(cell))) }
-                cg.fillPath()
                 let rect = cellRect(shipCells[0]).union(cellRect(shipCells[shipCells.count - 1]))
                     .insetBy(dx: side * 0.12, dy: side * 0.12)
-                let wreck = map.isFleetSunk ? theme.win.resolvedColor(with: traits)
-                    : theme.markCream.resolvedColor(with: traits).withAlphaComponent(0.6)
-                cg.setFillColor(wreck.cgColor)
-                cg.addPath(PieceArt.shipPath(in: rect))
-                cg.fillPath()
+                PieceArt.draw(.ship(length: ship.length, vertical: ship.isVertical), color: wreck,
+                              in: rect, ctx: cg, traits: traits)
             }
 
             // `ink` dots at 75%, as one layer so each dot's shadow stays under its face.
             cg.saveGState()
             cg.setAlpha(0.75)
             cg.beginTransparencyLayer(auxiliaryInfo: nil)
-            for cell in map.misses.union(map.cleared) {
-                PieceArt.draw(.dot, color: theme.ink, in: dotRect(cell), ctx: cg, traits: traits)
+            for cell in map.cleared {
+                PieceArt.draw(.dot, color: theme.ink, in: centered(cell, clearedDot), ctx: cg, traits: traits)
             }
             cg.endTransparencyLayer()
             cg.restoreGState()
+            for cell in map.misses {
+                PieceArt.draw(.disc, color: theme.markCream, in: centered(cell, missPeg), ctx: cg, traits: traits)
+            }
             for cell in map.hits {
-                PieceArt.draw(.disc, color: theme.markP2, in: discRect(cell), ctx: cg, traits: traits)
+                PieceArt.draw(.disc, color: theme.markP2, in: centered(cell, hitPeg), ctx: cg, traits: traits)
             }
 
             if let last = map.lastShot {
-                BoardDrawing.lastMoveRing(around: discRect(last), ctx: cg, traits: traits)
+                BoardDrawing.lastMoveRing(around: centered(last, ringSquare), ctx: cg, traits: traits)
             }
         }
     }

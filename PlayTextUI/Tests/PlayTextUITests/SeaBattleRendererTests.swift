@@ -92,31 +92,33 @@ struct SeaBattleRendererTests {
     /// down column 0 (cells 0, 10, 20, 30).
     static let sinking = ["11", "33", "00", "10", "20", "30"]
 
-    /// On B's 4, down column 0: below cell 0's hit disc (y 30.5-45.9) and
-    /// inside its well (y 27.3-49.1), so the wreck over a darkened cell.
-    private static let wreckPixel = (x: 38, y: 48)
+    /// On B's 4, down column 0 (its rect x 28.8-47.6, y 28.8-122.4): bare
+    /// deck beside its axis (deck details stay near the middle, x 33-43),
+    /// below the bow's taper and between the pegs on cells 0 and 10.
+    private static let wreckPixel = (x: 31, y: 50)
 
-    private static let wells = Theme.current.wells(on: GameType.seaBattle.boardStyle)
+    private static let slab = Theme.current.slab(GameType.seaBattle.boardStyle)
 
-    @Test("A hit is a markP2 disc in its cell; an untouched cell is a bare well")
+    @Test("A hit is a markP2 peg in its cell; an untouched cell is flat slab")
     func hitLandsInItsCell() throws {
         let bitmap = try Self.bitmap(["00", "11"])
         func pixel(_ cell: Int) -> Bitmap.Pixel { bitmap.pixel(x: Self.center(cell).x, y: Self.center(cell).y) }
 
         #expect(Self.near(pixel(0), Theme.current.markP2), "the hit on B's 4")
-        #expect(Self.near(pixel(10), Self.wells.well), "the rest of the 4 stays hidden")
-        #expect(Self.near(pixel(99), Self.wells.well))
+        #expect(Self.near(pixel(10), Self.slab), "the rest of the 4 stays hidden")
+        // Part H: no wells, so an empty cell's center is no darker than the slab.
+        #expect(Self.near(pixel(99), Self.slab))
     }
 
-    @Test("A sinking lays a cream wreck on darkened cells and dots the cells around it")
+    @Test("A miss is a cream peg; a sinking lays a dark ship and dots the cells around it")
     func sinkingShowsWreckAndClears() throws {
         let bitmap = try Self.bitmap(Self.sinking)
-        let cleared = Self.center(1)
-        let cream = Theme.current.markCream.resolvedColor(with: Self.light).withAlphaComponent(0.6)
+        let miss = Self.center(11), cleared = Self.center(1)
 
-        #expect(Self.near(bitmap.pixel(x: Self.wreckPixel.x, y: Self.wreckPixel.y), Self.over(cream, Self.wells.shadow)))
+        #expect(Self.near(bitmap.pixel(x: miss.x, y: miss.y), Theme.current.markCream), "P1's miss on 11")
+        #expect(Self.near(bitmap.pixel(x: Self.wreckPixel.x, y: Self.wreckPixel.y), Theme.current.markDark))
         let ink = Theme.current.ink.resolvedColor(with: Self.light).withAlphaComponent(0.75)
-        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Self.over(ink, Self.wells.well)),
+        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Self.over(ink, Self.slab)),
                 "cell 1 is known empty")
     }
 
@@ -130,7 +132,8 @@ struct SeaBattleRendererTests {
     @Test("The newest shot gets the last-move ring")
     func lastShotRing() throws {
         let bitmap = try Self.bitmap(Self.sinking)
-        // Cell 30's disc spans y 105.0-120.4; the ring hugs it 0-3 pt outside.
+        // Cell 30's ring square (0.62 of the cell) spans y 105.0-120.4; the
+        // ring hugs it 0-3 pt outside.
         let x = Self.center(30).x
 
         #expect(Self.near(bitmap.pixel(x: x, y: 103), Theme.current.lastMove))

@@ -371,4 +371,102 @@ const screen=`<div class="mhead"><div class="brandrow"><div class="badge"><i></i
 document.getElementById('menu').innerHTML=`<div class="menu" style="height:700px">${screen}</div><div class="menu" style="height:300px">${screen}</div>`;
 }
 </script>
+
+<!-- ================= Sea Battle (Phase 8.5 Part H) =================
+     Flat water, opaque ships, pegs. Colors are the Theme+Play OKLCH tokens.
+     The ship and peg drawing here is what PieceArt ports. -->
+<h1 style="margin-top:36px">Sea Battle</h1>
+<div class="sub">Flat cells (lines, no wells) · ships top-down with a pointed bow, a raised deck and a contact shadow · coral hit pegs, cream miss pegs, flat dots for cells known empty · sunk ships dark, gold when the fleet is down</div>
+<div id="sea" style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start"></div>
+<script>
+{
+const OK=(l,c,h,a)=>`oklch(${l} ${c} ${h}${a==null?'':' / '+a})`;
+const H=249;
+const T={slab:OK(.60,.072,H),ledge:OK(.48,.068,H),line:'rgba(0,0,0,.15)',shadow:'rgba(0,0,0,.28)',
+  cream:[OK(.959,.018,86),OK(.839,.018,86)], dark:[OK(.296,.029,296),OK(.176,.029,296)],
+  gold:[OK(.853,.152,89),OK(.733,.152,89)], coral:[OK(.681,.17,34),OK(.561,.17,34)],
+  brand:[OK(.681,.17,34),OK(.561,.17,34)], ink:OK(.945,.019,83,.75), inkSolid:OK(.945,.019,83),
+  win:OK(.853,.152,89)};
+const felt=`radial-gradient(120% 80% at 50% 42%,${OK(.393,.06,167)} 0%,${OK(.319,.045,175)} 65%,${OK(.248,.032,175)} 100%)`;
+
+// The hull, bow toward +x, in a W×Hb box at the origin: a rounded stern and
+// an ogive bow. Vertical ships use the same path turned so the bow points up.
+function hullD(W,Hb){const r=.28*Hb,B=Math.min(.9*Hb,W*.45);
+  return `M${r} 0L${W-B} 0Q${W-B*.35} 0 ${W} ${Hb/2}Q${W-B*.35} ${Hb} ${W-B} ${Hb}L${r} ${Hb}Q0 ${Hb} 0 ${Hb-r}L0 ${r}Q0 0 ${r} 0Z`;}
+// Deck details per length, as fractions of the hull's length: t = turret, b = bridge.
+const DECK={1:[['t',.42]],2:[['b',.3],['t',.72]],3:[['t',.17],['b',.47],['t',.77]],4:[['t',.13],['b',.38],['t',.62],['t',.8]]};
+function deckD(W,Hb,len){return DECK[len].map(([k,f])=>{const x=W*f,y=Hb/2;
+  if(k==='t'){const r=.2*Hb;return `<circle cx="${x}" cy="${y}" r="${r}"/>`;}
+  const bw=Math.min(.55*Hb*1.4,W/len*.6),bh=.52*Hb;return `<rect x="${x-bw/2}" y="${y-bh/2}" width="${bw}" height="${bh}" rx="${.14*Hb}"/>`;}).join('');}
+// C.1 rule 4 for a ship in rect (x,y,w,h), y-down: shadow, edge, raised face, deck.
+function ship(x,y,w,h,len,vertical,[face,edge]){
+  const beam=vertical?w:h,e=Math.max(1.5,.12*beam/2);
+  // The edge hull's box leaves room for the lift above and the shadow below.
+  const bx=x,by=y+.8*e,bw=w,bh=h-1.4*e;
+  const L=vertical?bh:bw,B=vertical?bw:bh;
+  // Canonical (bow +x) → box: vertical turns it -90° (bow up).
+  const place=(dx,dy,inset=0)=>vertical
+    ?`translate(${bx+dx+inset} ${by+dy+bh-inset}) rotate(-90) scale(${(L-2*inset)/L} ${(B-2*inset)/B})`
+    :`translate(${bx+dx+inset} ${by+dy+inset}) scale(${(L-2*inset)/L} ${(B-2*inset)/B})`;
+  const d=hullD(L,B);
+  return `<g><path d="${d}" transform="${place(0,.6*e)}" fill="${T.shadow}"/>
+    <path d="${d}" transform="${place(0,0)}" fill="${edge}"/>
+    <path d="${d}" transform="${place(0,-e,.2*e)}" fill="${face}"/>
+    <g transform="${place(0,-e,.2*e)}" fill="${edge}">${deckD(L,B,len)}</g></g>`;}
+function chip(cx,cy,r,[face,edge]){const e=Math.max(1,.06*r);
+  return `<circle cx="${cx}" cy="${cy+.6*e}" r="${r}" fill="${T.shadow}"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="${edge}"/><circle cx="${cx}" cy="${cy-e}" r="${r-.2*e}" fill="${face}"/>`;}
+const dot=(cx,cy,r)=>`<circle cx="${cx}" cy="${cy+r*.19}" r="${r}" fill="${T.shadow}"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="${T.ink}"/>`;
+
+// A grid S wide: slab with ledge, cells 4% inside, flat lines.
+function grid(S,{ships=[],hits=[],misses=[],cleared=[],aim=null,last=null}){
+  const ins=S*.04,c=(S-2*ins)/10,ledge=6,rad=Math.min(18,S*.08);
+  let s=`<svg width="${S}" height="${S+ledge}" style="overflow:visible"><rect y="${ledge}" width="${S}" height="${S}" rx="${rad}" fill="${T.ledge}"/>
+    <rect width="${S}" height="${S}" rx="${rad}" fill="${T.slab}"/><rect x=".5" y=".5" width="${S-1}" height="${S-1}" rx="${rad-.5}" fill="none" stroke="rgba(255,255,255,.35)"/>`;
+  for(let i=0;i<=10;i++){const a=ins+i*c;
+    s+=`<line x1="${a}" y1="${ins}" x2="${a}" y2="${S-ins}" stroke="${T.line}"/><line y1="${a}" x1="${ins}" y2="${a}" x2="${S-ins}" stroke="${T.line}"/>`;}
+  const cell=(k)=>[ins+(k%10)*c,ins+Math.floor(k/10)*c];
+  for(const [anchor,len,vert,col] of ships){const [x,y]=cell(anchor),i=c*.12;
+    s+=ship(x+i,y+i,(vert?1:len)*c-2*i,(vert?len:1)*c-2*i,len,vert,col);}
+  for(const k of cleared){const [x,y]=cell(k);s+=dot(x+c/2,y+c/2,c*.13);}
+  for(const k of misses){const [x,y]=cell(k);s+=chip(x+c/2,y+c/2,c*.17/1.04,T.cream);}
+  for(const k of hits){const [x,y]=cell(k);s+=chip(x+c/2,y+c/2,c*.25/1.04,T.coral);}
+  if(last!=null){const [x,y]=cell(last);s+=`<circle cx="${x+c/2}" cy="${y+c/2}" r="${c*.25+4}" fill="none" stroke="${T.win}" stroke-width="3"/>`;}
+  if(aim!=null){const [x,y]=cell(aim),r=c*.3,cx=x+c/2,cy=y+c/2;
+    s+=`<g stroke="${T.win}" stroke-width="${Math.max(2,c*.08)}" stroke-linecap="round" fill="none" opacity=".8"><circle cx="${cx}" cy="${cy}" r="${r}"/>`+
+      [[0,1],[0,-1],[1,0],[-1,0]].map(([dx,dy])=>`<line x1="${cx+dx*r*.45}" y1="${cy+dy*r*.45}" x2="${cx+dx*r*1.4}" y2="${cy+dy*r*1.4}"/>`).join('')+`</g>`;}
+  return s+`</svg>`;}
+
+// Their waters: a sunk 4 down column 0 and a sunk 1, two hits on a ship
+// still afloat (hidden), misses, and the cells known empty around each wreck.
+const around=(cells)=>{const out=new Set();for(const k of cells){const r=Math.floor(k/10),q=k%10;
+  for(let dr=-1;dr<=1;dr++)for(let dq=-1;dq<=1;dq++){const rr=r+dr,qq=q+dq;if(rr>=0&&rr<10&&qq>=0&&qq<10)out.add(rr*10+qq);}}
+  return [...out].filter(k=>!cells.includes(k));};
+const four=[0,10,20,30],one=[66];
+const theirs={ships:[[0,4,true,T.dark],[66,1,false,T.dark]],hits:[...four,...one,43,44],misses:[11,33,58,72,91,27],
+  cleared:[...around(four),...around(one)].filter(k=>![11,33].includes(k)),last:44,aim:45};
+const mine={ships:[[0,4,false,T.cream],[22,3,true,T.cream],[27,3,false,T.cream],[60,2,false,T.dark],[64,2,true,T.cream],[68,2,true,T.cream],
+  [95,1,false,T.cream],[97,1,false,T.cream],[49,1,false,T.cream],[85,1,false,T.cream]],hits:[1,2,32,60,61],misses:[55,77,13,91],cleared:around([60,61]).filter(k=>![].includes(k))};
+
+const screen=`<div style="width:390px;height:760px;border-radius:8px;background:${felt};padding:16px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:14px">
+  <div style="color:${T.inkSolid};font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;align-self:flex-start">Sea Battle</div>
+  ${grid(340,theirs)}${grid(170,mine)}</div>`;
+
+// Close-ups: each length both ways, in each tone.
+let close=`<div style="width:520px;border-radius:8px;background:${felt};padding:18px;box-sizing:border-box;color:${T.inkSolid};font-size:13px">`;
+for(const [name,tone] of [['afloat · markCream',T.cream],['sunk · markDark',T.dark],['fleet down · win',T.gold],['selected · brand + ink ring',T.brand]]){
+  const c=34,i=c*.12;let s=`<svg width="484" height="${4*c+14}">`;let x=0;
+  for(const len of [4,3,2,1]){s+=ship(x+i,i,len*c-2*i,c-2*i,len,false,tone);
+    if(name.startsWith('selected')){s+=`<path d="${hullD(len*c-2*i,c-2*i-1.4*Math.max(1.5,.12*(c-2*i)/2))}" transform="translate(${x+i} ${i+.8*Math.max(1.5,.12*(c-2*i)/2)})" fill="none" stroke="${T.inkSolid}" stroke-width="2"/>`;}
+    x+=len*c+10;}
+  x=0;for(const len of [4,3,2,1]){s+=ship(x+i,c+10+i,c-2*i,Math.min(len,3)*c-2*i,Math.min(len,3),true,tone);x+=c+8;}
+  close+=`<div style="margin:4px 0 2px">${name}</div>`+s+`</svg>`;}
+close+=`</div>`;
+
+// The bubble: one tracking grid, fleet down in gold.
+const bubble=`<div style="width:300px;height:300px;border-radius:8px;background:${OK(.319,.045,175)};display:flex;align-items:center;justify-content:center">
+  ${grid(270,{ships:[[0,4,true,T.gold],[66,1,false,T.gold],[42,3,false,T.gold]],hits:[...four,...one,42,43,44],misses:[11,33,58,72,91],cleared:[...around(four),...around(one),...around([42,43,44])].filter(k=>![11,33].includes(k))})}</div>`;
+
+document.getElementById('sea').innerHTML=screen+`<div style="display:flex;flex-direction:column;gap:20px">${close}<div style="color:#ddd;font-size:14px">Bubble, fleet down</div>${bubble}</div>`;
+}
+</script>
 </body></html>

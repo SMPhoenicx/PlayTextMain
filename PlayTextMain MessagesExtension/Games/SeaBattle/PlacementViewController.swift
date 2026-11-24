@@ -182,30 +182,45 @@ final class PlacementViewController: UIViewController {
 
 // MARK: - Ship style
 
-/// A ship's colors: `inkMuted`, or `brand` with an `ink` ring while selected,
-/// so selection isn't shown by color alone (UIUX §12).
-private func styleShip(_ shipLayer: CAShapeLayer, isSelected: Bool, traits: UITraitCollection) {
+/// A ship as the scene draws it (`PieceArt`'s ship), filling `size`: in
+/// `markCream`, or in `brand` with an `ink` hull outline while selected, so
+/// selection isn't shown by color alone (UIUX §12). Set as a layer's
+/// contents, so the ship and its ring redraw only on a change.
+private func shipImage(length: Int, vertical: Bool, size: CGSize, isSelected: Bool,
+                       traits: UITraitCollection) -> CGImage? {
+    guard size.width > 0, size.height > 0 else { return nil }
     let theme = Theme.current
-    shipLayer.fillColor = (isSelected ? theme.brand : theme.inkMuted).resolvedColor(with: traits).cgColor
-    shipLayer.strokeColor = theme.ink.resolvedColor(with: traits).cgColor
-    shipLayer.lineWidth = isSelected ? 2 : 0
+    let format = UIGraphicsImageRendererFormat(for: traits)
+    // Traits without a display scale yet (before the view is in a window).
+    if format.scale <= 0 { format.scale = 1 }
+    let bounds = CGRect(origin: .zero, size: size)
+    return UIGraphicsImageRenderer(size: size, format: format).image { context in
+        let cg = context.cgContext
+        // Room for the 2 pt outline inside the image.
+        PieceArt.draw(.ship(length: length, vertical: vertical), color: isSelected ? theme.brand : theme.markCream,
+                      in: bounds.insetBy(dx: 1.5, dy: 1.5), ctx: cg, traits: traits)
+        guard isSelected else { return }
+        cg.addPath(PieceArt.shipPath(in: bounds.insetBy(dx: 1, dy: 1)))
+        cg.setStrokeColor(theme.ink.resolvedColor(with: traits).cgColor)
+        cg.setLineWidth(2)
+        cg.strokePath()
+    }.cgImage
 }
 
 // MARK: - Grid
 
 /// The 10×10 board, drawn like the scene's: a colored slab on its ledge with
-/// a rounded-square well per cell, a capsule layer per ship slot, and a
-/// `danger` layer that flashes a rejected position.
+/// flat grid lines (no wells, Part H), a ship image layer per ship slot, and
+/// a `danger` layer that flashes a rejected position.
 private final class PlacementGridView: UIView {
 
     var onTapCell: ((Int) -> Void)?
 
     private let ledgeLayer = CAShapeLayer()
     private let slabLayer = CAShapeLayer()
-    /// Every well's shadow shape, then every face over it (UIUX §11 rule 3).
-    private let wellShadowLayer = CAShapeLayer()
-    private let wellFaceLayer = CAShapeLayer()
-    private let shipLayers = SeaBattleEngine.fleet.map { _ in CAShapeLayer() }
+    /// The flat water's lines, around and between the cells.
+    private let gridLayer = CAShapeLayer()
+    private let shipLayers = SeaBattleEngine.fleet.map { _ in CALayer() }
     private let flashLayer = CAShapeLayer()
 
     private var ships: [SeaBattleEngine.Ship?] = []
@@ -217,9 +232,11 @@ private final class PlacementGridView: UIView {
         super.init(frame: .zero)
         layer.addSublayer(ledgeLayer)
         layer.addSublayer(slabLayer)
-        layer.addSublayer(wellShadowLayer)
-        layer.addSublayer(wellFaceLayer)
-        shipLayers.forEach { layer.addSublayer($0) }
+        layer.addSublayer(gridLayer)
+        shipLayers.forEach {
+            $0.contentsGravity = .resize
+            layer.addSublayer($0)
+        }
         flashLayer.opacity = 0
         layer.addSublayer(flashLayer)
 
@@ -246,24 +263,22 @@ private final class PlacementGridView: UIView {
                width: cellSize, height: cellSize)
     }
 
-    /// As in the scene: the mockup's 2 pt inset and 6 pt radius on its 33 pt cells, scaled.
-    private func wellRect(_ cell: Int) -> CGRect {
-        cellRect(cell).insetBy(dx: cellSize * 0.06, dy: cellSize * 0.06)
-    }
+    /// The grid lines: `contactShadow` (the theme's black) at this alpha, as in the scene.
+    private static let lineAlpha: CGFloat = 0.15
 
-    private var wellShape: WellShape { .rounded(cornerRadius: cellSize * 0.18) }
+    /// A flashed cell: the cell, slightly inset with rounded corners.
+    private func flashPath(_ cell: Int) -> CGPath {
+        UIBezierPath(roundedRect: cellRect(cell).insetBy(dx: cellSize * 0.06, dy: cellSize * 0.06),
+                     cornerRadius: cellSize * 0.18).cgPath
+    }
 
     func render(ships: [SeaBattleEngine.Ship?], selected: Int?) {
         self.ships = ships
         self.selected = selected
         let placedCount = ships.compactMap { $0 }.count
         accessibilityLabel = "Ships placed: \(placedCount) of \(ships.count)"
-        // Edits jump into place: a standalone layer would otherwise animate
-        // every path change, Reduce Motion or not.
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layoutShips()
-        CATransaction.commit()
+        // Redraws the ships too, inside a transaction with actions off:
+        // edits jump into place rather than animating, Reduce Motion or not.
         applyColors()
     }
 
@@ -272,7 +287,7 @@ private final class PlacementGridView: UIView {
     func flash(cells: [Int]) {
         let path = CGMutablePath()
         for cell in cells {
-            path.addPath(wellShape.path(in: wellRect(cell)))
+            path.addPath(flashPath(cell))
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -311,23 +326,24 @@ private final class PlacementGridView: UIView {
         ledgeLayer.path = UIBezierPath(roundedRect: bounds.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
                                        cornerRadius: theme.radius.board).cgPath
 
-        let shadows = CGMutablePath(), faces = CGMutablePath()
+        let lines = CGMutablePath()
         if bounds.width > 0 {
-            let shape = wellShape
-            for cell in 0..<SeaBattleEngine.cellCount {
-                let rect = wellRect(cell)
-                let hole = shape.path(in: rect)
-                shadows.addPath(hole)
-                // UIKit's y grows down, so the face sits `depth` lower at +y.
-                faces.addPath(hole.intersection(shape.path(in: rect.offsetBy(dx: 0, dy: WellShape.depth(for: rect)))))
+            let cells = bounds.insetBy(dx: inset, dy: inset)
+            for i in 0...Self.size {
+                let at = CGFloat(i) * cellSize
+                lines.move(to: CGPoint(x: cells.minX + at, y: cells.minY))
+                lines.addLine(to: CGPoint(x: cells.minX + at, y: cells.maxY))
+                lines.move(to: CGPoint(x: cells.minX, y: cells.minY + at))
+                lines.addLine(to: CGPoint(x: cells.maxX, y: cells.minY + at))
             }
         }
-        wellShadowLayer.path = shadows
-        wellFaceLayer.path = faces
+        gridLayer.path = lines
         layoutShips()
         CATransaction.commit()
     }
 
+    /// Places each ship's layer over its cells, inset 12% as in the scene,
+    /// and redraws its image (size, orientation and selection may all change).
     private func layoutShips() {
         guard bounds.width > 0 else { return }
         for (slot, shipLayer) in shipLayers.enumerated() {
@@ -336,8 +352,13 @@ private final class PlacementGridView: UIView {
                 continue
             }
             let cells = ship.cells
+            // 1.5 pt more each side: the image keeps that margin for the selection outline.
             let rect = cellRect(cells[0]).union(cellRect(cells[cells.count - 1]))
-            shipLayer.path = PieceArt.shipPath(in: rect.insetBy(dx: cellSize * 0.12, dy: cellSize * 0.12))
+                .insetBy(dx: cellSize * 0.12 - 1.5, dy: cellSize * 0.12 - 1.5)
+            shipLayer.frame = rect
+            shipLayer.contentsScale = traitCollection.displayScale
+            shipLayer.contents = shipImage(length: ship.length, vertical: ship.isVertical, size: rect.size,
+                                           isSelected: slot == selected, traits: traitCollection)
             shipLayer.isHidden = false
         }
     }
@@ -349,12 +370,11 @@ private final class PlacementGridView: UIView {
         let game = GameType.seaBattle
         ledgeLayer.fillColor = theme.slabLedge(game.boardStyle).resolvedColor(with: traitCollection).cgColor
         slabLayer.fillColor = theme.slab(game.boardStyle).resolvedColor(with: traitCollection).cgColor
-        let wells = theme.wells(on: game.boardStyle)
-        wellShadowLayer.fillColor = wells.shadow.resolvedColor(with: traitCollection).cgColor
-        wellFaceLayer.fillColor = wells.well.resolvedColor(with: traitCollection).cgColor
-        for (slot, shipLayer) in shipLayers.enumerated() {
-            styleShip(shipLayer, isSelected: slot == selected, traits: traitCollection)
-        }
+        gridLayer.fillColor = nil
+        gridLayer.lineWidth = 1
+        gridLayer.strokeColor = theme.contactShadow.resolvedColor(with: traitCollection)
+            .withAlphaComponent(Self.lineAlpha).cgColor
+        layoutShips()
         flashLayer.fillColor = theme.danger.resolvedColor(with: traitCollection).cgColor
         CATransaction.commit()
     }
@@ -428,15 +448,18 @@ private final class PlacementTrayView: UIView {
     }
 }
 
-/// A tray ship: a capsule centered in a 44 pt tall button, in `brand` while
-/// selected, dimmed once placed.
+/// A tray ship: the ship, bow right, centered in a 44 pt tall button, in
+/// `brand` while selected, dimmed once placed.
 private final class TrayShipButton: UIControl {
 
-    private let shipLayer = CAShapeLayer()
+    private let length: Int
+    private let shipLayer = CALayer()
     private var isSelectedShip = false
 
     init(length: Int) {
+        self.length = length
         super.init(frame: .zero)
+        shipLayer.contentsGravity = .resize
         layer.addSublayer(shipLayer)
         isAccessibilityElement = true
         accessibilityLabel = length == 1 ? "1-cell ship" : "\(length)-cell ship"
@@ -466,18 +489,21 @@ private final class TrayShipButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let height = min(bounds.height, bounds.width * 0.7, 18)
+        applyColor()
+    }
+
+    /// Redraws the ship image at the button's current size and selection.
+    private func applyColor() {
+        // A little taller than the old capsule: the image keeps a margin for
+        // the outline and the ship's lift and shadow.
+        let height = min(bounds.height, bounds.width * 0.7, 22)
         let rect = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shipLayer.path = PieceArt.shipPath(in: rect.insetBy(dx: 1, dy: 0))
-        CATransaction.commit()
-    }
-
-    private func applyColor() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        styleShip(shipLayer, isSelected: isSelectedShip, traits: traitCollection)
+        shipLayer.frame = rect
+        shipLayer.contentsScale = traitCollection.displayScale
+        shipLayer.contents = shipImage(length: length, vertical: false, size: rect.size,
+                                       isSelected: isSelectedShip, traits: traitCollection)
         CATransaction.commit()
     }
 }

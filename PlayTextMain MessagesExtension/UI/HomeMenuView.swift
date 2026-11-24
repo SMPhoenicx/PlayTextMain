@@ -216,7 +216,7 @@ private enum TileMini {
         case .dotsAndBoxes: dotsAndBoxes(pen.inset(in: box, style: style), pen)
         case .chess:        chess(pen.inset(in: box, style: style), pen, hue: game.accentHue)
         case .checkers:     checkers(pen.inset(in: box, style: style), pen, hue: game.accentHue)
-        case .seaBattle:    seaBattle(pen.inset(in: box, style: style), pen, style: style)
+        case .seaBattle:    seaBattle(pen.inset(in: box, style: style), pen)
         case .crazy8:       crazy8(box.insetBy(dx: crazy8Inset, dy: crazy8Inset), pen, hue: game.accentHue)
         }
     }
@@ -416,34 +416,37 @@ private enum TileMini {
         }
     }
 
-    // Follows Part H's restyle once that lands; drawn as mocked for now.
-    private static func seaBattle(_ m: Mini, _ pen: MiniPen, style: BoardStyle) {
+    /// Part H's water: flat lines, a sunk 3 down the left as a dark ship
+    /// with its hit pegs, flat dots on the cells known empty beside it, a
+    /// cream miss peg and two more hits.
+    private static func seaBattle(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current
         let p: CGFloat = 7, c = (mockupWidth - 2 * p) / 4
-        func cell(_ col: CGFloat, _ row: CGFloat) -> CGRect {
-            m.rect(p + col * c + 1.5, p + row * c + 1.5, c - 3, c - 3)
-        }
         func center(_ col: CGFloat, _ row: CGFloat) -> CGPoint {
             m.pt(p + c * (col + 0.5), p + c * (row + 0.5))
         }
-        let cellShape = WellShape.rounded(cornerRadius: m.px(4))
-        for row in 0..<4 {
-            for col in 0..<4 {
-                pen.well(cell(CGFloat(col), CGFloat(row)), cellShape, on: style)
-            }
+        func square(_ col: CGFloat, _ row: CGFloat, _ fraction: CGFloat) -> CGRect {
+            MiniPen.square(around: center(col, row), m.px(c * fraction / 2))
         }
-        // A sunk 3 down the left: its cells darkened, then the wreck over them.
-        for row in 0..<3 {
-            pen.fill(cellShape.path(in: cell(0, CGFloat(row))), theme.wells(on: style).shadow)
+        let lines = CGMutablePath()
+        for i in 0...4 {
+            let at = p + CGFloat(i) * c
+            lines.move(to: m.pt(at, p))
+            lines.addLine(to: m.pt(at, mockupWidth - p))
+            lines.move(to: m.pt(p, at))
+            lines.addLine(to: m.pt(mockupWidth - p, at))
         }
-        pen.fill(PieceArt.shipPath(in: m.rect(p + c * 0.14, p + c * 0.14, c * 0.72, c * 2.72)),
-                 pen.resolved(theme.markCream).withAlphaComponent(0.6))
-        let miss = pen.resolved(theme.ink).withAlphaComponent(0.75)
-        for (col, row) in [(CGFloat(1), CGFloat(0)), (1, 1), (1, 3), (3, 1), (0, 3)] {
-            pen.dot(miss, at: center(col, row), r: m.px(c * 0.13))
+        pen.stroke(lines, pen.resolved(theme.contactShadow).withAlphaComponent(0.15), width: 1, cap: .butt)
+
+        pen.piece(.ship(length: 3, vertical: true), theme.markDark,
+                  in: m.rect(p + c * 0.12, p + c * 0.12, c * 0.76, c * 2.76))
+        let cleared = pen.resolved(theme.ink).withAlphaComponent(0.75)
+        for (col, row) in [(CGFloat(1), CGFloat(0)), (1, 1), (1, 2), (1, 3), (0, 3)] {
+            pen.piece(.dot, cleared, in: square(col, row, 0.26))
         }
+        pen.piece(.disc, theme.markCream, in: square(3, 1, 0.35))
         for (col, row) in [(CGFloat(0), CGFloat(0)), (0, 1), (0, 2), (2, 2), (3, 2)] {
-            pen.chip(.disc, theme.markP2, at: center(col, row), r: m.px(c * 0.3))
+            pen.piece(.disc, theme.markP2, in: square(col, row, 0.52))
         }
     }
 
