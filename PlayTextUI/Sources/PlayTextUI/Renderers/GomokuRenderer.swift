@@ -45,7 +45,7 @@ enum GomokuRenderer {
                 return CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)
             }
 
-            let gridColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traits).cgColor
+            let gridColor = theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor
             cg.setStrokeColor(gridColor)
             cg.setLineWidth(1)
             let near = pitch / 2, far = lattice.width - pitch / 2

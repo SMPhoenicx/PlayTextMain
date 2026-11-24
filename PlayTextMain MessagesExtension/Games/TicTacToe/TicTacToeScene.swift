@@ -171,7 +171,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         }
 
         let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traits)
+        grid.strokeColor = theme.marking(hue: game.accentHue).resolvedColor(with: traits)
         grid.lineWidth = max(2, cellSide * 0.04)
         grid.lineCap = .round
         boardLayer.addChild(grid)

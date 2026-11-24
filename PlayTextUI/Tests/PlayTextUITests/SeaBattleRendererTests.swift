@@ -60,14 +60,15 @@ struct SeaBattleRendererTests {
         #expect(underLight == underDark)
     }
 
-    @Test("Dark traits draw a different image", arguments: histories)
-    func traitsChangeImage(moves: [String]) throws {
+    // The table is felt in both modes (Phase 8.5 decision 4).
+    @Test("Light and dark traits draw the same image", arguments: histories)
+    func traitsDrawSameImage(moves: [String]) throws {
         let map = try Self.map(moves)
 
         let light = try #require(SeaBattleRenderer.image(for: map, traits: traits(.light, scale: 2)).pngData())
         let dark = try #require(SeaBattleRenderer.image(for: map, traits: traits(.dark, scale: 2)).pngData())
 
-        #expect(light != dark)
+        #expect(light == dark)
     }
 
     // At 300 pt and 1× the slab spans 15-285 and the cells 25.8-274.2,
@@ -99,7 +100,7 @@ struct SeaBattleRendererTests {
     func hitLandsInItsCell() throws {
         let bitmap = try Self.bitmap(["00", "11"])
         func pixel(_ cell: Int) -> Bitmap.Pixel { bitmap.pixel(x: Self.center(cell).x, y: Self.center(cell).y) }
-        let board = Theme.current.board(.tint, hue: Self.hue)
+        let board = Theme.current.slab(GameType.seaBattle.boardStyle)
 
         #expect(Self.near(pixel(0), Theme.current.brand), "the hit on B's 4")
         #expect(Self.near(pixel(10), board), "the rest of the 4 stays hidden")
@@ -112,7 +113,9 @@ struct SeaBattleRendererTests {
         let cleared = Self.center(1)
 
         #expect(Self.near(bitmap.pixel(x: Self.outlinePixel.x, y: Self.outlinePixel.y), Theme.current.ink))
-        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Theme.current.inkMuted), "cell 1 is known empty")
+        let slab = Theme.current.slab(GameType.seaBattle.boardStyle)
+        #expect(Self.near(bitmap.pixel(x: cleared.x, y: cleared.y), Self.over(Theme.current.inkMuted, slab)),
+                "cell 1 is known empty")
     }
 
     @Test("A fleet that's all down is outlined in win")
@@ -129,5 +132,15 @@ struct SeaBattleRendererTests {
         let x = Self.center(30).x
 
         #expect(Self.near(bitmap.pixel(x: x, y: 103), Theme.current.lastMove))
+    }
+
+    /// `color` composited over opaque `base`: what a translucent token leaves
+    /// on the slab.
+    private static func over(_ color: UIColor, _ base: UIColor) -> UIColor {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var (br, bg, bb, ba): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.resolvedColor(with: light).getRed(&r, green: &g, blue: &b, alpha: &a)
+        base.resolvedColor(with: light).getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        return UIColor(red: r * a + br * (1 - a), green: g * a + bg * (1 - a), blue: b * a + bb * (1 - a), alpha: 1)
     }
 }

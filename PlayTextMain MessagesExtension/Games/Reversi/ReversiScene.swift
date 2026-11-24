@@ -169,7 +169,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         let theme = Theme.current
         boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
-        let cellColor = theme.boardCell(hue: game.accentHue).resolvedColor(with: traits)
+        let cellColor = theme.wells(on: game.boardStyle).well.resolvedColor(with: traits)
         for index in 0..<ReversiEngine.cellCount {
             let rect = cellRect(index)
             let cell = SKShapeNode(rect: rect, cornerRadius: theme.radius.cell)

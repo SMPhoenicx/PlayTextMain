@@ -51,7 +51,7 @@ enum ReversiRenderer {
                 cellRect(index).insetBy(dx: cell * 0.1, dy: cell * 0.1)
             }
 
-            cg.setFillColor(theme.boardCell(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+            cg.setFillColor(theme.wells(on: game.boardStyle).well.resolvedColor(with: traits).cgColor)
             for index in 0..<ReversiEngine.cellCount {
                 cg.addPath(UIBezierPath(roundedRect: cellRect(index), cornerRadius: theme.radius.cell).cgPath)
             }

@@ -104,15 +104,16 @@ struct BoardImageTests {
         #expect(underLight == underDark)
     }
 
-    // Guards the test above against passing vacuously: the traits do matter.
-    @Test("Dark traits draw a different image", arguments: histories)
-    func traitsChangeImage(gameType: GameType, moves: [String]) throws {
+    // The table is felt in both modes (Phase 8.5 decision 4), so even the
+    // live bubble, which renders with the viewer's traits, looks the same.
+    @Test("Light and dark traits draw the same image", arguments: histories)
+    func traitsDrawSameImage(gameType: GameType, moves: [String]) throws {
         let light = try #require(BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
                                                  traits: traits(.light, scale: 2)).pngData())
         let dark = try #require(BoardImage.make(gameType: gameType, payload: Self.payload(gameType, moves),
                                                 traits: traits(.dark, scale: 2)).pngData())
 
-        #expect(light != dark)
+        #expect(light == dark)
     }
 
     // The size and trait tests can't see a flipped board or swapped square
@@ -142,8 +143,8 @@ struct BoardImageTests {
         let hue = gameType.accentHue
 
         // Screen row 3 is empty at the start in both games (chess's rank 5).
-        #expect(near(center(row: 3, col: 0), theme.board(.squares, hue: hue)), "dark square")
-        #expect(near(center(row: 3, col: 1), theme.boardSquare(hue: hue)), "light square")
+        #expect(near(center(row: 3, col: 0), theme.marking(hue: hue)), "dark square")
+        #expect(near(center(row: 3, col: 1), theme.boneSquare), "light square")
         #expect(p1Pixels(rows: 150..<285) > 200)
         #expect(p1Pixels(rows: 15..<150) == 0)
     }

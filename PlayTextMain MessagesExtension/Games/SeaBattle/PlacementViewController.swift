@@ -327,9 +327,8 @@ private final class PlacementGridView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let game = GameType.seaBattle
-        slabLayer.fillColor = theme.board(game.boardStyle, hue: game.accentHue)
-            .resolvedColor(with: traitCollection).cgColor
-        linesLayer.strokeColor = theme.gridLine(hue: game.accentHue).resolvedColor(with: traitCollection).cgColor
+        slabLayer.fillColor = theme.slab(game.boardStyle).resolvedColor(with: traitCollection).cgColor
+        linesLayer.strokeColor = theme.marking(hue: game.accentHue).resolvedColor(with: traitCollection).cgColor
         for (slot, shipLayer) in shipLayers.enumerated() {
             styleShip(shipLayer, isSelected: slot == selected, traits: traitCollection)
         }

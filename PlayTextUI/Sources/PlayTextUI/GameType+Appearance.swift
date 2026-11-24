@@ -14,7 +14,8 @@ import PlayTextCore
 
 public extension GameType {
 
-    /// OKLCH hue of the game's accent (home tile, board slab, confetti).
+    /// OKLCH hue of the game's accent (home tile, board markings, confetti).
+    /// A `.colored` slab names its own hue in `boardStyle`.
     /// Neighbouring home tiles must differ by at least 40°.
     var accentHue: Double {
         switch self {
@@ -44,10 +45,15 @@ public extension GameType {
         }
     }
 
+    /// The colored slabs name their own hues so the tiles can keep theirs:
+    /// Mancala's walnut (75) as its tile hue would sit 20° from Connect Four's.
     var boardStyle: BoardStyle {
         switch self {
-        case .ticTacToe, .gomoku, .dotsAndBoxes, .seaBattle: return .tint
-        case .connectFour, .reversi, .mancala, .crazy8:      return .solid
+        case .ticTacToe, .connectFour, .gomoku, .dotsAndBoxes: return .bone
+        case .reversi:                                       return .colored(hue: 150)
+        case .mancala:                                       return .colored(hue: 75)
+        case .seaBattle:                                     return .colored(hue: 249)
+        case .crazy8:                                        return .colored(hue: 20)
         case .chess, .checkers:                              return .squares
         }
     }
@@ -68,12 +74,15 @@ public extension GameType {
     }
 
     /// Header pill and avatar colors: the marks, unless a mark would vanish
-    /// against the background.
+    /// against the felt.
     var pillColor: (p1: UIColor, p2: UIColor) {
         switch self {
-        case .reversi, .chess, .crazy8:
-            // A near-black or cream pill disappears in one of the two modes,
-            // so both seats use the board accent and the piece is the avatar.
+        case .reversi, .chess:
+            // A near-black ring disappears on the felt, so both seats ring in
+            // `ink` and the piece is the avatar.
+            let ink = Theme.current.ink
+            return (ink, ink)
+        case .crazy8:
             // Crazy 8's seats have no colors, so every pill is the accent.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
@@ -86,8 +95,8 @@ public extension GameType {
     func markKind(for player: Int) -> PieceKind {
         switch self {
         case .ticTacToe:            return player == 1 ? .xMark : .oMark
-        case .connectFour, .gomoku: return .stone
-        case .reversi:              return .disc
+        case .connectFour:          return .stone
+        case .gomoku, .reversi:     return .disc
         // Every shot is `brand` whoever fired, so a disc said nothing about
         // the board; the header avatar is the only place this shows.
         case .seaBattle:            return .ship
@@ -109,6 +118,19 @@ public extension GameType {
             return true
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8:
             return false
+        }
+    }
+
+    /// The header avatar's piece: a ringed chip for every two-seat game, in
+    /// the seat's `pillColor`, or in its mark's color where `avatarIsMark`.
+    /// Crazy 8's seats own no pieces, so theirs is a card back.
+    func avatarKind(for player: Int) -> PieceKind {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle:
+            return .stone
+        case .crazy8:
+            return .cardBack
         }
     }
 }

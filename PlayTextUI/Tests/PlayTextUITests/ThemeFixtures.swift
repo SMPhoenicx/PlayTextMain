@@ -2,7 +2,7 @@
 //  ThemeFixtures.swift
 //  PlayTextUITests
 //
-//  The Phase 4.5 B.3 token table as test data: each token's OKLCH input and
+//  The Phase 8.5 B.1 token table as test data: each token's OKLCH input and
 //  the sRGB hex it must produce, in light and dark. Shared by the pure OKLCH
 //  tests and the resolved-token tests, so a typo in either the math or the
 //  token wiring fails against the same numbers.
@@ -41,36 +41,67 @@ struct TokenFixture: Sendable, CustomTestStringConvertible {
     }
 }
 
-// `hint` is black at 28% and isn't authored in OKLCH, so it has its own test.
+// Phase 8.5 B.1: every token is the same in both modes (the extension is
+// always felt), except the caption bar's two. The translucent tokens are
+// white, black or `ink` at an alpha and have their own table below.
 let tokenFixtures: [TokenFixture] = [
-    TokenFixture("background", { $0.background },
-                 light: OKLCHFixture(l: 0.975, c: 0.007, h: 80, hex: 0xF9F6F2),
-                 dark: OKLCHFixture(l: 0.18, c: 0.015, h: 275, hex: 0x101118)),
-    TokenFixture("surface", { $0.surface },
-                 light: OKLCHFixture(l: 0.997, c: 0.003, h: 80, hex: 0xFFFEFC),
-                 dark: OKLCHFixture(l: 0.235, c: 0.018, h: 275, hex: 0x1B1E27)),
-    TokenFixture("surfaceSunken", { $0.surfaceSunken },
-                 light: OKLCHFixture(l: 0.935, c: 0.01, h: 80, hex: 0xEDE9E2),
-                 dark: OKLCHFixture(l: 0.28, c: 0.02, h: 275, hex: 0x262833)),
-    TokenFixture("ink", { $0.ink },
-                 light: OKLCHFixture(l: 0.24, c: 0.025, h: 275, hex: 0x1C1E2B),
-                 dark: OKLCHFixture(l: 0.96, c: 0.006, h: 80, hex: 0xF4F1ED)),
-    TokenFixture("inkMuted", { $0.inkMuted },
-                 light: OKLCHFixture(l: 0.5, c: 0.02, h: 275, hex: 0x60636F),
-                 dark: OKLCHFixture(l: 0.74, c: 0.015, h: 275, hex: 0xA8AAB5)),
-    TokenFixture("line", { $0.line },
-                 light: OKLCHFixture(l: 0.88, c: 0.012, h: 80, hex: 0xDCD7CF),
-                 dark: OKLCHFixture(l: 0.34, c: 0.02, h: 275, hex: 0x353743)),
-    TokenFixture("brand", { $0.brand }, OKLCHFixture(l: 0.62, c: 0.19, h: 32, hex: 0xE14C33)),
-    TokenFixture("brandLedge", { $0.brandLedge }, OKLCHFixture(l: 0.50, c: 0.17, h: 32, hex: 0xAF2D18)),
-    TokenFixture("win", { $0.win }, OKLCHFixture(l: 0.72, c: 0.17, h: 150, hex: 0x3FC168)),
-    TokenFixture("lastMove", { $0.lastMove }, OKLCHFixture(l: 0.90, c: 0.14, h: 95, hex: 0xFBDD67)),
+    TokenFixture("background", { $0.background }, OKLCHFixture(l: 0.319, c: 0.045, h: 175, hex: 0x163A31)),
+    TokenFixture("feltHi", { $0.feltHi }, OKLCHFixture(l: 0.393, c: 0.060, h: 167, hex: 0x21503F)),
+    TokenFixture("feltLo", { $0.feltLo }, OKLCHFixture(l: 0.248, c: 0.032, h: 175, hex: 0x0F2620)),
+    TokenFixture("ink", { $0.ink }, OKLCHFixture(l: 0.945, c: 0.019, h: 83, hex: 0xF3ECDF)),
+    TokenFixture("brand", { $0.brand }, OKLCHFixture(l: 0.681, c: 0.170, h: 34, hex: 0xEE6A4C)),
+    TokenFixture("brandLedge", { $0.brandLedge }, OKLCHFixture(l: 0.567, c: 0.159, h: 34, hex: 0xC24A30)),
+    TokenFixture("win", { $0.win }, OKLCHFixture(l: 0.853, c: 0.152, h: 89, hex: 0xF6C945)),
+    TokenFixture("winLedge", { $0.winLedge }, OKLCHFixture(l: 0.711, c: 0.138, h: 85, hex: 0xC99A1E)),
+    TokenFixture("lastMove", { $0.lastMove }, OKLCHFixture(l: 0.853, c: 0.152, h: 89, hex: 0xF6C945)),
     TokenFixture("danger", { $0.danger }, OKLCHFixture(l: 0.60, c: 0.20, h: 25, hex: 0xDE3B3D)),
-    TokenFixture("markP1", { $0.markP1 }, OKLCHFixture(l: 0.60, c: 0.16, h: 255, hex: 0x3280DD)),
-    TokenFixture("markP2", { $0.markP2 }, OKLCHFixture(l: 0.68, c: 0.17, h: 32, hex: 0xEE6951)),
-    TokenFixture("markDark", { $0.markDark }, OKLCHFixture(l: 0.26, c: 0.03, h: 275, hex: 0x202333)),
-    TokenFixture("markCream", { $0.markCream }, OKLCHFixture(l: 0.97, c: 0.01, h: 85, hex: 0xF8F5EE)),
+    // Hue 259.5, not the spec's 259: at 259 the red channel misses #3C by 1.5.
+    TokenFixture("markP1", { $0.markP1 }, OKLCHFixture(l: 0.582, c: 0.160, h: 259.5, hex: 0x3C78D8)),
+    TokenFixture("markP2", { $0.markP2 }, OKLCHFixture(l: 0.681, c: 0.170, h: 34, hex: 0xEE6A4C)),
+    TokenFixture("markDark", { $0.markDark }, OKLCHFixture(l: 0.296, c: 0.029, h: 296, hex: 0x2E2A3A)),
+    TokenFixture("markCream", { $0.markCream }, OKLCHFixture(l: 0.959, c: 0.018, h: 86, hex: 0xF7F1E4)),
     TokenFixture("onAccent", { $0.onAccent }, OKLCHFixture(l: 1, c: 0, h: 0, hex: 0xFFFFFF)),
+    TokenFixture("bone", { $0.bone }, OKLCHFixture(l: 0.927, c: 0.026, h: 85, hex: 0xEFE6D4)),
+    TokenFixture("boneLedge", { $0.boneLedge }, OKLCHFixture(l: 0.809, c: 0.040, h: 84, hex: 0xCDBFA4)),
+    TokenFixture("well", { $0.well }, OKLCHFixture(l: 0.837, c: 0.040, h: 84, hex: 0xD6C8AD)),
+    TokenFixture("wellShadow", { $0.wellShadow }, OKLCHFixture(l: 0.731, c: 0.051, h: 84, hex: 0xB7A684)),
+    TokenFixture("boneSquare", { $0.boneSquare }, OKLCHFixture(l: 0.945, c: 0.023, h: 85, hex: 0xF4ECDC)),
+    TokenFixture("pebbles[0]", { $0.pebbles[0] }, OKLCHFixture(l: 0.932, c: 0.034, h: 91, hex: 0xF1E8CF)),
+    TokenFixture("pebbles[1]", { $0.pebbles[1] }, OKLCHFixture(l: 0.872, c: 0.060, h: 87, hex: 0xE6D3A8)),
+    TokenFixture("pebbles[2]", { $0.pebbles[2] }, OKLCHFixture(l: 0.951, c: 0.025, h: 87, hex: 0xF6EEDC)),
+]
+
+// The live bubble's caption bar follows the chat, so these two differ per
+// mode. Off the spec's (0.937 0.002) and (0.262 0.002) so they land on its
+// hex within 1/255: the dark one missed #262628 by 2.6.
+let captionFixtures: [TokenFixture] = [
+    TokenFixture("captionBar", { $0.captionBar },
+                 light: OKLCHFixture(l: 0.935, c: 0.003, h: 286, hex: 0xE9E9EB),
+                 dark: OKLCHFixture(l: 0.269, c: 0.004, h: 286, hex: 0x262628)),
+    TokenFixture("captionInk", { $0.captionInk },
+                 light: OKLCHFixture(l: 0.20, c: 0, h: 0, hex: 0x161616),
+                 dark: OKLCHFixture(l: 0.98, c: 0, h: 0, hex: 0xF8F8F8)),
+]
+
+/// A token that's a solid color at an alpha, the same in both modes.
+struct AlphaTokenFixture: Sendable, CustomTestStringConvertible {
+    let name: String
+    let token: @Sendable (Theme) -> UIColor
+    let hex: UInt32
+    let alpha: Double
+
+    var testDescription: String { name }
+}
+
+let alphaTokenFixtures: [AlphaTokenFixture] = [
+    AlphaTokenFixture(name: "surface", token: { $0.surface }, hex: 0xFFFFFF, alpha: 0.07),
+    AlphaTokenFixture(name: "surfaceSunken", token: { $0.surfaceSunken }, hex: 0xFFFFFF, alpha: 0.08),
+    AlphaTokenFixture(name: "surfaceActive", token: { $0.surfaceActive }, hex: 0xFFFFFF, alpha: 0.12),
+    AlphaTokenFixture(name: "inkMuted", token: { $0.inkMuted }, hex: 0xF3ECDF, alpha: 0.65),
+    AlphaTokenFixture(name: "line", token: { $0.line }, hex: 0xFFFFFF, alpha: 0.12),
+    AlphaTokenFixture(name: "hint", token: { $0.hint }, hex: 0xFFFFFF, alpha: 0.40),
+    AlphaTokenFixture(name: "scrim", token: { $0.scrim }, hex: 0x000000, alpha: 0.45),
+    AlphaTokenFixture(name: "contactShadow", token: { $0.contactShadow }, hex: 0x000000, alpha: 0.28),
 ]
 
 // MARK: - Color helpers

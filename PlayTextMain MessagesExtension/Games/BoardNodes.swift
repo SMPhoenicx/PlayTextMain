@@ -44,31 +44,33 @@ enum BoardNodes {
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
 
-    /// The board slab, with the ledge under a `.solid` or `.tint` one. The ledge hangs
+    /// The board slab, with the ledge under a `.bone` or `.colored` one. The ledge hangs
     /// `boardLedge` below `rect`, so leave room. A `.squares` slab is the 8×8
     /// board itself, its light squares where row + col (row 0 at the top) is
     /// even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
-        switch game.boardStyle {
-        case .solid, .tint:
+        let style = game.boardStyle
+        let face: UIColor
+        switch style {
+        case .bone, .colored:
             let ledge = SKShapeNode(rect: rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge),
                                     cornerRadius: theme.radius.board)
-            let color = game.boardStyle == .solid ? theme.solidLedge(hue: game.accentHue)
-                                                  : theme.tintLedge(hue: game.accentHue)
-            ledge.fillColor = color.resolvedColor(with: traits)
+            ledge.fillColor = theme.slabLedge(style).resolvedColor(with: traits)
             ledge.strokeColor = .clear
             node.addChild(ledge)
+            face = theme.slab(style)
         case .squares:
-            break
+            // Until Part C outsets the bone around it, the board is its squares.
+            face = theme.marking(hue: game.accentHue)
         }
         let slab = SKShapeNode(rect: rect, cornerRadius: theme.radius.board)
-        slab.fillColor = theme.board(game.boardStyle, hue: game.accentHue).resolvedColor(with: traits)
+        slab.fillColor = face.resolvedColor(with: traits)
         slab.strokeColor = .clear
         node.addChild(slab)
 
-        guard case .squares = game.boardStyle else { return node }
+        guard case .squares = style else { return node }
         let side = rect.width / CGFloat(squaresPerSide)
         let light = CGMutablePath()
         for row in 0..<squaresPerSide {
@@ -79,7 +81,7 @@ enum BoardNodes {
                                      width: side, height: side))
             }
         }
-        node.addChild(squareShape(light, color: theme.boardSquare(hue: game.accentHue), board: rect,
+        node.addChild(squareShape(light, color: theme.boneSquare, board: rect,
                                   traits: traits))
         return node
     }

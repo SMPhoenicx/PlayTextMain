@@ -65,7 +65,7 @@ enum MancalaRenderer {
             BoardDrawing.slab(board, game: game, ctx: cg, traits: traits)
 
             let stoneDiameter = column * 0.2
-            let stoneColor = theme.stone(hue: game.accentHue)
+            let stoneColor = theme.pebbles[0]
             for index in 0..<14 {
                 let isStore = index == MancalaEngine.storeIndex(for: 1)
                     || index == MancalaEngine.storeIndex(for: 2)
@@ -91,7 +91,7 @@ enum MancalaRenderer {
                     heapCenter = CGPoint(x: rect.midX, y: rect.midY)
                 }
                 let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.width / 2)
-                theme.solidLedge(hue: game.accentHue).resolvedColor(with: traits).setFill()
+                theme.wells(on: game.boardStyle).well.resolvedColor(with: traits).setFill()
                 path.fill()
                 (owner == 1 ? game.marks.p1 : game.marks.p2).resolvedColor(with: traits).setStroke()
                 path.lineWidth = 2

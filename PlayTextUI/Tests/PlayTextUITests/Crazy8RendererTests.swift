@@ -110,7 +110,7 @@ struct Crazy8RendererTests {
         Table(topDiscard: card("KS"), namedSuit: named, stockCount: stock, handCounts: [0, 4], winnerSeat: winner)
     }
 
-    private static let felt = Theme.current.board(.solid, hue: hue)
+    private static let felt = Theme.current.slab(GameType.crazy8.boardStyle)
     /// Inside the stock's left edge, clear of its border and count.
     private static let stockEdge = (x: 68, y: 93)
     /// The discard's upper right, clear of the rank and the big suit.

@@ -105,31 +105,31 @@ enum BoardDrawing {
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
 
-    /// The board slab, with the ledge under a `.solid` or `.tint` one. `rect` is the slab
+    /// The board slab, with the ledge under a `.bone` or `.colored` one. `rect` is the slab
     /// itself; the ledge hangs `boardLedge` below it, so leave room. A
     /// `.squares` slab is the 8×8 board itself, its light squares where
     /// row + col (row 0 at the top) is even, the corners clipped round.
     static func slab(_ rect: CGRect, game: GameType, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let radius = theme.radius.board
-        switch game.boardStyle {
-        case .solid, .tint:
-            let ledge = game.boardStyle == .solid ? theme.solidLedge(hue: game.accentHue)
-                                                  : theme.tintLedge(hue: game.accentHue)
-            ctx.setFillColor(ledge.resolvedColor(with: traits).cgColor)
+        let style = game.boardStyle
+        switch style {
+        case .bone, .colored:
+            ctx.setFillColor(theme.slabLedge(style).resolvedColor(with: traits).cgColor)
             ctx.addPath(UIBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
                                      cornerRadius: radius).cgPath)
             ctx.fillPath()
+            ctx.setFillColor(theme.slab(style).resolvedColor(with: traits).cgColor)
         case .squares:
-            break
+            // Until Part C outsets the bone around it, the board is its squares.
+            ctx.setFillColor(theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor)
         }
-        ctx.setFillColor(theme.board(game.boardStyle, hue: game.accentHue).resolvedColor(with: traits).cgColor)
         ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
         ctx.fillPath()
 
-        guard case .squares = game.boardStyle else { return }
+        guard case .squares = style else { return }
         let side = rect.width / CGFloat(squaresPerSide)
-        let light = theme.boardSquare(hue: game.accentHue)
+        let light = theme.boneSquare
         for row in 0..<squaresPerSide {
             for col in 0..<squaresPerSide where (row + col) % 2 == 0 {
                 squareFill(CGRect(x: rect.minX + CGFloat(col) * side, y: rect.minY + CGFloat(row) * side,

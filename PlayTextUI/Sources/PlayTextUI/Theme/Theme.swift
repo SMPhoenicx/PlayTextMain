@@ -6,20 +6,23 @@
 //  `Theme.current`; no other file holds a color literal. Only one theme exists
 //  (`play`, in Theme+Play.swift), and there's deliberately no switching yet.
 //
-//  Colors are dynamic `UIColor`s. SpriteKit and Core Graphics don't follow
-//  dynamic colors, so scenes and renderers must call
-//  `resolvedColor(with: traits)` before using one.
+//  Colors are `UIColor`s, and a few are dynamic (the caption bar's; a future
+//  theme may add more). SpriteKit and Core Graphics don't follow dynamic
+//  colors, so scenes and renderers must call `resolvedColor(with: traits)`
+//  before using one.
 //
 
 import CoreText
 import os
 import UIKit
 
-/// How a game's board slab is drawn. `.squares` is an 8×8 board of two
-/// accent tints (chess, checkers).
-public enum BoardStyle: Sendable {
-    case tint
-    case solid
+/// How a game's board slab is drawn (UIUX §11).
+public enum BoardStyle: Sendable, Equatable {
+    /// A bone slab: sunken wells or `marking`-colored lines.
+    case bone
+    /// A slab in a game color. Its own hue, not the tile's `accentHue`.
+    case colored(hue: Double)
+    /// A bone slab holding an 8×8 board of `boneSquare` and `marking` squares.
     case squares
 }
 
@@ -29,15 +32,23 @@ public struct Theme: Sendable {
 
     // MARK: - Colors
 
+    /// The felt; also the bubble image's margin.
     public let background: UIColor
+    /// The felt gradient's center and edge, around `background`.
+    public let feltHi: UIColor
+    public let feltLo: UIColor
     public let surface: UIColor
     public let surfaceSunken: UIColor
+    /// The active header pill.
+    public let surfaceActive: UIColor
     public let ink: UIColor
     public let inkMuted: UIColor
     public let line: UIColor
     public let brand: UIColor
     public let brandLedge: UIColor
+    /// Gold, the one highlight: wins, Rematch, crowns, the aim reticle.
     public let win: UIColor
+    public let winLedge: UIColor
     public let lastMove: UIColor
     public let danger: UIColor
     public let markP1: UIColor
@@ -48,6 +59,22 @@ public struct Theme: Sendable {
     public let hint: UIColor
     /// Dims the board under the waiting overlay.
     public let scrim: UIColor
+    /// Under chips, dots and pebbles.
+    public let contactShadow: UIColor
+    /// The `.bone` and `.squares` slab and its ledge.
+    public let bone: UIColor
+    public let boneLedge: UIColor
+    /// A hole on bone, and the dark crescent along its top.
+    public let well: UIColor
+    public let wellShadow: UIColor
+    /// The light squares on a `.squares` board.
+    public let boneSquare: UIColor
+    /// Mancala's three stone tones.
+    public let pebbles: [UIColor]
+    /// The live bubble's caption bar and its text: dynamic, because the bar
+    /// sits in the chat rather than on the felt.
+    public let captionBar: UIColor
+    public let captionInk: UIColor
 
     /// Shades a game's hue is drawn in. Read through the per-hue methods below.
     let accents: Accents
@@ -73,7 +100,7 @@ public struct Theme: Sendable {
     public struct Metrics: Sendable {
         /// Under buttons and tiles.
         public let ledge: CGFloat
-        /// Under solid boards only.
+        /// Under board slabs.
         public let boardLedge: CGFloat
         public let margin: CGFloat
         public let buttonHeight: CGFloat
@@ -89,44 +116,29 @@ public struct Theme: Sendable {
 
 extension Theme {
 
-    /// One accent shade: a lightness and chroma per mode, with the hue supplied
-    /// by the game.
+    /// One accent shade: a lightness and chroma, with the hue supplied by
+    /// the game. The same in both modes.
     struct AccentShade: Sendable {
-        let light: (l: Double, c: Double)
-        let dark: (l: Double, c: Double)
+        let l: Double
+        let c: Double
 
-        init(light: (l: Double, c: Double), dark: (l: Double, c: Double)) {
-            self.light = light
-            self.dark = dark
-        }
-
-        /// The same shade in both modes.
-        init(l: Double, c: Double) {
-            self.init(light: (l, c), dark: (l, c))
-        }
-
-        /// `chroma` replaces both modes' chroma, for a game off the default
+        /// `chroma` replaces the shade's, for a game off the default
         /// (`GameType.accentChroma`).
         func color(hue: Double, chroma: Double? = nil) -> UIColor {
-            .dynamic(light: UIColor(oklchL: light.l, c: chroma ?? light.c, h: hue),
-                     dark: UIColor(oklchL: dark.l, c: chroma ?? dark.c, h: hue))
+            UIColor(oklchL: l, c: chroma ?? c, h: hue)
         }
     }
 
     struct Accents: Sendable {
         let tile: AccentShade
         let tileLedge: AccentShade
-        let tintBoard: AccentShade
-        let tintLedge: AccentShade
-        let tintGrid: AccentShade
-        let solidBoard: AccentShade
-        let solidCell: AccentShade
-        let pill: AccentShade
-        let solidLedge: AccentShade
-        let stone: AccentShade
-        let squareLight: AccentShade
-        let squareDark: AccentShade
+        let marking: AccentShade
+        let coloredSlab: AccentShade
+        let coloredLedge: AccentShade
+        let coloredWell: AccentShade
+        let coloredWellShadow: AccentShade
         let squareSelection: AccentShade
+        let pill: AccentShade
     }
 
     /// Home-menu tile fill. `chroma` nil keeps the theme's.
@@ -139,43 +151,51 @@ extension Theme {
         accents.tileLedge.color(hue: hue, chroma: chroma)
     }
 
-    /// The board slab. A `.squares` slab is its dark squares; the light ones
-    /// are `boardSquare(hue:)`.
-    public func board(_ style: BoardStyle, hue: Double) -> UIColor {
-        switch style {
-        case .tint:    return accents.tintBoard.color(hue: hue)
-        case .solid:   return accents.solidBoard.color(hue: hue)
-        case .squares: return accents.squareDark.color(hue: hue)
-        }
-    }
+    /// A board's markings in the game's color: Tic-Tac-Toe's bars, Gomoku's
+    /// lines, the dark squares of a `.squares` board.
+    public func marking(hue: Double) -> UIColor { accents.marking.color(hue: hue) }
 
-    /// The light squares on a `.squares` board.
-    public func boardSquare(hue: Double) -> UIColor { accents.squareLight.color(hue: hue) }
+    /// A `.colored` slab and its ledge.
+    public func coloredSlab(hue: Double) -> UIColor { accents.coloredSlab.color(hue: hue) }
+    public func coloredLedge(hue: Double) -> UIColor { accents.coloredLedge.color(hue: hue) }
+
+    /// A hole on a `.colored` slab, and the dark crescent along its top.
+    public func coloredWell(hue: Double) -> UIColor { accents.coloredWell.color(hue: hue) }
+    public func coloredWellShadow(hue: Double) -> UIColor { accents.coloredWellShadow.color(hue: hue) }
 
     /// A selected square on a `.squares` board. `chroma` nil keeps the theme's.
     public func squareSelection(hue: Double, chroma: Double? = nil) -> UIColor {
         accents.squareSelection.color(hue: hue, chroma: chroma)
     }
 
-    /// Cells and pits on a `.solid` board.
-    public func boardCell(hue: Double) -> UIColor { accents.solidCell.color(hue: hue) }
-
-    /// The ledge under a `.tint` board slab: a shade below the slab, so the
-    /// flat boards sit on the screen like the solid ones and the tiles.
-    public func tintLedge(hue: Double) -> UIColor { accents.tintLedge.color(hue: hue) }
-
-    /// Grid lines on a `.tint` board.
-    public func gridLine(hue: Double) -> UIColor { accents.tintGrid.color(hue: hue) }
-
-    /// A header pill for marks that would vanish against the background
-    /// (Reversi's near-black and cream discs).
+    /// A header pill in the game's hue (Crazy 8's seats, which own no color).
     public func accentPill(hue: Double) -> UIColor { accents.pill.color(hue: hue) }
 
-    /// The ledge under a `.solid` board slab.
-    public func solidLedge(hue: Double) -> UIColor { accents.solidLedge.color(hue: hue) }
+    // MARK: Per board style
 
-    /// Loose pieces drawn in the game's own hue (Mancala's stones).
-    public func stone(hue: Double) -> UIColor { accents.stone.color(hue: hue) }
+    /// A slab's face. A `.squares` slab is bone around its 8×8 squares.
+    public func slab(_ style: BoardStyle) -> UIColor {
+        switch style {
+        case .bone, .squares:     return bone
+        case .colored(let hue):   return coloredSlab(hue: hue)
+        }
+    }
+
+    /// The ledge under a slab.
+    public func slabLedge(_ style: BoardStyle) -> UIColor {
+        switch style {
+        case .bone, .squares:     return boneLedge
+        case .colored(let hue):   return coloredLedge(hue: hue)
+        }
+    }
+
+    /// A hole on the slab and the dark crescent along its top.
+    public func wells(on style: BoardStyle) -> (well: UIColor, shadow: UIColor) {
+        switch style {
+        case .bone, .squares:     return (well, wellShadow)
+        case .colored(let hue):   return (coloredWell(hue: hue), coloredWellShadow(hue: hue))
+        }
+    }
 }
 
 extension UIColor {

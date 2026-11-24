@@ -409,7 +409,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private func flyStone(from start: CGPoint, to end: CGPoint) -> SKAction {
         .run { [weak self] in
             guard let self else { return }
-            let stone = BoardNodes.piece(.mancalaStone, color: Theme.current.stone(hue: self.game.accentHue),
+            let stone = BoardNodes.piece(.mancalaStone, color: Theme.current.pebbles[0],
                                          diameter: self.stoneDiameter, at: start, traits: self.traits)
             // Above the count labels (z 1).
             stone.zPosition = 2
@@ -435,13 +435,13 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// A pit or store: sunk into the slab in its ledge shade (solid, so it
+    /// A pit or store: sunk into the slab in its well shade (solid, so it
     /// doesn't read as see-through), outlined in its owner's mark so whose
     /// side is whose still reads.
     private func bowlNode(_ index: Int, owner: Int) -> SKShapeNode {
         let rect = bowlRect(index)
         let node = SKShapeNode(rect: rect, cornerRadius: rect.width / 2)
-        node.fillColor = Theme.current.solidLedge(hue: game.accentHue).resolvedColor(with: traits)
+        node.fillColor = Theme.current.wells(on: game.boardStyle).well.resolvedColor(with: traits)
         node.strokeColor = mark(for: owner)
         node.lineWidth = 2
         return node
@@ -480,7 +480,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         let shownBefore = layer.children.count
         layer.removeAllChildren()
         let area = stoneArea(index)
-        let color = Theme.current.stone(hue: game.accentHue)
+        let color = Theme.current.pebbles[0]
         for offset in MancalaStoneLayout.offsets(pit: index, count: count) {
             let center = CGPoint(x: area.center.x + offset.x * area.radius,
                                  y: area.center.y + offset.y * area.radius)

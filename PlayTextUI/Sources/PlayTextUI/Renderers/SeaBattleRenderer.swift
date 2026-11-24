@@ -50,7 +50,7 @@ enum SeaBattleRenderer {
                 cellRect(index).insetBy(dx: side * 0.37, dy: side * 0.37)
             }
 
-            cg.setStrokeColor(theme.gridLine(hue: hue).resolvedColor(with: traits).cgColor)
+            cg.setStrokeColor(theme.marking(hue: hue).resolvedColor(with: traits).cgColor)
             cg.setLineWidth(1)
             for i in 1..<lines {
                 let offset = CGFloat(i) * side

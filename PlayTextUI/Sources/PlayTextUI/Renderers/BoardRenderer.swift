@@ -51,7 +51,7 @@ enum BoardRenderer {
             }
             let highlightRadius = cellSize * 0.8 * 0.22
 
-            cg.setStrokeColor(theme.gridLine(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+            cg.setStrokeColor(theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor)
             cg.setLineWidth(max(2, cellSize * 0.04))
             cg.setLineCap(.round)
             for i in 1...2 {

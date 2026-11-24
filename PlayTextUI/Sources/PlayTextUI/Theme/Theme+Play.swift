@@ -2,9 +2,11 @@
 //  Theme+Play.swift
 //  PlayTextUI
 //
-//  The "play" theme: warm paper in light mode, deep ink in dark mode, and one
-//  saturated accent per game. The only file that holds color values; every
-//  one is OKLCH (lightness, chroma, hue in degrees).
+//  The "play" theme, Game Night (Phase 8.5): a dark felt table, bone boards,
+//  matte chips and one gold highlight. The only file that holds color values;
+//  every one is OKLCH (lightness, chroma, hue in degrees). The extension is
+//  always felt, so every token is the same in light and dark mode except the
+//  live bubble's caption bar, which sits in the chat.
 //
 
 import UIKit
@@ -12,49 +14,59 @@ import UIKit
 extension Theme {
 
     static let play = Theme(
-        background:    .dynamic(light: oklch(0.975, 0.007, 80), dark: oklch(0.18, 0.015, 275)),
-        surface:       .dynamic(light: oklch(0.997, 0.003, 80), dark: oklch(0.235, 0.018, 275)),
-        surfaceSunken: .dynamic(light: oklch(0.935, 0.01, 80), dark: oklch(0.28, 0.02, 275)),
-        ink:           .dynamic(light: oklch(0.24, 0.025, 275), dark: oklch(0.96, 0.006, 80)),
-        inkMuted:      .dynamic(light: oklch(0.5, 0.02, 275), dark: oklch(0.74, 0.015, 275)),
-        line:          .dynamic(light: oklch(0.88, 0.012, 80), dark: oklch(0.34, 0.02, 275)),
-        brand:         oklch(0.62, 0.19, 32),
-        brandLedge:    oklch(0.50, 0.17, 32),
-        win:           oklch(0.72, 0.17, 150),
-        lastMove:      oklch(0.90, 0.14, 95),
+        background:    oklch(0.319, 0.045, 175),
+        feltHi:        oklch(0.393, 0.060, 167),
+        feltLo:        oklch(0.248, 0.032, 175),
+        surface:       white(0.07),
+        surfaceSunken: white(0.08),
+        surfaceActive: white(0.12),
+        ink:           oklch(0.945, 0.019, 83),
+        inkMuted:      UIColor(oklchL: 0.945, c: 0.019, h: 83, alpha: 0.65),
+        line:          white(0.12),
+        brand:         oklch(0.681, 0.170, 34),
+        brandLedge:    oklch(0.567, 0.159, 34),
+        win:           oklch(0.853, 0.152, 89),
+        winLedge:      oklch(0.711, 0.138, 85),
+        // Gold, like a win: there's one highlight.
+        lastMove:      oklch(0.853, 0.152, 89),
         danger:        oklch(0.60, 0.20, 25),
-        markP1:        oklch(0.60, 0.16, 255),
-        markP2:        oklch(0.68, 0.17, 32),
-        markDark:      oklch(0.26, 0.03, 275),
-        markCream:     oklch(0.97, 0.01, 85),
+        // Hue 259.5 rather than 259 so it lands on the mockup's #3C78D8.
+        markP1:        oklch(0.582, 0.160, 259.5),
+        // The same coral as `brand`: the Send button belongs to the table,
+        // not to a seat.
+        markP2:        oklch(0.681, 0.170, 34),
+        markDark:      oklch(0.296, 0.029, 296),
+        markCream:     oklch(0.959, 0.018, 86),
         onAccent:      oklch(1, 0, 0),
-        hint:          UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.28),
-        // Darker in dark mode: the boards there are already dark, so a light
-        // dim wouldn't read.
-        scrim:         .dynamic(light: UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.22),
-                                dark: UIColor(oklchL: 0, c: 0, h: 0, alpha: 0.45)),
+        hint:          white(0.40),
+        scrim:         black(0.45),
+        contactShadow: black(0.28),
+        bone:          oklch(0.927, 0.026, 85),
+        boneLedge:     oklch(0.809, 0.040, 84),
+        well:          oklch(0.837, 0.040, 84),
+        wellShadow:    oklch(0.731, 0.051, 84),
+        boneSquare:    oklch(0.945, 0.023, 85),
+        pebbles:       [oklch(0.932, 0.034, 91), oklch(0.872, 0.060, 87), oklch(0.951, 0.025, 87)],
+        // Off the spec's 0.937 / 0.262 at chroma 0.002 so they land on
+        // #E9E9EB / #262628, the Messages chat's own grays.
+        captionBar:    .dynamic(light: oklch(0.935, 0.003, 286), dark: oklch(0.269, 0.004, 286)),
+        captionInk:    .dynamic(light: oklch(0.20, 0, 0), dark: oklch(0.98, 0, 0)),
         accents: Accents(
-            tile:       AccentShade(l: 0.72, c: 0.13),
-            tileLedge:  AccentShade(l: 0.60, c: 0.13),
-            // More chroma in dark mode than a plain tint, so the slab reads
-            // as a solid object rather than a see-through film.
-            tintBoard:  AccentShade(light: (0.93, 0.035), dark: (0.30, 0.07)),
-            tintLedge:  AccentShade(light: (0.84, 0.05), dark: (0.22, 0.05)),
-            tintGrid:   AccentShade(light: (0.80, 0.05), dark: (0.42, 0.06)),
-            solidBoard: AccentShade(light: (0.58, 0.12), dark: (0.42, 0.09)),
-            // Solid-board cells sit +0.08 L above the slab.
-            solidCell:  AccentShade(light: (0.66, 0.12), dark: (0.50, 0.09)),
-            pill:       AccentShade(l: 0.58, c: 0.12),
-            solidLedge: AccentShade(light: (0.40, 0.08), dark: (0.30, 0.06)),
-            // Light enough to read on a pit in both modes.
-            stone:      AccentShade(l: 0.88, c: 0.06),
-            squareLight:     AccentShade(l: 0.86, c: 0.06),
-            squareDark:      AccentShade(l: 0.70, c: 0.06),
-            // Between the two tints, at the tile's chroma, so it reads on either.
-            squareSelection: AccentShade(l: 0.78, c: 0.13)
+            tile:              AccentShade(l: 0.72, c: 0.13),
+            tileLedge:         AccentShade(l: 0.60, c: 0.13),
+            // Every marking and colored slab shares one lightness and chroma,
+            // so no game's color outweighs another's.
+            marking:           AccentShade(l: 0.74, c: 0.07),
+            coloredSlab:       AccentShade(l: 0.60, c: 0.072),
+            coloredLedge:      AccentShade(l: 0.48, c: 0.068),
+            // Below the slab: a hole is always darker than its board.
+            coloredWell:       AccentShade(l: 0.51, c: 0.058),
+            coloredWellShadow: AccentShade(l: 0.41, c: 0.047),
+            squareSelection:   AccentShade(l: 0.66, c: 0.09),
+            pill:              AccentShade(l: 0.58, c: 0.12)
         ),
-        radius: Radius(button: 16, tile: 22, board: 20, card: 22, icon: 12, badge: 8, cell: 9),
-        metrics: Metrics(ledge: 4, boardLedge: 5, margin: 16, buttonHeight: 54),
+        radius: Radius(button: 16, tile: 22, board: 18, card: 22, icon: 12, badge: 8, cell: 9),
+        metrics: Metrics(ledge: 4, boardLedge: 6, margin: 16, buttonHeight: 54),
         fontSpec: { ramp in
             switch ramp {
             case .wordmark: return FontSpec(family: .bricolageGrotesque, weight: .extraBold, size: 24, textStyle: .title2)
@@ -72,5 +84,13 @@ extension Theme {
 
     private static func oklch(_ l: Double, _ c: Double, _ h: Double) -> UIColor {
         UIColor(oklchL: l, c: c, h: h)
+    }
+
+    private static func white(_ alpha: Double) -> UIColor {
+        UIColor(oklchL: 1, c: 0, h: 0, alpha: alpha)
+    }
+
+    private static func black(_ alpha: Double) -> UIColor {
+        UIColor(oklchL: 0, c: 0, h: 0, alpha: alpha)
     }
 }

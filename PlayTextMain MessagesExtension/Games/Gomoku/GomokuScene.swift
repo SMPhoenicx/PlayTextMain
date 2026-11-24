@@ -138,7 +138,7 @@ final class GomokuScene: SKScene, GameSceneProtocol {
 
         boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
 
-        let gridColor = Theme.current.gridLine(hue: game.accentHue).resolvedColor(with: traits)
+        let gridColor = Theme.current.marking(hue: game.accentHue).resolvedColor(with: traits)
         let grid = SKShapeNode(path: gridPath())
         grid.strokeColor = gridColor
         grid.lineWidth = 1

@@ -14,8 +14,8 @@ import UIKit
 @Suite("GameType appearance")
 struct GameTypeAppearanceTests {
 
-    // Board style and mark kind need no runtime check: their switches have no
-    // `default:`, so a new case without them doesn't compile.
+    // A new case can't skip board style or mark kind: their switches have no
+    // `default:`. The per-game values are pinned below.
     @Test("Every game has a hue and two distinguishable marks", arguments: GameType.allCases)
     func resolvesAppearance(game: GameType) {
         #expect((0..<360).contains(game.accentHue))
@@ -32,7 +32,24 @@ struct GameTypeAppearanceTests {
         #expect(GameType.ticTacToe.markKind(for: 2) == .oMark)
     }
 
-    @Test("Reversi discs are dark and cream, and both pills use the board accent")
+    @Test("Every game's board style", arguments: [
+        (GameType.ticTacToe, BoardStyle.bone), (.connectFour, .bone), (.gomoku, .bone),
+        (.reversi, .colored(hue: 150)), (.mancala, .colored(hue: 75)), (.dotsAndBoxes, .bone),
+        (.chess, .squares), (.checkers, .squares), (.seaBattle, .colored(hue: 249)),
+        (.crazy8, .colored(hue: 20)),
+    ])
+    func boardStyle(game: GameType, style: BoardStyle) {
+        #expect(game.boardStyle == style)
+    }
+
+    @Test("Gomoku stones are plain discs; Connect Four's are ringed")
+    func gomokuDiscs() {
+        #expect(GameType.gomoku.markKind(for: 1) == .disc)
+        #expect(GameType.gomoku.markKind(for: 2) == .disc)
+        #expect(GameType.connectFour.markKind(for: 1) == .stone)
+    }
+
+    @Test("Reversi discs are dark and cream, and both pills are ink")
     func reversiColors() {
         let theme = Theme.current
         let reversi = GameType.reversi
@@ -40,11 +57,11 @@ struct GameTypeAppearanceTests {
         #expect(resolve(reversi.marks.p1, .light) == resolve(theme.markDark, .light))
         #expect(resolve(reversi.marks.p2, .light) == resolve(theme.markCream, .light))
         for pill in [reversi.pillColor.p1, reversi.pillColor.p2] {
-            #expect(resolve(pill, .light) == resolve(theme.accentPill(hue: 150), .light))
+            #expect(resolve(pill, .light) == resolve(theme.ink, .light))
         }
     }
 
-    @Test("Chess pieces are cream for White (P1) and dark for Black, and both pills use the board accent")
+    @Test("Chess pieces are cream for White (P1) and dark for Black, and both pills are ink")
     func chessColors() {
         let theme = Theme.current
         let chess = GameType.chess
@@ -52,34 +69,41 @@ struct GameTypeAppearanceTests {
         #expect(resolve(chess.marks.p1, .light) == resolve(theme.markCream, .light))
         #expect(resolve(chess.marks.p2, .light) == resolve(theme.markDark, .light))
         for pill in [chess.pillColor.p1, chess.pillColor.p2] {
-            #expect(resolve(pill, .light) == resolve(theme.accentPill(hue: 300), .light))
+            #expect(resolve(pill, .light) == resolve(theme.ink, .light))
         }
     }
 
-    // Hits are discs on a tinted grid, like the scene and the bubble draw them.
-    @Test("Sea Battle is a tinted grid at hue 235 with disc avatars")
+    // The board hue (249) is its own: the tile keeps 235. The scene's hits
+    // move to discs in E2; until then the header's `markKind` is the ship.
+    @Test("Sea Battle is a colored slab at hue 249 with its tile at 235")
     func seaBattleAppearance() {
         let sea = GameType.seaBattle
 
         #expect(sea.accentHue == 235)
-        #expect(sea.boardStyle == .tint)
-        #expect(sea.markKind(for: 1) == .ship)
-        #expect(sea.markKind(for: 2) == .ship)
+        #expect(sea.boardStyle == .colored(hue: 249))
     }
 
-    @Test("Crazy 8 is solid felt at hue 20, with accent pills and card-back avatars")
+    @Test("Crazy 8 is colored felt at hue 20, with accent pills and card-back avatars")
     func crazy8Appearance() {
         let crazy8 = GameType.crazy8
 
         #expect(crazy8.accentHue == 20)
-        #expect(crazy8.boardStyle == .solid)
+        #expect(crazy8.boardStyle == .colored(hue: 20))
         #expect(!crazy8.avatarIsMark)
         for player in 1...6 {
             #expect(crazy8.markKind(for: player) == .cardBack)
+            #expect(crazy8.avatarKind(for: player) == .cardBack)
         }
         for pill in [crazy8.pillColor.p1, crazy8.pillColor.p2] {
             #expect(resolve(pill, .light) == resolve(Theme.current.accentPill(hue: 20), .light))
         }
+    }
+
+    @Test("Every header avatar is a ringed chip, except Crazy 8's card back",
+          arguments: GameType.allCases.filter { $0 != .crazy8 })
+    func avatarKind(game: GameType) {
+        #expect(game.avatarKind(for: 1) == .stone)
+        #expect(game.avatarKind(for: 2) == .stone)
     }
 
     @Test("Only checkers departs from the theme's accent chroma")

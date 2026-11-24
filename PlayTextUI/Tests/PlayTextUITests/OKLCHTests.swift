@@ -13,13 +13,13 @@ import UIKit
 @Suite("OKLCH")
 struct OKLCHTests {
 
-    @Test("Every token's light value converts to its hex", arguments: tokenFixtures)
+    @Test("Every token's light value converts to its hex", arguments: tokenFixtures + captionFixtures)
     func lightFixture(token: TokenFixture) {
         let f = token.light
         expectChannels(OKLCH.srgb(l: f.l, c: f.c, h: f.h), match: f.hex, "\(token.name) light")
     }
 
-    @Test("Every token's dark value converts to its hex", arguments: tokenFixtures)
+    @Test("Every token's dark value converts to its hex", arguments: tokenFixtures + captionFixtures)
     func darkFixture(token: TokenFixture) {
         let f = token.dark
         expectChannels(OKLCH.srgb(l: f.l, c: f.c, h: f.h), match: f.hex, "\(token.name) dark")
@@ -38,7 +38,7 @@ struct OKLCHTests {
         #expect(rgb.b == 0)
     }
 
-    @Test("sRGB → OKLCH → sRGB round-trips every token", arguments: tokenFixtures)
+    @Test("sRGB → OKLCH → sRGB round-trips every token", arguments: tokenFixtures + captionFixtures)
     func inverseRoundTrips(token: TokenFixture) {
         for (mode, f) in [("light", token.light), ("dark", token.dark)] {
             let rgb = OKLCH.srgb(l: f.l, c: f.c, h: f.h)
