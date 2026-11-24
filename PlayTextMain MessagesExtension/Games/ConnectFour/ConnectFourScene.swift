@@ -154,7 +154,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
     // MARK: - Animation
 
     /// Fall from just above the board into (col, row), ease-in, then a 6%
-    /// squash on landing and a small bounce. `then` runs on the piece after
+    /// squash on landing. No rebound: a real disc stops dead in its slot. `then` runs on the piece after
     /// it settles (e.g. preview pulse); `completion` runs once, after
     /// settling. Returns how long it takes to settle.
     @discardableResult
@@ -175,22 +175,13 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         squash.timingMode = .easeOut
         let settle = SKAction.scale(to: 1.0, duration: 0.08)
         settle.timingMode = .easeIn
-        // The rebound off the disc below (or the board's floor), back to the cell.
-        let rise = SKAction.moveTo(y: target.midY + cellSide * Self.bounceHeight, duration: Self.bounceLeg)
-        rise.timingMode = .easeOut
-        let drop = SKAction.moveTo(y: target.midY, duration: Self.bounceLeg)
-        drop.timingMode = .easeIn
 
-        var steps: [SKAction] = [fall, squash, settle, rise, drop]
+        var steps: [SKAction] = [fall, squash, settle]
         if let completion { steps.append(.run(completion)) }
         if let then { steps.append(then) }
         node.run(.sequence(steps))
-        return fall.duration + squash.duration + settle.duration + 2 * Self.bounceLeg
+        return fall.duration + squash.duration + settle.duration
     }
-
-    /// The rebound after a drop lands: a tenth of a cell, 0.07 s up and down.
-    private static let bounceHeight: CGFloat = 0.1
-    private static let bounceLeg: TimeInterval = 0.07
 
     // MARK: - Drawing
 
