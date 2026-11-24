@@ -44,7 +44,7 @@ enum BoardNodes {
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
 
-    /// The board slab, with the ledge under a `.solid` one. The ledge hangs
+    /// The board slab, with the ledge under a `.solid` or `.tint` one. The ledge hangs
     /// `boardLedge` below `rect`, so leave room. A `.squares` slab is the 8×8
     /// board itself, its light squares where row + col (row 0 at the top) is
     /// even, the corners clipped round.
@@ -52,13 +52,15 @@ enum BoardNodes {
         let theme = Theme.current
         let node = SKNode()
         switch game.boardStyle {
-        case .solid:
+        case .solid, .tint:
             let ledge = SKShapeNode(rect: rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge),
                                     cornerRadius: theme.radius.board)
-            ledge.fillColor = theme.solidLedge(hue: game.accentHue).resolvedColor(with: traits)
+            let color = game.boardStyle == .solid ? theme.solidLedge(hue: game.accentHue)
+                                                  : theme.tintLedge(hue: game.accentHue)
+            ledge.fillColor = color.resolvedColor(with: traits)
             ledge.strokeColor = .clear
             node.addChild(ledge)
-        case .tint, .squares:
+        case .squares:
             break
         }
         let slab = SKShapeNode(rect: rect, cornerRadius: theme.radius.board)

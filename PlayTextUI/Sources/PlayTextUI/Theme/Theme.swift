@@ -117,6 +117,7 @@ extension Theme {
         let tile: AccentShade
         let tileLedge: AccentShade
         let tintBoard: AccentShade
+        let tintLedge: AccentShade
         let tintGrid: AccentShade
         let solidBoard: AccentShade
         let solidCell: AccentShade
@@ -158,6 +159,10 @@ extension Theme {
 
     /// Cells and pits on a `.solid` board.
     public func boardCell(hue: Double) -> UIColor { accents.solidCell.color(hue: hue) }
+
+    /// The ledge under a `.tint` board slab: a shade below the slab, so the
+    /// flat boards sit on the screen like the solid ones and the tiles.
+    public func tintLedge(hue: Double) -> UIColor { accents.tintLedge.color(hue: hue) }
 
     /// Grid lines on a `.tint` board.
     public func gridLine(hue: Double) -> UIColor { accents.tintGrid.color(hue: hue) }

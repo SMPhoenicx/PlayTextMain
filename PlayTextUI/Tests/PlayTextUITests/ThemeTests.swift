@@ -63,7 +63,8 @@ struct ThemeTests {
     static let accentCases: [AccentCase] = [
         AccentCase(name: "tile", color: { $0.tile(hue: $1) }, light: (0.72, 0.13), dark: (0.72, 0.13)),
         AccentCase(name: "tileLedge", color: { $0.tileLedge(hue: $1) }, light: (0.60, 0.13), dark: (0.60, 0.13)),
-        AccentCase(name: "tint board", color: { $0.board(.tint, hue: $1) }, light: (0.93, 0.035), dark: (0.30, 0.05)),
+        AccentCase(name: "tint board", color: { $0.board(.tint, hue: $1) }, light: (0.93, 0.035), dark: (0.30, 0.07)),
+        AccentCase(name: "tint ledge", color: { $0.tintLedge(hue: $1) }, light: (0.84, 0.05), dark: (0.22, 0.05)),
         AccentCase(name: "solid board", color: { $0.board(.solid, hue: $1) }, light: (0.58, 0.12), dark: (0.42, 0.09)),
         AccentCase(name: "solid cell", color: { $0.boardCell(hue: $1) }, light: (0.66, 0.12), dark: (0.50, 0.09)),
         AccentCase(name: "grid line", color: { $0.gridLine(hue: $1) }, light: (0.80, 0.05), dark: (0.42, 0.06)),

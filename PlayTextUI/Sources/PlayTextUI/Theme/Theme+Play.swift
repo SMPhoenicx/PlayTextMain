@@ -36,7 +36,10 @@ extension Theme {
         accents: Accents(
             tile:       AccentShade(l: 0.72, c: 0.13),
             tileLedge:  AccentShade(l: 0.60, c: 0.13),
-            tintBoard:  AccentShade(light: (0.93, 0.035), dark: (0.30, 0.05)),
+            // More chroma in dark mode than a plain tint, so the slab reads
+            // as a solid object rather than a see-through film.
+            tintBoard:  AccentShade(light: (0.93, 0.035), dark: (0.30, 0.07)),
+            tintLedge:  AccentShade(light: (0.84, 0.05), dark: (0.22, 0.05)),
             tintGrid:   AccentShade(light: (0.80, 0.05), dark: (0.42, 0.06)),
             solidBoard: AccentShade(light: (0.58, 0.12), dark: (0.42, 0.09)),
             // Solid-board cells sit +0.08 L above the slab.

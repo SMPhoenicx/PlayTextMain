@@ -335,7 +335,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let side = cellSide(in: grid)
 
         // CGPath traps on a radius over half the side; the small grid caps it lower.
-        let slab = SKShapeNode(rect: grid.rect, cornerRadius: min(theme.radius.board, grid.rect.width * 0.08))
+        let radius = min(theme.radius.board, grid.rect.width * 0.08)
+        // The `.tint` ledge, as `BoardNodes.slab` draws it under the other flat boards.
+        let ledge = SKShapeNode(rect: grid.rect.offsetBy(dx: 0, dy: -theme.metrics.boardLedge), cornerRadius: radius)
+        ledge.fillColor = theme.tintLedge(hue: Self.game.accentHue).resolvedColor(with: traits)
+        ledge.strokeColor = .clear
+        layer.addChild(ledge)
+        let slab = SKShapeNode(rect: grid.rect, cornerRadius: radius)
         slab.fillColor = theme.board(Self.game.boardStyle, hue: Self.game.accentHue).resolvedColor(with: traits)
         slab.strokeColor = .clear
         layer.addChild(slab)

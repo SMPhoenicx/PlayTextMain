@@ -105,7 +105,7 @@ enum BoardDrawing {
     static let lastMoveSquareAlpha: CGFloat = 0.45
     static let checkSquareAlpha: CGFloat = 0.55
 
-    /// The board slab, with the ledge under a `.solid` one. `rect` is the slab
+    /// The board slab, with the ledge under a `.solid` or `.tint` one. `rect` is the slab
     /// itself; the ledge hangs `boardLedge` below it, so leave room. A
     /// `.squares` slab is the 8×8 board itself, its light squares where
     /// row + col (row 0 at the top) is even, the corners clipped round.
@@ -113,12 +113,14 @@ enum BoardDrawing {
         let theme = Theme.current
         let radius = theme.radius.board
         switch game.boardStyle {
-        case .solid:
-            ctx.setFillColor(theme.solidLedge(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+        case .solid, .tint:
+            let ledge = game.boardStyle == .solid ? theme.solidLedge(hue: game.accentHue)
+                                                  : theme.tintLedge(hue: game.accentHue)
+            ctx.setFillColor(ledge.resolvedColor(with: traits).cgColor)
             ctx.addPath(UIBezierPath(roundedRect: rect.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
                                      cornerRadius: radius).cgPath)
             ctx.fillPath()
-        case .tint, .squares:
+        case .squares:
             break
         }
         ctx.setFillColor(theme.board(game.boardStyle, hue: game.accentHue).resolvedColor(with: traits).cgColor)
