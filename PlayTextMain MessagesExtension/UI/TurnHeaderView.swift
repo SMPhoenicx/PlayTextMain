@@ -6,7 +6,7 @@
 //  two seats, a row of compact pills ("You", "P2", …) for more, wrapping to
 //  two rows past three. One pill per seat holds an avatar (the seat's mark
 //  from `PieceArt`), the label and an optional score. The mover's pill is
-//  ringed; the winner's turns green. Pure presentation: `ChromeModel`
+//  ringed; the winner's turns gold. Pure presentation: `ChromeModel`
 //  decides what each seat shows, and the colors come from the game's
 //  appearance.
 //
@@ -102,16 +102,16 @@ final class TurnHeaderView: UIView {
     }
 }
 
-/// One seat's capsule. Active: the seat's `pillColor` at 18% with a 2 pt
-/// ring. Winner: `win` at 20% with a ring and " 🏆". Otherwise
-/// `surfaceSunken`.
+/// One seat's capsule (UIUX §4). Active: `surfaceActive` with a 2 pt inner
+/// ring in the seat's `pillColor`. Winner: `win` at 20% with a 2 pt `win`
+/// ring and " 🏆". Otherwise `surface` with no ring.
 private final class PlayerPill: UIView {
 
     private let avatar = AvatarView()
     private let nameLabel = UILabel()
     private let scoreLabel = UILabel()
     private var seat: SeatModel?
-    private var pillColor: UIColor = Theme.current.surfaceSunken
+    private var pillColor: UIColor = Theme.current.surface
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -209,22 +209,24 @@ private final class PlayerPill: UIView {
             ring = nil
         }
 
+        // A layer's border is drawn inside its bounds: the inner ring.
         if let ring {
             let resolved = ring.resolvedColor(with: traitCollection)
-            backgroundColor = resolved.withAlphaComponent(seat.isWinner ? 0.20 : 0.18)
+            backgroundColor = seat.isWinner ? resolved.withAlphaComponent(0.20) : theme.surfaceActive
             layer.borderColor = resolved.cgColor
             layer.borderWidth = 2
-            nameLabel.textColor = theme.ink
         } else {
-            backgroundColor = theme.surfaceSunken
+            backgroundColor = theme.surface
             layer.borderWidth = 0
-            nameLabel.textColor = theme.inkMuted
         }
+        nameLabel.textColor = theme.ink
     }
 }
 
-/// The seat's mark from `PieceArt`, in `onAccent` on a `pillColor` circle;
-/// or, where the pill can't carry the mark's color (Reversi), the mark itself.
+/// The seat's `avatarKind` from `PieceArt` at the view's size: a ringed
+/// chip in the seat's `pillColor`, or in its mark's color where the pills
+/// can't carry it (Reversi, Chess), with no circle behind it. Crazy 8's card
+/// back stays in `onAccent` on a `pillColor` circle: its seats own no color.
 /// Drawn in `draw(_:)` with the view's own traits, so it redraws for
 /// light/dark instead of caching a texture.
 private final class AvatarView: UIView {
@@ -233,7 +235,7 @@ private final class AvatarView: UIView {
         didSet { setNeedsDisplay() }
     }
 
-    /// The mark's share of the circle's diameter.
+    /// The card back's share of its circle's diameter.
     private static let markScale: CGFloat = 0.46
 
     override init(frame: CGRect) {
@@ -253,19 +255,18 @@ private final class AvatarView: UIView {
         guard let mark, let ctx = UIGraphicsGetCurrentContext() else { return }
         let (game, player) = mark
         let traits = traitCollection
-        let kind = game.markKind(for: player)
+        let kind = game.avatarKind(for: player)
+        let pill = player == 1 ? game.pillColor.p1 : game.pillColor.p2
 
-        if game.avatarIsMark {
-            let color = player == 1 ? game.marks.p1 : game.marks.p2
-            PieceArt.draw(kind, color: color, in: bounds, ctx: ctx, traits: traits)
+        guard kind != .cardBack else {
+            ctx.setFillColor(pill.resolvedColor(with: traits).cgColor)
+            ctx.fillEllipse(in: bounds)
+            let inset = bounds.width * (1 - Self.markScale) / 2
+            PieceArt.draw(kind, color: Theme.current.onAccent,
+                          in: bounds.insetBy(dx: inset, dy: inset), ctx: ctx, traits: traits)
             return
         }
-
-        let pill = player == 1 ? game.pillColor.p1 : game.pillColor.p2
-        ctx.setFillColor(pill.resolvedColor(with: traits).cgColor)
-        ctx.fillEllipse(in: bounds)
-        let inset = bounds.width * (1 - Self.markScale) / 2
-        PieceArt.draw(kind, color: Theme.current.onAccent,
-                      in: bounds.insetBy(dx: inset, dy: inset), ctx: ctx, traits: traits)
+        let color = game.avatarIsMark ? (player == 1 ? game.marks.p1 : game.marks.p2) : pill
+        PieceArt.draw(kind, color: color, in: bounds, ctx: ctx, traits: traits)
     }
 }

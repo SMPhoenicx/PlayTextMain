@@ -14,8 +14,10 @@ import PlayTextUI
 final class PressableButton: UIButton {
 
     enum Kind {
-        /// The one primary action: Send, Rematch.
+        /// The one primary action: Send, Fire, Done, Join.
         case primary(title: String)
+        /// The primary's shape in gold, for Rematch: it follows a win.
+        case highlight(title: String)
         /// The safe escape (Undo), icon-only.
         case icon(symbol: String, label: String)
     }
@@ -39,6 +41,11 @@ final class PressableButton: UIButton {
             config.titleLineBreakMode = .byWordWrapping
             config.baseForegroundColor = theme.onAccent
             config.background.backgroundColor = theme.brand
+            setContentHuggingPriority(.defaultLow, for: .horizontal)
+        case .highlight:
+            config.titleLineBreakMode = .byWordWrapping
+            config.baseForegroundColor = theme.markDark
+            config.background.backgroundColor = theme.win
             setContentHuggingPriority(.defaultLow, for: .horizontal)
         case .icon(let symbol, let label):
             precondition(!label.isEmpty, "An icon button needs an accessibilityLabel")
@@ -99,7 +106,7 @@ final class PressableButton: UIButton {
         guard var config = configuration else { return }
         let font = Theme.font(.button, compatibleWith: traits)
         switch kind {
-        case .primary(let title):
+        case .primary(let title), .highlight(let title):
             var attributes = AttributeContainer()
             attributes.font = font
             config.attributedTitle = AttributedString(title, attributes: attributes)
@@ -113,8 +120,9 @@ final class PressableButton: UIButton {
         let theme = Theme.current
         let ledge: UIColor
         switch kind {
-        case .primary: ledge = theme.brandLedge
-        case .icon:    ledge = theme.line
+        case .primary:   ledge = theme.brandLedge
+        case .highlight: ledge = theme.winLedge
+        case .icon:      ledge = theme.line
         }
         layer.shadowColor = ledge.resolvedColor(with: traitCollection).cgColor
     }

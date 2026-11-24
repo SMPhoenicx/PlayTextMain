@@ -148,7 +148,7 @@ struct SettingsView: View {
             .padding(.horizontal, theme.metrics.margin)
             .padding(.bottom, 22)
         }
-        .background(Color(uiColor: theme.background))
+        .background(FeltBackground().ignoresSafeArea())
         .onChange(of: isSoundOn) { _, isOn in
             AppSettings.isSoundOn = isOn
         }

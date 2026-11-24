@@ -4,7 +4,7 @@
 //
 //  A short, self-removing confetti burst (CAEmitterLayer) for the "you won"
 //  celebration. Game-agnostic: overlaid on the board, never touches the
-//  scene or any state. The pieces are the home tiles' colors.
+//  scene or any state. The pieces are the home tiles' colors plus gold.
 //
 
 import UIKit
@@ -51,10 +51,11 @@ final class ConfettiView: UIView {
         emitter.emitterSize = CGSize(width: bounds.width, height: 1)
     }
 
-    /// One cell per game's tile color. CAEmitterCell takes CGColors, so each
-    /// is resolved with the view's traits.
+    /// One cell per game's tile color, and one gold (the win's color).
+    /// CAEmitterCell takes CGColors, so each is resolved with the view's traits.
     private static func cells(traits: UITraitCollection) -> [CAEmitterCell] {
         let colors = GameType.allCases.map { Theme.current.tile(hue: $0.accentHue, chroma: $0.accentChroma) }
+            + [Theme.current.win]
         let shape = pieceImage()
         return colors.map { color in
             let cell = CAEmitterCell()

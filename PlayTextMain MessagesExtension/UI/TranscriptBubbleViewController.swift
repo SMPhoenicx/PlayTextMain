@@ -99,12 +99,14 @@ final class TranscriptBubbleViewController: UIViewController {
         captionLabel.text = caption
         captionLabel.font = Theme.font(.pill)
         captionLabel.adjustsFontForContentSizeCategory = true
-        captionLabel.textColor = theme.ink
+        // The bar sits in the chat, not on the felt, so it follows the chat's
+        // mode: the one element that does (Phase 8.5 decision 4).
+        captionLabel.textColor = theme.captionInk
         captionLabel.adjustsFontSizeToFitWidth = true
         captionLabel.minimumScaleFactor = 0.7
 
         let bar = UIView()
-        bar.backgroundColor = theme.surface
+        bar.backgroundColor = theme.captionBar
         for subview in [imageView, bar, captionLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
         }

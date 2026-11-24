@@ -379,6 +379,7 @@ class MessagesViewController: MSMessagesAppViewController {
         let settings = SettingsViewController { [weak self] in
             self?.presentedViewController?.dismiss(animated: true)
         }
+        settings.overrideUserInterfaceStyle = .dark
         #if DEBUG
         settings.rootView.onStageFixture = { [weak self] fixture in
             self?.stageFixture(fixture)
@@ -879,6 +880,12 @@ class MessagesViewController: MSMessagesAppViewController {
             MemoryDiagnostics.expectRelease(current, "\(type(of: current))")
             #endif
         }
+        // Full screens are a felt table in either mode, so their system
+        // controls (alerts, scroll indicators) stay dark to match. Not on
+        // `view`: the live bubble follows the chat it sits in.
+        if !(child is TranscriptBubbleViewController) {
+            child.overrideUserInterfaceStyle = .dark
+        }
         addChild(child)
         child.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(child.view)
@@ -900,8 +907,8 @@ class MessagesViewController: MSMessagesAppViewController {
         toast.text = text
         toast.font = Theme.font(.caption)
         toast.adjustsFontForContentSizeCategory = true
-        toast.textColor = theme.background
-        toast.backgroundColor = theme.ink
+        toast.textColor = theme.markDark
+        toast.backgroundColor = theme.markCream
         toast.numberOfLines = 0
         toast.textAlignment = .center
         toast.clipsToBounds = true

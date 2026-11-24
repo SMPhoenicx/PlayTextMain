@@ -31,6 +31,7 @@ final class InfoViewController: UIViewController {
         super.viewDidLoad()
         let theme = Theme.current
         view.backgroundColor = theme.background
+        FeltView.install(in: view)
 
         let titleLabel = UILabel()
         titleLabel.text = titleText

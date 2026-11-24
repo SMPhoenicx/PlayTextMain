@@ -126,7 +126,7 @@ final class GameViewController: UIViewController {
     private let undoButton = PressableButton(.icon(symbol: "arrow.uturn.backward", label: "Undo"))
     /// Lazy: its title depends on `gameType`, which the owner sets first.
     private lazy var sendButton = PressableButton(.primary(title: ChromeModel.sendTitle(for: gameType)))
-    private let rematchButton = PressableButton(.primary(title: "Rematch"))
+    private let rematchButton = PressableButton(.highlight(title: "Rematch"))
     private let buttonStack = UIStackView()
     /// Dims and blocks the board while I wait for the opponent, with a card
     /// on top. Shown exactly when `ChromeModel.waitingTitle` is set.
@@ -171,6 +171,7 @@ final class GameViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.current.background
+        FeltView.install(in: view)
         setupViews()
         setupScene()
         refreshChrome()

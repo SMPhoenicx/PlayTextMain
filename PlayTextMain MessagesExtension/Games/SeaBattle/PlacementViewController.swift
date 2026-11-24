@@ -35,6 +35,7 @@ final class PlacementViewController: UIViewController {
         super.viewDidLoad()
         let theme = Theme.current
         view.backgroundColor = theme.background
+        FeltView.install(in: view)
 
         let titleLabel = UILabel()
         titleLabel.text = "Place your ships"
