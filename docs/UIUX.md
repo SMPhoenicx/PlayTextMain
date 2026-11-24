@@ -2,27 +2,40 @@
 
 Binding for every phase. Phase specs say what to build; this says how it looks, moves, sounds and reads. If a phase spec conflicts with this sheet, follow the spec and flag the conflict to Suman.
 
-**Stance:** a mini-game arcade inside a conversation with its own look: flat, geometric, colorful, minimal text. Personality comes from per-game color, a "pressable" 4 pt ledge on buttons and tiles, motion and haptics. All chrome is drawn from `Theme` tokens (Phase 4.5), so a future theme swaps the whole look without touching logic. **The board is the hero; the chrome stays quiet.** Visual reference: `docs/design/PlayText_Mockups.html`, section `#t1`.
+**Stance:** a mini-game arcade inside a conversation with its own look, **Game Night**: a dark felt table, bone boards with a ledge, sunken holes, matte chips, one gold highlight and minimal text. Personality comes from that physical tabletop feel, per-game color in the board markings, a "pressable" ledge on buttons and tiles, motion and haptics. All chrome is drawn from `Theme` tokens, so a future theme swaps the whole look without touching logic. **The board is the hero; the chrome stays quiet.** Visual reference: `docs/design/GameNight_Mockups.png` (source `GameNight_Mockups.html`); where it disagrees with `docs/phases/08_5_GameNight.md` or this sheet, they win.
 
 ## 1. Platform baseline
 - Deployment target is iOS 18.
 - Buttons are `PressableButton` (§5), not stock `UIButton.Configuration` styles, so they don't take on the iOS 26 Liquid Glass look. That's intentional.
 - Confirm every SF Symbol used exists at the deployment target (SF Symbols app, availability column).
 - Theme, `PieceArt`, renderers and `ChromeModel` live in the `PlayTextUI` package (UIKit / Core Graphics / SpriteKit, no Messages), between PlayTextCore and the extension.
+- **Always felt:** the extension looks the same in light and dark mode. It's a table, not system chrome. `MessagesViewController` sets `overrideUserInterfaceStyle = .dark` on each full-screen child it shows (game, menu, info, room, settings, placement), so system controls, scroll indicators and alerts match the felt. The one exception is the live bubble's caption bar, which follows the chat it sits in (§9).
 
 ## 2. Color
-- **All colors come from `Theme` tokens** (dynamic light/dark, authored in OKLCH). No hex or RGB literals outside `Theme+Play.swift`. No `.systemX` / `.label`-style colors in chrome, scenes or renderers.
-- **SpriteKit doesn't track dynamic colors.** Scenes resolve every token with `resolvedColor(with: traits)` and redraw in `applyTheme(_:)`.
-- **Per-game identity lives only in `GameType+Appearance.swift`** (in `PlayTextUI`): `accentHue`, `boardStyle` (`.tint` / `.solid`, and `.squares` from Phase 5), `marks`, `pillColor`, `markKind(for:)`. Scene pieces, header pills, home tiles and bubble images all pull from it, and from `PieceArt`, so they agree by construction.
+- **All colors come from `Theme` tokens** (authored in OKLCH). Every token is the same in light and dark mode except `captionBar` and `captionInk` (§9); `.dynamic` stays for them and a future theme. No hex or RGB literals outside `Theme+Play.swift`. No `.systemX` / `.label`-style colors in chrome, scenes or renderers.
+- **Tokens** (values in `docs/phases/08_5_GameNight.md` B.1):
+
+  | Group | Tokens |
+  |---|---|
+  | Table | `background` (felt), `feltHi` / `feltLo` (gradient center / edge) |
+  | Chrome | `surface` (cards, inactive pills), `surfaceSunken` (icon button, empty slots), `surfaceActive` (active pill), `line` (hairlines, borders), `ink` / `inkMuted` (text on felt), `scrim` |
+  | Actions | `brand` / `brandLedge` (primary button), `onAccent` (text on `brand`) |
+  | Highlight | `win` / `winLedge` (gold), `lastMove` (= `win`), `danger` |
+  | Seats | `markP1` (blue), `markP2` (coral), `markDark`, `markCream` |
+  | Boards | `bone` / `boneLedge`, `well` / `wellShadow`, `boneSquare`, `pebbles` (3 tones), `contactShadow`, `hint` |
+  | Bubble | `captionBar` / `captionInk` (dynamic) |
+
+  Per hue, `Theme` derives `tile` / `tileLedge`, `marking` (lines, bars, dark squares), `coloredSlab` / `coloredLedge`, `coloredWell` / `coloredWellShadow`, `squareSelection` and `pill`, all at shared lightness and chroma, so no game's color outweighs another's.
+- **SpriteKit doesn't track dynamic colors.** Scenes resolve every token with `resolvedColor(with: traits)` and redraw in `applyTheme(_:)`, even though no board token changes with the mode today.
+- **Per-game identity lives only in `GameType+Appearance.swift`** (in `PlayTextUI`): `accentHue`, `boardStyle` (`.bone`, `.colored(hue:)` or `.squares`), `marks`, `pillColor`, `markKind(for:)`, `avatarKind(for:)`. Scene pieces, header pills, home tiles and bubble images all pull from it, and from `PieceArt`, so they agree by construction. Per-game color appears only in board markings and colored slabs, never in pieces: pieces stay in the seat colors.
 - **A new game picks a hue.**
   - The tile is OKLCH (0.72, 0.13, hue), with a ledge of (0.60, 0.13, hue).
   - Home-grid tiles that touch vertically or horizontally (3 columns, registry order) differ by at least 40° of hue. A unit test enforces it.
   - Reserved hues are listed in `docs/phases/04_5_VisualFoundation.md`.
 - **Reserved meanings (never repurpose):**
-  - `win` green: win or success
-  - `danger` red tint: check, or an invalid flash
-  - `lastMove` yellow: the last-move ring
-  - the mover's `pillColor` at 18% fill with a 2 pt stroke: the active-turn pill
+  - **Gold** (`win` / `lastMove`) is the one highlight: a win (line, rings, winner pill), the last move (a 3 pt ring outset 4, or chess's last-move squares at 55%), the Sea Battle aim reticle, checkers crowns and the Rematch button. Nothing else is gold.
+  - `danger` red: check, or an invalid flash
+  - `surfaceActive` with a 2 pt inner ring in the mover's `pillColor`: the active-turn pill
 
 ## 3. Typography
 - **Two typefaces,** bundled in `PlayTextUI`: **Bricolage Grotesque** (display) and **Figtree** (UI). Chrome gets fonts only through `Theme.font(_:)`, which scales with `UIFontMetrics(forTextStyle:)` and falls back to the system font if a font fails to load.
@@ -52,18 +65,20 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 │  [icon] [ Primary        ]   │  buttons, 22 pt bottom
 └──────────────────────────────┘
 ```
-- **The header is the turn signal.** At two seats, "You" is always the left pill; each pill keeps its seat's color and mark. The active pill (the mover's `pillColor` at 18% + 2 pt stroke) says whose turn it is; the winner pill (`win` at 20% + stroke + " 🏆") says who won.
+- **The header is the turn signal.** At two seats, "You" is always the left pill; each pill keeps its seat's color and mark. Inactive pills are `surface` with no ring. The active pill (`surfaceActive` + a 2 pt inner ring in the mover's `pillColor`) says whose turn it is; the winner pill (`win` at 20% + a 2 pt `win` ring + " 🏆") says who won. Labels and scores are `ink`, "vs" is `inkMuted`, and the avatar is the seat's `avatarKind(for:)` piece at 30 pt with no circle behind it.
 - **The status line is conditional.** It's hidden in live, previewing, sending and sent states, and shown for results, spectating and errors. `ChromeModel` decides, per the table in `docs/phases/04_5_VisualFoundation.md` D.2. The full sentence always goes to accessibility (§12).
-- **Margins:** 16 pt horizontal for chrome. The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (rounded rect, `radius.board`, the game's board style) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
+- **Margins:** 16 pt horizontal for chrome. Every full screen sits on the felt (`FeltView`, §11 rule 1). The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (§11 rule 2: `radius.board` 18, Mancala 26, in the colors its `boardStyle` picks) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
 - **Never add chrome per game.** Scores go through `scores(payload:)` into the header pills and the caption suffix. Overlays (suit picker, Crazy 8's Play / Keep choice, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
 - **Compact** = home menu and waiting-to-send states only. **Expanded** = boards, including the sent state and its waiting overlay. A tapped game bubble requests expanded. Never render a playable board in compact.
-- **Secondary full screens** (info, error, placement, the Crazy 8 room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
+- **Secondary full screens** (info, error, placement, the Crazy 8 room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border, `ink` / `inkMuted` text), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
   - **The room** (Phase 8 Part G3): a row per seat up to 6 ("You", "P2", …, then "Open"), each with a `win` check or "Not ready". The primary is Join (not in the room, room not full) or Ready (in, not ready); a ready player sees "Waiting for N players" instead. Leave sits in the secondary slot for members not alone in the room. Each action sends, and the screen stays open on the new room; the Ready that deals goes to the board. A Leave that deals (everyone left is ready) leaves the leaver spectating.
 
 ## 5. Buttons
 - **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7). SwiftUI screens (home menu, settings) use its twin, `LedgeButtonStyle`, with the same look and press.
 - **Kinds:**
-  - `.primary(title:)`: `brand` fill, white `.button` title, no symbol, height 54, flexes to fill. It's the one primary action (Send, Fire, Rematch, Done, Join). Never two primaries at once.
+  - `.primary(title:)`: `brand` fill, `brandLedge` ledge, `onAccent` `.button` title, no symbol, height 54, flexes to fill. It's the primary action (Send, Fire, Done, Join).
+  - `.highlight(title:)`: the same shape in gold: `win` fill, `winLedge` ledge, `markDark` title. Rematch only, because it follows a win.
+  - Never two filled buttons (`.primary` or `.highlight`) at once.
   - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.
 - **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
@@ -132,8 +147,9 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 No other haptics. Sounds respect the settings toggle and the silent switch.
 
 ## 9. Message bubbles (the storefront)
-- **Content:** the image is a Core Graphics board snapshot, at most 300×300 pt, never a scene screenshot. Pieces are drawn with `PieceArt.draw`. The caption is the state sentence, and `summaryText` and `accessibilityLabel` equal the caption.
-- **The sent image is always rendered with light traits**, because the sender draws it once and everyone sees it. It's byte-identical from a light- or dark-mode device. A live bubble (Phase 4.5 Part F) re-renders with the viewer's own traits.
+- **Content:** the image is a Core Graphics board snapshot, at most 300×300 pt, never a scene screenshot: the board on a flat felt (`background`) margin, so it stands out in both light and dark chats. The slab keeps its ledge but gets no drop shadow (it would be cut off at the image's edge), and there's no felt gradient. Pieces are drawn with `PieceArt.draw`. The caption is the state sentence, and `summaryText` and `accessibilityLabel` equal the caption.
+- **The image is the same in light and dark mode.** The sent image is still rendered with light traits, because the sender draws it once and everyone sees it; that's harmless now and keeps it byte-identical if a future theme brings mode-dependent tokens back. A live bubble (Phase 4.5 Part F) re-renders with the viewer's own traits.
+- **The live bubble's caption bar** is the one element that follows the chat's mode: `captionBar` with `captionInk` text, updating when the mode toggles with the thread open.
 - **Caption grammar:**
   - "*Game* — tap to play!" (invite)
   - "*Game* — your move!"
@@ -158,8 +174,14 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - **Rules text:** at most 120 words per game, imperative.
 
 ## 11. Placeholder assets
-- **The flat look is the shipping art, not a placeholder.** Pieces are `PieceArt` kinds. Scenes use `PieceArt.texture`, while renderers and tiles use `PieceArt.draw`. Boards, grids and slabs are `SKShapeNode` / Core Graphics shapes colored from `Theme`, and home tiles are programmatic `GameTileArt` minis in the same shapes and hues.
-- **Flat style:** a solid fill plus a darker bottom crescent (about 9% of the diameter, L −0.12). No gradients, gloss or outlines; the one exception is a hairline `line` stroke on cream marks.
+- **The Game Night look is the shipping art, not a placeholder.** Pieces are `PieceArt` kinds. Scenes use `PieceArt.texture`, while renderers and tiles use `PieceArt.draw`. Boards, wells and slabs are `SKShapeNode` / Core Graphics shapes colored from `Theme` (`BoardNodes` in scenes, `BoardDrawing` in renderers), and home tiles are programmatic `GameTileArt` minis in the same shapes and hues.
+- **Game Night rules:**
+  1. **The table** is a radial gradient: `feltHi` at the center (42% of the height) → `background` → `feltLo` at the edges. No texture. It's the only gradient in the style, and it appears only behind full screens (`FeltView`; `RadialGradient` in SwiftUI), never in a bubble.
+  2. **A slab** is a rounded rect in the board color, with a ledge (the same rect 6 pt lower in the ledge color, underneath), a drop shadow under the ledge (offset y 8, blur 9, black @ 35%; on screen only, a 9-slice texture in scenes) and a 1 pt inner highlight stroke (white @ 35%). `.bone` and `.squares` slabs are `bone` / `boneLedge`; `.colored` slabs are `coloredSlab` / `coloredLedge` at their hue. A `.squares` slab is outset about 3.5% around the 8×8 rect, with `boneSquare` and `marking` squares at corner radius 8.
+  3. **A well** (hole, pit, cell) is always darker than its slab: a `wellShadow` shape, then the `well` shape shifted down by `depth = max(2, 0.14 r)` and clipped to the first, leaving a dark crescent along the top. Rounded squares use the same rule. Scenes draw a whole board's wells as two shape nodes (`BoardNodes.wells`), not two per hole.
+  4. **A chip** (`stone`, `disc`, `checker`), in order: a contact shadow (a circle shifted down `0.6 e`, `contactShadow`); the edge (a full circle in the base color at L −0.12); the face (radius `r − 0.2 e`, raised by `e = max(1.5, 0.12 r)`, in the base color); and, on `.stone`, `.checker` and avatars only, a ring at `0.62 r`, stroke `max(1.2, 0.09 r)`, white @ 38%. `r = rect.height / 2.168`, so the lift and shadow fit inside the piece's rect. No highlights, gloss, outlines or gradients on pieces. A king checker carries a gold three-point crown.
+  5. **Marks** (X, O) are strokes 0.24 of the rect's width with round caps, drawn twice: in the edge color shifted down `0.04 × width`, then in the face color. A `.dot` and a `.mancalaStone` are flat shapes over a contact shadow shifted down `0.19 r`.
+  6. **Gold** is the one highlight (§2's reserved meanings). The win line is gold at 100%, width `max(6, 0.12 × cell)`, round caps, above the pieces. Win rings are 2.5 pt gold with no gap ring.
 - **`// ASSET: <final art needed>` only where real art is still expected:** today, chess piece silhouettes and the app icon. Later phases add their own (sounds, card faces, dartboard, table layouts). Phase 6 collects them into `docs/ASSET_MANIFEST.md`.
 - Art must be swappable without logic changes. Piece drawing lives in one factory per scene and one draw block per renderer, both going through `PieceArt`.
 

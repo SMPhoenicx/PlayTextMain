@@ -1,7 +1,12 @@
 # Design reference
 
+## Game Night (the target look, Phase 8.5)
+
+`GameNight_Mockups.png` is the render, `GameNight_Mockups.html` its source (every size and color is inline), and `GameNight_Mockups.md` explains how it was made and states the style as rules. Where the mockups disagree with `docs/phases/08_5_GameNight.md` or `docs/UIUX.md`, the docs win: the mockups show player names, header status labels and a hint button that aren't built, and draw a few colors the spec changes (see the spec's "Differences from the mockup").
+
+## Phase 4.5 (history and a future theme)
+
 `PlayText_Mockups.html` is the Claude Design export behind Phase 4.5. Read it as source, not as a rendered page: every size, radius and OKLCH value is inline. Its runtime (`support.js`) isn't checked in, so it won't render in a browser.
 
-- **Section `#t1` "Art Direction V1"** (light and dark) is the target look.
+- **Section `#t1` "Art Direction V1"** (light and dark) is the Phase 4.5 flat look. It's history now: don't build from it.
 - **Section `#t2` "Minimal · Offsuit-inspired"** is the future "mono" theme. Don't build it yet.
-- Where the mockups disagree with `docs/phases/04_5_VisualFoundation.md` or `docs/UIUX.md`, the docs win. The mockups still show status lines this phase removes, say "Confirm" where the app says "Send", and include games that don't exist yet.

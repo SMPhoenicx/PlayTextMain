@@ -1,6 +1,6 @@
 # PlayText roadmap
 
-Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. From Phase 4.5 on, every game is drawn in the final flat, geometric look (`Theme` + `PieceArt`); only chess piece silhouettes and the app icon still wait for real art.
+Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. From Phase 8.5 on, every game is drawn in the Game Night look (felt table, bone boards, matte chips, one gold highlight; `Theme` + `PieceArt`); only chess piece silhouettes and the app icon still wait for real art.
 
 ## Status
 
@@ -15,6 +15,7 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 | 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | Parts A–C done; D–E (release config, checklist) deferred until later |
 | 7 | Sea Battle | Done, verified on devices |
 | 8 | Crazy 8 (2–6 players) | In progress (Parts A–F, G1–G3 done; phone checks pending) |
+| 8.5 | **Game Night restyle:** felt table, bone boards, matte chips; every shipped game restyled (no new games) | In progress (Part A done) |
 | 9 | Darts, Anagrams | |
 | 10 | 8-Ball, Mini Golf | |
 | 11+ | Content: more games in existing families | |
@@ -62,7 +63,7 @@ Each one reuses an existing family and goes through `/add-game`.
   - For physics and skill games, a 2.5D look (top-down with shadows, scale for height, subtle perspective on the table) gets most of the feel.
   - Revisit RealityKit only for a future game that truly needs 3D, as a separate decision.
 - **No server.** The payload is the whole game. A motivated user can decode it and see hidden information, and GamePigeon has the same property. Hidden information is hidden at the UI layer: the screen and bubble never show it.
-- **Flat geometric art, not realism.** GamePigeon owns realism. Flat shapes set PlayText apart, scale cleanly as the extension resizes, render crisply into ≤300 pt bubbles, get dark mode almost for free, and let motion carry the personality. Each new game costs a hue and a few shapes, not an art budget.
+- **A matte tabletop (Game Night), not realism or flat.** GamePigeon owns realism. The Phase 4.5 flat look read as personality-free on device (2026-11-24), so Phase 8.5 adds physicality without texture: a felt table, slabs with ledges, sunken wells and matte chips. The shapes are still simple, so they scale cleanly as the extension resizes and render crisply into ≤300 pt bubbles. No gloss, grain or tilt. It's always felt, light or dark mode, so there's one look to tune. Each new game still costs a hue and a few shapes, not an art budget.
 - **Recorded outcomes for physics.** The sender's simulation result is authoritative. The receiver's animation is cosmetic and snaps to the recorded state. A small visual correction is better than games that silently diverge.
 - **Enum registry, no type erasure.** Exhaustive switches turn "forgot to wire the new game" into a compile error.
 - **Turn-based only.** Live real-time play would need both people in the extension at once, which Messages can't promise. Skill games play a local round and send the result.

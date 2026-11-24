@@ -3,14 +3,14 @@
 <!-- Install at the repo root and commit. Fill <Scheme> and <Simulator> below.
      HTML comments are stripped before Claude reads this file. -->
 
-PlayText is a GamePigeon-style collection of turn-based games that runs entirely inside Messages as a standalone iMessage app: no Home Screen app, no server, no accounts. Each game's full state travels inside the message bubble. Visuals are 2D SpriteKit in a flat, geometric look drawn entirely from `Theme` tokens and `PieceArt` (Phase 4.5).
+PlayText is a GamePigeon-style collection of turn-based games that runs entirely inside Messages as a standalone iMessage app: no Home Screen app, no server, no accounts. Each game's full state travels inside the message bubble. Visuals are 2D SpriteKit in the Game Night look (felt table, bone boards, matte chips) drawn entirely from `Theme` tokens and `PieceArt` (Phase 8.5).
 
 ## Docs: read the relevant one before starting work
 - `docs/ROADMAP.md`: phase order and status. Work one phase at a time, in order.
 - `docs/phases/NN_*.md`: the current phase's spec. Its "Allowed changes" list is a hard boundary.
 - `docs/UIUX.md`: binding rules for anything visible (layout, motion, haptics, copy, states).
 - `docs/PAYLOAD_POLICY.md`: wire-format rules. Read before touching `GamePayload`.
-- `docs/design/PlayText_Mockups.html`: visual reference (section `#t1`). The phase spec and `docs/UIUX.md` win where they disagree.
+- `docs/design/GameNight_Mockups.png` (source `.html`, rules `.md`): visual reference. The phase spec and `docs/UIUX.md` win where they disagree.
 
 ## Building and testing
 - Run `swift test` in `PlayTextCore/` yourself (it's macOS-only, no simulator) and show its output. Don't build or simulate anything else: no `xcodebuild`, no simulator, and no `test-runner` subagent. I build the app and run the `PlayTextUI` tests myself, so don't claim those pass. This replaces the global "build the project and run the tests" rule for this repo.
