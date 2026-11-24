@@ -71,8 +71,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
         if animated {
             node.alpha = 0
             node.setScale(0.3)
-            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15),
-                                        .scale(to: 1.0, duration: 0.18)]),
+            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding]),
                                 BoardNodes.previewPulse]))
         } else {
             node.alpha = 0.55
@@ -193,7 +192,7 @@ final class ReversiScene: SKScene, GameSceneProtocol {
             boardLayer.addChild(disc)
             discNodes[index] = disc
             if index == placed {
-                BoardNodes.landingPop(disc)
+                BoardNodes.squashPop(disc)
             } else if let placed, flipped.contains(index) {
                 // Nearer discs turn first, after the placed disc has landed.
                 let delay = BoardNodes.landingDuration + Self.flipStagger * Double(ringDistance(index, placed) - 1)
@@ -242,15 +241,22 @@ final class ReversiScene: SKScene, GameSceneProtocol {
     /// Delay per ring of distance from the placed disc.
     private static let flipStagger: TimeInterval = 0.04
 
-    /// Show the disc in the old color, squash it edge-on, swap the color, and
-    /// open it back up in the new one.
+    /// How far a flipping disc lifts (grows tall) while it turns, and how far
+    /// it overshoots as it opens: both inside the landing's 6%.
+    private static let flipLift: CGFloat = 1.06
+
+    /// Show the disc in the old color, squash it edge-on while it lifts, swap
+    /// the color, and open it back up in the new one with a small overshoot.
+    /// Ends at scale 1 in the new color: the static render.
     private func flip(_ disc: SKSpriteNode, from oldPlayer: Int, to newPlayer: Int,
                       after delay: TimeInterval) {
         styleDisc(disc, for: oldPlayer)
-        let close = SKAction.scaleX(to: 0, duration: Self.flipDuration / 2)
+        let close = SKAction.scaleX(to: 0, y: Self.flipLift, duration: Self.flipDuration * 0.5)
         close.timingMode = .easeIn
-        let open = SKAction.scaleX(to: 1, duration: Self.flipDuration / 2)
+        let open = SKAction.scaleX(to: Self.flipLift, y: 1, duration: Self.flipDuration * 0.35)
         open.timingMode = .easeOut
+        let settle = SKAction.scaleX(to: 1, duration: Self.flipDuration * 0.15)
+        settle.timingMode = .easeIn
         disc.run(.sequence([
             .wait(forDuration: delay),
             close,
@@ -258,7 +264,8 @@ final class ReversiScene: SKScene, GameSceneProtocol {
                 guard let disc else { return }
                 self?.styleDisc(disc, for: newPlayer)
             },
-            open
+            open,
+            settle
         ]))
     }
 
