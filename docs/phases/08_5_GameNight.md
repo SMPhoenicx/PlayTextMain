@@ -229,7 +229,7 @@ After B the project must compile, with every old call site moved to the nearest 
 
 ## Part D — Chrome on felt
 
-- **`FeltView`** (new, `UI/FeltView.swift`): a `UIView` whose layer is a radial `CAGradientLayer` (C.1 rule 1), placed behind `GameViewController`, `InfoViewController`, `RoomViewController` and `PlacementViewController`. `HomeMenuView` and `SettingsView` use a SwiftUI `RadialGradient` with the same stops (F does the menu).
+- **`FeltView`** (new, `UI/FeltView.swift`): a `UIView` whose layer is a radial `CAGradientLayer` (C.1 rule 1), placed behind `GameViewController`, `InfoViewController`, `RoomViewController` and `PlacementViewController`. `HomeMenuView` and `SettingsView` use `FeltBackground`, a `UIViewRepresentable` of the same view (F does the menu). A SwiftUI `RadialGradient` is circular, so it couldn't draw the ellipse.
 - **Dark system controls:** set `overrideUserInterfaceStyle = .dark` on each full-screen child that `MessagesViewController` shows (game, menu, info, room, settings, placement). Then toggles, scroll indicators and alerts match the felt. Not on `MessagesViewController.view`, because the transcript child must follow the chat (decision 4).
 - **`TurnHeaderView`:**
   - Pills: inactive is `surface` with no ring. Active is `surfaceActive` + a 2 pt inner `pillColor` ring. The winner is `win` @ 20% + a 2 pt `win` ring + " 🏆".

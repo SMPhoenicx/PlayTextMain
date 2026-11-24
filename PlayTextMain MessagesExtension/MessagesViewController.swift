@@ -881,8 +881,10 @@ class MessagesViewController: MSMessagesAppViewController {
             #endif
         }
         // Full screens are a felt table in either mode, so their system
-        // controls (alerts, scroll indicators) stay dark to match. Not on
-        // `view`: the live bubble follows the chat it sits in.
+        // controls (scroll indicators, toggles) stay dark to match. A sheet
+        // or alert is presented from here, not the child, so it sets its own
+        // override, as Settings does. Not on `view`: the live bubble follows
+        // the chat it sits in.
         if !(child is TranscriptBubbleViewController) {
             child.overrideUserInterfaceStyle = .dark
         }

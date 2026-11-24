@@ -4,8 +4,8 @@
 //
 //  The turn header, which is the turn signal (UIUX §4): "You vs Them" for
 //  two seats, a row of compact pills ("You", "P2", …) for more, wrapping to
-//  two rows past three. One pill per seat holds an avatar (the seat's mark
-//  from `PieceArt`), the label and an optional score. The mover's pill is
+//  two rows past three. One pill per seat holds an avatar (the seat's
+//  `avatarKind` chip from `PieceArt`), the label and an optional score. The mover's pill is
 //  ringed; the winner's turns gold. Pure presentation: `ChromeModel`
 //  decides what each seat shows, and the colors come from the game's
 //  appearance.
