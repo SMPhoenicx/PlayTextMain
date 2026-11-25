@@ -416,9 +416,13 @@ class MessagesViewController: MSMessagesAppViewController {
     /// board immediately for the user to send. A game with a setup phase sets
     /// up once someone joins (`route`). A game that `joinsBeforePlaying`
     /// stages a room holding only the creator.
+    /// From the expanded menu, close the extension once the invite is
+    /// staged, or nothing seems to happen: the staged bubble is hidden behind
+    /// the full-height drawer. From compact it's already in view above the
+    /// keyboard, so the drawer stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation) {
         stageInvite(newInvite(gameType), gameType: gameType, conversation: conversation,
-                    dismissAfterStaging: false)
+                    dismissAfterStaging: presentationStyle == .expanded)
     }
 
     /// A fresh invite with the creator in the last seat. Only replay needs
@@ -428,10 +432,10 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     /// Stages a fresh game's invite, in a fresh session, for the user to send.
-    /// `dismissAfterStaging` is for an invite staged from the expanded
-    /// screen (Rematch): close the extension so the staged invite bubble
-    /// surfaces, same as a move staged after a failed send. From the compact
-    /// menu the drawer stays put.
+    /// `dismissAfterStaging` is for an invite staged from an expanded
+    /// screen (Rematch, or the expanded menu): close the extension so the
+    /// staged invite bubble surfaces, same as a move staged after a failed
+    /// send. From the compact menu the drawer stays put.
     private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
                              dismissAfterStaging: Bool) {
         guard let url = payload.encodeToURL() else {
