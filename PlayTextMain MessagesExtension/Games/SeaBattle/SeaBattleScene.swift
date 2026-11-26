@@ -472,8 +472,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private var boardArea: CGRect {
         let whole = CGRect(origin: .zero, size: size)
         guard showsStrip else { return whole }
-        let rows = 1 + Self.meterRowHeight + Self.stripRowGap + 2 * Self.stripMargin
-        let band = min(stripPillHeight * rows, size.height)
+        let band = min(stripPillHeight * Self.stripUnitsTall, size.height)
         return CGRect(x: 0, y: band, width: size.width, height: size.height - band)
     }
 
@@ -756,20 +755,29 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     // MARK: - Power strip
 
     /// The strip's pill height, as Ultimate's Back (a share of the scene's
-    /// short side), shrunk if either row wouldn't fit the width.
+    /// short side), shrunk if the tray wouldn't fit the width.
     private static let stripPillFraction: CGFloat = 0.12
-    /// Below the pills and above the meter, in pill heights.
-    private static let stripMargin: CGFloat = 0.35
+    /// Around the tray, above and below, in pill heights.
+    private static let stripMargin: CGFloat = 0.2
+    /// The tray: inside it, around its rows, in pill heights; its corner, in
+    /// pill heights; and its fill, `contactShadow` at this alpha, so the
+    /// tray sits darker than the felt and both kinds of pill stand out.
+    private static let trayPadding: CGFloat = 0.3
+    private static let trayCorner: CGFloat = 0.6
+    private static let trayAlpha: CGFloat = 0.25
     /// The meter's row above the pills, and the gap between the rows, in
     /// pill heights.
-    private static let meterRowHeight: CGFloat = 0.6
+    private static let meterRowHeight: CGFloat = 0.55
     private static let stripRowGap: CGFloat = 0.25
     /// The rest of the rows, in pill heights: a pill's padding each side of
-    /// its label, the gap between pills, the energy number's box and its gap
-    /// to the pips, a pip and the gap between pips.
+    /// its label, the gap between pills of a kind, the wider gap holding the
+    /// divider between minis and bigs, the divider's height, the energy
+    /// number's box and its gap to the pips, a pip and the gap between pips.
     private static let pillPadding: CGFloat = 0.45
     /// At least twice `pillSlop`, so neighbouring pills' taps don't overlap.
     private static let pillGap: CGFloat = 0.3
+    private static let groupGap: CGFloat = 0.6
+    private static let dividerHeight: CGFloat = 0.7
     private static let energyNumberWidth: CGFloat = 0.6
     private static let energyNumberGap: CGFloat = 0.15
     private static let pipDiameter: CGFloat = 0.26
@@ -777,8 +785,11 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// Text sizes, in pill heights.
     private static let pillText: CGFloat = 0.42
     private static let energyText: CGFloat = 0.55
-    /// An armed pill's ink ring, in points.
+    /// An armed pill's `ink` halo: its stroke in points, and its gap outside
+    /// the pill in pill heights, so it shows against the tray beside a
+    /// cream big as well as a dark mini.
     private static let armedRingWidth: CGFloat = 2
+    private static let armedRingGap: CGFloat = 0.1
     /// A pill you can't use now (too little energy, or not your turn).
     private static let dimmedAlpha: CGFloat = 0.4
     /// How far outside a pill a tap still counts, in pill heights.
@@ -786,11 +797,17 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// The font size labels are measured at; widths scale with the size.
     private static let measureSize: CGFloat = 100
 
+    /// The strip's band in pill heights: the tray's rows and padding, and
+    /// the margin around it.
+    private static var stripUnitsTall: CGFloat {
+        2 * stripMargin + 2 * trayPadding + meterRowHeight + stripRowGap + 1
+    }
+
     /// Each pill's label width per point of font size, measured once: the
     /// strip's height depends on it, and it's read on every layout pass.
     private var labelWidths: [Power: CGFloat] = [:]
 
-    /// The powers the strip shows: mine, never the opponent's.
+    /// The powers the strip shows: mine, never the opponent's, minis first.
     private var stripLoadout: [Power] { engine?.loadout(player: viewpoint) ?? [] }
 
     private func pillLabel(_ power: Power) -> String { "\(power.shortName) · \(power.cost)" }
@@ -808,9 +825,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         return perPoint * Self.pillText + 2 * Self.pillPadding
     }
 
+    /// The gap before the pill at `index`, in pill heights: the divider's
+    /// wider one where the bigs start.
+    private func gapUnits(before index: Int, in loadout: [Power]) -> CGFloat {
+        guard index > 0 else { return 0 }
+        return loadout[index].isBig != loadout[index - 1].isBig ? Self.groupGap : Self.pillGap
+    }
+
     /// The pill row's width in pill heights.
     private func pillRowUnits(_ loadout: [Power]) -> CGFloat {
-        loadout.map(pillUnits).reduce(0, +) + CGFloat(max(loadout.count - 1, 0)) * Self.pillGap
+        loadout.indices.map { pillUnits(loadout[$0]) + gapUnits(before: $0, in: loadout) }.reduce(0, +)
     }
 
     /// The meter row's width in pill heights.
@@ -819,10 +843,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         return energyNumberWidth + energyNumberGap + pips * pipDiameter + (pips - 1) * pipGap
     }
 
+    /// The tray's content width in pill heights: its wider row.
+    private var trayContentUnits: CGFloat { max(Self.meterUnits, pillRowUnits(stripLoadout)) }
+
     private var stripPillHeight: CGFloat {
         let short = min(size.width, size.height) * Self.stripPillFraction
-        let widest = max(Self.meterUnits, pillRowUnits(stripLoadout))
-        return max(min(short, size.width * 0.95 / widest), 0)
+        let wide = trayContentUnits + 2 * Self.trayPadding
+        return max(min(short, size.width * 0.95 / wide), 0)
     }
 
     /// A pill plus `pillSlop` each side, from the scene's bottom up to half
@@ -833,11 +860,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                       height: rect.maxY + rect.height * Self.stripRowGap / 2)
     }
 
-    /// Two rows: the energy meter (its number, then `energyCap` pips,
-    /// `brand` up to my energy), and under it my powers as `surfaceSunken`
-    /// pills like Ultimate's Back (opaque, so nothing shows through), each
-    /// as wide as its label: "Sonar · 3". The armed one gets an ink ring
-    /// rather than a second brand fill beside Fire (UIUX §5).
+    /// One tray under the grids, darker than the felt with a `line` edge:
+    /// the energy meter (its number, then `energyCap` pips, `brand` up to my
+    /// energy), and under it my powers, each pill as wide as its label
+    /// ("Sonar · 3"). Minis are `surfaceSunken` like Ultimate's Back; a
+    /// divider, then the bigs in `bone` with `markDark` text, so the kinds
+    /// differ by place as well as color (UIUX §12). The armed pill gets an
+    /// `ink` halo rather than a second brand fill beside Fire (UIUX §5).
     /// Never the opponent's energy or loadout.
     private func drawStrip() {
         guard showsStrip, let engine else { return }
@@ -849,9 +878,21 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let strip = SKNode()
         boardLayer.addChild(strip)
 
-        let meterY = height * (Self.stripMargin + 1 + Self.stripRowGap + Self.meterRowHeight / 2)
+        let contentWidth = trayContentUnits * height
+        let tray = CGRect(x: (size.width - contentWidth) / 2 - height * Self.trayPadding,
+                          y: height * Self.stripMargin,
+                          width: contentWidth + 2 * height * Self.trayPadding,
+                          height: height * (Self.stripUnitsTall - 2 * Self.stripMargin))
+        let trayNode = SKShapeNode(rect: tray, cornerRadius: height * Self.trayCorner)
+        trayNode.fillColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.trayAlpha)
+        trayNode.strokeColor = theme.line.resolvedColor(with: traits)
+        trayNode.lineWidth = 1
+        strip.addChild(trayNode)
+
+        let pillY = tray.minY + height * Self.trayPadding + height / 2
+        let meterY = pillY + height * (0.5 + Self.stripRowGap + Self.meterRowHeight / 2)
         var x = (size.width - Self.meterUnits * height) / 2
-        strip.addChild(stripLabel(String(energy), ramp: .score, size: height * Self.energyText,
+        strip.addChild(stripLabel(String(energy), ramp: .score, size: height * Self.energyText, color: theme.ink,
                                   at: CGPoint(x: x + height * Self.energyNumberWidth / 2, y: meterY)))
         x += height * (Self.energyNumberWidth + Self.energyNumberGap)
         let pip = height * Self.pipDiameter
@@ -865,33 +906,59 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             x += pip + height * Self.pipGap
         }
 
-        let pillY = height * Self.stripMargin + height / 2
         x = (size.width - pillRowUnits(loadout) * height) / 2
-        for power in loadout {
+        for (index, power) in loadout.enumerated() {
+            let gap = gapUnits(before: index, in: loadout) * height
+            if index > 0, power.isBig != loadout[index - 1].isBig {
+                let divider = SKShapeNode(rect: CGRect(x: x + gap / 2 - 0.5, y: pillY - height * Self.dividerHeight / 2,
+                                                       width: 1, height: height * Self.dividerHeight))
+                divider.fillColor = theme.line.resolvedColor(with: traits)
+                divider.strokeColor = .clear
+                strip.addChild(divider)
+            }
+            x += gap
             let width = pillUnits(power) * height
             let rect = CGRect(x: x, y: pillY - height / 2, width: width, height: height)
-            let pill = SKNode()
-            let face = SKShapeNode(rect: rect, cornerRadius: height / 2)
-            face.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
-            face.strokeColor = armed == power ? theme.ink.resolvedColor(with: traits) : .clear
-            face.lineWidth = armed == power ? Self.armedRingWidth : 0
-            pill.addChild(face)
-            pill.addChild(stripLabel(pillLabel(power), ramp: .button, size: height * Self.pillText,
-                                     at: CGPoint(x: rect.midX, y: rect.midY)))
-            pill.alpha = canUse(power) ? 1 : Self.dimmedAlpha
-            strip.addChild(pill)
+            strip.addChild(pillNode(power, in: rect))
             pillRects.append((power, rect))
-            x += width + height * Self.pillGap
+            x += width
         }
+    }
+
+    /// One power's pill filling `rect`: a mini `surfaceSunken` with `ink`
+    /// text, a big `bone` with `markDark` text (both opaque, so nothing
+    /// shows through), the armed one haloed, dimmed when unusable.
+    private func pillNode(_ power: Power, in rect: CGRect) -> SKNode {
+        let theme = Theme.current
+        let pill = SKNode()
+        let face = SKShapeNode(rect: rect, cornerRadius: rect.height / 2)
+        face.fillColor = (power.isBig ? theme.bone : theme.opaque(theme.surfaceSunken)).resolvedColor(with: traits)
+        face.strokeColor = .clear
+        pill.addChild(face)
+        if armed == power {
+            let outset = rect.height * Self.armedRingGap
+            let ringRect = rect.insetBy(dx: -outset, dy: -outset)
+            let ring = SKShapeNode(rect: ringRect, cornerRadius: ringRect.height / 2)
+            ring.fillColor = .clear
+            ring.strokeColor = theme.ink.resolvedColor(with: traits)
+            ring.lineWidth = Self.armedRingWidth
+            pill.addChild(ring)
+        }
+        pill.addChild(stripLabel(pillLabel(power), ramp: .button, size: rect.height * Self.pillText,
+                                 color: power.isBig ? theme.markDark : theme.ink,
+                                 at: CGPoint(x: rect.midX, y: rect.midY)))
+        pill.alpha = canUse(power) ? 1 : Self.dimmedAlpha
+        return pill
     }
 
     /// Attributed text: the theme's fallback system font has a private name
     /// that SpriteKit's `fontName` would resolve to Times.
-    private func stripLabel(_ text: String, ramp: FontRamp, size: CGFloat, at point: CGPoint) -> SKLabelNode {
+    private func stripLabel(_ text: String, ramp: FontRamp, size: CGFloat, color: UIColor,
+                            at point: CGPoint) -> SKLabelNode {
         let label = SKLabelNode()
         label.attributedText = NSAttributedString(string: text, attributes: [
             .font: Theme.sceneFont(ramp, size: max(size, 1)),
-            .foregroundColor: Theme.current.ink.resolvedColor(with: traits),
+            .foregroundColor: color.resolvedColor(with: traits),
         ])
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center

@@ -857,11 +857,11 @@ private final class TrayShipButton: UIControl {
 
 // MARK: - Loadout
 
-/// One power on a loadout row: "Sonar · 3", an opaque `surfaceSunken` pill
-/// like the in-game power pills. Picked, it gets a 2 pt `ink` ring and `ink`
-/// text; unpicked, `inkMuted` text and no ring, so picked isn't shown by
-/// color alone (UIUX §12). With two of its kind picked, the third greys out
-/// and is disabled.
+/// One power on a loadout row: "Sonar · 3", colored like its in-game pill:
+/// a mini opaque `surfaceSunken`, a big `bone`. Picked, it gets a 2 pt ring
+/// and full-strength text (`ink` on a mini, `markDark` on a big); unpicked,
+/// muted text and no ring, so picked isn't shown by color alone (UIUX §12).
+/// With two of its kind picked, the third greys out and is disabled.
 private final class LoadoutChip: UIControl {
 
     let power: SeaBattleEngine.Power
@@ -870,6 +870,8 @@ private final class LoadoutChip: UIControl {
 
     /// A picked chip's ring, in points.
     private static let ringWidth: CGFloat = 2
+    /// An unpicked big's `markDark` text, muted as `inkMuted` mutes a mini's.
+    private static let unpickedBigTextAlpha: CGFloat = 0.6
     /// A chip greyed out because two others of its kind are picked.
     private static let greyedAlpha: CGFloat = 0.4
 
@@ -927,9 +929,15 @@ private final class LoadoutChip: UIControl {
 
     private func applyColors() {
         let theme = Theme.current
-        backgroundColor = theme.opaque(theme.surfaceSunken)
         layer.borderWidth = isPicked ? Self.ringWidth : 0
-        layer.borderColor = theme.ink.resolvedColor(with: traitCollection).cgColor
-        label.textColor = isPicked ? theme.ink : theme.inkMuted
+        if power.isBig {
+            backgroundColor = theme.bone
+            layer.borderColor = theme.markDark.resolvedColor(with: traitCollection).cgColor
+            label.textColor = isPicked ? theme.markDark : theme.markDark.withAlphaComponent(Self.unpickedBigTextAlpha)
+        } else {
+            backgroundColor = theme.opaque(theme.surfaceSunken)
+            layer.borderColor = theme.ink.resolvedColor(with: traitCollection).cgColor
+            label.textColor = isPicked ? theme.ink : theme.inkMuted
+        }
     }
 }
