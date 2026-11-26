@@ -22,7 +22,7 @@ final class PressableButton: UIButton {
         case icon(symbol: String, label: String)
     }
 
-    private let kind: Kind
+    private var kind: Kind
 
     /// Read live, not cached: the user can toggle it while the extension is open.
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
@@ -87,6 +87,23 @@ final class PressableButton: UIButton {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Retitles a primary or highlight button (Sea Battle's Fire becomes
+    /// Place for a Mine). An icon button has no title, so it's left alone.
+    func setTitle(_ title: String) {
+        switch kind {
+        case .primary(let current):
+            guard current != title else { return }
+            kind = .primary(title: title)
+        case .highlight(let current):
+            guard current != title else { return }
+            kind = .highlight(title: title)
+        case .icon:
+            assertionFailure("An icon button has no title")
+            return
+        }
+        applyFont(traits: traitCollection)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

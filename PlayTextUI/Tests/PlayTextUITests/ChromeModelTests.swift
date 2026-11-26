@@ -97,6 +97,28 @@ struct ChromeModelTests {
     @Test("Only Sea Battle's confirm button says Fire", arguments: GameType.allCases)
     func sendTitle(game: GameType) {
         #expect(ChromeModel.sendTitle(for: game) == (game == .seaBattle ? "Fire" : "Send"))
+        #expect(chrome(game: game).sendTitle == ChromeModel.sendTitle(for: game))
+    }
+
+    @Test("A Sea Battle preview's button: Place for a Mine, Fire for shots and other powers",
+          arguments: [("m07", "Place"), ("07", "Fire"), ("s07", "Fire"), ("b07", "Fire")])
+    func seaBattleSendTitle(move: String, title: String) {
+        #expect(ChromeModel.sendTitle(for: .seaBattle, previewing: move) == title)
+        #expect(chrome(.previewing(move: move), game: .seaBattle).sendTitle == title)
+    }
+
+    @Test("Previewing a Mine says to place it")
+    func previewingMine() {
+        let model = chrome(.previewing(move: "m07"), game: .seaBattle)
+
+        #expect(model.buttons == [.send])
+        #expect(model.accessibilitySummary == "Sea Battle. Place your mine.")
+    }
+
+    // "m07" is only a Mine in Sea Battle.
+    @Test("Other games never say Place")
+    func otherGamesNeverPlace() {
+        #expect(chrome(.previewing(move: "m07"), game: .ticTacToe).sendTitle == "Send")
     }
 
     // Their preview locks the board, so Undo is the way back.

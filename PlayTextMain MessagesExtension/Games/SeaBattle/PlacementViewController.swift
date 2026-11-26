@@ -9,7 +9,8 @@
 //  turns it (Phase 11 Part C); tapping a tray ship, then a cell, still
 //  places it. All editing goes through `SeaBattlePlacement`, so the rules
 //  live in Core; this file renders it and forwards input. Done hands back
-//  the canonical placement string; routing decides what follows.
+//  the canonical placement string; routing decides what follows. With
+//  power-ups, a loadout row under the tray picks two minis (Phase 11 Part D2).
 //
 
 import UIKit
@@ -25,6 +26,8 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     private let tray: PlacementTrayView
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
+    /// One per mini, in canonical order; empty without power-ups.
+    private let loadoutChips: [LoadoutChip]
     /// A ship moves by a drag straight away, or by a long press that lifts
     /// it in place first. Whichever begins first wins; the other fails.
     private let dragRecognizer = UIPanGestureRecognizer()
@@ -51,6 +54,7 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         placement = SeaBattlePlacement(rules: rules)
         grid = PlacementGridView(rules: rules)
         tray = PlacementTrayView(fleet: rules.fleet)
+        loadoutChips = rules.hasPowerUps ? SeaBattleEngine.Power.allCases.map(LoadoutChip.init(power:)) : []
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -93,6 +97,10 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         trayCard.addSubview(tray)
         trayCard.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(trayCard)
+
+        // The chips sit between the tray and the buttons; without power-ups
+        // the tray card meets the buttons directly.
+        let loadoutRow = makeLoadoutRow()
 
         randomizeButton.addTarget(self, action: #selector(randomizeTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
@@ -141,12 +149,21 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
 
             trayCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             trayCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
-            trayCard.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16),
 
             buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
             buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
         ])
+        if let loadoutRow {
+            NSLayoutConstraint.activate([
+                loadoutRow.topAnchor.constraint(equalTo: trayCard.bottomAnchor, constant: 12),
+                loadoutRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+                loadoutRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+                loadoutRow.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16),
+            ])
+        } else {
+            trayCard.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16).isActive = true
+        }
 
         // On the whole screen, so a drag can start in the tray and end on
         // the grid. The delegate starts either only on a ship; once one
@@ -180,6 +197,11 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
 
     private func tapped(cell: Int) {
         apply(placement.tap(cell: cell))
+    }
+
+    private func picked(_ power: SeaBattleEngine.Power) {
+        // A picked chip is ignored: two stay picked.
+        apply(placement.pick(power))
     }
 
     @objc private func randomizeTapped() {
@@ -340,6 +362,38 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         tray.render(placed: placement.ships.map { $0 != nil }, selected: drag?.slot ?? placement.selected,
                     rotations: placement.rotation)
         setEnabled(doneButton, placement.isComplete)
+        for chip in loadoutChips {
+            chip.update(isPicked: placement.loadout.contains(chip.power))
+        }
+    }
+
+    /// "Pick two powers." over the three mini chips, added to the view; nil
+    /// without power-ups.
+    private func makeLoadoutRow() -> UIView? {
+        guard !loadoutChips.isEmpty else { return nil }
+        let theme = Theme.current
+        let prompt = UILabel()
+        prompt.text = "Pick two powers."
+        prompt.font = Theme.font(.body)
+        prompt.adjustsFontForContentSizeCategory = true
+        prompt.textColor = theme.inkMuted
+        prompt.numberOfLines = 0
+
+        for chip in loadoutChips {
+            chip.addAction(UIAction { [weak self, power = chip.power] _ in self?.picked(power) },
+                           for: .touchUpInside)
+        }
+        let chips = UIStackView(arrangedSubviews: loadoutChips)
+        chips.axis = .horizontal
+        chips.distribution = .fillEqually
+        chips.spacing = 8
+
+        let row = UIStackView(arrangedSubviews: [prompt, chips])
+        row.axis = .vertical
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(row)
+        return row
     }
 
     /// `PressableButton` draws its own states, so a disabled one is dimmed here.
@@ -794,5 +848,76 @@ private final class TrayShipButton: UIControl {
         shipLayer.contentsScale = traitCollection.displayScale
         shipLayer.contents = shipImage(kind, size: rect.size, isSelected: isSelectedShip, traits: traitCollection)
         CATransaction.commit()
+    }
+}
+
+// MARK: - Loadout
+
+/// One mini on the loadout row: "Sonar · 3". Picked, it's a `surfaceSunken`
+/// pill (opaque, like the in-game power pills) with a 2 pt `ink` ring and
+/// `ink` text; unpicked, just `inkMuted` text. So picked isn't shown by
+/// color alone (UIUX §12).
+private final class LoadoutChip: UIControl {
+
+    let power: SeaBattleEngine.Power
+    private let label = UILabel()
+    private var isPicked = false
+
+    /// A picked chip's ring, in points.
+    private static let ringWidth: CGFloat = 2
+
+    init(power: SeaBattleEngine.Power) {
+        self.power = power
+        super.init(frame: .zero)
+        label.text = "\(power.name) · \(power.cost)"
+        label.font = Theme.font(.pill)
+        label.adjustsFontForContentSizeCategory = true
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.7
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        // Just above the grid's fill (750), so the grid's pull can't stretch
+        // the chips; the required minimums below still let large text grow them.
+        let height = heightAnchor.constraint(equalToConstant: Theme.current.metrics.buttonHeight)
+        height.priority = UILayoutPriority(760)
+        NSLayoutConstraint.activate([
+            height,
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: Theme.current.metrics.buttonHeight),
+            heightAnchor.constraint(greaterThanOrEqualTo: label.heightAnchor, constant: 8),
+        ])
+        isAccessibilityElement = true
+        accessibilityLabel = "\(power.name), \(power.cost) energy"
+        accessibilityTraits = .button
+        // `borderColor` is a CGColor, which doesn't follow light/dark.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            (chip: LoadoutChip, _: UITraitCollection) in
+            chip.applyColors()
+        }
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(isPicked: Bool) {
+        self.isPicked = isPicked
+        accessibilityTraits = isPicked ? [.button, .selected] : .button
+        applyColors()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+    }
+
+    private func applyColors() {
+        let theme = Theme.current
+        backgroundColor = isPicked ? theme.opaque(theme.surfaceSunken) : .clear
+        layer.borderWidth = isPicked ? Self.ringWidth : 0
+        layer.borderColor = theme.ink.resolvedColor(with: traitCollection).cgColor
+        label.textColor = isPicked ? theme.ink : theme.inkMuted
     }
 }

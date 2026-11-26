@@ -203,4 +203,70 @@ struct SeaBattleRendererTests {
         // Cell 0, the box's empty top-left, away from its cleared dot.
         #expect(Self.near(bitmap.pixel(x: 29, y: 29), Self.slab), "the empty corner")
     }
+
+    // MARK: - Power-ups (Phase 11 Part D2)
+
+    /// The fixture fleets with loadouts: P1 brings Sonar and Bomb, P2 Mine and Bomb.
+    static let powered = SeaBattleEngine.Setup(rules: .classic.powerUps(true),
+                                               placements: [setup![0]! + "+sb", setup![1]! + "+mb"])
+
+    /// P1 misses 11; P2 hides a mine on its water at 33 and misses 33; P1
+    /// scans 23 (B's 12, 14, 22, 24 and the mine: 5) and sets the mine off.
+    static let mined = ["11", "m33", "33", "s23", "33"]
+
+    private static func poweredBitmap(_ moves: [String]) throws -> Bitmap {
+        let map = try #require(SeaBattleEngine.replay(moves, setup: powered)).shotMap(player: 2)
+        return try #require(Bitmap(SeaBattleRenderer.image(for: map, traits: light)))
+    }
+
+    /// Pixels that differ between two same-size bitmaps inside a square
+    /// `half` points each way around `center`.
+    private static func differing(_ a: Bitmap, _ b: Bitmap, around center: (x: Int, y: Int), half: Int) -> Int {
+        var total = 0
+        for y in center.y - half...center.y + half {
+            for x in center.x - half...center.x + half where a.pixel(x: x, y: y).rgb != b.pixel(x: x, y: y).rgb {
+                total += 1
+            }
+        }
+        return total
+    }
+
+    @Test("A spent mine replaces its cream miss peg with a mine marker")
+    func spentMineReplacesPeg() throws {
+        let replay = try #require(SeaBattleEngine.replay(Self.mined, setup: Self.powered))
+        #expect(replay.shotMap(player: 2).spentMines == [33], "the fixture sets the mine off")
+        let mined = try Self.poweredBitmap(Self.mined)
+        // The same shots with no mine under 33.
+        let plain = try Self.poweredBitmap(["11", "33", "s23", "33"])
+        let cell = Self.center(33)
+
+        #expect(Self.near(plain.pixel(x: cell.x, y: cell.y), Theme.current.markCream), "a plain miss")
+        #expect(!Self.near(mined.pixel(x: cell.x, y: cell.y), Theme.current.markCream), "no peg")
+        #expect(Self.differing(mined, plain, around: cell, half: 9) > 40)
+    }
+
+    @Test("A Sonar reading draws a badge on its center cell's top-right corner")
+    func soundingDrawsBadge() throws {
+        let scanned = try Self.poweredBitmap(Self.mined)
+        let unscanned = try Self.poweredBitmap(["11", "m33", "33", "33"])
+        // The corner between cells 13, 14, 23 and 24.
+        let corner = (x: Int(25.8 + 24.84 * 4), y: Int(25.8 + 24.84 * 2))
+
+        #expect(Self.differing(scanned, unscanned, around: corner, half: 5) > 40)
+        // Away from it, the two grids match.
+        let far = Self.center(88)
+        #expect(Self.differing(scanned, unscanned, around: far, half: 9) == 0)
+    }
+
+    // Hidden information: only its owner's own grid ever shows it.
+    @Test("A live mine leaves the bubble byte-identical")
+    func liveMineIsHidden() throws {
+        let light = Self.light
+        func png(_ moves: [String]) throws -> Data {
+            let map = try #require(SeaBattleEngine.replay(moves, setup: Self.powered)).shotMap(player: 2)
+            return try #require(SeaBattleRenderer.image(for: map, traits: light).pngData())
+        }
+
+        #expect(try png(["11", "m33"]) == png(["11"]))
+    }
 }

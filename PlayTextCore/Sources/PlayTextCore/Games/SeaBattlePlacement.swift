@@ -9,7 +9,8 @@
 //  cell, which becomes the top-left of its bounding box as in the
 //  placement string. Tapping a placed ship turns it (Phase 11 Part C).
 //  Every position is checked with `SeaBattleEngine.canAdd`, so the screen
-//  and replay share one rule.
+//  and replay share one rule. With power-ups, the loadout chips pick two
+//  minis (Phase 11 Part D2).
 //
 
 import Foundation
@@ -44,15 +45,18 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     /// with (north until a layout is randomized).
     public private(set) var rotation: [SeaBattleEngine.Rotation]
     public private(set) var selected: Int?
-    /// The powers sent with the fleet: Sonar and Bomb by default where the
-    /// rules have power-ups, none otherwise.
-    public let loadout: [SeaBattleEngine.Power]
+    /// The powers sent with the fleet, in canonical order: Sonar and Bomb by
+    /// default where the rules have power-ups, none otherwise.
+    public var loadout: [SeaBattleEngine.Power] { SeaBattleEngine.Power.allCases.filter(picks.contains) }
+    /// The loadout in the order it was picked, oldest first, so a new pick
+    /// knows which one to drop.
+    private var picks: [SeaBattleEngine.Power]
 
     public init(rules: SeaBattleEngine.Rules) {
         self.rules = rules
         ships = Array(repeating: nil, count: rules.fleet.count)
         rotation = Array(repeating: .north, count: rules.fleet.count)
-        loadout = rules.hasPowerUps ? [.sonar, .bomb] : []
+        picks = rules.hasPowerUps ? [.sonar, .bomb] : []
     }
 
     public var isComplete: Bool { ships.allSatisfy { $0 != nil } }
@@ -117,7 +121,19 @@ public struct SeaBattlePlacement: Equatable, Sendable {
         return place(ship, in: slot)
     }
 
-    /// Replaces the layout with a random valid one, nothing selected.
+    /// Picks a power for the loadout, dropping the one picked longer ago so
+    /// exactly two stay picked. A picked power, or any power without
+    /// power-ups, is ignored: there's no way to have fewer than two.
+    @discardableResult
+    public mutating func pick(_ power: SeaBattleEngine.Power) -> Change {
+        guard rules.hasPowerUps, !picks.contains(power) else { return .ignored }
+        picks.removeFirst()
+        picks.append(power)
+        return .applied
+    }
+
+    /// Replaces the layout with a random valid one, nothing selected. The
+    /// loadout stays.
     public mutating func randomize(using generator: inout some RandomNumberGenerator) {
         // randomPlacement returns fleet order, which is slot order.
         let layout = SeaBattleEngine.randomPlacement(rules: rules, using: &generator)

@@ -19,6 +19,12 @@
 //  turn's layout: after my miss my fleet grows, and after their turn on my
 //  fleet the tracking grid comes back.
 //
+//  With power-ups (Phase 11 Part D2), a seated player also gets the power
+//  strip under the grids: an energy meter and one pill per loadout power.
+//  A pill tap arms that power (`armed`), so board taps propose it instead of
+//  a shot; arming Mine brings my fleet up large, where its taps go. Arming
+//  is presentation-only, like a selection: a new history drops it.
+//
 
 import SpriteKit
 import UIKit
@@ -28,8 +34,14 @@ import PlayTextUI
 final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     private typealias Ship = SeaBattleEngine.Ship
+    private typealias Power = SeaBattleEngine.Power
 
     var viewpoint = 1
+    /// A pill tap armed or disarmed a power → owner drops any preview (it
+    /// was for the old arming) and plays the selection haptic. Called before
+    /// the scene redraws, so a static re-render from the owner can't cut the
+    /// Mine swap short.
+    var onArmingChanged: (() -> Void)?
     var isPlayer = false
     /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
     /// unlike every other game, the moves alone don't replay.
@@ -63,6 +75,11 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip shots already on screen.
     private var shownMoves: [String] = []
+    /// The power the next board tap uses; nil means a plain shot. Dropped by
+    /// `clearSelection` and by any render of a different history.
+    private var armed: Power?
+    /// The strip's pills as last drawn, for hit-testing.
+    private var pillRects: [(power: Power, rect: CGRect)] = []
 
     /// One drawn grid: whose waters it is, where its slab sits, and whether
     /// it shows that player's ships or takes taps.
@@ -79,6 +96,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private struct Mark: Hashable {
         let owner: Int
         let cell: Int
+    }
+
+    /// When each newly replayed mark lands: shots (a spent mine's marker
+    /// follows its shot), sinkings, my own mines, and Sonar readings keyed
+    /// by their center.
+    private struct Delays {
+        var shots: [Mark: TimeInterval] = [:]
+        var sinks: [Mark: TimeInterval] = [:]
+        var mines: [Mark: TimeInterval] = [:]
+        var soundings: [Mark: TimeInterval] = [:]
     }
 
     /// The beat between shots in a replayed streak.
@@ -108,6 +135,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
+        if moves != shownMoves { armed = nil }
         engine = SeaBattleEngine.replay(moves, setup: engineSetup)
         let shown = shownMoves
         shownMoves = moves
@@ -122,49 +150,75 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             redraw()
             return
         }
+        // `engine` replayed, so every move decodes and is legal.
+        let replayed = moves[start...].compactMap(SeaBattleEngine.decodeMove)
 
         // The shots land on the layout from before the turn; the grids swap
-        // after them if the turn passed.
-        let before = fleetIsLarge(state: state)
+        // after them if the turn passed. My own Mine was placed with my
+        // fleet large, so it lands there too.
+        let startsWithMyMine = if case .mine? = replayed.first {
+            !hideAllShips && state.currentPlayerNumber == viewpoint
+        } else { false }
+        let before = fleetIsLarge(state: state) || startsWithMyMine
 
-        // One shot after another, each on the grid it hit; a sinking's
+        // One move after another, each on the grid it marks; a sinking's
         // outline and cleared cells follow its last hit.
-        var shotDelays: [Mark: TimeInterval] = [:]
-        var sinkDelays: [Mark: TimeInterval] = [:]
+        var delays = Delays()
         // The first shot lands once its shell has fallen.
         var time: TimeInterval = Self.shellFall
         var end: TimeInterval = 0
-        // `engine` replayed, so every move decodes and is legal.
-        for move in moves[start...].compactMap(SeaBattleEngine.decodeMove) {
+        for move in replayed {
             guard let shooter = state.currentPlayerNumber else { break }
             let target = opponent(of: shooter)
             let sunkBefore = state.sunkShips(player: target)
             let firedBefore = state.shotsFired(player: shooter).count
+            let spentBefore = state.shotMap(player: target).spentMines
             state.apply(move)
-            // The cells this move shot: one for a shot, a Bomb's new ones,
-            // none for a Mine or Sonar (their marks come with Part D2).
+            switch move {
+            case .mine(let cell):
+                // The opponent's Mine is hidden: no time, nothing drawn.
+                guard shooter == viewpoint, !hideAllShips else { continue }
+                delays.mines[Mark(owner: shooter, cell: cell)] = time
+                end = time + BoardNodes.landingDuration
+                time += Self.shotStep
+                continue
+            case .sonar(let center):
+                delays.soundings[Mark(owner: target, cell: center)] = time
+                end = time + Self.soundingPop + BoardNodes.landingDuration
+                time += Self.shotStep
+                continue
+            case .shot, .bomb:
+                break
+            }
+            // The cells this move shot: one for a shot, a Bomb's new ones.
             let landed = state.shotsFired(player: shooter).dropFirst(firedBefore)
             guard !landed.isEmpty else { continue }
             for cell in landed {
-                shotDelays[Mark(owner: target, cell: cell)] = time
+                delays.shots[Mark(owner: target, cell: cell)] = time
             }
-            // The landing, then the last-shot ring's fade.
-            end = time + BoardNodes.landingDuration + Self.sinkReveal
+            // The landing, then the last-shot ring's fade, or a set-off
+            // mine's flash and marker.
+            let setOff = !state.shotMap(player: target).spentMines.subtracting(spentBefore).isEmpty
+            end = time + BoardNodes.landingDuration + (setOff ? Self.mineReveal : Self.sinkReveal)
             for ship in state.sunkShips(player: target) where !sunkBefore.contains(ship) {
-                sinkDelays[Mark(owner: target, cell: ship.cells[0])] = time + BoardNodes.landingDuration
+                delays.sinks[Mark(owner: target, cell: ship.cells[0])] = time + BoardNodes.landingDuration
                 // The next shot waits for the sinking to show.
                 time += Self.sinkReveal
             }
             time += Self.shotStep
         }
-        let after = fleetIsLarge(state: engine)
-        redraw(shotDelays: shotDelays, sinkDelays: sinkDelays, swapped: before)
+        let after = fleetDrawnLarge
+        redraw(delays: delays, swapped: before)
         lastAnimationDuration = end
         guard before != after else { return }
-        // Each grid was drawn natively at its place before the swap, so the
-        // replay is crisp (scaling a small grid up blurred it). Each layer
-        // then shrinks or grows to its new place, and a static redraw
-        // replaces the scaled layers with the exact board.
+        lastAnimationDuration = animateSwap(from: before, to: after, after: end + Self.swapHold)
+    }
+
+    /// Each grid was drawn natively at its `before` place, so a replay is
+    /// crisp (scaling a small grid up blurred it). Each layer then shrinks or
+    /// grows to its `after` place, and a static redraw replaces the scaled
+    /// layers with the exact board. Returns when that redraw happens.
+    private func animateSwap(from before: Bool, to after: Bool, after delay: TimeInterval) -> TimeInterval {
         let places = drawnGrids(swapped: before)
         for grid in drawnGrids(swapped: after) {
             guard let layer = gridLayers[grid.owner],
@@ -176,14 +230,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             let swap = SKAction.group([.move(to: target, duration: Self.swapDuration),
                                        .scale(to: scale, duration: Self.swapDuration)])
             swap.timingMode = .easeInEaseOut
-            layer.run(.sequence([.wait(forDuration: end + Self.swapHold), swap]))
+            layer.run(.sequence([.wait(forDuration: delay), swap]))
         }
         // On the scene, not a grid layer: the redraw removes the layers.
         let settle = SKNode()
         boardLayer.addChild(settle)
-        settle.run(.sequence([.wait(forDuration: end + Self.swapHold + Self.swapDuration),
+        settle.run(.sequence([.wait(forDuration: delay + Self.swapDuration),
                               .run { [weak self] in self?.redraw() }]))
-        lastAnimationDuration = end + Self.swapHold + Self.swapDuration
+        return delay + Self.swapDuration
     }
 
     /// The board before the newest turn. When that turn is the opponent's,
@@ -194,23 +248,48 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         render(moves: Array(moves.prefix(start)))
     }
 
-    /// Draw the real state, then a pulsing crosshair on the target cell.
-    /// Never the shot's result: that only shows once Fire reveals it.
+    /// Draw the real state, then the move's aim in pulsing gold: a shot's
+    /// crosshair, a Bomb's 3×3 with a crosshair on each cell it would shoot,
+    /// a Sonar's dashed 3×3 around its center, or a Mine on my grid. Never
+    /// the result: that only shows once Fire reveals it.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
+        if realMoves != shownMoves { armed = nil }
         engine = SeaBattleEngine.replay(realMoves, setup: engineSetup)
         shownMoves = realMoves
         lastAnimationDuration = 0
         redraw()
-        // Only a shot previews here; powers' previews come with Part D2.
-        guard let engine, let move = SeaBattleEngine.decodeMove(previewMove), case .shot(let cell) = move,
-              engine.isLegal(move),
-              let shooter = engine.currentPlayerNumber,
-              let grid = grids.first(where: { $0.isTarget && $0.owner == opponent(of: shooter) }),
-              shotMap(of: grid.owner).isOpen(cell) else { return }
-
-        let rect = cellRect(cell, in: grid)
-        let node = crosshairNode(cellSide: rect.width)
-        node.position = CGPoint(x: rect.midX, y: rect.midY)
+        guard !hideAllShips, let engine, let move = SeaBattleEngine.decodeMove(previewMove),
+              engine.isLegal(move), let shooter = engine.currentPlayerNumber else { return }
+        let owner = move.power == .mine ? shooter : opponent(of: shooter)
+        guard let grid = drawnGrids(swapped: fleetDrawnLarge).first(where: { $0.owner == owner }) else { return }
+        let map = shotMap(of: grid.owner)
+        let center = cellRect(move.cell, in: grid)
+        let node = SKNode()
+        // Children sit relative to the aimed cell, so the appear pivots on it.
+        node.position = CGPoint(x: center.midX, y: center.midY)
+        let local = { (rect: CGRect) in rect.offsetBy(dx: -center.midX, dy: -center.midY) }
+        switch move {
+        case .shot(let cell):
+            guard map.isOpen(cell) else { return }
+            node.addChild(crosshairNode(cellSide: center.width))
+        case .bomb(let cell):
+            let area = rules.area(around: cell)
+            node.addChild(areaOutline(local(areaRect(area, in: grid)), dashed: false, cellSide: center.width))
+            for target in area where !map.hits.contains(target) && !map.misses.contains(target) {
+                let mark = crosshairNode(cellSide: center.width)
+                let rect = local(cellRect(target, in: grid))
+                mark.position = CGPoint(x: rect.midX, y: rect.midY)
+                node.addChild(mark)
+            }
+        case .sonar(let cell):
+            node.addChild(areaOutline(local(areaRect(rules.area(around: cell), in: grid)), dashed: true,
+                                      cellSide: center.width))
+            node.addChild(crosshairNode(cellSide: center.width))
+        case .mine:
+            let side = center.width * Self.minePiece
+            node.addChild(pieceNode(.mine, color: Theme.current.markCream,
+                                    in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side)))
+        }
         boardLayer.addChild(node)
         guard animated else {
             node.alpha = 0.55
@@ -228,19 +307,50 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
-    /// No shot while my fleet is large or the grids are swapping: the
-    /// tracking grid isn't where the player expects it. Before an entrance
-    /// the drawn state is a turn behind the real one, so a shot there would
-    /// be checked against the wrong turn.
+    func clearSelection() { armed = nil }
+
+    /// No tap while my fleet is large for the opponent's turn or the grids
+    /// are swapping: the tracking grid isn't where the player expects it.
+    /// Before an entrance the drawn state is a turn behind the real one, so
+    /// a move there would be checked against the wrong turn. A pill tap arms
+    /// or disarms and proposes nothing.
     func move(atScenePoint point: CGPoint) -> String? {
         guard !fleetIsLarge(state: engine), gridLayers.values.allSatisfy({ !$0.hasActions() }) else { return nil }
+        if let pill = pillRects.first(where: { pillHitRect($0.rect).contains(point) }) {
+            toggle(pill.power)
+            return nil
+        }
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
-                return SeaBattleEngine.encodeMove(.shot(index))
+                let move: SeaBattleEngine.Move = switch armed {
+                case nil:     .shot(index)
+                case .mine?:  .mine(index)
+                case .sonar?: .sonar(index)
+                case .bomb?:  .bomb(index)
+                }
+                return SeaBattleEngine.encodeMove(move)
             }
         }
         return nil
+    }
+
+    /// Arms `power`, or disarms it if armed. A dimmed pill (unaffordable, or
+    /// not my turn, as once the game is over) does nothing. Arming or
+    /// disarming Mine swaps the grids.
+    private func toggle(_ power: Power) {
+        guard let engine, engine.currentPlayerNumber == viewpoint,
+              engine.energy(player: viewpoint) >= power.cost else { return }
+        let wasLarge = fleetDrawnLarge
+        armed = armed == power ? nil : power
+        onArmingChanged?()
+        let isLarge = fleetDrawnLarge
+        guard wasLarge != isLarge, !UIAccessibility.isReduceMotionEnabled else {
+            redraw()
+            return
+        }
+        redraw(swapped: wasLarge)
+        _ = animateSwap(from: wasLarge, to: isLarge, after: 0)
     }
 
     // MARK: - State
@@ -255,6 +365,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         guard !hideAllShips, let shooter = state?.currentPlayerNumber else { return false }
         return shooter != viewpoint
     }
+
+    /// What the static board draws large: `fleetIsLarge`, or my fleet while
+    /// Mine is armed, since that's where it goes.
+    private var fleetDrawnLarge: Bool { fleetIsLarge(state: engine) || armed == .mine }
+
+    /// The power strip shows for a seated player in a power-up game once
+    /// both fleets are in.
+    private var showsStrip: Bool { !hideAllShips && rules.hasPowerUps && engine != nil }
 
     /// The grids as drawn: `grids`, or with each at the other's place and
     /// size (my fleet large on top, the tracking grid small).
@@ -287,16 +405,24 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private var grids: [Grid] {
         let me = hideAllShips ? 1 : viewpoint
         let ratio: CGFloat = hideAllShips ? 1 : 0.5
-        let (big, small) = layout(ratio: ratio)
+        let (big, small) = layout(ratio: ratio, in: boardArea)
         return [Grid(owner: opponent(of: me), rect: big, showsShips: false, isTarget: !hideAllShips),
                 Grid(owner: me, rect: small, showsShips: !hideAllShips, isTarget: false)]
     }
 
+    /// The scene above the power strip, or all of it without one.
+    private var boardArea: CGRect {
+        let whole = CGRect(origin: .zero, size: size)
+        guard showsStrip else { return whole }
+        let band = min(stripPillHeight * (1 + 2 * Self.stripMargin), size.height)
+        return CGRect(x: 0, y: band, width: size.width, height: size.height - band)
+    }
+
     /// A grid of side B and one of side `ratio` × B, stacked (the big one on
     /// top) or side by side (the big one on the left), whichever lets B be
-    /// larger, centered in the scene with the usual 5% inset.
-    private func layout(ratio: CGFloat) -> (big: CGRect, small: CGRect) {
-        let width = size.width * 0.95, height = size.height * 0.95
+    /// larger, centered in `area` with the usual 5% inset.
+    private func layout(ratio: CGFloat, in area: CGRect) -> (big: CGRect, small: CGRect) {
+        let width = area.width * 0.95, height = area.height * 0.95
         let gap: CGFloat = 0.05
         let stackedSide = min(width, height / (1 + gap + ratio))
         let besideSide = min(height, width / (1 + gap + ratio))
@@ -304,16 +430,22 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let smallSide = side * ratio
         if stackedSide >= besideSide {
             let total = side * (1 + gap + ratio)
-            let bottom = (size.height - total) / 2
-            return (CGRect(x: (size.width - side) / 2, y: bottom + smallSide + side * gap,
+            let bottom = area.minY + (area.height - total) / 2
+            return (CGRect(x: area.minX + (area.width - side) / 2, y: bottom + smallSide + side * gap,
                            width: side, height: side),
-                    CGRect(x: (size.width - smallSide) / 2, y: bottom, width: smallSide, height: smallSide))
+                    CGRect(x: area.minX + (area.width - smallSide) / 2, y: bottom,
+                           width: smallSide, height: smallSide))
         }
         let total = side * (1 + gap + ratio)
-        let left = (size.width - total) / 2
-        return (CGRect(x: left, y: (size.height - side) / 2, width: side, height: side),
-                CGRect(x: left + side * (1 + gap), y: (size.height - smallSide) / 2,
+        let left = area.minX + (area.width - total) / 2
+        return (CGRect(x: left, y: area.minY + (area.height - side) / 2, width: side, height: side),
+                CGRect(x: left + side * (1 + gap), y: area.minY + (area.height - smallSide) / 2,
                        width: smallSide, height: smallSide))
+    }
+
+    /// The 3×3 (or clipped) block of `cells` on `grid`.
+    private func areaRect(_ cells: [Int], in grid: Grid) -> CGRect {
+        cells.reduce(CGRect.null) { $0.union(cellRect($1, in: grid)) }
     }
 
     /// The cells sit inside the slab's rounded edge, as on the placement screen.
@@ -352,6 +484,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private static let missPeg: CGFloat = 0.35
     private static let clearedDot: CGFloat = 0.26
     private static let ringSquare: CGFloat = 0.62
+    /// A mine, live or spent, and a Sonar reading's badge, as fractions of a
+    /// cell, as in the bubble. The badge sits on its center cell's top-right
+    /// corner, `soundingOffset` of a cell from the center each way, so a peg
+    /// under it still shows.
+    private static let minePiece: CGFloat = 0.62
+    private static let soundingBadge: CGFloat = 0.5
+    private static let soundingOffset: CGFloat = 0.5
     /// The grid's lines: `contactShadow` (the theme's black) at this alpha.
     private static let lineAlpha: CGFloat = 0.15
 
@@ -375,16 +514,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     // MARK: - Drawing
 
-    /// Full static redraw. Each shot in `shotDelays` lands after its delay,
-    /// and each sinking in `sinkDelays` reveals its outline and cleared
-    /// cells after its own. The end state is identical.
+    /// Full static redraw. Each mark in `delays` lands after its delay: a
+    /// shot, a sinking's outline and cleared cells, my Mine, a Sonar
+    /// reading. The end state is identical.
     /// `swapped` draws each grid at the other's place; it defaults to the
     /// shown state's layout, so a relayout drops a replay's.
-    private func redraw(shotDelays: [Mark: TimeInterval] = [:], sinkDelays: [Mark: TimeInterval] = [:],
-                        swapped: Bool? = nil) {
+    private func redraw(delays: Delays = Delays(), swapped: Bool? = nil) {
         boardLayer.removeAllChildren()
         gridLayers = [:]
-        let grids = drawnGrids(swapped: swapped ?? fleetIsLarge(state: engine))
+        pillRects = []
+        let grids = drawnGrids(swapped: swapped ?? fleetDrawnLarge)
         guard let first = grids.first, first.rect.width > 0 else { return }
 
         // One ring, on the grid the newest shot landed on.
@@ -393,13 +532,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             let layer = SKNode()
             boardLayer.addChild(layer)
             gridLayers[grid.owner] = layer
-            draw(grid, into: layer, shotDelays: shotDelays, sinkDelays: sinkDelays,
-                 ringsLastShot: grid.owner == ringOwner)
+            draw(grid, into: layer, delays: delays, ringsLastShot: grid.owner == ringOwner)
         }
+        drawStrip()
     }
 
-    private func draw(_ grid: Grid, into layer: SKNode, shotDelays: [Mark: TimeInterval],
-                      sinkDelays: [Mark: TimeInterval], ringsLastShot: Bool) {
+    private func draw(_ grid: Grid, into layer: SKNode, delays: Delays, ringsLastShot: Bool) {
         let theme = Theme.current
         let map = shotMap(of: grid.owner)
 
@@ -416,7 +554,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
         // Sinkings in the order they appear, so a cell beside two sunk ships
         // shows with the first.
-        let sunk = map.sunk.map { ($0, sinkDelays[Mark(owner: grid.owner, cell: $0.cells[0])]) }
+        let sunk = map.sunk.map { ($0, delays.sinks[Mark(owner: grid.owner, cell: $0.cells[0])]) }
             .sorted { ($0.1 ?? -1) < ($1.1 ?? -1) }
         // A fleet that's all down turns `win` with its last sinking, so a
         // replayed streak doesn't show the result before it lands. It's my
@@ -448,44 +586,212 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         }
 
         for cell in map.misses {
-            let node = pegNode(in: centered(cell, Self.missPeg, in: grid), color: theme.markCream)
-            layer.addChild(node)
-            guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
             let rect = cellRect(cell, in: grid)
+            // A mine that went off is also a miss: its marker replaces the peg.
+            let spent = map.spentMines.contains(cell)
+            let node = spent ? pieceNode(.mine, color: theme.markDark, in: centered(cell, Self.minePiece, in: grid))
+                             : pegNode(in: centered(cell, Self.missPeg, in: grid), color: theme.markCream)
+            layer.addChild(node)
+            guard let delay = delays.shots[Mark(owner: grid.owner, cell: cell)] else { continue }
             shell(onto: rect, into: layer, landingAfter: delay)
-            BoardNodes.squashPop(node, after: delay)
-            ripple(at: rect, reach: Self.missRippleReach, color: Theme.current.inkMuted, into: layer, after: delay)
-            splash(at: rect, droplets: 6, reach: 0.75, color: Theme.current.inkMuted, into: layer, after: delay)
+            ripple(at: rect, reach: Self.missRippleReach, color: theme.inkMuted, into: layer, after: delay)
+            splash(at: rect, droplets: 6, reach: 0.75, color: theme.inkMuted, into: layer, after: delay)
+            guard spent else {
+                BoardNodes.squashPop(node, after: delay)
+                continue
+            }
+            // The miss lands, then the mine goes off under it.
+            let blast = delay + BoardNodes.landingDuration
+            flash(at: rect, color: theme.danger, into: layer, after: blast)
+            BoardNodes.squashPop(node, after: blast)
         }
         for cell in map.hits {
             let node = pegNode(in: centered(cell, Self.hitPeg, in: grid), color: theme.markP2)
             layer.addChild(node)
-            guard let delay = shotDelays[Mark(owner: grid.owner, cell: cell)] else { continue }
+            guard let delay = delays.shots[Mark(owner: grid.owner, cell: cell)] else { continue }
             let rect = cellRect(cell, in: grid)
             shell(onto: rect, into: layer, landingAfter: delay)
             BoardNodes.squashPop(node, after: delay)
-            ripple(at: rect, reach: Self.hitRippleReach, color: Theme.current.brand, into: layer, after: delay)
-            flash(at: rect, into: layer, after: delay)
-            splash(at: rect, droplets: 8, reach: 1.0, color: Theme.current.brand, into: layer, after: delay)
+            ripple(at: rect, reach: Self.hitRippleReach, color: theme.brand, into: layer, after: delay)
+            flash(at: rect, color: theme.brand, into: layer, after: delay)
+            splash(at: rect, droplets: 8, reach: 1.0, color: theme.brand, into: layer, after: delay)
+        }
+
+        // My own mines nobody has set off: hidden from everyone else.
+        if grid.showsShips, grid.owner == viewpoint, let engine {
+            for cell in engine.liveMines(player: viewpoint).sorted() {
+                let node = pieceNode(.mine, color: theme.markCream, in: centered(cell, Self.minePiece, in: grid))
+                layer.addChild(node)
+                if let delay = delays.mines[Mark(owner: grid.owner, cell: cell)] {
+                    BoardNodes.squashPop(node, after: delay)
+                }
+            }
         }
 
         if ringsLastShot, let last = map.lastShot {
             let ring = BoardNodes.lastMoveRing(around: centered(last, Self.ringSquare, in: grid), traits: traits)
             layer.addChild(ring)
-            if let delay = shotDelays[Mark(owner: grid.owner, cell: last)] {
+            if let delay = delays.shots[Mark(owner: grid.owner, cell: last)] {
                 BoardNodes.reveal(ring, after: delay + BoardNodes.landingDuration)
             }
         }
 
+        // Over everything, so a reading on a shot cell stays legible. Sorted:
+        // overlapping badges always stack the same way.
+        for (center, count) in map.soundings.sorted(by: { $0.key < $1.key }) {
+            let side = cellSide(in: grid)
+            let badge = centered(center, Self.soundingBadge, in: grid)
+                .offsetBy(dx: side * Self.soundingOffset, dy: side * Self.soundingOffset)
+            let node = pieceNode(.sounding(count), color: theme.ink, in: badge)
+            layer.addChild(node)
+            guard let delay = delays.soundings[Mark(owner: grid.owner, cell: center)] else { continue }
+            // The ping spreads over the 3×3, then the number pops.
+            ripple(at: cellRect(center, in: grid), reach: Self.pingReach, color: theme.inkMuted, into: layer,
+                   after: delay)
+            BoardNodes.squashPop(node, after: delay + Self.soundingPop)
+        }
+
         // Clear sprites, not shape nodes: up to 100 of them batch into one draw call.
-        guard grid.isTarget else { return }
-        for cell in rules.cells where map.isOpen(cell) {
+        for cell in tappableCells(of: grid, map: map) {
             let rect = cellRect(cell, in: grid)
             let hit = SKSpriteNode(color: .clear, size: rect.size)
             hit.position = CGPoint(x: rect.midX, y: rect.midY)
             hit.name = "cell-\(cell)"
             layer.addChild(hit)
         }
+    }
+
+    /// The cells that take taps: unarmed, the tracking grid's open ones (a
+    /// shot); with Bomb or Sonar armed, every tracking cell, since an area
+    /// may center on a shot one; with Mine armed, my own grid's cells the
+    /// engine would take one on (water nobody has shot, no mine yet).
+    /// Replay is still the gate: an illegal tap is rejected without a toast.
+    private func tappableCells(of grid: Grid, map: SeaBattleEngine.ShotMap) -> [Int] {
+        switch armed {
+        case nil:
+            return grid.isTarget ? rules.cells.filter(map.isOpen) : []
+        case .bomb?, .sonar?:
+            return grid.isTarget ? rules.cells : []
+        case .mine?:
+            guard grid.showsShips, grid.owner == viewpoint, let engine else { return [] }
+            return rules.cells.filter { engine.isLegal(.mine($0)) }
+        }
+    }
+
+    // MARK: - Power strip
+
+    /// The strip's pill height, as Ultimate's Back (a share of the scene's
+    /// short side), shrunk if the whole row wouldn't fit the width.
+    private static let stripPillFraction: CGFloat = 0.12
+    /// Above and below the pills, in pill heights.
+    private static let stripMargin: CGFloat = 0.35
+    /// The rest of the row, in pill heights: a pill's width, the gap between
+    /// pills, the energy number's box and its gap to the pips, a pip and the
+    /// gap between pips, and the gap between the meter and the pills.
+    private static let pillAspect: CGFloat = 2.9
+    private static let pillGap: CGFloat = 0.3
+    private static let energyNumberWidth: CGFloat = 0.6
+    private static let energyNumberGap: CGFloat = 0.15
+    private static let pipDiameter: CGFloat = 0.26
+    private static let pipGap: CGFloat = 0.1
+    private static let meterGap: CGFloat = 0.5
+    /// Text sizes, in pill heights.
+    private static let pillText: CGFloat = 0.42
+    private static let energyText: CGFloat = 0.55
+    /// An armed pill's ink ring, in points.
+    private static let armedRingWidth: CGFloat = 2
+    /// A pill you can't use now (too little energy, or not your turn).
+    private static let dimmedAlpha: CGFloat = 0.4
+    /// How far outside a pill a tap still counts, in pill heights.
+    private static let pillSlop: CGFloat = 0.15
+
+    /// Pills are sized for the loadout the strip shows (always two minis).
+    private var stripPillCount: Int { engine?.loadout(player: viewpoint).count ?? SeaBattleEngine.loadoutSize }
+
+    /// The row's width in pill heights.
+    private func stripUnits(pills: Int) -> CGFloat {
+        let pips = CGFloat(SeaBattleEngine.energyCap)
+        let meter = Self.energyNumberWidth + Self.energyNumberGap + pips * Self.pipDiameter
+            + (pips - 1) * Self.pipGap
+        let row = CGFloat(pills) * Self.pillAspect + CGFloat(max(pills - 1, 0)) * Self.pillGap
+        return meter + Self.meterGap + row
+    }
+
+    private var stripPillHeight: CGFloat {
+        let short = min(size.width, size.height) * Self.stripPillFraction
+        return max(min(short, size.width * 0.95 / stripUnits(pills: stripPillCount)), 0)
+    }
+
+    /// A pill plus `pillSlop` each side, and the strip band's full height: in
+    /// a short scene the pills are small, and the grids sit above the band.
+    private func pillHitRect(_ rect: CGRect) -> CGRect {
+        let slop = rect.height * Self.pillSlop
+        return CGRect(x: rect.minX - slop, y: 0, width: rect.width + 2 * slop, height: boardArea.minY)
+    }
+
+    /// The energy meter (its number, then `energyCap` pips, `brand` up to my
+    /// energy), then my powers as `surfaceSunken` pills like Ultimate's Back
+    /// (opaque, so nothing shows through): "Sonar · 3". The armed one gets an
+    /// ink ring rather than a second brand fill beside Fire (UIUX §5).
+    /// Never the opponent's energy or loadout.
+    private func drawStrip() {
+        guard showsStrip, let engine else { return }
+        let theme = Theme.current
+        let height = stripPillHeight
+        guard height > 0 else { return }
+        let loadout = engine.loadout(player: viewpoint)
+        let energy = engine.energy(player: viewpoint)
+        let myTurn = engine.currentPlayerNumber == viewpoint
+        let midY = height * Self.stripMargin + height / 2
+        var x = (size.width - stripUnits(pills: loadout.count) * height) / 2
+
+        let strip = SKNode()
+        boardLayer.addChild(strip)
+        strip.addChild(stripLabel(String(energy), ramp: .score, size: height * Self.energyText,
+                                  at: CGPoint(x: x + height * Self.energyNumberWidth / 2, y: midY)))
+        x += height * (Self.energyNumberWidth + Self.energyNumberGap)
+        let pip = height * Self.pipDiameter
+        for index in 0..<SeaBattleEngine.energyCap {
+            let node = SKShapeNode(circleOfRadius: pip / 2)
+            node.position = CGPoint(x: x + pip / 2, y: midY)
+            let color = index < energy ? theme.brand : theme.opaque(theme.surfaceSunken)
+            node.fillColor = color.resolvedColor(with: traits)
+            node.strokeColor = .clear
+            strip.addChild(node)
+            x += pip + height * Self.pipGap
+        }
+        x += height * (Self.meterGap - Self.pipGap)
+
+        let width = height * Self.pillAspect
+        for power in loadout {
+            let rect = CGRect(x: x, y: midY - height / 2, width: width, height: height)
+            let pill = SKNode()
+            let face = SKShapeNode(rect: rect, cornerRadius: height / 2)
+            face.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
+            face.strokeColor = armed == power ? theme.ink.resolvedColor(with: traits) : .clear
+            face.lineWidth = armed == power ? Self.armedRingWidth : 0
+            pill.addChild(face)
+            pill.addChild(stripLabel("\(power.name) · \(power.cost)", ramp: .button, size: height * Self.pillText,
+                                     at: CGPoint(x: rect.midX, y: rect.midY)))
+            pill.alpha = myTurn && energy >= power.cost ? 1 : Self.dimmedAlpha
+            strip.addChild(pill)
+            pillRects.append((power, rect))
+            x += width + height * Self.pillGap
+        }
+    }
+
+    /// Attributed text: the theme's fallback system font has a private name
+    /// that SpriteKit's `fontName` would resolve to Times.
+    private func stripLabel(_ text: String, ramp: FontRamp, size: CGFloat, at point: CGPoint) -> SKLabelNode {
+        let label = SKLabelNode()
+        label.attributedText = NSAttributedString(string: text, attributes: [
+            .font: Theme.sceneFont(ramp, size: max(size, 1)),
+            .foregroundColor: Theme.current.ink.resolvedColor(with: traits),
+        ])
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        label.position = point
+        return label
     }
 
     // MARK: - Animation
@@ -555,9 +861,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// A hit's flash: a `brand` disc that blooms past the cell and fades.
-    private func flash(at cell: CGRect, into layer: SKNode, after delay: TimeInterval) {
-        let flash = BoardNodes.piece(.disc, color: Theme.current.brand, diameter: cell.width,
+    /// A flash: a disc that blooms past the cell and fades. `brand` for a
+    /// hit, `danger` for a mine going off.
+    private func flash(at cell: CGRect, color: UIColor, into layer: SKNode, after delay: TimeInterval) {
+        let flash = BoardNodes.piece(.disc, color: color, diameter: cell.width,
                                      at: CGPoint(x: cell.midX, y: cell.midY), traits: traits)
         flash.alpha = 0
         flash.setScale(0.4)
@@ -571,6 +878,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     private static let splashDuration: TimeInterval = 0.35
+    /// A Sonar ping's reach, in cell widths (past the 3×3), and the beat
+    /// before its number pops.
+    private static let pingReach: CGFloat = 3.4
+    private static let soundingPop: TimeInterval = 0.2
+    /// After a shot lands on a mine: the flash and the marker's pop.
+    private static let mineReveal: TimeInterval = splashDuration
 
     // MARK: - Pieces
 
@@ -589,7 +902,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// A peg (a hit's coral, a miss's cream): a `.disc` chip, centered so the
     /// landing pop pivots on it.
     private func pegNode(in rect: CGRect, color: UIColor) -> SKNode {
-        BoardNodes.piece(.disc, color: color, diameter: rect.width,
+        pieceNode(.disc, color: color, in: rect)
+    }
+
+    /// Any square piece filling `rect` (a peg, a mine, a Sonar badge),
+    /// centered so a pop pivots on it.
+    private func pieceNode(_ kind: PieceKind, color: UIColor, in rect: CGRect) -> SKNode {
+        BoardNodes.piece(kind, color: color, diameter: rect.width,
                          at: CGPoint(x: rect.midX, y: rect.midY), traits: traits)
     }
 
@@ -602,6 +921,26 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         BoardNodes.piece(.dot, color: Theme.current.ink, diameter: rect.width,
                          at: CGPoint(x: rect.midX, y: rect.midY), traits: traits)
     }
+
+    /// A Bomb's (solid) or Sonar's (dashed) area in the preview's gold,
+    /// hugging `rect` (in the preview node's coordinates).
+    private func areaOutline(_ rect: CGRect, dashed: Bool, cellSide: CGFloat) -> SKShapeNode {
+        let width = max(2, cellSide * Self.areaLine)
+        var path = CGPath(roundedRect: rect, cornerWidth: cellSide * 0.2, cornerHeight: cellSide * 0.2,
+                          transform: nil)
+        if dashed {
+            path = path.copy(dashingWithPhase: 0, lengths: [cellSide * Self.areaDash, cellSide * Self.areaDash])
+        }
+        let node = SKShapeNode(path: path)
+        node.strokeColor = Theme.current.win.resolvedColor(with: traits)
+        node.lineWidth = width
+        node.lineCap = .round
+        return node
+    }
+
+    /// An area outline's stroke and a Sonar dash, in cell widths.
+    private static let areaLine: CGFloat = 0.08
+    private static let areaDash: CGFloat = 0.25
 
     /// The preview's crosshair, drawn around its origin: a gold ring with
     /// four ticks crossing it (gold marks the aim, UIUX §2).

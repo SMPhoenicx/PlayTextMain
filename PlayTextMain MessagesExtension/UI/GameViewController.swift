@@ -405,7 +405,10 @@ final class GameViewController: UIViewController {
         scene.isPlayer = myNumber != nil
         scene.setup = setup
         scene.config = config
-        (scene as? SeaBattleScene)?.hideAllShips = myNumber == nil
+        if let seaBattle = scene as? SeaBattleScene {
+            seaBattle.hideAllShips = myNumber == nil
+            seaBattle.onArmingChanged = { [weak self] in self?.armingChanged() }
+        }
         if let crazy8 = scene as? Crazy8Scene {
             crazy8.crazy8Setup = seed.map { Crazy8Engine.Setup(seatCount: seatCount, seed: $0) }
             let isSeated = if case .seated = role { true } else { false }
@@ -764,6 +767,18 @@ final class GameViewController: UIViewController {
         refreshChrome()
     }
 
+    /// A Sea Battle pill armed or disarmed a power: a selection (UIUX §8).
+    /// A preview was for the old arming, so it goes, or Fire could use a
+    /// Bomb just disarmed. The history is the same, so the arming survives
+    /// the re-render; the scene then redraws (and swaps for Mine) itself.
+    private func armingChanged() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        SoundPlayer.shared.play(.move)
+        guard case .previewing = mode else { return }
+        pending = nil
+        showBoardWithoutPreview()
+    }
+
     // MARK: - Actions
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
@@ -776,11 +791,16 @@ final class GameViewController: UIViewController {
             if display.outcome == .inProgress { onSpectatorTap?() }
             return
         }
+        // A restored chain held back for the entrance is a move behind: show
+        // it all first, so the tap (a cell, or a Sea Battle pill reading my
+        // energy) hit-tests the real board, and the entrance won't replay over it.
+        if chainEntrancePending {
+            chainEntrancePending = false
+            scene.render(moves: boardMoves)
+        }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
-        // Whatever this tap plays redraws the board under a pending replay.
-        chainEntrancePending = false
         // Elsewhere another move replaces the preview; the same one again
         // would only replay its appear.
         if case .previewing(let previewed) = mode, previewed == move { return }
@@ -841,6 +861,7 @@ final class GameViewController: UIViewController {
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)
         sendButton.isHidden = !chrome.buttons.contains(.send)
+        sendButton.setTitle(chrome.sendTitle)
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary
         refreshWaitingOverlay(title: chrome.waitingTitle)

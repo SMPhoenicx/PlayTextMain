@@ -3,7 +3,8 @@
 //  PlayTextUI
 //
 //  Pure Core Graphics renderer for the Sea Battle bubble image: one tracking
-//  grid, with its hit and miss pegs and sunk ships, as the scene draws them. NOT a
+//  grid, with its hit and miss pegs, sunk ships, spent mines and Sonar
+//  readings, as the scene draws them. NOT a
 //  screenshot of the scene. It takes only a `ShotMap`, which holds no ship
 //  still afloat, so the bubble can't show a fleet. Keep the image small
 //  (≲ 300×300pt): an oversized layout image is a known cause of bubbles stuck
@@ -24,6 +25,13 @@ enum SeaBattleRenderer {
     static let clearedDot: CGFloat = 0.26
     /// The square the last-shot ring hugs, a little outside a hit peg.
     static let ringSquare: CGFloat = 0.62
+    /// A spent mine, drawn in place of its miss peg, as a fraction of a cell.
+    static let spentMine: CGFloat = 0.62
+    /// A Sonar reading's badge, as a fraction of a cell, centered on its
+    /// center cell's top-right corner (`soundingOffset` of a cell from the
+    /// cell's center each way), so a peg under it still shows.
+    static let soundingBadge: CGFloat = 0.5
+    static let soundingOffset: CGFloat = 0.5
 
     /// Water is flat (Phase 8.5 Part H): thin lines, no wells. Only what sits
     /// on it has depth: sunk ships in `markDark` (gold once the fleet is
@@ -88,8 +96,12 @@ enum SeaBattleRenderer {
             }
             cg.endTransparencyLayer()
             cg.restoreGState()
-            for cell in map.misses {
+            // A mine that went off is also a miss: its marker replaces the peg.
+            for cell in map.misses.subtracting(map.spentMines) {
                 PieceArt.draw(.disc, color: theme.markCream, in: centered(cell, missPeg), ctx: cg, traits: traits)
+            }
+            for cell in map.spentMines {
+                PieceArt.draw(.mine, color: theme.markDark, in: centered(cell, spentMine), ctx: cg, traits: traits)
             }
             for cell in map.hits {
                 PieceArt.draw(.disc, color: theme.markP2, in: centered(cell, hitPeg), ctx: cg, traits: traits)
@@ -97,6 +109,14 @@ enum SeaBattleRenderer {
 
             if let last = map.lastShot {
                 BoardDrawing.lastMoveRing(around: centered(last, ringSquare), ctx: cg, traits: traits)
+            }
+
+            // Over everything, so a reading on a shot cell stays legible.
+            // Sorted: overlapping badges always stack the same way.
+            for (center, count) in map.soundings.sorted(by: { $0.key < $1.key }) {
+                let badge = centered(center, soundingBadge)
+                    .offsetBy(dx: side * soundingOffset, dy: -side * soundingOffset)
+                PieceArt.draw(.sounding(count), color: theme.ink, in: badge, ctx: cg, traits: traits)
             }
         }
     }

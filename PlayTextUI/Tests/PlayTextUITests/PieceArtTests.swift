@@ -438,6 +438,45 @@ struct PieceArtTests {
         #expect(try darkPixels(theme.markP1) == 0, "only cream gets the outline")
     }
 
+    // MARK: - Sea Battle power-ups (Phase 11 Part D2)
+
+    /// `kind` drawn into the 30 pt square at (15, 15) of a 60 pt canvas.
+    private func renderInset(_ kind: PieceKind, color: UIColor) throws -> Bitmap {
+        let format = UIGraphicsImageRendererFormat(for: traits(.light, scale: 1))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60), format: format).image { context in
+            PieceArt.draw(kind, color: color, in: CGRect(x: 15, y: 15, width: 30, height: 30),
+                          ctx: context.cgContext, traits: traits(.light, scale: 1))
+        }
+        return try #require(Bitmap(image))
+    }
+
+    @Test("A mine and a Sonar badge paint only inside their rect",
+          arguments: [PieceKind.mine, .sounding(3)])
+    func powerMarksStayInRect(kind: PieceKind) throws {
+        let bitmap = try renderInset(kind, color: theme.markDark)
+        let inside = 15..<45
+
+        #expect(bitmap.count { $0.a > 0 } > 100)
+        var outside = 0
+        for y in 0..<60 {
+            for x in 0..<60 where !(inside.contains(x) && inside.contains(y)) && bitmap.pixel(x: x, y: y).a > 0 {
+                outside += 1
+            }
+        }
+        #expect(outside == 0)
+        // Round, so the rect's corners stay clear.
+        #expect(bitmap.pixel(x: 15, y: 15).a == 0)
+    }
+
+    @Test("Each Sonar digit draws differently")
+    func soundingDigitsDiffer() throws {
+        let images = try (0...9).map { count in
+            try #require(render(.sounding(count), color: theme.ink).pngData())
+        }
+
+        #expect(Set(images).count == 10)
+    }
+
     private static func card(_ code: String) -> Crazy8Engine.Card {
         Crazy8Engine.standard52.first { $0.code == code }!
     }

@@ -76,12 +76,21 @@ public struct ChromeModel: Equatable, Sendable {
     /// turn" when I open the game on their turn (my own invite included).
     /// Never in a game that `playsLive`: there the active pill is the signal.
     public var waitingTitle: String?
+    /// The primary button's title, `sendTitle(for:previewing:)` for the
+    /// move being previewed (if any).
+    public var sendTitle: String
 
     /// The title of the button that confirms a preview. "Fire" where the
     /// preview hides the result (Sea Battle): it reveals the shot, and only a
-    /// miss or a win sends.
-    public static func sendTitle(for game: GameType) -> String {
-        game.previewsConsequences ? "Send" : "Fire"
+    /// miss or a win sends. "Place" for a Sea Battle Mine, which isn't a shot.
+    public static func sendTitle(for game: GameType, previewing move: String? = nil) -> String {
+        if isPlacingMine(game: game, move: move) { return "Place" }
+        return game.previewsConsequences ? "Send" : "Fire"
+    }
+
+    private static func isPlacingMine(game: GameType, move: String?) -> Bool {
+        guard game == .seaBattle, let move, case .mine = SeaBattleEngine.decodeMove(move) else { return false }
+        return true
     }
 
     /// My seat comes from `role.playerNumber`, so it can't disagree with the
@@ -96,6 +105,7 @@ public struct ChromeModel: Equatable, Sendable {
                               seatCount: Int, game: GameType, variant: String?) -> ChromeModel {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
+        let previewed: String? = if case .previewing(let move) = mode { move } else { nil }
         let state = displayState(mode: mode, outcome: outcome, role: role,
                                  currentPlayer: currentPlayer, me: me, game: game)
 
@@ -121,7 +131,8 @@ public struct ChromeModel: Equatable, Sendable {
         return ChromeModel(header: HeaderModel(seats: seats), status: state.status,
                            buttons: state.buttons, accessibilitySummary: summary,
                            waitingTitle: waitingTitle(mode: mode, outcome: outcome, role: role,
-                                                      currentPlayer: currentPlayer, game: game))
+                                                      currentPlayer: currentPlayer, game: game),
+                           sendTitle: sendTitle(for: game, previewing: previewed))
     }
 
     /// Only a seated player waits: a join candidate isn't in the game yet, and
@@ -158,9 +169,10 @@ public struct ChromeModel: Equatable, Sendable {
         case .chaining:
             // A box, a store landing, a forced pass or a hit is final.
             return (nil, "Your move again", [])
-        case .previewing:
+        case .previewing(let move):
             // Without Undo, a tap on another move replaces the preview.
-            let spoken = game.previewsConsequences ? "Send your move" : "Fire your shot"
+            let spoken = isPlacingMine(game: game, move: move) ? "Place your mine"
+                : game.previewsConsequences ? "Send your move" : "Fire your shot"
             return (nil, spoken, game.hasUndo ? [.undo, .send] : [.send])
         case .sending:
             if let me, outcome == .won(by: me) {

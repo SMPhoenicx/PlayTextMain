@@ -104,7 +104,51 @@ public enum PieceArt {
             drawShip(length: length, bow: vertical ? .up : .right, in: rect, base: base, ctx: ctx, traits: traits)
         case .shapedShip(let form, let rotation):
             drawShapedShip(form, rotation: rotation, in: rect, base: base, ctx: ctx, traits: traits)
+        case .mine:
+            drawMine(in: rect, base: base, ctx: ctx, traits: traits)
+        case .sounding(let count):
+            let diameter = min(rect.width, rect.height / (1 + flatShadowDrop / 2))
+            let drop = diameter / 2 * flatShadowDrop
+            let badge = CGRect(x: rect.midX - diameter / 2, y: rect.midY - (diameter + drop) / 2,
+                               width: diameter, height: diameter)
+            drawFlat(CGPath(ellipseIn: badge, transform: nil), drop: drop, base: base, ctx: ctx, traits: traits)
+            let digit = badge.insetBy(dx: badge.width * (1 - soundingDigit) / 2,
+                                      dy: badge.height * (1 - soundingDigit) / 2)
+            drawText(String(count), font: Theme.sceneFont(.score, size: digit.height),
+                     color: Theme.current.markCream.resolvedColor(with: traits), in: digit, leading: false, ctx: ctx)
         }
+    }
+
+    /// A mine's spikes: how many, and how far they reach as a fraction of
+    /// the rect's half side (the body's radius is `mineBody` of it). Their
+    /// stroke is `mineSpikeStroke` of the side, with round caps.
+    private static let mineSpikes = 8
+    private static let mineBody: CGFloat = 0.62
+    private static let mineSpikeStroke: CGFloat = 0.1
+    /// A Sonar badge's digit: its ink box as a fraction of the badge.
+    private static let soundingDigit: CGFloat = 0.5
+
+    /// Spikes in the edge color radiating to the rect's edge, under a ringless
+    /// chip body in `base`, all inside the largest centered square.
+    private static func drawMine(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let side = min(rect.width, rect.height)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let stroke = side * mineSpikeStroke
+        let reach = side / 2 - stroke / 2
+        let spikes = CGMutablePath()
+        for index in 0..<mineSpikes {
+            let angle = CGFloat(index) * 2 * .pi / CGFloat(mineSpikes)
+            spikes.move(to: center)
+            spikes.addLine(to: CGPoint(x: center.x + cos(angle) * reach, y: center.y + sin(angle) * reach))
+        }
+        ctx.addPath(spikes)
+        ctx.setStrokeColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
+        ctx.setLineWidth(stroke)
+        ctx.setLineCap(.round)
+        ctx.strokePath()
+        let body = side * mineBody
+        drawChip(in: CGRect(x: center.x - body / 2, y: center.y - body / 2, width: body, height: body),
+                 base: base, ringed: false, thin: true, ctx: ctx, traits: traits)
     }
 
     // ASSET: card faces and back
@@ -456,7 +500,8 @@ public enum PieceArt {
                 outline = outline.union(hullPath(length: frame.length, beam: frame.beam, transform: frame.transform))
             }
             return outline
-        case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit:
+        case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
+             .mine, .sounding:
             return nil
         }
     }

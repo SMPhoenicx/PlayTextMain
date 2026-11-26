@@ -163,6 +163,8 @@ Suman (2026-11-26), from the energy mechanics of other digital Battleship games.
 ### Part D: Allowed changes
 `GameConfig.swift` (the `p` option), `SeaBattleEngine.swift`, `SeaBattlePlacement.swift`, `GameType.swift` (the Sea Battle setup and legality paths) and their tests; `SeaBattleScene.swift`, `PlacementViewController.swift`, `SeaBattleRenderer.swift`, `PieceArt`/`PieceKind` (the mine and sonar marks) and their tests; `PAYLOAD_POLICY.md` (the keys table and `sea` row), `UIUX.md` §6 and §11. If the UI runs long, it splits off as Part D2 (engine and wire first, then UI), said in the Part summary.
 
+**Part D2 also** (approved 2026-11-26): `GameViewController.swift` (arming drops a preview; the primary button's title follows the chrome), `ChromeModel.swift` and its tests ("Place" while a Mine is previewed) and `PressableButton.swift` (`setTitle`). No wire-format change.
+
 ### Part D: Tests
 - **Config:** `p=1` and `f=arm;t=1;p=1` valid; `p=0` and out-of-order keys malformed; `p=2` unknown.
 - **Loadout codec:** valid two-mini suffixes; a missing, extra, unknown, repeated or out-of-order letter rejected; a suffix without `p=1`, or none with it, rejected.

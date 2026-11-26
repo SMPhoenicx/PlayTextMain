@@ -137,6 +137,15 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             }
         }
 
+        /// Its name on the loadout chips and the power strip.
+        public var name: String {
+            switch self {
+            case .mine:  return "Mine"
+            case .sonar: return "Sonar"
+            case .bomb:  return "Bomb"
+            }
+        }
+
         /// Not a shot: the mover keeps the turn and still fires.
         public var isFreeAction: Bool {
             switch self {

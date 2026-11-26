@@ -408,6 +408,74 @@ struct SeaBattlePlacementTests {
         #expect(try #require(placement.encoded).count == 30)
     }
 
+    // MARK: - Loadout chips
+
+    private static let powered = SeaBattleEngine.Rules.classic.powerUps(true)
+
+    @Test("Picking an unpicked mini drops the one picked longer ago")
+    func pickDropsTheOlderPick() {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+
+        // The default picks are Sonar, then Bomb, so Sonar is the older one.
+        #expect(placement.pick(.mine) == .applied)
+        #expect(placement.loadout == [.mine, .bomb])
+
+        // Now Bomb is the older pick.
+        #expect(placement.pick(.sonar) == .applied)
+        #expect(placement.loadout == [.mine, .sonar])
+
+        #expect(placement.pick(.bomb) == .applied)
+        #expect(placement.loadout == [.sonar, .bomb])
+    }
+
+    @Test("Picking a picked mini does nothing, so two are always picked",
+          arguments: [SeaBattleEngine.Power.sonar, .bomb])
+    func pickPickedIsIgnored(power: SeaBattleEngine.Power) {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+
+        #expect(placement.pick(power) == .ignored)
+        #expect(placement.loadout == [.sonar, .bomb])
+    }
+
+    @Test("The loadout stays canonical and two long, whatever the picks")
+    func loadoutAlwaysTwoCanonical() {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+        for power in [SeaBattleEngine.Power.mine, .sonar, .mine, .bomb, .sonar, .mine] {
+            placement.pick(power)
+            #expect(placement.loadout.count == SeaBattleEngine.loadoutSize)
+            #expect(placement.loadout == SeaBattleEngine.Power.allCases.filter(placement.loadout.contains))
+        }
+    }
+
+    @Test("The finished string carries the picked minis, and randomize keeps them")
+    func encodedWithPicks() throws {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+        var generator = SplitMix64(seed: 3)
+        placement.pick(.mine)
+
+        placement.randomize(using: &generator)
+
+        #expect(placement.loadout == [.mine, .bomb])
+        let encoded = try #require(placement.encoded)
+        #expect(encoded.hasSuffix("+mb"))
+        let seat = try #require(SeaBattleEngine.decodeSeatSetup(encoded, rules: placement.rules))
+        #expect(seat.loadout == [.mine, .bomb])
+    }
+
+    // The chips and the in-game pills spell them the same way.
+    @Test("Each mini has its screen name")
+    func powerNames() {
+        #expect(SeaBattleEngine.Power.allCases.map(\.name) == ["Mine", "Sonar", "Bomb"])
+    }
+
+    @Test("Without power-ups, picking is ignored and there's still no loadout")
+    func pickWithoutPowerUps() {
+        var placement = SeaBattlePlacement(rules: .classic)
+
+        #expect(placement.pick(.mine) == .ignored)
+        #expect(placement.loadout.isEmpty)
+    }
+
     @Test("Randomize places a valid Armada fleet with its rotations")
     func randomizesArmada() throws {
         var placement = SeaBattlePlacement(rules: .armada)
