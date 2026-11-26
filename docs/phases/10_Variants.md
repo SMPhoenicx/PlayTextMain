@@ -1,6 +1,6 @@
 # Phase 10 — Variants and house rules
 
-**Ships:** options on the setup card, a joiner's intro screen with Start, variant-aware captions, and variants for five games. Order: A → B → C → D → E → F → G. One Part per session, one commit per Part. Every Part touches an engine or the wire format, so every Part runs the reviewer.
+**Ships:** options on the setup card, a joiner's intro screen with Start, variant-aware captions, and variants for five games. Order: A → B → C → D → E → F (G moved to Phase 11). One Part per session, one commit per Part. Every Part touches an engine or the wire format, so every Part runs the reviewer.
 
 Spec 2026-11-25, written by Claude from Suman's lists.
 
@@ -13,7 +13,7 @@ Spec 2026-11-25, written by Claude from Suman's lists.
 | Dots & Boxes | Board: 4×4 / 6×6 boxes | Today's 4×4 stays the default |
 | Checkers | Must capture (on), Flying kings (off), Men capture backward (off) | Defaults are today's rules |
 | Chess | none here | Variants decided in its own phase (12) |
-| Sea Battle | Fleet: Classic / Standard / Skirmish (Part F), Armada with shaped ships (Part G) | Same board style for every fleet |
+| Sea Battle | Fleet: Classic / Standard / Skirmish (Part F), Armada with shaped ships (moved to Phase 11 Part B) | Same board style for every fleet |
 | Crazy 8 | none here | House rules come with Phase 13 |
 
 - **Board sizes change only in** Tic-Tac-Toe (Ultimate's 9×9), Dots & Boxes and Sea Battle (Skirmish's 8×8).
@@ -39,7 +39,7 @@ Spec 2026-11-25, written by Claude from Suman's lists.
 | `man` | `m` mode | capture (omitted) · `ava` Avalanche |
 | `dab` | `b` boxes per side | `4` (omitted) · `6` |
 | `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` (omitted) · `f=0` `k=1` `b=1`, in that key order |
-| `sea` | `f` fleet | classic (omitted) · `std` · `sk` · `arm` (Part G) |
+| `sea` | `f` fleet | classic (omitted) · `std` · `sk` · `arm` (Phase 11 Part B) |
 
 ### Core: the option table and parser (Part A)
 - New `GameConfig.swift`:
@@ -366,38 +366,8 @@ Groundwork: everything under "Shared rules". Misère is the first real variant, 
 
 ---
 
-## Part G — Sea Battle Armada (shaped ships)
-
-**The fleet:** Armada, 10×10, no touching: a T carrier (5 cells: a bar of 3 and a stem of 2), an L battleship (4 cells: a run of 3 and a foot of 1), and four straight ships of 3, 3, 2 and 2.
-
-**Placement string:**
-- **Shaped ships** encode as a two-digit anchor (the top-left cell of the bounding box) plus `n`/`e`/`s`/`w`: the rotation clockwise from the shape's base drawing.
-- **Straight ships** keep `h`/`v`.
-- Shaped ships come first, in fleet order (18 characters).
-- **No mirroring:** an L can't flip into a J. Rotation alone keeps the placement screen's single Rotate button.
-
-**Engine:**
-- `Ship` gains a shape (straight of length n, T, L) and a rotation. `cells` derives from them.
-- Sinking, adjacent-cell marking and the touch rule work on cells, so they don't change.
-
-**Placement screen:** Rotate cycles four orientations for shaped ships.
-
-**Art:** a new `PieceKind` for shaped ships, drawn as straight hull segments joined by a gangway, as in Suman's reference screenshot. Afloat, sunk and win colors as today. Named constants, tuned from screenshots.
-
-### Allowed changes
-`SeaBattleEngine.swift`, `SeaBattlePlacement.swift` and their tests, `GameType.swift`, `PlacementViewController.swift`, `SeaBattleScene.swift`, `SeaBattleRenderer.swift`, `PieceArt`/`PieceKind` and their tests, `UIUX.md` §11 (ship art), `PAYLOAD_POLICY.md` (`sea` row).
-
-### Tests
-- **Cells:** for T and L in all four rotations, against hand-drawn grids.
-- **Placement validity:** on the grid, not touching, no overlap.
-- **Codec:** round-trip; `n` on a straight ship rejected; `v` on a shaped ship rejected.
-- **Shuffle:** valid over many seeds.
-- **Sinking and marking:** sinking a T marks its surrounding cells.
-- **Replay and payload:** replay equals incremental; tampered → nil; the worst-case payload.
-
-### Phone checks
-1. Rotating the T and L on the placement screen shows all four orientations, and placement flashes red where it breaks a rule.
-2. Shaped ships read clearly afloat, sunk and in the bubble.
+## Part G — moved
+Sea Battle Armada (shaped ships) moved to Phase 11 Part B (`phases/11_SeaBattle.md`) on 2026-11-26, so all Sea Battle work sits in one phase.
 
 ---
 

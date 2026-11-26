@@ -19,13 +19,13 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 8 | Crazy 8 (2–6 players) over messages: engine, rooms, live play | Built, not accepted. **Hidden from the menu** (testers); replaced by Phase 13. G1 showed Messages does deliver messages to an open extension (2026-11-25); G5 and the group-chat checks are dropped |
 | 8.5 | **Game Night restyle** of every shipped game, plus the home menu | Parts A–I committed; F–H passed the phone check. Part I (Sea Battle fleet large while waiting) and the acceptance list are left for the phones |
 | 9 | **Game setup flow:** saved turns, replay by who moved last, a drag-scrolled small tray, invites sent from a setup screen | Done, verified on devices |
+| 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe Misère and Ultimate, Mancala Avalanche, Dots & Boxes 6×6, Checkers house rules, Sea Battle fleets | Done, verified on devices (2026-11-26). Armada moved to Phase 11 |
 
 ## Future
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe, Mancala, Dots & Boxes, Checkers, Sea Battle | `phases/10_Variants.md` (Parts A–G specced) |
-| 11 | **Sea Battle cleanup:** draggable ships, one grid at a time, power-ups | To write |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–B specced) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -44,11 +44,12 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Replaces today's compact menu, the expanded menu's collapse after staging (`50fce5d`) and the "invites are staged" rule.
 
 ### 10 — Variants and house rules
-- Part A: options on the setup card, a joiner's intro screen with Start, the caption names the variant (and drops "your move!"), and Tic-Tac-Toe Misère. Then B Ultimate Tic-Tac-Toe, C Mancala Avalanche, D Dots & Boxes 6×6, E Checkers house rules, F Sea Battle fleets (Standard, Skirmish 8×8), G Sea Battle Armada (shaped ships).
+- Part A: options on the setup card, a joiner's intro screen with Start, the caption names the variant (and drops "your move!"), and Tic-Tac-Toe Misère. Then B Ultimate Tic-Tac-Toe, C Mancala Avalanche, D Dots & Boxes 6×6, E Checkers house rules, F Sea Battle fleets (Standard, Skirmish 8×8). Armada moved to Phase 11.
 - No variants for Connect Four, Gomoku or Reversi. Chess's come with Phase 12, Crazy 8's with Phase 13.
 - Settings travel in the payload's `c` as canonical `key=value;…` with defaults omitted (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move; an unknown option shows "needs a newer version". Phases 14–15 use the same shape (`l=…`, `k=…`).
 
 ### 11 — Sea Battle cleanup
+- Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10.
 - Draggable ships on the placement screen (today: tap, rotate, shuffle).
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Power-ups, such as a multi-cell shot: new move kinds, so engine and wire-format work.
