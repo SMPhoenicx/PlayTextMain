@@ -34,7 +34,8 @@
 //  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
 //  dismisses so it's never lost. Invites and rematches are staged so the user
 //  can add a note. We never use requestPresentationStyle(.compact) to
-//  "finish" a move — that resizes but does not close.
+//  "finish" a move — that resizes but does not close. The one compact
+//  request is the expanded menu's, after it stages an invite.
 //
 //  Setup phase (Phase 7 Part C): a game with `hasSetupPhase` stages its
 //  invite like any other. Then each seat places in turn after joining, the
@@ -416,13 +417,21 @@ class MessagesViewController: MSMessagesAppViewController {
     /// board immediately for the user to send. A game with a setup phase sets
     /// up once someone joins (`route`). A game that `joinsBeforePlaying`
     /// stages a room holding only the creator.
-    /// From the expanded menu, close the extension once the invite is
-    /// staged, or nothing seems to happen: the staged bubble is hidden behind
-    /// the full-height drawer. From compact it's already in view above the
-    /// keyboard, so the drawer stays put.
+    /// From the expanded menu, shrink to compact once the invite is staged,
+    /// or nothing seems to happen: the staged bubble is hidden behind the
+    /// full-height drawer. Compact keeps the menu open for a second pick,
+    /// which closing the extension wouldn't. From compact it's already in
+    /// view above the keyboard, so the drawer stays put.
     private func startNewGame(gameType: GameType, conversation: MSConversation) {
         stageInvite(newInvite(gameType), gameType: gameType, conversation: conversation,
-                    dismissAfterStaging: presentationStyle == .expanded)
+                    afterStaging: presentationStyle == .expanded ? .collapse : .stay)
+    }
+
+    /// What the extension does once an invite is staged.
+    private enum AfterStaging {
+        case stay       // compact menu: the bubble is already in view
+        case collapse   // expanded menu: shrink to the compact menu
+        case dismiss    // expanded board (Rematch): close the extension
     }
 
     /// A fresh invite with the creator in the last seat. Only replay needs
@@ -432,12 +441,12 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     /// Stages a fresh game's invite, in a fresh session, for the user to send.
-    /// `dismissAfterStaging` is for an invite staged from an expanded
-    /// screen (Rematch, or the expanded menu): close the extension so the
-    /// staged invite bubble surfaces, same as a move staged after a failed
+    /// From an expanded screen the staged bubble is hidden behind the drawer,
+    /// so `afterStaging` surfaces it: the menu collapses to compact, and
+    /// Rematch closes the extension, same as a move staged after a failed
     /// send. From the compact menu the drawer stays put.
     private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
-                             dismissAfterStaging: Bool) {
+                             afterStaging: AfterStaging) {
         guard let url = payload.encodeToURL() else {
             showToast("This game is too long to continue.")
             return
@@ -451,8 +460,12 @@ class MessagesViewController: MSMessagesAppViewController {
             if let error {
                 Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
                 self?.showToast("Couldn't start the game. Try again.")
-            } else if dismissAfterStaging {
-                self?.dismiss()
+                return
+            }
+            switch afterStaging {
+            case .stay:      break
+            case .collapse:  self?.requestPresentationStyle(.compact)
+            case .dismiss:   self?.dismiss()
             }
         }
     }
@@ -639,7 +652,7 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.onRematch = { [weak self] in
             guard let self else { return }
             self.stageInvite(self.newInvite(gameType), gameType: gameType,
-                             conversation: conversation, dismissAfterStaging: true)
+                             conversation: conversation, afterStaging: .dismiss)
         }
     }
 
