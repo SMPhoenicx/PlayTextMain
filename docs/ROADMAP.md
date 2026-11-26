@@ -1,42 +1,93 @@
 # PlayText roadmap
 
-Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to the App Store after the first eight games and growing through updates. From Phase 8.5 on, every game is drawn in the Game Night look (felt table, bone boards, matte chips, one gold highlight; `Theme` + `PieceArt`); only chess piece silhouettes and the app icon still wait for real art.
+Goal: a GamePigeon-style iMessage arcade, built family by family. Every game is drawn in the Game Night look (felt table, bone boards, matte chips, one gold highlight; `Theme` + `PieceArt`). The App Store 1.0 comes after the feature phases below; friends test development builds until then.
 
-## Status
+Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 9.
 
-| Phase | Ships | Status |
+## Done
+
+| Phase | Shipped | Status |
 |---|---|---|
 | 1 | Proof of concept | Done |
 | 2 | Tic-Tac-Toe, Connect Four; enum registry; payload-in-URL; seat-claim join; propose/confirm flow | Done, verified on devices |
-| 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (two-player; group-chat spectator check deferred) |
-| 4 | Gomoku, Reversi, Mancala, Dots & Boxes | Done, verified on devices |
-| 4.5 | **Visual foundation:** Theme, PieceArt, branded chrome; the 6 shipped games restyled (no new games) | Done |
+| 3 | **Foundation:** Core package, payload v2, string moves, engine-owned turns, seats, App Group identity, in-app send | Done, verified on devices (group-chat spectator check still open, see Phase 16) |
+| 4 | Gomoku, Reversi, Mancala, Dots & Boxes; move feel (consequence previews, self-sending wins, staying open after send) | Done, verified on devices |
+| 4.5 | **Visual foundation:** `PlayTextUI`, `Theme`, `PieceArt`, `ChromeModel` (the flat look was replaced in 8.5) | Done |
 | 5 | Checkers, Chess | Done, verified on devices |
-| 6 | **Release 1.0:** settings, sound, rules, accessibility, App Store submission | Parts A–C done; D–E (release config, checklist) deferred until later |
-| 7 | Sea Battle | Done, verified on devices |
-| 8 | Crazy 8 (2–6 players) | In progress (Parts A–F, G1–G3 done; phone checks pending) |
-| 8.5 | **Game Night restyle:** felt table, bone boards, matte chips; every shipped game restyled (no new games) | In progress (Part A done) |
-| 9 | Darts, Anagrams | |
-| 10 | 8-Ball, Mini Golf | |
-| 11+ | Content: more games in existing families | |
+| 6 | Settings, placeholder sound, hardening (Parts A–C) | Done. Parts D–E (release config, checklist) move to Phase 16 |
+| 7 | Sea Battle (placement after the invite, Fire with chained hits) | Done, verified on devices |
+| 8 | Crazy 8 (2–6 players) over messages: engine, rooms, live play | Built, not accepted. **Hidden from the menu** (testers); replaced by Phase 13. G1 showed Messages does deliver messages to an open extension (2026-11-25); G5 and the group-chat checks are dropped |
+| 8.5 | **Game Night restyle** of every shipped game, plus the home menu | Parts A–I committed; F–H passed the phone check. Part I (Sea Battle fleet large while waiting) and the acceptance list are left for the phones |
 
-**Ship points:** a TestFlight build to friends after Phase 4 (6 games). App Store 1.0 after Phases 6 and 7 (9 games; Sea Battle moved ahead of the release). Each later phase ends with an App Store update.
+## Future
+
+| Phase | Ships | Spec |
+|---|---|---|
+| 9 | **Game setup flow:** full-screen menu, a horizontal library in the small tray, a setup card that sends | To write |
+| 10 | **Variants and house rules,** one Part per shipped game | To write (variant lists from Suman) |
+| 11 | **Sea Battle cleanup:** draggable ships, one grid at a time, power-ups | To write |
+| 12 | **Chess:** piece art and the UI redo | To write |
+| 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
+| 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
+| 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
+| 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
+| 17+ | Content: more games in existing families | |
+
+### 9 — Game setup flow
+- **Full screen is the main menu.** Opening PlayText from the app drawer asks for expanded. The vertical grid can't scroll in the small tray: Messages' own resize drag wins over a scroll view at its top since iOS 17, and Apple's forums have no fix.
+- **The small tray** shows the games as one horizontal row. Sideways drags don't compete with the resize drag; confirm that on a phone first.
+- **Tapping a game** opens a setup card (a pop-up in the small tray, a screen at full height) with Send. Editing settings expands to full screen. Send calls `conversation.send` and then `dismiss()`, so the invite goes straight into the chat. If `send` fails, it falls back to `insert`, as moves do. Until Phase 10 the card has no options; it stays so that one mis-tap can't post to the chat.
+- **Rematch is unchanged:** it stages the same game again and closes the extension.
+- Replaces today's compact menu, the expanded menu's collapse after staging (`50fce5d`) and the "invites are staged" rule.
+
+### 10 — Variants and house rules
+- One Part per shipped game: Tic-Tac-Toe, Connect Four, Gomoku, Reversi, Mancala, Dots & Boxes, Checkers, Chess, Sea Battle. Crazy 8's house rules come with Phase 13.
+- Settings travel in the payload's `c` (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move. Before 1.0 the format can still change freely (`PAYLOAD_POLICY.md` rule 1). Phases 14–15 also plan to use `c`, so its shape has to hold both.
+- The setup card from Phase 9 shows each game's options.
+
+### 11 — Sea Battle cleanup
+- Draggable ships on the placement screen (today: tap, rotate, shuffle).
+- One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
+- Power-ups, such as a multi-cell shot: new move kinds, so engine and wire-format work.
+- Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
+
+### 12 — Chess
+- Real piece silhouettes (the remaining `// ASSET:` art) and the selection look.
+- A UI redo for Chess (deferred from 8.5).
+
+### 13 — Live server + Crazy 8
+- Live multiplayer games run on a room server (draft: Cloudflare Durable Objects as a relay; rules stay in the Swift engines and clients still replay). **There is no message fallback for them.** Turn-based games keep the message as the database.
+- Crazy 8 moves here, including its restyle and house rules. Today's message-based Crazy 8 stays in the code, hidden from the menu, until this phase replaces it.
+- Other live multiplayer games: list to come. Suman is still writing the full plan; the order of 13 against 14–15 can change with it.
+- Changes the release story: a network connection, a privacy label and a privacy policy (Phase 16).
+
+## Tracks outside the phase order
+- **Feel and visual tooling** (`~/Downloads/VISUAL_TOOLING.md`): snapshot tests → simulator access → scene snapshots → motion tokens → final art. Animations for every game and screen with the bouncy 2D feel. Visual work is coded blind and tuned from phone screenshots.
+
+## Later (known issues and ideas)
+- **Entrance replays sometimes play too fast on iPhone (fine on iPad).** Likely cause: `GameViewController.playEntrance` starts the replay a fixed 0.45 s after first layout while the iPhone expand transition is still running. Fix idea: start it from `didTransition(to: .expanded)`. Found 2026-11-24.
+- **Live updates for turn-based games (was Phase 8 G5).** G1's log shows `didReceive` fires on an open, expanded extension with the same session. An open game could play the opponent's move as it arrives instead of waiting for a bubble tap. Spec in `phases/08_Crazy8.md` G5; it applies to any game.
+- **Cleanup:** `Crazy8Scene`'s unreachable preview drawing; the "1 of 1 ready" caption for a creator who readies alone. Both go away with Phase 13.
 
 ## What each phase adds to the architecture
 
 | Phase | New capability (only this) | Why at this point |
 |---|---|---|
-| 3 | Payload v2 (`p` seats, `m` string moves, `s` seed, `su` setup, `c` config), `snapshot(payload:)` dispatch, `GameEngine` move codecs, `playerToMove`, `PlayerRole` over seats, `DecodeResult` | Nothing has shipped, so the final wire format can replace v1 with no compatibility code. Later phases become data changes, not migrations. |
-| 4 | `scoreline` hook; move feel: consequence previews, self-sending winning moves, staying open after send (Part F) | Extra turns and forced passes prove engine-owned turn order. Two-phone testing showed the flow needed GamePigeon-level feel before more games. |
-| 4.5 | `PlayTextUI` package (UIKit layer between Core and the extension); `Theme` tokens (OKLCH, light/dark) + `PieceArt` drawing/texture cache; `ChromeModel` (chrome as a pure function); `scores` replaces `scoreline`; `PressableButton`; optional live bubbles | Before more games, so every new game is born on the final look instead of being restyled later. |
+| 3 | Payload v2 (`p` seats, `m` string moves, `s` seed, `su` setup, `c` config), `snapshot(payload:)` dispatch, `GameEngine` move codecs, `playerToMove`, `PlayerRole` over seats, `DecodeResult` | Nothing had shipped, so the final wire format could replace v1 with no compatibility code. |
+| 4 | `scoreline` hook; move feel: consequence previews, self-sending winning moves, staying open after send | Extra turns and forced passes prove engine-owned turn order. |
+| 4.5 | `PlayTextUI` package; `Theme` tokens + `PieceArt`; `ChromeModel`; `scores` replaces `scoreline`; `PressableButton`; optional live bubbles | Every new game is born on the final look. |
 | 5 | Two-tap select → destination, `viewpoint` (board flips for P2), `clearSelection` | Moves with a source and a destination. |
 | 6 | Settings, sound, rules text | Shipping requirements. |
-| 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes is the easy case. |
+| 7 | Setup phase before play; per-seat hidden placement (`su`) | Hidden information that never changes. |
 | 8 | Seeded deck (`s`); 2–6 seats; waiting room; N-player header | Hidden information that changes every turn, plus group chats. |
-| 9 | Local real-time rounds (`usesLocalRound`, pan input); result-bundle moves; bundled word list | Skill and score games. |
-| 10 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
+| 8.5 | Game Night tokens, `BoardStyle`, `BoardNodes` / `BoardDrawing` | One physical look for every game. |
+| 9 | Invites sent from a setup card; the menu's full-screen and small-tray layouts | Variants need a place to be chosen. |
+| 10 | Per-game config in `c`, validated by replay | House rules without new move formats. |
+| 13 | A room server for live games | Message delivery is too slow for live multiplayer. |
+| 14 | Local real-time rounds (`usesLocalRound`, pan input); result-bundle moves; bundled word list | Skill and score games. |
+| 15 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
 
-## Content backlog (after Phase 10; content work, no new architecture)
+## Content backlog (after Phase 15; no new architecture)
 
 - **Board:** Four in a Row variants, Filler
 - **Words:** Word Hunt, Word Bites
@@ -46,23 +97,12 @@ Goal: a GamePigeon-style iMessage arcade, built family by family, shipping to th
 
 Each one reuses an existing family and goes through `/add-game`.
 
-## Later (known issues)
-
-- **Home menu can't scroll in the small tray.** Swiping up on the grid grows the tray to full size instead, because Messages hosts the extension in a sheet that expands when a scrolled-to-top scroll view is dragged up ([Apple forums 744085](https://developer.apple.com/forums/thread/744085)). There's no documented opt-out. Before fixing: check whether GamePigeon scrolls in the small tray, and whether our menu scrolls once full size. The idea to try is starting the grid slightly scrolled, tested on one phone; if that fails, use smaller compact tiles. Found 2026-11-22.
-
-- **Entrance replays sometimes play too fast on iPhone (fine on iPad).** Likely cause: `GameViewController.playEntrance` starts the replay a fixed 0.45 s after first layout, but the iPhone expand transition can still be running, so part of the animation plays during it. Fix idea: start it from `didTransition(to: .expanded)` instead of a fixed delay. Found 2026-11-24.
-- **Sea Battle on iPad:** the fleet grid below the tracking grid shows as a clipped strip. Found 2026-11-24. Suman's proposed fix (2026-11-24): show **one grid at a time** and swap between "their waters" and "your fleet" (a toggle, plus the existing swap when shots land on your fleet), instead of both at once. It's tight on iPhone too. This changes `SeaBattleScene`'s layout and hit-testing, which Phase 8.5 doesn't allow, so it needs its own small spec after Part H.
-- **Sea Battle power-ups (idea).** Suman wants power-ups later (e.g. a multi-cell shot). This is engine and wire-format work (new move kinds, `PAYLOAD_POLICY.md` after 1.0), so it's a content phase, not polish.
-
 ## Decisions (and why)
 
-- **2D SpriteKit, not 3D.** Some GamePigeon games (Cup Pong, Basketball, Mini Golf, Archery) have a 3D look. The board and card games, which are most of the catalog, are 2D.
-  - SpriteKit is light enough for an extension's memory budget and covers every game here.
-  - Apple deprecated SceneKit in 2025 in favor of RealityKit, which is heavy for a Messages extension.
-  - For physics and skill games, a 2.5D look (top-down with shadows, scale for height, subtle perspective on the table) gets most of the feel.
-  - Revisit RealityKit only for a future game that truly needs 3D, as a separate decision.
-- **No server.** The payload is the whole game. A motivated user can decode it and see hidden information, and GamePigeon has the same property. Hidden information is hidden at the UI layer: the screen and bubble never show it.
-- **A matte tabletop (Game Night), not realism or flat.** GamePigeon owns realism. The Phase 4.5 flat look read as personality-free on device (2026-11-24), so Phase 8.5 adds physicality without texture: a felt table, slabs with ledges, sunken wells and matte chips. The shapes are still simple, so they scale cleanly as the extension resizes and render crisply into ≤300 pt bubbles. No gloss, grain or tilt. It's always felt, light or dark mode, so there's one look to tune. Each new game still costs a hue and a few shapes, not an art budget.
-- **Recorded outcomes for physics.** The sender's simulation result is authoritative. The receiver's animation is cosmetic and snaps to the recorded state. A small visual correction is better than games that silently diverge.
+- **2D SpriteKit, not 3D.** The board and card games, which are most of the catalog, are 2D. SpriteKit is light enough for an extension's memory budget. Apple deprecated SceneKit in 2025 in favor of RealityKit, which is heavy for a Messages extension. Physics and skill games get a 2.5D look (top-down with shadows, scale for height). Revisit RealityKit only for a game that truly needs 3D.
+- **The message is the database for turn-based games; a server only for live multiplayer (2026-11-25).** A turn-based payload is the whole game: no server, no accounts. Live Crazy 8 over messages felt slow on the phones (2026-11-24), so live multiplayer games move to a room server with no message fallback (Phase 13). The server relays and orders moves; the Swift engines still decide legality on every device.
+- **Hidden information is hidden at the UI layer.** A motivated user can decode a payload and see it; GamePigeon has the same property. The screen and bubble never show it.
+- **A matte tabletop (Game Night), not realism or flat.** GamePigeon owns realism, and the Phase 4.5 flat look read as personality-free on device. Game Night adds physicality without texture (felt, slabs with ledges, sunken wells, matte chips), scales cleanly as the extension resizes and renders crisply into ≤300 pt bubbles. It's always felt, in light and dark mode.
+- **Recorded outcomes for physics.** The sender's simulation result is authoritative; the receiver's animation is cosmetic and snaps to the recorded state.
 - **Enum registry, no type erasure.** Exhaustive switches turn "forgot to wire the new game" into a compile error.
-- **Turn-based only.** Live real-time play would need both people in the extension at once, which Messages can't promise. Skill games play a local round and send the result.
+- **Full-screen menu (2026-11-25).** The small tray can't scroll vertically (see Phase 9), and a full-screen setup card has room for variants.

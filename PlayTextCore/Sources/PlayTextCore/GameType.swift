@@ -20,7 +20,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     case mancala      = "man"
     case dotsAndBoxes = "dab"
     // Chess before checkers, though checkers was built first: the home grid's
-    // hue-adjacency test needs this order once Phase 9's games join.
+    // hue-adjacency test needs this order once Darts and Anagrams (Phase 14) join.
     case chess        = "chs"
     case checkers     = "chk"
     case seaBattle    = "sea"
@@ -523,7 +523,7 @@ extension GameType {
         }
     }
 
-    /// The payload to send after `newMove`. Every game appends today; Phase 10
+    /// The payload to send after `newMove`. Every game appends today; Phase 15
     /// uses this hook to strip history for 8-Ball.
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
         switch self {

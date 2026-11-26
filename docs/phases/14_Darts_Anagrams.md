@@ -1,4 +1,4 @@
-# Phase 9 — Darts and Anagrams (score-attack family)
+# Phase 14 — Darts and Anagrams (score-attack family)
 
 **Ships:** Darts and Anagrams, as an App Store update.
 

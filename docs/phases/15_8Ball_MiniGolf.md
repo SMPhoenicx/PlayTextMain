@@ -1,4 +1,4 @@
-# Phase 10 — 8-Ball and Mini Golf (physics family)
+# Phase 15 — 8-Ball and Mini Golf (physics family)
 
 **Ships:** 8-Ball, then Mini Golf, as an App Store update.
 
