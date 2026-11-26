@@ -434,14 +434,15 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     /// How long one sown stone takes to travel to the next pit, and the beat
     /// on the emptied pit before the first leaves (and on a picked-up pit
     /// before sowing carries on). Slower than UIUX §7's 0.12 s sequence step:
-    /// at that pace phones showed the counts jumping with no visible sowing.
-    private static let sowStep: TimeInterval = 0.2
-    private static let pickUpBeat: TimeInterval = 0.15
+    /// at that pace phones showed the counts jumping with no visible sowing,
+    /// and Part C's phone check still found 0.2 s a little fast.
+    private static let sowStep: TimeInterval = 0.24
+    private static let pickUpBeat: TimeInterval = 0.2
     /// Past this many stones in one move's path, each step shortens so the
     /// path still takes about `fastPathLength × sowStep`, down to
     /// `sowStepFloor` per stone. Avalanche moves can run to 100+ stones.
     private static let fastPathLength = 12
-    private static let sowStepFloor: TimeInterval = 0.08
+    private static let sowStepFloor: TimeInterval = 0.11
 
     /// The per-stone time for a move sowing `count` stones.
     private static func stepDuration(forPathLength count: Int) -> TimeInterval {
