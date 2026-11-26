@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–F specced; D committed, F next, then D2) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–F specced; D committed; D2 next, then E, then F) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -52,8 +52,8 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10. Part C: drag ships into place and tap one to turn it (no Rotate button). Parts D–E: power-ups behind a `p` toggle: energy (+2 a turn, +1 per hit taken, cap 10) and a loadout of 2 minis (Mine, Sonar, Bomb) and 2 bigs (Torpedo, Airstrike, Precision strike).
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
-- Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped), plus a logged check of the iPad's small window for a tapped bubble. Before D2.
-- Later in the phase: a fleet list (sunk and afloat ships), and fitting the placement screen to the iPad's small window.
+- Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped). After D2 and E, so power-ups get playtested first.
+- Later in the phase: a fleet list (sunk and afloat ships), and fitting the placement screen to the small window Messages uses for a tapped bubble on iPad in portrait.
 
 ### 12 — Chess
 - Real piece silhouettes (the remaining `// ASSET:` art) and the selection look.
