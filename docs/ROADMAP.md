@@ -18,6 +18,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 7 | Sea Battle (placement after the invite, Fire with chained hits) | Done, verified on devices |
 | 8 | Crazy 8 (2–6 players) over messages: engine, rooms, live play | Built, not accepted. **Hidden from the menu** (testers); replaced by Phase 13. G1 showed Messages does deliver messages to an open extension (2026-11-25); G5 and the group-chat checks are dropped |
 | 8.5 | **Game Night restyle** of every shipped game, plus the home menu | Parts A–I committed; F–H passed the phone check. Part I (Sea Battle fleet large while waiting) and the acceptance list are left for the phones |
+| 9 | **Game setup flow:** saved turns, replay by who moved last, a drag-scrolled small tray, invites sent from a setup screen | Done, verified on devices |
 
 ## Future
 
@@ -37,9 +38,9 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Stored locally in the App Group, cleared on Send, and expired after 30 days (narrows invariant 1).
 - **Part B — Replay by who moved last.** The opponent's sent turn replays whole; my saved, unsent moves replay only my last one; my sent turn shows statically as sent, including a win; a spectator sees the whole last sent turn.
 - **Part C — Half-tray scrolling test.** GamePigeon scrolls vertically in the half tray, so first try a list moved by a custom drag gesture instead of a standard scroll view, on one phone and time-boxed. If it works, keep the vertical grid; if not, use the horizontal row below.
-- **Full screen is the main menu.** Opening PlayText from the app drawer asks for expanded. The vertical grid can't scroll in the small tray: Messages' own resize drag wins over a scroll view at its top since iOS 17, and Apple's forums have no fix.
-- **The small tray** shows the games as one horizontal row if Part C fails. Sideways drags don't compete with the resize drag; confirm that on a phone.
-- **Tapping a game** opens a setup card (a pop-up in the small tray, a screen at full height) with Send. Editing settings expands to full screen. Send calls `conversation.send` and then `dismiss()`, so the invite goes straight into the chat. If `send` fails, it falls back to `insert`, as moves do. Until Phase 10 the card has no options; it stays so that one mis-tap can't post to the chat.
+- **The menu opens where Messages opens it.** A standard scroll view can't scroll in the small tray (Messages' resize drag wins at its top since iOS 17), so Part C's custom drag moves it there. Asking for expanded on open was tried and dropped.
+- **The small tray** keeps the vertical grid: Part C passed on the phone (2026-11-25), so the horizontal-row fallback isn't needed.
+- **Tapping a game** opens a setup card (a secondary screen at both heights) with Send. Editing settings expands to full screen. Send calls `conversation.send` and then `dismiss()`, so the invite goes straight into the chat. If `send` fails, it falls back to `insert`, as moves do. Until Phase 10 the card has no options; it stays so that one mis-tap can't post to the chat.
 - **Rematch is unchanged:** it stages the same game again and closes the extension.
 - Replaces today's compact menu, the expanded menu's collapse after staging (`50fce5d`) and the "invites are staged" rule.
 
@@ -108,4 +109,4 @@ Each one reuses an existing family and goes through `/add-game`.
 - **A matte tabletop (Game Night), not realism or flat.** GamePigeon owns realism, and the Phase 4.5 flat look read as personality-free on device. Game Night adds physicality without texture (felt, slabs with ledges, sunken wells, matte chips), scales cleanly as the extension resizes and renders crisply into ≤300 pt bubbles. It's always felt, in light and dark mode.
 - **Recorded outcomes for physics.** The sender's simulation result is authoritative; the receiver's animation is cosmetic and snaps to the recorded state.
 - **Enum registry, no type erasure.** Exhaustive switches turn "forgot to wire the new game" into a compile error.
-- **Full-screen menu (2026-11-25).** The small tray can't scroll vertically (see Phase 9), and a full-screen setup card has room for variants.
+- **Setup screen, not a pop-up (2026-11-25).** The small tray scrolls by a custom drag (Phase 9 Part C), so the menu opens wherever Messages opens it. The setup card is a secondary screen at both heights, which has room for variants.

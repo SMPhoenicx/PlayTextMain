@@ -131,9 +131,9 @@ A re-route of the same board (a resize) stays static, as today. Reduce Motion st
 
 **Problem:** the home grid doesn't fit the small tray, and since iOS 17 Messages' resize drag wins over a `ScrollView` at its top, so the grid can't scroll there.
 
-**Experiment:** in compact, the menu is moved by a custom vertical `DragGesture` (a high-priority gesture with a minimum distance, so a tap still opens a tile) instead of a `ScrollView`. The offset is clamped to the content with a rubber band past the ends, and released with a spring toward the predicted end. Full height keeps its `ScrollView`.
+**Experiment:** in compact, the menu is moved by a custom vertical `DragGesture` (a high-priority gesture with a minimum distance, so a tap still opens a tile) instead of a `ScrollView`. The content follows the finger 1:1, stops hard at both ends, and stays where it is let go (no glide or rubber band: a fast flick threw the tiles off screen). Full height keeps its `ScrollView`.
 
-- Only `HomeMenuView` changes: a `DragScroll` container used when `isCompact`. Its constants (minimum distance, rubber band, spring) are named for tuning.
+- Only `HomeMenuView` changes: a `DragScroll` container used when `isCompact`. Its minimum distance is named for tuning.
 - **Pass:** on one phone, in the small tray, dragging the grid up and down scrolls it without resizing the tray, and a tap opens a game. Dragging the tray's grabber still resizes it.
 - **Fail:** keep the vertical grid at full height and make compact one horizontal row (a follow-up commit).
 
@@ -145,10 +145,10 @@ A re-route of the same board (a resize) stays static, as today. Reduce Motion st
 ## Part D — Setup card and full-screen menu (spec 2026-11-25, drafted by Claude)
 
 **Rule:** invites send from a setup card instead of being staged.
-- **Opening PlayText from the app drawer** (no selected message) asks for expanded once, from `didBecomeActive`. A transition never asks, so dragging the tray down to compact isn't fought.
+- **Opening PlayText from the app drawer** keeps the height Messages opens at. (Asking for expanded from `didBecomeActive` was built, didn't take on the phone, and was removed 2026-11-25: the small tray scrolls, so it isn't needed.)
 - **Tapping a game tile** opens its setup card:
-  - In the small tray it's a pop-up card over a `scrim`. At full height it's a secondary screen (UIUX §4).
-  - Either way it shows a `.title` with the game's name, the tile art, a one-line note ("Your friend moves first."), the primary **Send** and a close control. Until Phase 10 the card has no options; it exists so that one mis-tap can't post to the chat.
+  - It's a secondary screen (UIUX §4) at both heights (changed from a pop-up in the small tray after the phone test, 2026-11-25: more room for Phase 10's options).
+  - Either way it shows a `.title` with the game's name, the tile art, a one-line note ("Whoever joins moves first.", which holds in group chats too), the primary **Send** and a close control. Until Phase 10 the card has no options; it exists so that one mis-tap can't post to the chat.
   - The card survives a resize: the menu child and its state are kept across re-routes, and only `isCompact` changes. It closes on resign.
 - **Send** builds the invite as today (`newInvite`), calls `conversation.send` and then `dismiss()`.
   - If `send` fails, it falls back to `insert` and then `dismiss()`, as moves do.
@@ -161,9 +161,9 @@ A re-route of the same board (a resize) stays static, as today. Reduce Motion st
 - **Docs:** `CLAUDE.md` invariant 6 ("Invites send from the setup card; Rematch stages and closes"), `UIUX.md` §4.
 
 ### Phone checks
-1. Open PlayText from the app drawer: it opens at full height on the grid.
+1. Open PlayText from the app drawer: it opens on the grid (at the small tray's height, as Messages picks).
 2. Tap a game: the card shows. Close it, and you're back on the grid with nothing in the chat.
 3. Tap Send: the invite lands in the chat at once, the extension closes, and the friend can open it and play.
-4. In the small tray, tap a tile: a pop-up card shows. Expand with the card open: it stays.
+4. In the small tray, tap a tile: the setup screen shows. Expand with it open: it stays.
 5. Drag the tray down from full height: it stays in compact, with no bounce back.
 6. Rematch still stages and closes.

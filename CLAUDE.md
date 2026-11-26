@@ -27,7 +27,7 @@ PlayText is a GamePigeon-style collection of games that runs entirely inside Mes
    - **Undo:** only chess and checkers (`GameType.hasUndo`). In every other game a tap on another move replaces the preview.
    - **Sends from its tap, with no Send:** a move that wins for the mover (after the celebration); Mancala's move that passes the turn (`previewsMoves == false`); every Crazy 8 move and room action (Join, Ready, Leave), with no preview or waiting overlay (`playsLive`).
    - **Sea Battle** (`previewsConsequences == false`): a shot previews as its target alone, and Fire reveals it. A hit is final and the shooter fires again, a miss sends the whole turn from the Fire tap, and a win celebrates, then sends. Fleets are placed after the invite: the joiner places and sends theirs with their seat claim, then the creator does, then the joiner fires first.
-   - **Invites and rematches are staged.** From the expanded menu the extension then shrinks to compact; Rematch closes it. That collapse is the only `requestPresentationStyle(.compact)`: never use it to finish a move. Phase 9 changes invites to send from a setup card.
+   - **Invites send from the setup card** (a tile opens it): `send`, then `dismiss()`; if `send` fails, stage and `dismiss()`. **Rematch stages** and closes. Nothing calls `requestPresentationStyle(.compact)`. Opening from the app drawer keeps whatever height Messages opens at.
 7. **Turn order is engine state** (`playerToMove`), never `moves.count % 2`.
 8. **Seats:** the creator takes the last seat, joiners fill from seat 0, and seat 0 moves first.
 9. **Animations are presentation-only** and settle into exactly the static render.

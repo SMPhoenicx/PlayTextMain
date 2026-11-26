@@ -16,34 +16,71 @@
 //  the small tray Messages' resize drag wins over a scroll view at its top
 //  (since iOS 17), so there the menu moves by its own drag (`DragScroll`).
 //
+//  Setup card (Phase 9 Part D): a tile opens its game's card, a screen of
+//  its own over the grid at either height, whose Send sends the invite. Until Phase 10 it has no options: it's there so a
+//  mis-tap can't post to the chat. Its state lives in `HomeMenuModel`, which
+//  the owner keeps across re-routes, so a resize doesn't close it.
+//
 
 import SwiftUI
 import UIKit
 import PlayTextCore
 import PlayTextUI
 
+/// What the menu shows. A reference the owner keeps across re-routes: the
+/// presentation style changes under an open card without closing it.
+@MainActor @Observable
+final class HomeMenuModel {
+    /// The small tray: the menu moves by `DragScroll`, and the card is compact.
+    var isCompact: Bool
+    /// The game whose setup card is open, or nil for the grid.
+    var setupGame: GameType?
+    /// An invite is going out: Send stays disabled so it can't go twice.
+    var isSending = false
+
+    init(isCompact: Bool) {
+        self.isCompact = isCompact
+    }
+}
+
 struct HomeMenuView: View {
-    /// The small tray: the menu moves by `DragScroll` instead of scrolling.
-    let isCompact: Bool
-    let onSelectGame: (GameType) -> Void
+    let model: HomeMenuModel
+    let onSendInvite: (GameType) -> Void
     let onOpenSettings: () -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 13), count: 3)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Flips once on appear, so the tiles pop in one after another.
-    @State private var tilesShown = false
 
     var body: some View {
-        Group {
-            if isCompact {
-                DragScroll { menu }
-            } else {
-                ScrollView { menu }
+        let cardOpen = model.setupGame != nil
+        ZStack {
+            // The grid stays under an open card, only hidden, so closing the
+            // card comes back to where it was scrolled.
+            Group {
+                if model.isCompact {
+                    DragScroll { menu }
+                } else {
+                    ScrollView { menu }
+                }
+            }
+            .opacity(cardOpen ? 0 : 1)
+            .allowsHitTesting(!cardOpen)
+            .accessibilityHidden(cardOpen)
+            if let game = model.setupGame {
+                GameSetupCard(game: game, isCompact: model.isCompact, isSending: model.isSending,
+                              onSend: { onSendInvite(game) }, onClose: { show(nil) })
+                    .transition(reduceMotion ? .opacity
+                                             : .scale(scale: Self.cardEntranceScale).combined(with: .opacity))
             }
         }
         .background(FeltBackground().ignoresSafeArea())
-        .onAppear { tilesShown = true }
+    }
+
+    /// Opens `game`'s card, or closes the card for nil.
+    private func show(_ game: GameType?) {
+        withAnimation(reduceMotion ? nil : Self.cardAnimation) {
+            model.setupGame = game
+        }
     }
 
     private var menu: some View {
@@ -80,35 +117,47 @@ struct HomeMenuView: View {
                 .accessibilityLabel("Settings")
             }
 
-            LazyVGrid(columns: columns, spacing: 14) {
-                ForEach(Array(Self.listedGames.enumerated()), id: \.element) { index, game in
-                    Button {
-                        onSelectGame(game)
-                    } label: {
-                        Text(game.displayName)
+            // Rows of plain stacks, not a `LazyVGrid`: a lazy grid builds only
+            // the tiles it thinks are on screen, and `DragScroll` moves it by
+            // an offset it doesn't see, so tiles dragged into view stayed blank.
+            VStack(spacing: Self.rowSpacing) {
+                ForEach(Self.tileRows, id: \.self) { row in
+                    HStack(alignment: .top, spacing: Self.columnSpacing) {
+                        ForEach(row, id: \.self) { game in
+                            Button {
+                                show(game)
+                            } label: {
+                                Text(game.displayName)
+                            }
+                            .buttonStyle(GameTileStyle(game: game))
+                            .frame(maxWidth: .infinity)
+                        }
+                        // Empty slots keep a short last row's tiles the same width.
+                        ForEach(0..<(Self.columnCount - row.count), id: \.self) { _ in
+                            Color.clear.frame(maxWidth: .infinity)
+                        }
                     }
-                    .buttonStyle(GameTileStyle(game: game))
-                    // Effects, not layout, so the grid (and its scroll) never moves.
-                    .opacity(tilesShown ? 1 : 0)
-                    .scaleEffect(tilesShown ? 1 : Self.tileEntranceScale)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)
-                                   .delay(Self.tileStagger * Double(index)),
-                               value: tilesShown)
                 }
             }
         }
         .padding(theme.metrics.margin)
     }
 
-    /// Tiles pop in from 85%, in registry order, this far apart (UIUX §7's
-    /// sequence step, shortened: ten tiles at 0.12 s would take over a second).
     /// The games the menu and the rules list offer. Crazy 8 is hidden while
     /// testers have the app: it moves to the live server (ROADMAP Phase 13).
     /// Its bubbles still open, so a game already in a chat isn't stranded.
     static let listedGames = GameType.allCases.filter { $0 != .crazy8 }
 
-    private static let tileEntranceScale: CGFloat = 0.85
-    private static let tileStagger: Double = 0.03
+    /// The listed games in rows of `columnCount`, in registry order.
+    private static let tileRows: [[GameType]] = stride(from: 0, to: listedGames.count, by: columnCount).map {
+        Array(listedGames[$0 ..< min($0 + columnCount, listedGames.count)])
+    }
+    private static let columnCount = 3
+    private static let columnSpacing: CGFloat = 13
+    private static let rowSpacing: CGFloat = 14
+    /// The card pops up from 92%, like the waiting card (UIUX §7).
+    private static let cardEntranceScale: CGFloat = 0.92
+    private static let cardAnimation = Animation.spring(duration: 0.3, bounce: 0.2)
 }
 
 /// The logo mark: a `brand` rounded square with an `onAccent` dot, on a ledge.
@@ -132,28 +181,35 @@ private struct LogoBadge: View {
 
 /// A vertical list moved by its own drag instead of a `ScrollView`, for the
 /// small tray. High priority with a minimum distance, so a tap still reaches
-/// a tile and a drag never presses one. Past either end the content follows
-/// the finger slower (a rubber band); a release springs toward where the
-/// throw would land, clamped to the content. The constants are named for
-/// tuning on the phone.
+/// a tile and a drag never presses one. Flat: the content follows the finger
+/// 1:1 and stops hard at either end. A release glides a short, capped way and
+/// eases to a stop, never past an end: a long throw and a rubber band sent
+/// the tiles off screen on a fast flick.
 private struct DragScroll<Content: View>: View {
     @ViewBuilder let content: Content
 
-    /// Settled offset of the content's top, from 0 (top) to -range (bottom).
+    /// Offset of the content's top, from 0 (top) to -range (bottom). Not
+    /// clamped here: a resize can shrink the range under it, so it's read
+    /// through `clamped`.
     @State private var offset: CGFloat = 0
     /// The drag in progress; 0 once it ends.
     @State private var drag: CGFloat = 0
+    /// The translation when the drag won, so the content doesn't jump by
+    /// `minimumDistance` as it starts following.
+    @State private var dragStart: CGFloat?
     @State private var contentHeight: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How far the finger moves before the drag wins over a tile's tap.
-    private static let minimumDistance: CGFloat = 8
-    /// How fast the content follows past an end, as a fraction of the finger.
-    private static let rubberBand: CGFloat = 0.35
-    /// How much of the throw's predicted travel carries after release.
-    private static let momentum: CGFloat = 1
-    private static let settle = Animation.spring(duration: 0.45, bounce: 0.1)
+    private let minimumDistance: CGFloat = 8
+    /// The glide after release: the release speed (pt/s) times this, so a
+    /// slow lift barely moves and a flick carries a little.
+    private let glideTime: CGFloat = 0.12
+    /// The longest glide, however fast the flick.
+    private let maxGlide: CGFloat = 140
+    /// Ease-out only, so the glide never overshoots.
+    private let glide = Animation.easeOut(duration: 0.3)
 
     private var range: CGFloat { max(0, contentHeight - viewportHeight) }
 
@@ -164,21 +220,27 @@ private struct DragScroll<Content: View>: View {
                 .background(GeometryReader { measured in
                     Color.clear.preference(key: ContentHeightKey.self, value: measured.size.height)
                 })
-                .offset(y: shown(offset + drag))
+                .offset(y: clamped(clamped(offset) + drag))
                 .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
                 .clipped()
                 .contentShape(Rectangle())
                 .highPriorityGesture(
-                    DragGesture(minimumDistance: Self.minimumDistance)
-                        .onChanged { drag = $0.translation.height }
+                    DragGesture(minimumDistance: minimumDistance)
+                        .onChanged { value in
+                            let start = dragStart ?? value.translation.height
+                            dragStart = start
+                            drag = value.translation.height - start
+                        }
                         .onEnded { value in
-                            let target = offset + value.predictedEndTranslation.height * Self.momentum
-                            // One animated change of both, so the content glides
-                            // from where the finger left it.
-                            withAnimation(reduceMotion ? nil : Self.settle) {
-                                offset = min(0, max(-range, target))
+                            let moved = value.translation.height - (dragStart ?? value.translation.height)
+                            let carry = reduceMotion ? 0
+                                : min(maxGlide, max(-maxGlide, value.velocity.height * glideTime))
+                            // Animates from the lift point, the last value drawn.
+                            withAnimation(glide) {
+                                offset = clamped(clamped(offset) + moved + carry)
                                 drag = 0
                             }
+                            dragStart = nil
                         }
                 )
                 .onAppear { viewportHeight = viewport.size.height }
@@ -189,20 +251,16 @@ private struct DragScroll<Content: View>: View {
         .accessibilityScrollAction { edge in
             let page = viewportHeight * 0.8
             switch edge {
-            case .bottom: offset = max(-range, offset - page)
-            case .top:    offset = min(0, offset + page)
+            case .bottom: offset = clamped(clamped(offset) - page)
+            case .top:    offset = clamped(clamped(offset) + page)
             default:      break
             }
         }
     }
 
-    /// The offset drawn for `raw`: clamped to the content (a resize can
-    /// shrink the range under a settled offset), with the rubber band past
-    /// either end while dragging.
-    private func shown(_ raw: CGFloat) -> CGFloat {
-        if raw > 0 { return raw * Self.rubberBand }
-        if raw < -range { return -range + (raw + range) * Self.rubberBand }
-        return raw
+    /// `raw` held to the content: 0 at the top, -range at the bottom.
+    private func clamped(_ raw: CGFloat) -> CGFloat {
+        min(0, max(-range, raw))
     }
 }
 
@@ -225,41 +283,14 @@ private struct GameTileStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The contact shadow under the ledge, as the mockup draws it (y 5, blur 4).
-    private static let shadowDrop: CGFloat = 5
-    private static let shadowBlur: CGFloat = 4
-    /// How far the mini's box sits inside the tile's edge.
-    private static let artInset: CGFloat = 12
-
     func makeBody(configuration: Configuration) -> some View {
         let theme = Theme.current
-        let ledge = theme.metrics.ledge
         let pressed = configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: theme.radius.tile, style: .continuous)
 
         return VStack(spacing: 10) {
-            ZStack {
-                // The ledge stays while pressed, so the shadow doesn't blink:
-                // the sunken face covers it exactly.
-                shape
-                    .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue, chroma: game.accentChroma)))
-                    .shadow(color: Color(uiColor: theme.contactShadow), radius: Self.shadowBlur,
-                            x: 0, y: Self.shadowDrop)
-                    .offset(y: ledge)
-                shape
-                    .fill(Color(uiColor: theme.tile(hue: game.accentHue, chroma: game.accentChroma)))
-                    .overlay {
-                        shape.strokeBorder(Color(uiColor: theme.onAccent)
-                                               .opacity(BoardDrawing.slabHighlightAlpha), lineWidth: 1)
-                    }
-                    .overlay {
-                        GameTileArt(game: game)
-                            .padding(Self.artInset)
-                    }
-                    .offset(y: pressed ? ledge : 0)
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .scaleEffect(pressed ? 0.97 : 1)
+            TileSlab(game: game, pressed: pressed)
+                .aspectRatio(1, contentMode: .fit)
+                .scaleEffect(pressed ? 0.97 : 1)
 
             configuration.label
                 .font(.theme(.tileName, dynamicTypeSize))
@@ -271,6 +302,159 @@ private struct GameTileStyle: ButtonStyle {
         .animation(reduceMotion ? nil : (pressed ? .easeOut(duration: 0.08)
                                                  : .spring(duration: 0.12, bounce: 0.1)),
                    value: pressed)
+    }
+}
+
+/// A tile's slab: the `tile` face with its highlight and mini art, on its
+/// `tileLedge` ledge with a contact shadow. `pressed` sinks the face onto the
+/// ledge. Shared by the grid's tiles and the setup card.
+private struct TileSlab: View {
+    let game: GameType
+    var pressed = false
+
+    /// The contact shadow under the ledge, as the mockup draws it (y 5, blur 4).
+    private static let shadowDrop: CGFloat = 5
+    private static let shadowBlur: CGFloat = 4
+    /// How far the mini's box sits inside the tile's edge.
+    private static let artInset: CGFloat = 12
+
+    var body: some View {
+        let theme = Theme.current
+        let ledge = theme.metrics.ledge
+        let shape = RoundedRectangle(cornerRadius: theme.radius.tile, style: .continuous)
+        // The ledge stays while pressed, so the shadow doesn't blink: the
+        // sunken face covers it exactly.
+        ZStack {
+            shape
+                .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue, chroma: game.accentChroma)))
+                .shadow(color: Color(uiColor: theme.contactShadow), radius: Self.shadowBlur,
+                        x: 0, y: Self.shadowDrop)
+                .offset(y: ledge)
+            shape
+                .fill(Color(uiColor: theme.tile(hue: game.accentHue, chroma: game.accentChroma)))
+                .overlay {
+                    shape.strokeBorder(Color(uiColor: theme.onAccent)
+                                           .opacity(BoardDrawing.slabHighlightAlpha), lineWidth: 1)
+                }
+                .overlay {
+                    GameTileArt(game: game)
+                        .padding(Self.artInset)
+                }
+                .offset(y: pressed ? ledge : 0)
+        }
+    }
+}
+
+// MARK: - Setup card (Phase 9 Part D)
+
+/// A game's setup card: a secondary screen (UIUX §4) with its name, its
+/// tile, who moves first, a close button, and Send pinned at the bottom. The
+/// same screen at both heights, so Phase 10's options have the room a pop-up
+/// wouldn't give them; the small tray only sets the tile beside the note.
+private struct GameSetupCard: View {
+    let game: GameType
+    let isCompact: Bool
+    let isSending: Bool
+    let onSend: () -> Void
+    let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Seat 0, the first to join, moves first in every game (invariant 8).
+    static let note = "Whoever joins moves first."
+    /// The tile's side in the small tray, and its widest at full height.
+    private static let compactArt: CGFloat = 64
+    private static let fullArt: CGFloat = 180
+    /// From the top to the title row, and from Send to the bottom.
+    private static let edgeInset: CGFloat = 22
+
+    var body: some View {
+        let theme = Theme.current
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                title
+                Spacer(minLength: 8)
+                closeButton
+            }
+            SurfaceCard {
+                summary
+                    .frame(maxWidth: .infinity, alignment: isCompact ? .leading : .center)
+                    .padding(theme.metrics.margin)
+            }
+            Spacer(minLength: 0)
+            sendButton
+        }
+        .padding(.horizontal, theme.metrics.margin)
+        .padding(.vertical, Self.edgeInset)
+    }
+
+    /// The tile and who moves first: side by side in the small tray, where
+    /// height is short, and stacked at full height.
+    @ViewBuilder private var summary: some View {
+        if isCompact {
+            HStack(spacing: 14) {
+                TileSlab(game: game)
+                    .frame(width: Self.compactArt, height: Self.compactArt)
+                    .accessibilityHidden(true)
+                note
+            }
+        } else {
+            VStack(spacing: 16) {
+                TileSlab(game: game)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: Self.fullArt)
+                    .accessibilityHidden(true)
+                note
+            }
+        }
+    }
+
+    private var title: some View {
+        Text(game.displayName)
+            .font(.theme(.title, dynamicTypeSize))
+            .foregroundStyle(Color(uiColor: Theme.current.ink))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var note: some View {
+        Text(Self.note)
+            .font(.theme(.body, dynamicTypeSize))
+            .foregroundStyle(Color(uiColor: Theme.current.inkMuted))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The home menu's gear, as an `xmark`.
+    private var closeButton: some View {
+        let theme = Theme.current
+        return Button(action: onClose) {
+            Image(systemName: "xmark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .frame(width: 36, height: 36)
+        }
+        .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
+                                      cornerRadius: theme.radius.icon))
+        .padding(4)
+        .contentShape(Rectangle())
+        .accessibilityLabel("Close")
+    }
+
+    private var sendButton: some View {
+        let theme = Theme.current
+        return Button(action: onSend) {
+            Text("Send")
+                .font(.theme(.button, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.onAccent))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: theme.metrics.buttonHeight)
+        }
+        .buttonStyle(LedgeButtonStyle.primary)
+        .disabled(isSending)
+        .accessibilityHint("Sends the invite to the chat.")
     }
 }
 
@@ -671,10 +855,15 @@ private struct MiniPen {
 
 // MARK: - UIKit hosting wrapper
 
-/// Lets MessagesViewController swap the SwiftUI menu in like any child VC.
+/// Lets MessagesViewController swap the SwiftUI menu in like any child VC,
+/// and keep it (with `model`) through a re-route.
 final class HomeMenuViewController: UIHostingController<HomeMenuView> {
-    init(isCompact: Bool, onSelectGame: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
-        super.init(rootView: HomeMenuView(isCompact: isCompact, onSelectGame: onSelectGame,
+    let model: HomeMenuModel
+
+    init(isCompact: Bool, onSendInvite: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
+        let model = HomeMenuModel(isCompact: isCompact)
+        self.model = model
+        super.init(rootView: HomeMenuView(model: model, onSendInvite: onSendInvite,
                                           onOpenSettings: onOpenSettings))
     }
 

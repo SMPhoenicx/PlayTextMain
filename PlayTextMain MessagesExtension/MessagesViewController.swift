@@ -36,10 +36,10 @@
 //  from its tap, and with no waiting overlay an off-turn tap gets the "not
 //  your turn" toast from `validate`.
 //  The in-app Send IS the user's send; if Messages refuses it, the move is staged and the extension
-//  dismisses so it's never lost. Invites and rematches are staged so the user
-//  can add a note. We never use requestPresentationStyle(.compact) to
-//  "finish" a move — that resizes but does not close. The one compact
-//  request is the expanded menu's, after it stages an invite.
+//  dismisses so it's never lost. Invites send the same way from the home
+//  menu's setup card and then close (Phase 9 Part D); rematches are staged
+//  so the user can add a note. Nothing requests `.compact`: it resizes but
+//  doesn't close.
 //
 //  Setup phase (Phase 7 Part C): a game with `hasSetupPhase` stages its
 //  invite like any other. Then each seat places in turn after joining, the
@@ -205,6 +205,11 @@ class MessagesViewController: MSMessagesAppViewController {
         // or a leftover sheet greet the next activation, which may be a game.
         pendingSheet = nil
         roomSend = nil
+        // A reused controller reopens on the grid, with Send live again.
+        if let menu = currentChild as? HomeMenuViewController {
+            menu.model.setupGame = nil
+            menu.model.isSending = false
+        }
         // A placement left by closing the extension: a reused controller
         // would otherwise reopen it over whatever bubble comes next.
         placing = nil
@@ -246,7 +251,7 @@ class MessagesViewController: MSMessagesAppViewController {
         }
 
         guard let selected = conversation.selectedMessage else {
-            showNewGameMenu(conversation: conversation, style: style)   // opened from app drawer
+            showNewGameMenu(style: style)   // opened from app drawer
             return
         }
         // Replay is the anti-tamper gate: refuse to render an illegal history.
@@ -368,9 +373,15 @@ class MessagesViewController: MSMessagesAppViewController {
 
     // MARK: - Screens
 
-    private func showNewGameMenu(conversation: MSConversation, style: MSMessagesAppPresentationStyle) {
-        let menu = HomeMenuViewController(isCompact: style == .compact, onSelectGame: { [weak self] gameType in
-            self?.startNewGame(gameType: gameType, conversation: conversation)
+    /// The menu already showing is kept, so a resize doesn't close its
+    /// setup card: only the layout follows the style.
+    private func showNewGameMenu(style: MSMessagesAppPresentationStyle) {
+        if let menu = currentChild as? HomeMenuViewController {
+            menu.model.isCompact = style == .compact
+            return
+        }
+        let menu = HomeMenuViewController(isCompact: style == .compact, onSendInvite: { [weak self] gameType in
+            self?.sendInvite(gameType)
         }, onOpenSettings: { [weak self] in
             self?.showSheet(.settings)
         })
@@ -432,27 +443,39 @@ class MessagesViewController: MSMessagesAppViewController {
     }
     #endif
 
-    /// User picked a game from the compact menu. Seat 0 moves first and is left
-    /// open for whoever joins, so the creator (last seat) only sends the INVITE —
-    /// there's nothing for them to do on the board first — and we stage an empty
-    /// board immediately for the user to send. A game with a setup phase sets
-    /// up once someone joins (`route`). A game that `joinsBeforePlaying`
-    /// stages a room holding only the creator.
-    /// From the expanded menu, shrink to compact once the invite is staged,
-    /// or nothing seems to happen: the staged bubble is hidden behind the
-    /// full-height drawer. Compact keeps the menu open for a second pick,
-    /// which closing the extension wouldn't. From compact it's already in
-    /// view above the keyboard, so the drawer stays put.
-    private func startNewGame(gameType: GameType, conversation: MSConversation) {
-        stageInvite(newInvite(gameType), gameType: gameType, conversation: conversation,
-                    afterStaging: presentationStyle == .expanded ? .collapse : .stay)
-    }
-
-    /// What the extension does once an invite is staged.
-    private enum AfterStaging {
-        case stay       // compact menu: the bubble is already in view
-        case collapse   // expanded menu: shrink to the compact menu
-        case dismiss    // expanded board (Rematch): close the extension
+    /// Send on a game's setup card. Seat 0 moves first and is left open for
+    /// whoever joins, so the creator (last seat) only sends the invite:
+    /// there's nothing for them to do on the board first. A game with a
+    /// setup phase sets up once someone joins (`route`), and a game that
+    /// `joinsBeforePlaying` sends a room holding only the creator. Like a
+    /// move, it goes straight to the chat and the extension closes, so the
+    /// bubble is in view; if Messages refuses, it's staged and the
+    /// extension closes the same way. The card's Send stays disabled
+    /// meanwhile, and comes back with a toast only if both fail.
+    private func sendInvite(_ gameType: GameType) {
+        guard let conversation = activeConversation,
+              let menu = currentChild as? HomeMenuViewController, !menu.model.isSending else { return }
+        let payload = newInvite(gameType)
+        guard let message = inviteMessage(payload, gameType: gameType) else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
+        menu.model.isSending = true
+        MessageComposer.send(message, in: conversation) { [weak self] error in
+            guard let error else {
+                self?.dismiss()
+                return
+            }
+            Self.log.error("Sending an invite failed: \(error.localizedDescription, privacy: .public)")
+            MessageComposer.stage(message, in: conversation) { [weak self] stageError in
+                if let stageError {
+                    Self.log.error("Staging an invite failed: \(stageError.localizedDescription, privacy: .public)")
+                    menu.model.isSending = false
+                    self?.showToast("Couldn't start the game. Try again.")
+                } else {
+                    self?.dismiss()
+                }
+            }
+        }
     }
 
     /// A fresh invite with the creator in the last seat. Only replay needs
@@ -461,33 +484,32 @@ class MessagesViewController: MSMessagesAppViewController {
         gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max))
     }
 
-    /// Stages a fresh game's invite, in a fresh session, for the user to send.
-    /// From an expanded screen the staged bubble is hidden behind the drawer,
-    /// so `afterStaging` surfaces it: the menu collapses to compact, and
-    /// Rematch closes the extension, same as a move staged after a failed
-    /// send. From the compact menu the drawer stays put.
-    private func stageInvite(_ payload: GamePayload, gameType: GameType, conversation: MSConversation,
-                             afterStaging: AfterStaging) {
+    /// A fresh game's invite message, in a fresh session; nil (with a
+    /// toast) if it's too long, which an invite never is.
+    private func inviteMessage(_ payload: GamePayload, gameType: GameType) -> MSMessage? {
         guard let url = payload.encodeToURL() else {
             showToast("This game is too long to continue.")
-            return
+            return nil
         }
-        let message = MessageComposer.makeMessage(
+        return MessageComposer.makeMessage(
             url: url,
             session: nil,                       // brand-new game -> fresh session
             caption: BubbleCaption.text(gameType: gameType, payload: payload, outcome: .inProgress),
             boardImage: BoardImage.make(gameType: gameType, payload: payload, traits: staticImageTraits))
+    }
+
+    /// Rematch: stages a fresh invite for the user to send (they may add a
+    /// note), then closes the extension so the staged bubble is in view, as
+    /// a move staged after a failed send does.
+    private func stageRematch(_ gameType: GameType, conversation: MSConversation) {
+        guard let message = inviteMessage(newInvite(gameType), gameType: gameType) else { return }
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
-                Self.log.error("Staging an invite failed: \(error.localizedDescription, privacy: .public)")
+                Self.log.error("Staging a rematch failed: \(error.localizedDescription, privacy: .public)")
                 self?.showToast("Couldn't start the game. Try again.")
                 return
             }
-            switch afterStaging {
-            case .stay:      break
-            case .collapse:  self?.requestPresentationStyle(.compact)
-            case .dismiss:   self?.dismiss()
-            }
+            self?.dismiss()
         }
     }
 
@@ -694,8 +716,7 @@ class MessagesViewController: MSMessagesAppViewController {
         // finished game's bubble stays in the transcript).
         gameVC.onRematch = { [weak self] in
             guard let self else { return }
-            self.stageInvite(self.newInvite(gameType), gameType: gameType,
-                             conversation: conversation, afterStaging: .dismiss)
+            self.stageRematch(gameType, conversation: conversation)
         }
     }
 
