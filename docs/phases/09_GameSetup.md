@@ -85,11 +85,85 @@ Nothing else. The payload doesn't change.
 
 ---
 
-## Part B — Replay by who moved last (to spec)
-See `ROADMAP.md` Phase 9. The opponent's sent turn replays whole. With my saved, unsent moves, only my last one replays. My sent turn, a win included, shows statically as sent. A spectator sees the whole last sent turn.
+## Part B — Replay by who moved last (spec 2026-11-25, drafted by Claude from the roadmap)
 
-## Part C — Half-tray scrolling test (to spec)
-See `ROADMAP.md` Phase 9: a list moved by a custom drag gesture instead of a standard scroll view, on one phone and time-boxed.
+**Problem:** opening a bubble always replays its newest turn, whoever played it. Reopening my own sent move replays it as if it were news, including my win's confetti. A restored chain (Part A) shows statically with no motion at all.
 
-## Part D — Setup card and full-screen menu (to spec)
-See `ROADMAP.md` Phase 9.
+**Rule:** what an opened board replays depends on who played the newest turn and whether I have saved moves:
+| Opened board | Entrance |
+|---|---|
+| The opponent's sent turn (I'm seated or joining) | The whole turn replays, as today |
+| A spectator, any turn | The whole last sent turn replays, as today |
+| My own sent turn (I moved last), a win, loss or draw included | Static. No replay, no confetti, no `lose` sound, no chime: I watched it go out |
+| My saved, unsent chain (Part A) | The board without my last saved move, then only that move replays |
+
+A re-route of the same board (a resize) stays static, as today. Reduce Motion stays static everywhere.
+
+### Core (tests first)
+- `GameType.lastMover(payload:) -> Int?`: the player number who played the newest move, from the snapshot of the history without it. nil for no moves or a history that doesn't replay. Built on `snapshot`, so it follows engine turn order (a box, a store landing or a hit keeps the mover).
+
+### Extension
+- `GameViewController.replaysEntrance` (owner-set, like `moves`): false makes the first render and the entrance static and marks the result as already concluded (no celebration, no `lose`).
+- `MessagesViewController.showGame` sets it for `.opened`: `lastMover != role.playerNumber`. Join candidates and spectators always replay.
+- `restoreChain` on a fresh board: render the board without the last saved move, and let the entrance animate the last move (`firstAnimatedMove` limits it to that one). On a board that already played its entrance (a re-route), render statically.
+- `update()` with a different history animates only if `replaysEntrance`.
+
+### Allowed changes
+`GameType.swift` (`lastMover`) and its tests, `GameViewController`, `MessagesViewController`, `UIUX.md` §7.
+
+### Tests
+`lastMover`:
+- nil with no moves, or with a tampered history
+- 1 after Tic-Tac-Toe's first move
+- the mover after a D&B box or a Mancala store landing
+- the shooter after Sea Battle hits, and the shooter after a miss
+
+### Phone checks
+1. Open the opponent's D&B turn of two boxes: both replay.
+2. Reopen my own sent move: it's static under "Their turn".
+3. Reopen my own win: static, no confetti.
+4. With two saved boxes (Part A), reopen: the first box is already there, and only the second replays.
+5. A spectator (identity reset) opening a finished game sees its last turn replay.
+
+---
+
+## Part C — Half-tray scrolling test (spec 2026-11-25, drafted by Claude)
+
+**Problem:** the home grid doesn't fit the small tray, and since iOS 17 Messages' resize drag wins over a `ScrollView` at its top, so the grid can't scroll there.
+
+**Experiment:** in compact, the menu is moved by a custom vertical `DragGesture` (a high-priority gesture with a minimum distance, so a tap still opens a tile) instead of a `ScrollView`. The offset is clamped to the content with a rubber band past the ends, and released with a spring toward the predicted end. Full height keeps its `ScrollView`.
+
+- Only `HomeMenuView` changes: a `DragScroll` container used when `isCompact`. Its constants (minimum distance, rubber band, spring) are named for tuning.
+- **Pass:** on one phone, in the small tray, dragging the grid up and down scrolls it without resizing the tray, and a tap opens a game. Dragging the tray's grabber still resizes it.
+- **Fail:** keep the vertical grid at full height and make compact one horizontal row (a follow-up commit).
+
+### Allowed changes
+`HomeMenuView.swift` only.
+
+---
+
+## Part D — Setup card and full-screen menu (spec 2026-11-25, drafted by Claude)
+
+**Rule:** invites send from a setup card instead of being staged.
+- **Opening PlayText from the app drawer** (no selected message) asks for expanded once, from `didBecomeActive`. A transition never asks, so dragging the tray down to compact isn't fought.
+- **Tapping a game tile** opens its setup card:
+  - In the small tray it's a pop-up card over a `scrim`. At full height it's a secondary screen (UIUX §4).
+  - Either way it shows a `.title` with the game's name, the tile art, a one-line note ("Your friend moves first."), the primary **Send** and a close control. Until Phase 10 the card has no options; it exists so that one mis-tap can't post to the chat.
+  - The card survives a resize: the menu child and its state are kept across re-routes, and only `isCompact` changes. It closes on resign.
+- **Send** builds the invite as today (`newInvite`), calls `conversation.send` and then `dismiss()`.
+  - If `send` fails, it falls back to `insert` and then `dismiss()`, as moves do.
+  - If both fail, the card stays with the toast "Couldn't start the game. Try again."
+- **Rematch is unchanged:** it stages and closes.
+- **Removed:** the expanded menu's collapse after staging (`AfterStaging.collapse`, `50fce5d`) and the compact menu's stay-open staging. `requestPresentationStyle(.compact)` is no longer used anywhere.
+
+### Allowed changes
+- **Code:** `HomeMenuView.swift` (a new `GameSetupCard` view and a `HomeMenuModel`) and `MessagesViewController`.
+- **Docs:** `CLAUDE.md` invariant 6 ("Invites send from the setup card; Rematch stages and closes"), `UIUX.md` §4.
+
+### Phone checks
+1. Open PlayText from the app drawer: it opens at full height on the grid.
+2. Tap a game: the card shows. Close it, and you're back on the grid with nothing in the chat.
+3. Tap Send: the invite lands in the chat at once, the extension closes, and the friend can open it and play.
+4. In the small tray, tap a tile: a pop-up card shows. Expand with the card open: it stays.
+5. Drag the tray down from full height: it stays in compact, with no bounce back.
+6. Rematch still stages and closes.
