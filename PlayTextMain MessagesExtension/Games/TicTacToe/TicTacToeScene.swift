@@ -54,6 +54,9 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     /// Over the board and never scaled: the Back button while zoomed in.
     private let hudLayer = SKNode()
     private var backButtonRect: CGRect?
+    /// The history the last render showed, so a position seen for the first
+    /// time can wait for its entrance replay before zooming in.
+    private var renderedMoves: [String]?
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -66,35 +69,41 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     // MARK: - GameSceneProtocol
 
-    /// An opened board shows all nine while the opponent's move lands, then
-    /// zooms into the board it sent the mover to. An animated move that ends
-    /// the zoom (the winning tap) zooms out alongside it; a static render
-    /// (after Send, a resize) snaps.
+    /// A position that arrives (the opponent's move replaying, or a history
+    /// this scene hasn't shown yet) shows all nine boards until the move has
+    /// landed, then zooms into the board it sent the mover to. The owner may
+    /// draw a new history statically just before its entrance replays, so a
+    /// static arrival waits long enough for that replay, which then restarts
+    /// the wait: the view never zooms in, out and in again. A render that
+    /// ends the zoom (Send, the winning tap) zooms out with an animation.
     func render(moves: [String], animatingLastMove: Bool) {
         load(moves)
         removeAction(forKey: Self.entranceZoomKey)
         let target = defaultZoom
-        let zoomsAfterEntrance = animatingLastMove && target != nil
-        zoomedBoard = zoomsAfterEntrance ? nil : target
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let isNew = moves != renderedMoves
+        renderedMoves = moves
+        // Already zoomed into it (a second replay of the same move): stay.
+        let arrives = target != nil && zoomedBoard != target && !reduceMotion && (animatingLastMove || isNew)
+        zoomedBoard = arrives ? nil : target
         redraw(animatingLastMark: animatingLastMove)
-        applyZoom(animated: animatingLastMove && !zoomsAfterEntrance)
-        if zoomsAfterEntrance, let target {
-            run(.sequence([.wait(forDuration: Self.entranceZoomDelay),
-                           .run { [weak self] in self?.setZoom(target) }]),
+        applyZoom(animated: !reduceMotion)
+        if arrives, let target {
+            let delay = animatingLastMove ? Self.entranceZoomDelay : Self.unreplayedZoomDelay
+            run(.sequence([.wait(forDuration: delay), .run { [weak self] in self?.setZoom(target) }]),
                 withKey: Self.entranceZoomKey)
         }
     }
 
     /// Draw the real state, then the previewed mark translucent + pulsing so
     /// "unconfirmed" reads visually (spec Part A/C).
-    /// Ultimate zooms out for a preview, so the boards it sends the
-    /// opponent to show; a tap on a playable board zooms back in to change it.
+    /// Ultimate keeps its zoom through a preview: the view zooms out when
+    /// Send goes.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         load(realMoves)
         redraw()
         removeAction(forKey: Self.entranceZoomKey)
-        zoomedBoard = nil
-        applyZoom(animated: animated)
+        renderedMoves = realMoves
         guard let cell = TicTacToeEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
 
@@ -163,12 +172,10 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         applyZoom(animated: false)
     }
 
-    /// A zoom the player chose is disposable, like a selection: back to the
-    /// board they must play, or all nine.
+    /// The owner renders right after clearing, and the render sets the
+    /// zoom from the engine; here only a pending zoom-in is dropped.
     func clearSelection() {
         removeAction(forKey: Self.entranceZoomKey)
-        zoomedBoard = defaultZoom
-        applyZoom(animated: false)
     }
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
@@ -309,6 +316,10 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     /// How long an opened board shows all nine before zooming in: past the
     /// opponent's mark landing and any board it won taking its large mark.
     private static let entranceZoomDelay: TimeInterval = BoardNodes.winRevealDelay + 0.15
+    /// A new position drawn statically zooms in after this long, unless its
+    /// entrance replay (which the owner starts 0.45 s after layout) restarts
+    /// the wait first.
+    private static let unreplayedZoomDelay: TimeInterval = 0.45 + entranceZoomDelay
     /// The Back button: its height as a share of the view's short side, its
     /// width as a multiple of that height, its gap above the bottom edge,
     /// and its extra tap area on every side, as shares of its height. The
