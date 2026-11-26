@@ -246,7 +246,7 @@ class MessagesViewController: MSMessagesAppViewController {
         }
 
         guard let selected = conversation.selectedMessage else {
-            showNewGameMenu(conversation: conversation)   // opened from app drawer
+            showNewGameMenu(conversation: conversation, style: style)   // opened from app drawer
             return
         }
         // Replay is the anti-tamper gate: refuse to render an illegal history.
@@ -368,8 +368,8 @@ class MessagesViewController: MSMessagesAppViewController {
 
     // MARK: - Screens
 
-    private func showNewGameMenu(conversation: MSConversation) {
-        let menu = HomeMenuViewController(onSelectGame: { [weak self] gameType in
+    private func showNewGameMenu(conversation: MSConversation, style: MSMessagesAppPresentationStyle) {
+        let menu = HomeMenuViewController(isCompact: style == .compact, onSelectGame: { [weak self] gameType in
             self?.startNewGame(gameType: gameType, conversation: conversation)
         }, onOpenSettings: { [weak self] in
             self?.showSheet(.settings)

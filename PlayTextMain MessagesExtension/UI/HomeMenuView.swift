@@ -2,8 +2,8 @@
 //  HomeMenuView.swift
 //  PlayTextMain MessagesExtension
 //
-//  The SwiftUI home menu shown in the compact presentation style, on the
-//  felt: the wordmark, then a 3-column grid with one accent tile per
+//  The SwiftUI home menu, on the felt: the wordmark, then a 3-column grid
+//  with one accent tile per
 //  `GameType.allCases` (registry order, which the hue-adjacency test checks)
 //  and mini-board artwork, so adding a game to the enum adds a tile here for
 //  free (the artwork switch in `GameTileArt` is one of the intended
@@ -12,6 +12,10 @@
 //  Hosted in UIKit via `HomeMenuViewController` so MessagesViewController can
 //  swap it in like any other child.
 //
+//  Scrolling (Phase 9 Part C): at full height the menu is a `ScrollView`. In
+//  the small tray Messages' resize drag wins over a scroll view at its top
+//  (since iOS 17), so there the menu moves by its own drag (`DragScroll`).
+//
 
 import SwiftUI
 import UIKit
@@ -19,6 +23,8 @@ import PlayTextCore
 import PlayTextUI
 
 struct HomeMenuView: View {
+    /// The small tray: the menu moves by `DragScroll` instead of scrolling.
+    let isCompact: Bool
     let onSelectGame: (GameType) -> Void
     let onOpenSettings: () -> Void
 
@@ -29,61 +35,69 @@ struct HomeMenuView: View {
     @State private var tilesShown = false
 
     var body: some View {
-        let theme = Theme.current
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    HStack(spacing: 10) {
-                        LogoBadge()
-                        Text("PlayText")
-                            .font(.theme(.wordmark, dynamicTypeSize))
-                            .foregroundStyle(Color(uiColor: theme.ink))
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-
-                    Spacer()
-
-                    // A 36 pt `surfaceSunken` square (Phase 4.5's header spec)
-                    // on the `.icon` kind's `line` ledge. A fixed-size symbol:
-                    // a Dynamic Type one would outgrow the fixed square.
-                    Button(action: onOpenSettings) {
-                        Image(systemName: "gearshape")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 18, height: 18)
-                            .foregroundStyle(Color(uiColor: theme.ink))
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
-                                                  cornerRadius: theme.radius.icon))
-                    // A 44 pt touch target around the 36 pt face.
-                    .padding(4)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel("Settings")
-                }
-
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(Array(Self.listedGames.enumerated()), id: \.element) { index, game in
-                        Button {
-                            onSelectGame(game)
-                        } label: {
-                            Text(game.displayName)
-                        }
-                        .buttonStyle(GameTileStyle(game: game))
-                        // Effects, not layout, so the grid (and its scroll) never moves.
-                        .opacity(tilesShown ? 1 : 0)
-                        .scaleEffect(tilesShown ? 1 : Self.tileEntranceScale)
-                        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)
-                                       .delay(Self.tileStagger * Double(index)),
-                                   value: tilesShown)
-                    }
-                }
+        Group {
+            if isCompact {
+                DragScroll { menu }
+            } else {
+                ScrollView { menu }
             }
-            .padding(theme.metrics.margin)
         }
         .background(FeltBackground().ignoresSafeArea())
         .onAppear { tilesShown = true }
+    }
+
+    private var menu: some View {
+        let theme = Theme.current
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                HStack(spacing: 10) {
+                    LogoBadge()
+                    Text("PlayText")
+                        .font(.theme(.wordmark, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+
+                Spacer()
+
+                // A 36 pt `surfaceSunken` square (Phase 4.5's header spec)
+                // on the `.icon` kind's `line` ledge. A fixed-size symbol:
+                // a Dynamic Type one would outgrow the fixed square.
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
+                                              cornerRadius: theme.radius.icon))
+                // A 44 pt touch target around the 36 pt face.
+                .padding(4)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Settings")
+            }
+
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(Array(Self.listedGames.enumerated()), id: \.element) { index, game in
+                    Button {
+                        onSelectGame(game)
+                    } label: {
+                        Text(game.displayName)
+                    }
+                    .buttonStyle(GameTileStyle(game: game))
+                    // Effects, not layout, so the grid (and its scroll) never moves.
+                    .opacity(tilesShown ? 1 : 0)
+                    .scaleEffect(tilesShown ? 1 : Self.tileEntranceScale)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25)
+                                   .delay(Self.tileStagger * Double(index)),
+                               value: tilesShown)
+                }
+            }
+        }
+        .padding(theme.metrics.margin)
     }
 
     /// Tiles pop in from 85%, in registry order, this far apart (UIUX §7's
@@ -111,6 +125,91 @@ private struct LogoBadge: View {
         .frame(width: 26, height: 26)
         .background(shape.fill(Color(uiColor: theme.brandLedge)).offset(y: 3))
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Small-tray scrolling (Phase 9 Part C)
+
+/// A vertical list moved by its own drag instead of a `ScrollView`, for the
+/// small tray. High priority with a minimum distance, so a tap still reaches
+/// a tile and a drag never presses one. Past either end the content follows
+/// the finger slower (a rubber band); a release springs toward where the
+/// throw would land, clamped to the content. The constants are named for
+/// tuning on the phone.
+private struct DragScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    /// Settled offset of the content's top, from 0 (top) to -range (bottom).
+    @State private var offset: CGFloat = 0
+    /// The drag in progress; 0 once it ends.
+    @State private var drag: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far the finger moves before the drag wins over a tile's tap.
+    private static let minimumDistance: CGFloat = 8
+    /// How fast the content follows past an end, as a fraction of the finger.
+    private static let rubberBand: CGFloat = 0.35
+    /// How much of the throw's predicted travel carries after release.
+    private static let momentum: CGFloat = 1
+    private static let settle = Animation.spring(duration: 0.45, bounce: 0.1)
+
+    private var range: CGFloat { max(0, contentHeight - viewportHeight) }
+
+    var body: some View {
+        GeometryReader { viewport in
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { measured in
+                    Color.clear.preference(key: ContentHeightKey.self, value: measured.size.height)
+                })
+                .offset(y: shown(offset + drag))
+                .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
+                .clipped()
+                .contentShape(Rectangle())
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: Self.minimumDistance)
+                        .onChanged { drag = $0.translation.height }
+                        .onEnded { value in
+                            let target = offset + value.predictedEndTranslation.height * Self.momentum
+                            // One animated change of both, so the content glides
+                            // from where the finger left it.
+                            withAnimation(reduceMotion ? nil : Self.settle) {
+                                offset = min(0, max(-range, target))
+                                drag = 0
+                            }
+                        }
+                )
+                .onAppear { viewportHeight = viewport.size.height }
+                .onChange(of: viewport.size.height) { _, height in viewportHeight = height }
+        }
+        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+        // VoiceOver's three-finger swipe moves it a page at a time.
+        .accessibilityScrollAction { edge in
+            let page = viewportHeight * 0.8
+            switch edge {
+            case .bottom: offset = max(-range, offset - page)
+            case .top:    offset = min(0, offset + page)
+            default:      break
+            }
+        }
+    }
+
+    /// The offset drawn for `raw`: clamped to the content (a resize can
+    /// shrink the range under a settled offset), with the rubber band past
+    /// either end while dragging.
+    private func shown(_ raw: CGFloat) -> CGFloat {
+        if raw > 0 { return raw * Self.rubberBand }
+        if raw < -range { return -range + (raw + range) * Self.rubberBand }
+        return raw
+    }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -574,8 +673,9 @@ private struct MiniPen {
 
 /// Lets MessagesViewController swap the SwiftUI menu in like any child VC.
 final class HomeMenuViewController: UIHostingController<HomeMenuView> {
-    init(onSelectGame: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
-        super.init(rootView: HomeMenuView(onSelectGame: onSelectGame, onOpenSettings: onOpenSettings))
+    init(isCompact: Bool, onSelectGame: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
+        super.init(rootView: HomeMenuView(isCompact: isCompact, onSelectGame: onSelectGame,
+                                          onOpenSettings: onOpenSettings))
     }
 
     @available(*, unavailable)

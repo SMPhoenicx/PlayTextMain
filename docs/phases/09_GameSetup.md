@@ -138,7 +138,7 @@ A re-route of the same board (a resize) stays static, as today. Reduce Motion st
 - **Fail:** keep the vertical grid at full height and make compact one horizontal row (a follow-up commit).
 
 ### Allowed changes
-`HomeMenuView.swift` only.
+`HomeMenuView.swift`, plus `isCompact` passed in from `MessagesViewController.showNewGameMenu`.
 
 ---
 
