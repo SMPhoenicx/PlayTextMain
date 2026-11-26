@@ -239,8 +239,8 @@ Suman (2026-11-26): there's no purpose in seeing both grids at once. One grid fi
 
 - **One grid,** as large as fits. The scene is, top to bottom: the switch, the grid, the fleet list's band (Part I; until then, nothing), then the power tray where there is one.
 - **Which grid shows on its own** is today's rule for the large grid (`fleetDrawnLarge`):
-  - their waters on my turn and once the game is over
-  - my fleet while the opponent is to move (their replay and the sent state)
+  - their waters on my turn and once I've won
+  - my fleet while the opponent is to move (their replay and the sent state), and once I've lost, so the red result stays in view (Suman, 2026-11-26)
   - my fleet while Mine is armed
 - **The switch:** a two-label pill drawn in the scene, centered above the grid: "Their waters" and "Your fleet".
   - It's styled like the setup card's option chips (UIUX §4): a `surfaceSunken` track on a `line` ledge, and the shown side `surfaceActive` with a 2 pt ring in Sea Battle's tint.
@@ -254,16 +254,16 @@ Suman (2026-11-26): there's no purpose in seeing both grids at once. One grid fi
 - **Flip animation:** the grid squashes to zero width and back, with the other grid's content swapped in at the midpoint. `flipDuration` 0.3 s, a named constant. Reduce Motion swaps instantly.
   - Today's swaps become this flip: after my miss my fleet comes up, and after their turn their waters come back. Both still wait `swapHold` first.
   - A replayed move lands on the grid it marks. If that grid isn't showing, it flips first. For example, a restored chain that begins with my own Mine flips to my fleet for it, then back for the shots.
-- **Spectators:** the same single grid and switch, labelled "Player 1's waters" / "Player 2's waters" to match the header's spectator pills. On its own it shows the grid the newest shot landed on (the bubble's rule), and player 1's waters before any shot.
+- **Spectators:** the same single grid and switch, labelled "Player 1's waters" / "Player 2's waters" to match the header's spectator pills. On its own it shows the grid the newest shot landed on (the bubble's rule), and player 2's waters (where player 1 fires first, as the bubble) before any shot. Suman, 2026-11-26: this spec first said player 1's, which didn't match the bubble.
 - **The bubble** is unchanged: it already draws one grid.
 - **Accessibility:** the board stays one element. The summary is unchanged.
 
 ### Allowed changes
-`SeaBattleScene.swift`, `GameViewController.swift` (only to treat a flip like an arming change, if the existing callback can't carry it), `UIUX.md` (§6's Sea Battle paragraph: which grid shows and the flip, replacing "which grid is large" and the swap; §11's switch), this doc, `ROADMAP.md`. No Core change. It gets the reviewer, because it changes what a tap proposes and drops previews.
+`SeaBattleScene.swift`, `GameViewController.swift` (only to treat a flip like an arming change, if the existing callback can't carry it; and, Suman's call 2026-11-26, to let a spectator's tap reach the switch before the "not in this game" toast, since spectator taps never reached the scene), `UIUX.md` (§6's Sea Battle paragraph: which grid shows and the flip, replacing "which grid is large" and the swap; §11's switch), this doc, `ROADMAP.md`. No Core change. It gets the reviewer, because it changes what a tap proposes and drops previews.
 
 ### Phone checks
 1. **iPhone, my turn:** one large grid of their waters. "Your fleet" flips to my ships, and a tap there does nothing. "Their waters" flips back, and a shot previews as before.
-2. **Opponent's turn:** opening their bubble shows my fleet, and their shots replay on it. A peek at their waters works, and taps there do nothing.
+2. **Opponent's turn:** opening their bubble shows my fleet, and their shots replay on it, then the grid flips to their waters. A peek at my fleet works, and taps there do nothing. While I wait for them, the "Their turn" overlay covers the switch, so there's no peek then (Suman, 2026-11-26).
 3. **My miss on Fire:** after the hold, the grid flips to my fleet.
 4. **Mine:** arming it flips to my fleet; disarming it flips back. Arming Bomb while peeking at my fleet flips to their waters. A preview is dropped by any flip.
 5. **Spectator:** one grid with player labels, and no ships.

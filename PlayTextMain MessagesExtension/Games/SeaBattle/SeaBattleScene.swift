@@ -2,28 +2,31 @@
 //  SeaBattleScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Sea Battle's two grids, 10×10 or Skirmish's 8×8
-//  (the config's `Rules`), each filling the same space. On their turn a
-//  player sees the tracking grid (the opponent's waters, where they shoot)
-//  large, and their own fleet small beside it; while the opponent is to
-//  move, the two trade places (`fleetIsLarge`). A spectator (`hideAllShips`) sees both
-//  tracking grids at the same size and never a ship. Cells are row × 10 +
-//  col, row 0 at the top. Input is a single tap through named `cell-N` hit
-//  nodes on the tracking grid's open cells. The scene only draws and
-//  hit-tests; it never mutates game state.
+//  SpriteKit rendering of Sea Battle's board, one grid at a time (Phase 11
+//  Part H), 10×10 or Skirmish's 8×8 (the config's `Rules`), under a
+//  two-label switch: "Their waters" (the tracking grid, where I shoot) and
+//  "Your fleet". Which shows on its own is `autoOwner`: their waters on my
+//  turn and once the game is over, my fleet while the opponent is to move
+//  or Mine is armed. A switch tap flips to the other grid (`peek`), until
+//  the next history, arming change or `clearSelection`. A spectator
+//  (`hideAllShips`) gets "Player 1's waters" / "Player 2's waters" and never
+//  a ship. Cells are row × 10 + col, row 0 at the top. Input is a single tap
+//  through named `cell-N` hit nodes on the shown grid. The scene only draws
+//  and hit-tests; it never mutates game state.
 //
 //  Animations are presentation-only and settle into the static `redraw()`.
 //  An animated render lands the newest turn's shots one at a time, skipping
 //  any already on screen, so an opened bubble replays the opponent's streak.
-//  When the replayed turn passes the move, the grids then swap to the new
-//  turn's layout: after my miss my fleet grows, and after their turn on my
-//  fleet the tracking grid comes back.
+//  Each move lands on the grid it marks, flipping to it first if needed
+//  (the grid squashes to nothing and opens as the other); when the turn
+//  passes, the grid then flips to the new turn's: after my miss my fleet,
+//  and after their turn their waters.
 //
 //  With power-ups (Phase 11 Part D2), a seated player also gets the power
-//  strip under the grids: an energy meter and one pill per loadout power.
+//  strip under the grid: an energy meter and one pill per loadout power.
 //  A pill tap arms that power (`armed`), so board taps propose it instead of
-//  a shot; arming Mine brings my fleet up large, where its taps go. Arming
-//  is presentation-only, like a selection: a new history drops it.
+//  a shot; arming Mine flips to my fleet, where its taps go. Arming is
+//  presentation-only, like a selection: a new history drops it.
 //
 //  The bigs (Part E): a Precision strike aims at a cell like a shot. An
 //  Airstrike or Torpedo tap aims along the cell's row, and a second tap on
@@ -43,10 +46,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private typealias Move = SeaBattleEngine.Move
 
     var viewpoint = 1
-    /// A pill tap armed or disarmed a power → owner drops any preview (it
-    /// was for the old arming) and plays the selection haptic. Called before
-    /// the scene redraws, so a static re-render from the owner can't cut the
-    /// Mine swap short.
+    /// A pill tap armed or disarmed a power, or a switch tap flipped the
+    /// grid → owner drops any preview (it was for the old arming or grid)
+    /// and plays the selection haptic. Called before the scene redraws, so a
+    /// static re-render from the owner can't cut the flip short.
     var onArmingChanged: (() -> Void)?
     var isPlayer = false
     /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
@@ -64,7 +67,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private var rules = SeaBattleEngine.Rules.classic
     /// What every replay starts from: the rules and both placements.
     private var engineSetup: SeaBattleEngine.Setup { .init(rules: rules, placements: setup) }
-    /// For spectators: both tracking grids, and no ship that isn't sunk.
+    /// For spectators: either tracking grid, and no ship that isn't sunk.
     var hideAllShips = false
     private(set) var lastAnimationDuration: TimeInterval = 0
 
@@ -75,9 +78,21 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     private let boardLayer = SKNode()
-    /// Each grid's nodes, by owner, so the replay can show a grid at the
-    /// other's place and size.
-    private var gridLayers: [Int: SKNode] = [:]
+    /// The drawn grid's nodes, which a flip squashes and opens.
+    private var gridLayer: SKNode?
+    /// Runs a replay's flips. Outside `boardLayer`, so the redraw at each
+    /// flip's midpoint doesn't remove it; `redraw()` stops it.
+    private let timeline = SKNode()
+    /// The grid flipped to by hand (by its owner); nil follows `autoOwner`.
+    /// Presentation-only, like `armed`, and dropped by the same things, and
+    /// by any arming change (an automatic flip).
+    private var peek: Int?
+    /// Whose grid is on screen now, so a replay or a flip starts from it
+    /// and nothing jumps.
+    private var displayedOwner: Int?
+    /// Where a tap lands on each half of the switch as last drawn (the
+    /// half plus its slop), by the grid it shows.
+    private var switchRects: [(owner: Int, rect: CGRect)] = []
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip shots already on screen.
     private var shownMoves: [String] = []
@@ -115,6 +130,22 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         var sinks: [Mark: TimeInterval] = [:]
         var mines: [Mark: TimeInterval] = [:]
         var soundings: [Mark: TimeInterval] = [:]
+
+        /// The delays as seen from `elapsed` into the replay, for the redraw
+        /// at a flip's midpoint: marks that have landed by then draw static.
+        func shifted(by elapsed: TimeInterval) -> Delays {
+            let shift = { (delays: [Mark: TimeInterval]) in
+                delays.mapValues { $0 - elapsed }.filter { $0.value > 0 }
+            }
+            return Delays(shots: shift(shots), sinks: shift(sinks), mines: shift(mines),
+                          soundings: shift(soundings))
+        }
+    }
+
+    /// One flip in a replay: when it starts, and whose grid it opens on.
+    private struct Flip {
+        let at: TimeInterval
+        let to: Int
     }
 
     /// The beat between shots in a replayed streak.
@@ -124,10 +155,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// A sinking's outline and cleared cells, and the last-shot ring, fade
     /// in over this long (`BoardNodes.reveal`).
     private static let sinkReveal: TimeInterval = 0.2
-    /// After a replay that passes the turn, the beat before the grids swap,
-    /// and the swap itself.
+    /// After a replay's last landing, the beat before the grid flips.
     private static let swapHold: TimeInterval = 0.35
-    private static let swapDuration: TimeInterval = 0.35
+    /// A whole flip: the grid squashes to nothing over half, and opens as
+    /// the other grid over the other half.
+    private static let flipDuration: TimeInterval = 0.3
+
+    /// A flip's length now: Reduce Motion swaps instantly.
+    private var flipTime: TimeInterval { UIAccessibility.isReduceMotionEnabled ? 0 : Self.flipDuration }
 
     private static let game = GameType.seaBattle
     /// Cells are row × rowStride + col on every grid; `rules.gridSize` is how
@@ -138,13 +173,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         backgroundColor = .clear
         scaleMode = .resizeFill
         addChild(boardLayer)
+        addChild(timeline)
         redraw()
     }
 
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        if moves != shownMoves { armed = nil }
+        if moves != shownMoves { dropPresentation() }
         previewedMove = nil
         engine = SeaBattleEngine.replay(moves, setup: engineSetup)
         let shown = shownMoves
@@ -163,16 +199,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         // `engine` replayed, so every move decodes and is legal.
         let replayed = moves[start...].compactMap(SeaBattleEngine.decodeMove)
 
-        // The shots land on the layout from before the turn; the grids swap
-        // after them if the turn passed. My own Mine was placed with my
-        // fleet large, so it lands there too.
-        let startsWithMyMine = if case .mine? = replayed.first {
-            !hideAllShips && state.currentPlayerNumber == viewpoint
-        } else { false }
-        let before = fleetIsLarge(state: state) || startsWithMyMine
+        // The replay starts on the grid on screen. Each move lands on the
+        // grid it marks, flipping to it first if needed; after the last, the
+        // grid flips to the new state's own.
+        let first = displayedOwner ?? autoOwner(state: state)
+        var owner = first
+        var flips: [Flip] = []
+        var landedAny = false
 
-        // One move after another, each on the grid it marks; a sinking's
-        // outline and cleared cells follow its last hit.
+        // One move after another; a sinking's outline and cleared cells
+        // follow its last hit.
         var delays = Delays()
         // The first shot lands once its shell has fallen.
         var time: TimeInterval = Self.shellFall
@@ -180,19 +216,34 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         for move in replayed {
             guard let shooter = state.currentPlayerNumber else { break }
             let target = opponent(of: shooter)
+            // My own Mine marks my fleet. The opponent's is hidden: no time,
+            // nothing drawn, so no flip.
+            let marks: Int? = if case .mine = move {
+                shooter == viewpoint && !hideAllShips ? shooter : nil
+            } else { target }
+            if let marks, marks != owner {
+                // Straight away before anything has landed (after any flip
+                // before it), otherwise once the last landing has shown.
+                let at = landedAny ? end + Self.swapHold : end
+                flips.append(Flip(at: at, to: marks))
+                owner = marks
+                end = at + flipTime
+                time = max(time, end + Self.shellFall)
+            }
             let sunkBefore = state.sunkShips(player: target)
             let firedBefore = state.shotsFired(player: shooter).count
             let spentBefore = state.shotMap(player: target).spentMines
             state.apply(move)
             switch move {
             case .mine(let cell):
-                // The opponent's Mine is hidden: no time, nothing drawn.
-                guard shooter == viewpoint, !hideAllShips else { continue }
+                guard marks != nil else { continue }
+                landedAny = true
                 delays.mines[Mark(owner: shooter, cell: cell)] = time
                 end = time + BoardNodes.landingDuration
                 time += Self.shotStep
                 continue
             case .sonar(let center):
+                landedAny = true
                 delays.soundings[Mark(owner: target, cell: center)] = time
                 end = time + Self.soundingPop + BoardNodes.landingDuration
                 time += Self.shotStep
@@ -204,6 +255,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             // them: one for a shot, a Bomb's at once, a big's one by one.
             let landed = Array(state.shotsFired(player: shooter).dropFirst(firedBefore))
             guard !landed.isEmpty else { continue }
+            landedAny = true
             let step = Self.cellStep(move)
             for (index, cell) in landed.enumerated() {
                 delays.shots[Mark(owner: target, cell: cell)] = time + Double(index) * step
@@ -223,42 +275,80 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             }
             time += Self.shotStep
         }
-        let after = fleetDrawnLarge
-        redraw(delays: delays, swapped: before)
+        // The static board's grid: the new state's own, since a new history
+        // dropped any peek or arming.
+        let last = shownOwner
+        if last != owner {
+            flips.append(Flip(at: landedAny ? end + Self.swapHold : end, to: last))
+            end = flips[flips.count - 1].at + flipTime
+        }
+        timeline.removeAllActions()
+        draw(owner: first, delays: delays)
+        play(flips, delays: delays)
         lastAnimationDuration = end
-        guard before != after else { return }
-        lastAnimationDuration = animateSwap(from: before, to: after, after: end + Self.swapHold)
     }
 
-    /// Each grid was drawn natively at its `before` place, so a replay is
-    /// crisp (scaling a small grid up blurred it). Each layer then shrinks or
-    /// grows to its `after` place, and a static redraw replaces the scaled
-    /// layers with the exact board. Returns when that redraw happens.
-    private func animateSwap(from before: Bool, to after: Bool, after delay: TimeInterval) -> TimeInterval {
-        let places = drawnGrids(swapped: before)
-        for grid in drawnGrids(swapped: after) {
-            guard let layer = gridLayers[grid.owner],
-                  let place = places.first(where: { $0.owner == grid.owner })?.rect,
-                  place.width > 0 else { continue }
-            let scale = grid.rect.width / place.width
-            let target = CGPoint(x: grid.rect.minX - scale * place.minX, y: grid.rect.minY - scale * place.minY)
-            // Eased on the swap alone: on the sequence it would bend the wait too.
-            let swap = SKAction.group([.move(to: target, duration: Self.swapDuration),
-                                       .scale(to: scale, duration: Self.swapDuration)])
-            swap.timingMode = .easeInEaseOut
-            layer.run(.sequence([.wait(forDuration: delay), swap]))
+    /// Runs `flips` from now, each squashing the drawn grid to nothing about
+    /// its center and opening it as the next grid, drawn natively (so it's
+    /// crisp) with the replay's `delays` as seen from the flip's midpoint.
+    /// The flips are presentation-only: each settles on a static grid.
+    private func play(_ flips: [Flip], delays: Delays) {
+        guard !flips.isEmpty else { return }
+        let half = flipTime / 2
+        var actions: [SKAction] = []
+        var clock: TimeInterval = 0
+        for flip in flips {
+            actions.append(.wait(forDuration: max(flip.at - clock, 0)))
+            actions.append(.run { [weak self] in self?.squashGrid(over: half) })
+            actions.append(.wait(forDuration: half))
+            actions.append(.run { [weak self] in
+                guard let self else { return }
+                self.draw(owner: flip.to, delays: delays.shifted(by: flip.at + half))
+                self.openGrid(over: half)
+            })
+            actions.append(.wait(forDuration: half))
+            clock = flip.at + 2 * half
         }
-        // On the scene, not a grid layer: the redraw removes the layers.
-        let settle = SKNode()
-        boardLayer.addChild(settle)
-        settle.run(.sequence([.wait(forDuration: delay + Self.swapDuration),
-                              .run { [weak self] in self?.redraw() }]))
-        return delay + Self.swapDuration
+        timeline.run(.sequence(actions))
+    }
+
+    /// The flip's first half: the drawn grid narrows to nothing about its
+    /// center. Its nodes sit in scene coordinates, so the layer moves right
+    /// by as much as it narrows (x = center × (1 − xScale)).
+    private func squashGrid(over duration: TimeInterval) {
+        guard let layer = gridLayer, duration > 0 else { return }
+        let squash = SKAction.group([.scaleX(to: 0, duration: duration),
+                                     .moveTo(x: gridRect.midX, duration: duration)])
+        squash.timingMode = .easeIn
+        layer.run(squash)
+    }
+
+    /// The flip's second half: the newly drawn grid widens from nothing.
+    private func openGrid(over duration: TimeInterval) {
+        guard let layer = gridLayer, duration > 0 else { return }
+        layer.xScale = 0
+        layer.position.x = gridRect.midX
+        let open = SKAction.group([.scaleX(to: 1, duration: duration), .moveTo(x: 0, duration: duration)])
+        open.timingMode = .easeOut
+        layer.run(open)
+    }
+
+    /// Draws `from`'s grid, then flips to `shownOwner`; a plain redraw when
+    /// that's the same grid, or with Reduce Motion.
+    private func flipShown(from: Int) {
+        let to = shownOwner
+        guard from != to, flipTime > 0 else {
+            redraw()
+            return
+        }
+        timeline.removeAllActions()
+        draw(owner: from, delays: Delays())
+        play([Flip(at: 0, to: to)], delays: Delays())
     }
 
     /// The board before the newest turn. When that turn is the opponent's,
-    /// it's their move here, so my fleet is already large and their shots
-    /// replay on it with no swap first.
+    /// it's their move here, so my fleet already shows and their shots
+    /// replay on it with no flip first.
     func renderBeforeEntrance(moves: [String]) {
         let start = turnStart(of: moves, setup: engineSetup, engine: SeaBattleEngine.self)
         render(moves: Array(moves.prefix(start)))
@@ -271,7 +361,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// dashed 3×3 around its center, or a Mine on my grid. Never the result
     /// (nor where a Torpedo stops): that only shows once Fire reveals it.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        if realMoves != shownMoves { armed = nil }
+        if realMoves != shownMoves { dropPresentation() }
         engine = SeaBattleEngine.replay(realMoves, setup: engineSetup)
         shownMoves = realMoves
         lastAnimationDuration = 0
@@ -279,9 +369,11 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         redraw()
         guard !hideAllShips, let engine, let move = SeaBattleEngine.decodeMove(previewMove),
               engine.isLegal(move), let shooter = engine.currentPlayerNumber else { return }
+        // Only on the grid showing: a tap can't aim at the other.
         let owner = move.power == .mine ? shooter : opponent(of: shooter)
-        guard let grid = drawnGrids(swapped: fleetDrawnLarge).first(where: { $0.owner == owner }),
-              let aim = move.line.map({ areaRect(rules.cells(of: $0), in: grid) })
+        guard owner == shownOwner else { return }
+        let grid = grid(owner: owner)
+        guard let aim = move.line.map({ areaRect(rules.cells(of: $0), in: grid) })
                 ?? move.cell.map({ cellRect($0, in: grid) }) else { return }
         previewedMove = move
         let map = shotMap(of: grid.owner)
@@ -353,15 +445,25 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
-    func clearSelection() { armed = nil }
+    func clearSelection() { dropPresentation() }
 
-    /// No tap while my fleet is large for the opponent's turn or the grids
-    /// are swapping: the tracking grid isn't where the player expects it.
-    /// Before an entrance the drawn state is a turn behind the real one, so
-    /// a move there would be checked against the wrong turn. A pill tap arms
-    /// or disarms and proposes nothing.
+    /// What a new history or `clearSelection` drops: the arming and the peek.
+    private func dropPresentation() {
+        armed = nil
+        peek = nil
+    }
+
+    /// A switch tap flips (and proposes nothing). Otherwise only on my turn,
+    /// and not while the grid is flipping or a flip is still to come: the
+    /// grid isn't the one the player expects. Before an entrance the drawn
+    /// state is a turn behind the real one, so a move there would be checked
+    /// against the wrong turn. A pill tap arms or disarms and proposes
+    /// nothing. Cells take taps only where `tappableCells` puts them: their
+    /// waters, or my fleet with Mine armed.
     func move(atScenePoint point: CGPoint) -> String? {
-        guard !fleetIsLarge(state: engine), gridLayers.values.allSatisfy({ !$0.hasActions() }) else { return nil }
+        if handleSwitchTap(atScenePoint: point) { return nil }
+        guard !hideAllShips, engine?.currentPlayerNumber == viewpoint,
+              !timeline.hasActions(), !(gridLayer?.hasActions() ?? false) else { return nil }
         if let pill = pillRects.first(where: { pillHitRect($0.rect).contains(point) }) {
             toggle(pill.power)
             return nil
@@ -395,52 +497,59 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     /// Arms `power`, or disarms it if armed. A dimmed pill (`canUse` false,
-    /// as once the game is over) does nothing. Arming or disarming Mine
-    /// swaps the grids.
+    /// as once the game is over) does nothing. An arming change is an
+    /// automatic flip, so it drops a peek: Mine flips to my fleet, and
+    /// disarming it or arming anything else to their waters, where it aims.
     private func toggle(_ power: Power) {
         guard armed == power || canUse(power) else { return }
-        let wasLarge = fleetDrawnLarge
+        let from = displayedOwner ?? shownOwner
+        peek = nil
         armed = armed == power ? nil : power
         onArmingChanged?()
-        let isLarge = fleetDrawnLarge
-        guard wasLarge != isLarge, !UIAccessibility.isReduceMotionEnabled else {
-            redraw()
-            return
-        }
-        redraw(swapped: wasLarge)
-        _ = animateSwap(from: wasLarge, to: isLarge, after: 0)
+        flipShown(from: from)
+    }
+
+    /// A tap on the switch: on the half not showing it flips there by hand
+    /// (a peek); on the shown half, or while a flip runs or is still to
+    /// come (it would cut a replay short), it does nothing. Either way the tap was the switch's, so a spectator's tap
+    /// there gets no "not in this game" toast (`GameViewController`).
+    func handleSwitchTap(atScenePoint point: CGPoint) -> Bool {
+        guard let half = switchRects.first(where: { $0.rect.contains(point) }) else { return false }
+        let from = displayedOwner ?? shownOwner
+        guard half.owner != from, !timeline.hasActions(), !(gridLayer?.hasActions() ?? false) else { return true }
+        peek = half.owner == autoOwner(state: engine) ? nil : half.owner
+        onArmingChanged?()
+        flipShown(from: from)
+        return true
     }
 
     // MARK: - State
 
     private func opponent(of player: Int) -> Int { player == 1 ? 2 : 1 }
 
-    /// The one rule for which grid is large: my fleet, while the game is in
-    /// progress and it's the opponent's shot (it's their target, and I see
-    /// more of it while I wait). Otherwise the tracking grid, as always for
-    /// spectators, whose grids are the same size, and once the game is over.
-    private func fleetIsLarge(state: SeaBattleEngine?) -> Bool {
-        guard !hideAllShips, let shooter = state?.currentPlayerNumber else { return false }
-        return shooter != viewpoint
+    /// The one rule for which grid shows on its own, by its owner. For a
+    /// player: my fleet while the opponent is to move (it's their target),
+    /// while Mine is armed (that's where it goes), and while the fleets are
+    /// still going in (a player waiting for the other fleet sees their own
+    /// under the overlay), and once the game is over if I lost (the red
+    /// result is on it); otherwise their waters, as once I've won.
+    /// For a spectator: the grid the newest shot landed on, the bubble's
+    /// rule (player 2's, where player 1 fires first, before any shot).
+    private func autoOwner(state: SeaBattleEngine?) -> Int {
+        guard !hideAllShips else { return state?.lastShooter.map { opponent(of: $0) } ?? 2 }
+        guard let state else { return viewpoint }
+        guard let shooter = state.currentPlayerNumber else {
+            return state.shotMap(player: viewpoint).isFleetSunk ? viewpoint : opponent(of: viewpoint)
+        }
+        return shooter != viewpoint || armed == .mine ? viewpoint : opponent(of: viewpoint)
     }
 
-    /// What the static board draws large: `fleetIsLarge`, or my fleet while
-    /// Mine is armed, since that's where it goes.
-    private var fleetDrawnLarge: Bool { fleetIsLarge(state: engine) || armed == .mine }
+    /// The grid the static board draws: a peek, or `autoOwner`.
+    private var shownOwner: Int { peek ?? autoOwner(state: engine) }
 
     /// The power strip shows for a seated player in a power-up game once
     /// both fleets are in.
     private var showsStrip: Bool { !hideAllShips && rules.hasPowerUps && engine != nil }
-
-    /// The grids as drawn: `grids`, or with each at the other's place and
-    /// size (my fleet large on top, the tracking grid small).
-    private func drawnGrids(swapped: Bool) -> [Grid] {
-        let grids = grids
-        guard swapped, grids.count == 2 else { return grids }
-        return [(grids[0], grids[1].rect), (grids[1], grids[0].rect)].map { grid, place in
-            Grid(owner: grid.owner, rect: place, showsShips: grid.showsShips, isTarget: grid.isTarget)
-        }
-    }
 
     private func shotMap(of player: Int) -> SeaBattleEngine.ShotMap {
         engine?.shotMap(player: player) ?? SeaBattleEngine.ShotMap(rules: rules)
@@ -457,15 +566,11 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// The grids to draw, largest first. A player gets the tracking grid
-    /// plus their fleet at half size; a spectator gets both tracking grids,
-    /// player 1's shots first.
-    private var grids: [Grid] {
-        let me = hideAllShips ? 1 : viewpoint
-        let ratio: CGFloat = hideAllShips ? 1 : 0.5
-        let (big, small) = layout(ratio: ratio, in: boardArea)
-        return [Grid(owner: opponent(of: me), rect: big, showsShips: false, isTarget: !hideAllShips),
-                Grid(owner: me, rect: small, showsShips: !hideAllShips, isTarget: false)]
+    /// `owner`'s grid at the one grid place. My fleet shows my ships; their
+    /// waters take my shots. A spectator's shows neither.
+    private func grid(owner: Int) -> Grid {
+        Grid(owner: owner, rect: gridRect, showsShips: !hideAllShips && owner == viewpoint,
+             isTarget: !hideAllShips && owner != viewpoint)
     }
 
     /// The scene above the power strip, or all of it without one.
@@ -476,29 +581,22 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         return CGRect(x: 0, y: band, width: size.width, height: size.height - band)
     }
 
-    /// A grid of side B and one of side `ratio` × B, stacked (the big one on
-    /// top) or side by side (the big one on the left), whichever lets B be
-    /// larger, centered in `area` with the usual 5% inset.
-    private func layout(ratio: CGFloat, in area: CGRect) -> (big: CGRect, small: CGRect) {
-        let width = area.width * 0.95, height = area.height * 0.95
-        let gap: CGFloat = 0.05
-        let stackedSide = min(width, height / (1 + gap + ratio))
-        let besideSide = min(height, width / (1 + gap + ratio))
-        let side = max(stackedSide, besideSide, 0)
-        let smallSide = side * ratio
-        if stackedSide >= besideSide {
-            let total = side * (1 + gap + ratio)
-            let bottom = area.minY + (area.height - total) / 2
-            return (CGRect(x: area.minX + (area.width - side) / 2, y: bottom + smallSide + side * gap,
-                           width: side, height: side),
-                    CGRect(x: area.minX + (area.width - smallSide) / 2, y: bottom,
-                           width: smallSide, height: smallSide))
-        }
-        let total = side * (1 + gap + ratio)
-        let left = area.minX + (area.width - total) / 2
-        return (CGRect(x: left, y: area.minY + (area.height - side) / 2, width: side, height: side),
-                CGRect(x: left + side * (1 + gap), y: area.minY + (area.height - smallSide) / 2,
-                       width: smallSide, height: smallSide))
+    /// The gap between the switch and the grid: `switchGap`, but always
+    /// clear of the switch's ledge in a small scene.
+    private var switchGapPoints: CGFloat {
+        max(switchHeight * Self.switchGap, Theme.current.metrics.ledge + 1)
+    }
+
+    /// The switch's band above the grid: the switch and the gap under it.
+    private var switchBand: CGFloat { switchHeight + switchGapPoints }
+
+    /// The grid: as large as fits in `boardArea` under the switch, with the
+    /// usual 5% inset, the two centered together.
+    private var gridRect: CGRect {
+        let area = boardArea
+        let side = max(min(area.width * 0.95, area.height * 0.95 - switchBand), 0)
+        let bottom = area.minY + (area.height - side - switchBand) / 2
+        return CGRect(x: area.midX - side / 2, y: bottom, width: side, height: side)
     }
 
     /// The 3×3 (or clipped) block of `cells` on `grid`.
@@ -569,26 +667,32 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     // MARK: - Drawing
 
-    /// Full static redraw. Each mark in `delays` lands after its delay: a
-    /// shot, a sinking's outline and cleared cells, my Mine, a Sonar
-    /// reading. The end state is identical.
-    /// `swapped` draws each grid at the other's place; it defaults to the
-    /// shown state's layout, so a relayout drops a replay's.
-    private func redraw(delays: Delays = Delays(), swapped: Bool? = nil) {
-        boardLayer.removeAllChildren()
-        gridLayers = [:]
-        pillRects = []
-        let grids = drawnGrids(swapped: swapped ?? fleetDrawnLarge)
-        guard let first = grids.first, first.rect.width > 0 else { return }
+    /// Full static redraw of the shown grid. It stops a replay's flips, so a
+    /// relayout mid-replay settles on the end state.
+    private func redraw() {
+        timeline.removeAllActions()
+        draw(owner: shownOwner, delays: Delays())
+    }
 
-        // One ring, on the grid the newest shot landed on.
+    /// The switch, `owner`'s grid and the strip. Each mark in `delays` lands
+    /// after its delay: a shot, a sinking's outline and cleared cells, my
+    /// Mine, a Sonar reading. The end state is identical.
+    private func draw(owner: Int, delays: Delays) {
+        boardLayer.removeAllChildren()
+        gridLayer = nil
+        pillRects = []
+        switchRects = []
+        displayedOwner = owner
+        let grid = grid(owner: owner)
+        guard grid.rect.width > 0 else { return }
+
+        let layer = SKNode()
+        boardLayer.addChild(layer)
+        gridLayer = layer
+        // The ring shows only on the grid the newest shot landed on.
         let ringOwner = engine?.lastShooter.map { opponent(of: $0) }
-        for grid in grids {
-            let layer = SKNode()
-            boardLayer.addChild(layer)
-            gridLayers[grid.owner] = layer
-            draw(grid, into: layer, delays: delays, ringsLastShot: grid.owner == ringOwner)
-        }
+        draw(grid, into: layer, delays: delays, ringsLastShot: owner == ringOwner)
+        drawSwitch(showing: owner)
         drawStrip()
     }
 
@@ -596,7 +700,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let theme = Theme.current
         let map = shotMap(of: grid.owner)
 
-        // The small grid gets a smaller corner, in proportion.
+        // A grid in a small scene gets a smaller corner, in proportion.
         let radius = min(theme.radius.board, grid.rect.width * 0.08)
         layer.addChild(BoardNodes.slab(grid.rect, game: Self.game, cornerRadius: radius, traits: traits))
         layer.addChild(gridLines(in: grid))
@@ -752,6 +856,106 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         }
     }
 
+    // MARK: - Grid switch
+
+    /// The switch's height, a share of the scene's short side (shrunk if
+    /// the switch wouldn't fit the width), and in switch heights: its text,
+    /// the padding each side of a label, the gap under it to the grid, the
+    /// shown half's inset in the track, and how far outside it a tap still
+    /// counts. Tuned from screenshots.
+    private static let switchHeightFraction: CGFloat = 0.085
+    private static let switchText: CGFloat = 0.42
+    private static let switchPadding: CGFloat = 0.7
+    private static let switchGap: CGFloat = 0.3
+    private static let switchInset: CGFloat = 0.08
+    private static let switchSlop: CGFloat = 0.2
+    /// The shown half's ring in Sea Battle's tint, in points, as the setup
+    /// card's picked chip (UIUX §4).
+    private static let switchRing: CGFloat = 2
+
+    /// The switch's halves, left to right, by the grid each shows.
+    private var switchSides: [(owner: Int, label: String)] {
+        if hideAllShips { return [(1, "Player 1's waters"), (2, "Player 2's waters")] }
+        return [(opponent(of: viewpoint), "Their waters"), (viewpoint, "Your fleet")]
+    }
+
+    /// Each switch label's width per point of font size, measured once.
+    private var switchLabelWidths: [String: CGFloat] = [:]
+
+    /// A half's width in switch heights: the wider label, padded, so both
+    /// halves match.
+    private var switchHalfUnits: CGFloat {
+        let widest = switchSides.map { side -> CGFloat in
+            if let known = switchLabelWidths[side.label] { return known }
+            let font = Theme.sceneFont(.pill, size: Self.measureSize)
+            let perPoint = (side.label as NSString).size(withAttributes: [.font: font]).width / Self.measureSize
+            switchLabelWidths[side.label] = perPoint
+            return perPoint
+        }.max() ?? 0
+        return widest * Self.switchText + 2 * Self.switchPadding
+    }
+
+    private var switchHeight: CGFloat {
+        let short = min(size.width, size.height) * Self.switchHeightFraction
+        return max(min(short, size.width * 0.95 / (2 * switchHalfUnits)), 0)
+    }
+
+    /// The two-label switch centered above the grid, styled like the setup
+    /// card's option chips (UIUX §4): a `surfaceSunken` track on a `line`
+    /// ledge, and the shown half `surfaceActive` with a 2 pt ring in Sea
+    /// Battle's tint and `ink` text; the other half's text is `inkMuted`.
+    private func drawSwitch(showing owner: Int) {
+        let height = switchHeight
+        guard height > 0 else { return }
+        let theme = Theme.current
+        let half = switchHalfUnits * height
+        let grid = gridRect
+        let track = CGRect(x: grid.midX - half, y: grid.maxY + switchGapPoints,
+                           width: 2 * half, height: height)
+        let node = SKNode()
+        boardLayer.addChild(node)
+
+        let ledge = SKShapeNode(rect: track.offsetBy(dx: 0, dy: -theme.metrics.ledge), cornerRadius: height / 2)
+        ledge.fillColor = theme.line.resolvedColor(with: traits)
+        ledge.strokeColor = .clear
+        node.addChild(ledge)
+        let face = SKShapeNode(rect: track, cornerRadius: height / 2)
+        face.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
+        face.strokeColor = .clear
+        node.addChild(face)
+
+        let gameConfig = GameConfig(self.config, for: Self.game) ?? GameConfig(defaultsFor: Self.game)
+        let tint = theme.tile(hue: Self.game.accentHue(config: gameConfig), chroma: Self.game.accentChroma)
+        let slop = height * Self.switchSlop
+        for (index, side) in switchSides.enumerated() {
+            let rect = CGRect(x: track.minX + CGFloat(index) * half, y: track.minY, width: half, height: height)
+            let isShown = side.owner == owner
+            if isShown {
+                let inset = height * Self.switchInset
+                let active = rect.insetBy(dx: inset, dy: inset)
+                let fill = SKShapeNode(rect: active, cornerRadius: active.height / 2)
+                fill.fillColor = theme.opaque(theme.surfaceActive).resolvedColor(with: traits)
+                fill.strokeColor = .clear
+                node.addChild(fill)
+                // Inside the half's edge, as SwiftUI's `strokeBorder`.
+                let ringRect = active.insetBy(dx: Self.switchRing / 2, dy: Self.switchRing / 2)
+                let ring = SKShapeNode(rect: ringRect, cornerRadius: ringRect.height / 2)
+                ring.fillColor = .clear
+                ring.strokeColor = tint.resolvedColor(with: traits)
+                ring.lineWidth = Self.switchRing
+                node.addChild(ring)
+            }
+            node.addChild(stripLabel(side.label, ramp: .pill, size: height * Self.switchText,
+                                     color: isShown ? theme.ink : theme.inkMuted,
+                                     at: CGPoint(x: rect.midX, y: rect.midY)))
+            // The slop reaches out past the track's ends, never across the
+            // middle, so the halves' taps don't overlap.
+            let hit = CGRect(x: index == 0 ? rect.minX - slop : rect.minX, y: rect.minY - slop,
+                             width: rect.width + slop, height: rect.height + 2 * slop)
+            switchRects.append((side.owner, hit))
+        }
+    }
+
     // MARK: - Power strip
 
     /// The strip's pill height, as Ultimate's Back (a share of the scene's
@@ -860,7 +1064,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                       height: rect.maxY + rect.height * Self.stripRowGap / 2)
     }
 
-    /// One tray under the grids, darker than the felt with a `line` edge:
+    /// One tray under the grid, darker than the felt with a `line` edge:
     /// the energy meter (its number, then `energyCap` pips, `brand` up to my
     /// energy), and under it my powers, each pill as wide as its label
     /// ("Sonar · 3"). Minis are `surfaceSunken` like Ultimate's Back; a

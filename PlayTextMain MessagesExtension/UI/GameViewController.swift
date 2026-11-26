@@ -874,10 +874,11 @@ final class GameViewController: UIViewController {
         refreshChrome()
     }
 
-    /// A Sea Battle pill armed or disarmed a power: a selection (UIUX §8).
-    /// A preview was for the old arming, so it goes, or Fire could use a
-    /// Bomb just disarmed. The history is the same, so the arming survives
-    /// the re-render; the scene then redraws (and swaps for Mine) itself.
+    /// A Sea Battle pill armed or disarmed a power, or the grid switch
+    /// flipped: a selection (UIUX §8). A preview was for the old arming or
+    /// grid, so it goes, or Fire could use a Bomb just disarmed or fire at a
+    /// grid not showing. The history is the same, so the arming and the peek
+    /// survive the re-render; the scene then redraws (and flips) itself.
     private func armingChanged() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         SoundPlayer.shared.play(.move)
@@ -919,8 +920,13 @@ final class GameViewController: UIViewController {
         // In chess and checkers a preview locks the board: Undo is the only
         // way back, Send the only way forward.
         if case .previewing = mode, gameType.hasUndo { return }
-        // A finished game has nothing to play, so no toast.
+        // A spectator can still flip Sea Battle's grid switch. Otherwise a
+        // finished game has nothing to play, so no toast.
         guard myNumber != nil else {
+            if let seaBattle = scene as? SeaBattleScene,
+               seaBattle.handleSwitchTap(atScenePoint: scene.convertPoint(fromView: recognizer.location(in: skView))) {
+                return
+            }
             if display.outcome == .inProgress { onSpectatorTap?() }
             return
         }
