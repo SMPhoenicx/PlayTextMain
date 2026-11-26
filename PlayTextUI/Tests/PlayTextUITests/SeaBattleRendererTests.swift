@@ -210,9 +210,10 @@ struct SeaBattleRendererTests {
     static let powered = SeaBattleEngine.Setup(rules: .classic.powerUps(true),
                                                placements: [setup![0]! + "+sb", setup![1]! + "+mb"])
 
-    /// P1 misses 11; P2 hides a mine on its water at 33 and misses 33; P1
-    /// scans 23 (B's 12, 14, 22, 24 and the mine: 5) and sets the mine off.
-    static let mined = ["11", "m33", "33", "s23", "33"]
+    /// P1 misses 11; P2 hides a mine on its water at 21 and misses 33; P1
+    /// scans from its miss on 11 (B's 00, 02, 10, 12, 20, 22 and the mine: 7)
+    /// and sets the mine off.
+    static let mined = ["11", "m21", "33", "s11", "21"]
 
     private static func poweredBitmap(_ moves: [String]) throws -> Bitmap {
         let map = try #require(SeaBattleEngine.replay(moves, setup: powered)).shotMap(player: 2)
@@ -234,25 +235,31 @@ struct SeaBattleRendererTests {
     @Test("A spent mine replaces its cream miss peg with a mine marker")
     func spentMineReplacesPeg() throws {
         let replay = try #require(SeaBattleEngine.replay(Self.mined, setup: Self.powered))
-        #expect(replay.shotMap(player: 2).spentMines == [33], "the fixture sets the mine off")
+        #expect(replay.shotMap(player: 2).spentMines == [21], "the fixture sets the mine off")
+        #expect(replay.shotMap(player: 2).soundings == [11: 7])
         let mined = try Self.poweredBitmap(Self.mined)
-        // The same shots with no mine under 33.
-        let plain = try Self.poweredBitmap(["11", "33", "s23", "33"])
-        let cell = Self.center(33)
+        // The same shots with no mine under 21.
+        let plain = try Self.poweredBitmap(["11", "33", "s11", "21"])
+        let cell = Self.center(21)
 
         #expect(Self.near(plain.pixel(x: cell.x, y: cell.y), Theme.current.markCream), "a plain miss")
         #expect(!Self.near(mined.pixel(x: cell.x, y: cell.y), Theme.current.markCream), "no peg")
         #expect(Self.differing(mined, plain, around: cell, half: 9) > 40)
     }
 
-    @Test("A Sonar reading draws a badge on its center cell's top-right corner")
-    func soundingDrawsBadge() throws {
+    @Test("A Sonar reading grows the miss peg it was scanned from, with its number")
+    func soundingGrowsItsPeg() throws {
         let scanned = try Self.poweredBitmap(Self.mined)
-        let unscanned = try Self.poweredBitmap(["11", "m33", "33", "33"])
-        // The corner between cells 13, 14, 23 and 24.
-        let corner = (x: Int(25.8 + 24.84 * 4), y: Int(25.8 + 24.84 * 2))
+        let unscanned = try Self.poweredBitmap(["11", "m21", "33", "21"])
+        let cell = Self.center(11)
+        // Past the plain peg's 4.35 pt radius, inside the badge's disc (its
+        // 0.7-cell rect leaves room for the shadow drop: radius about 7.9 pt).
+        let rim = (x: cell.x + 6, y: cell.y)
 
-        #expect(Self.differing(scanned, unscanned, around: corner, half: 5) > 40)
+        #expect(Self.near(scanned.pixel(x: rim.x, y: rim.y), Theme.current.markCream), "the grown peg")
+        #expect(!Self.near(unscanned.pixel(x: rim.x, y: rim.y), Theme.current.markCream), "a plain peg")
+        // The digit, in markDark, near the middle.
+        #expect(Self.differing(scanned, unscanned, around: cell, half: 3) > 5)
         // Away from it, the two grids match.
         let far = Self.center(88)
         #expect(Self.differing(scanned, unscanned, around: far, half: 9) == 0)

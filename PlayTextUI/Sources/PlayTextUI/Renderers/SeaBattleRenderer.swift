@@ -27,11 +27,9 @@ enum SeaBattleRenderer {
     static let ringSquare: CGFloat = 0.62
     /// A spent mine, drawn in place of its miss peg, as a fraction of a cell.
     static let spentMine: CGFloat = 0.62
-    /// A Sonar reading's badge, as a fraction of a cell, centered on its
-    /// center cell's top-right corner (`soundingOffset` of a cell from the
-    /// cell's center each way), so a peg under it still shows.
-    static let soundingBadge: CGFloat = 0.5
-    static let soundingOffset: CGFloat = 0.5
+    /// A Sonar reading's badge, as a fraction of a cell: the miss peg it was
+    /// scanned from (always one of the shooter's misses), grown.
+    static let soundingBadge: CGFloat = 0.7
 
     /// Water is flat (Phase 8.5 Part H): thin lines, no wells. Only what sits
     /// on it has depth: sunk ships in `markDark` (gold once the fleet is
@@ -97,8 +95,13 @@ enum SeaBattleRenderer {
             cg.endTransparencyLayer()
             cg.restoreGState()
             // A mine that went off is also a miss: its marker replaces the peg.
-            for cell in map.misses.subtracting(map.spentMines) {
+            // So does a Sonar reading on the miss it was scanned from.
+            for cell in map.misses.subtracting(map.spentMines).subtracting(map.soundings.keys) {
                 PieceArt.draw(.disc, color: theme.markCream, in: centered(cell, missPeg), ctx: cg, traits: traits)
+            }
+            for (center, count) in map.soundings {
+                PieceArt.draw(.sounding(count), color: theme.markCream, in: centered(center, soundingBadge),
+                              ctx: cg, traits: traits)
             }
             for cell in map.spentMines {
                 PieceArt.draw(.mine, color: theme.markDark, in: centered(cell, spentMine), ctx: cg, traits: traits)
@@ -109,14 +112,6 @@ enum SeaBattleRenderer {
 
             if let last = map.lastShot {
                 BoardDrawing.lastMoveRing(around: centered(last, ringSquare), ctx: cg, traits: traits)
-            }
-
-            // Over everything, so a reading on a shot cell stays legible.
-            // Sorted: overlapping badges always stack the same way.
-            for (center, count) in map.soundings.sorted(by: { $0.key < $1.key }) {
-                let badge = centered(center, soundingBadge)
-                    .offsetBy(dx: side * soundingOffset, dy: -side * soundingOffset)
-                PieceArt.draw(.sounding(count), color: theme.ink, in: badge, ctx: cg, traits: traits)
             }
         }
     }

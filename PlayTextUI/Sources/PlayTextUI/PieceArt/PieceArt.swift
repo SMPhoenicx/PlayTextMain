@@ -115,7 +115,7 @@ public enum PieceArt {
             let digit = badge.insetBy(dx: badge.width * (1 - soundingDigit) / 2,
                                       dy: badge.height * (1 - soundingDigit) / 2)
             drawText(String(count), font: Theme.sceneFont(.score, size: digit.height),
-                     color: Theme.current.markCream.resolvedColor(with: traits), in: digit, leading: false, ctx: ctx)
+                     color: Theme.current.markDark.resolvedColor(with: traits), in: digit, leading: false, ctx: ctx)
         }
     }
 

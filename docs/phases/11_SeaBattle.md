@@ -138,7 +138,7 @@ Suman (2026-11-26), from the energy mechanics of other digital Battleship games.
 | Power | Cost | Move | Effect |
 |---|---|---|---|
 | Mine | 2 | `m` + cell, on your own grid | Hidden on one of your water cells the opponent hasn't shot (not a ship, not an existing mine), placed during the game only. When the opponent's shot or power covers it, it's spent and shown to both, and after that shot resolves **the shooter's turn ends and their next turn is skipped**. The mine's owner then plays two turns back to back, sent as one message. |
-| Sonar | 3 | `s` + center cell | Scans the 3×3 around the center on the opponent's grid (clipped at the edges) and returns **one number: ship cells (hit or not) plus live mines** inside. Damages nothing, reveals no positions, grants no energy. The scanner's tracking grid keeps the number at that spot. |
+| Sonar | 3 | `s` + center cell | Centered **only on one of the scanner's misses** (not a mine they set off, which shows as a mine; Suman, 2026-11-26). Scans the 3×3 around it on the opponent's grid (clipped at the edges) and returns **one number: ship cells (hit or not) plus live mines** inside, e.g. 4 for three cells of a ship and a mine. Damages nothing, reveals no positions, grants no energy. On the scanner's tracking grid, the miss peg grows into a larger circle showing the number. |
 | Bomb | 5 | `b` + center cell | A shot at every cell of the 3×3 around the center (clipped at the edges). Cells already shot are skipped. It's legal only if at least one cell is new. Mines in it trigger once all its cells resolve. |
 
 **Bigs (Part E):**
@@ -153,10 +153,10 @@ Suman (2026-11-26), from the energy mechanics of other digital Battleship games.
 
 **UI (Part D):**
 - **Power strip:** inside the scene, under the boards: an energy meter (0–10) and one pill per loadout power showing its cost. A pill is dimmed when you can't afford it. It's an in-scene `surfaceSunken` pill like Ultimate's Back, not a `PressableButton`.
-- **Using a power:** tap a pill to arm it, tap it again to disarm. The next board tap previews the power's area. Fire uses it: a Bomb resolves like a shot, and Sonar's number appears and joins the chain (final).
+- **Using a power:** tap a pill to arm it, tap it again to disarm. The next board tap previews the power's area; with Sonar armed, only my misses take taps. Fire uses it: a Bomb resolves like a shot, and Sonar's number appears and joins the chain (final).
 - **Mine:** arming it brings your own fleet grid up large; you tap a water cell, and the primary button reads "Place".
-- **Placement screen:** a loadout row under the tray: three mini chips, exactly two picked. Tapping an unpicked chip picks it and drops the one picked longer ago; tapping a picked chip does nothing, so two are always picked (assumed, 2026-11-26).
-- **Bubble:** spent mines show on the tracking grid as a mine marker, and sonar numbers show where they were scanned. Live mines never show (hidden information).
+- **Placement screen:** a loadout row under the tray: three mini chips, Sonar and Bomb picked to start. A tap picks or unpicks a chip; with two picked, the third greys out. Done waits for exactly two (Suman, 2026-11-26, replacing "a new pick drops the older one").
+- **Bubble:** spent mines show on the tracking grid as a mine marker, and a sonar number replaces the miss peg it was scanned from, as on screen. Live mines never show (hidden information).
 
 **Split (2026-11-26):** Part D is the engine, wire format, config and Core placement; the UI moves to **Part D2** (power strip, arming, mine mode, loadout chips, bubble and `PieceArt` marks, `UIUX.md` §6 and §11). Until D2, `SeaBattlePlacement` sends the default loadout (Sonar and Bomb), so a power-up game sets up and plays as plain shots. Rules the spec left open, as built: the mine owner's second turn starts with +2 like any turn; two pending skips cancel out; a spot may be scanned again and the newest number stands; a mine may sit on a cell already marked empty beside a sunk ship.
 

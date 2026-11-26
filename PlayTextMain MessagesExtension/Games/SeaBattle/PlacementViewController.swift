@@ -200,8 +200,8 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     }
 
     private func picked(_ power: SeaBattleEngine.Power) {
-        // A picked chip is ignored: two stay picked.
-        apply(placement.pick(power))
+        // A greyed-out chip is disabled, so this only picks or unpicks.
+        apply(placement.toggle(power))
     }
 
     @objc private func randomizeTapped() {
@@ -363,7 +363,7 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
                     rotations: placement.rotation)
         setEnabled(doneButton, placement.isComplete)
         for chip in loadoutChips {
-            chip.update(isPicked: placement.loadout.contains(chip.power))
+            chip.update(isPicked: placement.loadout.contains(chip.power), canPick: placement.canPick(chip.power))
         }
     }
 
@@ -853,10 +853,10 @@ private final class TrayShipButton: UIControl {
 
 // MARK: - Loadout
 
-/// One mini on the loadout row: "Sonar · 3". Picked, it's a `surfaceSunken`
-/// pill (opaque, like the in-game power pills) with a 2 pt `ink` ring and
-/// `ink` text; unpicked, just `inkMuted` text. So picked isn't shown by
-/// color alone (UIUX §12).
+/// One mini on the loadout row: "Sonar · 3", an opaque `surfaceSunken` pill
+/// like the in-game power pills. Picked, it gets a 2 pt `ink` ring and `ink`
+/// text; unpicked, `inkMuted` text and no ring, so picked isn't shown by
+/// color alone (UIUX §12). With two picked, the third greys out and is disabled.
 private final class LoadoutChip: UIControl {
 
     let power: SeaBattleEngine.Power
@@ -865,6 +865,8 @@ private final class LoadoutChip: UIControl {
 
     /// A picked chip's ring, in points.
     private static let ringWidth: CGFloat = 2
+    /// A chip greyed out because two others are picked.
+    private static let greyedAlpha: CGFloat = 0.4
 
     init(power: SeaBattleEngine.Power) {
         self.power = power
@@ -902,9 +904,14 @@ private final class LoadoutChip: UIControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(isPicked: Bool) {
+    func update(isPicked: Bool, canPick: Bool) {
         self.isPicked = isPicked
-        accessibilityTraits = isPicked ? [.button, .selected] : .button
+        isEnabled = canPick
+        alpha = canPick ? 1 : Self.greyedAlpha
+        var traits: UIAccessibilityTraits = .button
+        if isPicked { traits.insert(.selected) }
+        if !canPick { traits.insert(.notEnabled) }
+        accessibilityTraits = traits
         applyColors()
     }
 
@@ -915,7 +922,7 @@ private final class LoadoutChip: UIControl {
 
     private func applyColors() {
         let theme = Theme.current
-        backgroundColor = isPicked ? theme.opaque(theme.surfaceSunken) : .clear
+        backgroundColor = theme.opaque(theme.surfaceSunken)
         layer.borderWidth = isPicked ? Self.ringWidth : 0
         layer.borderColor = theme.ink.resolvedColor(with: traitCollection).cgColor
         label.textColor = isPicked ? theme.ink : theme.inkMuted

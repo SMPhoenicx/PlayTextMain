@@ -412,46 +412,58 @@ struct SeaBattlePlacementTests {
 
     private static let powered = SeaBattleEngine.Rules.classic.powerUps(true)
 
-    @Test("Picking an unpicked mini drops the one picked longer ago")
-    func pickDropsTheOlderPick() {
+    @Test("A chip tap picks or unpicks its mini; a third pick is ignored")
+    func togglePicks() {
         var placement = SeaBattlePlacement(rules: Self.powered)
+        #expect(placement.loadout == [.sonar, .bomb], "Sonar and Bomb by default")
 
-        // The default picks are Sonar, then Bomb, so Sonar is the older one.
-        #expect(placement.pick(.mine) == .applied)
-        #expect(placement.loadout == [.mine, .bomb])
-
-        // Now Bomb is the older pick.
-        #expect(placement.pick(.sonar) == .applied)
-        #expect(placement.loadout == [.mine, .sonar])
-
-        #expect(placement.pick(.bomb) == .applied)
+        // Two are picked, so Mine is greyed out.
+        #expect(placement.toggle(.mine) == .ignored)
         #expect(placement.loadout == [.sonar, .bomb])
+
+        #expect(placement.toggle(.sonar) == .applied)
+        #expect(placement.loadout == [.bomb])
+        #expect(placement.toggle(.bomb) == .applied)
+        #expect(placement.loadout.isEmpty)
+
+        #expect(placement.toggle(.mine) == .applied)
+        #expect(placement.toggle(.sonar) == .applied)
+        #expect(placement.loadout == [.mine, .sonar], "canonical order, whatever the tap order")
     }
 
-    @Test("Picking a picked mini does nothing, so two are always picked",
-          arguments: [SeaBattleEngine.Power.sonar, .bomb])
-    func pickPickedIsIgnored(power: SeaBattleEngine.Power) {
+    @Test("A mini can be picked only while fewer than two are", arguments: [0, 1, 2])
+    func canPick(unpicked: Int) {
         var placement = SeaBattlePlacement(rules: Self.powered)
-
-        #expect(placement.pick(power) == .ignored)
-        #expect(placement.loadout == [.sonar, .bomb])
-    }
-
-    @Test("The loadout stays canonical and two long, whatever the picks")
-    func loadoutAlwaysTwoCanonical() {
-        var placement = SeaBattlePlacement(rules: Self.powered)
-        for power in [SeaBattleEngine.Power.mine, .sonar, .mine, .bomb, .sonar, .mine] {
-            placement.pick(power)
-            #expect(placement.loadout.count == SeaBattleEngine.loadoutSize)
-            #expect(placement.loadout == SeaBattleEngine.Power.allCases.filter(placement.loadout.contains))
+        for power in [SeaBattleEngine.Power.sonar, .bomb].prefix(unpicked) {
+            placement.toggle(power)
         }
+
+        #expect(placement.canPick(.mine) == (unpicked > 0))
+        // Bomb is either picked (so it can be unpicked) or there's room for it.
+        #expect(placement.canPick(.bomb))
+    }
+
+    @Test("Done waits for exactly two minis")
+    func doneNeedsTwoMinis() {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+        var generator = SplitMix64(seed: 3)
+        placement.randomize(using: &generator)
+        #expect(placement.isComplete)
+
+        placement.toggle(.sonar)
+
+        #expect(!placement.isComplete)
+        #expect(placement.encoded == nil)
+        placement.toggle(.mine)
+        #expect(placement.isComplete)
     }
 
     @Test("The finished string carries the picked minis, and randomize keeps them")
     func encodedWithPicks() throws {
         var placement = SeaBattlePlacement(rules: Self.powered)
         var generator = SplitMix64(seed: 3)
-        placement.pick(.mine)
+        placement.toggle(.sonar)
+        placement.toggle(.mine)
 
         placement.randomize(using: &generator)
 
@@ -472,7 +484,8 @@ struct SeaBattlePlacementTests {
     func pickWithoutPowerUps() {
         var placement = SeaBattlePlacement(rules: .classic)
 
-        #expect(placement.pick(.mine) == .ignored)
+        #expect(!placement.canPick(.mine))
+        #expect(placement.toggle(.mine) == .ignored)
         #expect(placement.loadout.isEmpty)
     }
 

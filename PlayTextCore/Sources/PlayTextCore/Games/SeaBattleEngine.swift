@@ -573,7 +573,8 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// - a power: the rules have power-ups, it's in the mover's loadout and
     ///   they can afford it. A Mine goes on the mover's own water where the
     ///   opponent hasn't shot and no mine is; a Bomb's 3×3 needs a cell the
-    ///   mover hasn't shot. A Sonar may scan anywhere, again too.
+    ///   mover hasn't shot. A Sonar centers on one of the mover's misses
+    ///   (not a mine they set off, which shows as a mine), again too.
     public func isLegal(_ move: Move) -> Bool {
         let mover = playerToMove
         guard outcome == .inProgress, rules.contains(move.cell) else { return false }
@@ -587,8 +588,11 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         case .mine(let cell):
             return !fleets[mover - 1].contains { $0.cells.contains(cell) }
                 && !shotsReceived(player: mover).contains(cell) && !mines[mover - 1].contains(cell)
-        case .sonar:
-            return true
+        case .sonar(let center):
+            let opponent = Self.opponent(of: mover)
+            return shots[mover - 1].contains(center)
+                && !fleets[opponent - 1].contains { $0.cells.contains(center) }
+                && !spentMines[opponent - 1].contains(center)
         case .bomb(let center):
             return rules.area(around: center).contains { !shots[mover - 1].contains($0) }
         }

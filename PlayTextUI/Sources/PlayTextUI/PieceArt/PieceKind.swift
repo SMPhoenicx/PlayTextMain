@@ -38,7 +38,9 @@ public enum PieceKind: Hashable, Sendable {
     /// spikes, filling a square rect. `markCream` live, on its owner's grid
     /// only; `markDark` once set off.
     case mine
-    /// A Sonar reading: one digit (0-9) on a flat round badge in `color`.
+    /// A Sonar reading: one digit (0-8) in `markDark` on a flat round badge
+    /// in `color`. Sea Battle draws it in `markCream`, as the miss peg it was
+    /// scanned from, grown.
     case sounding(Int)
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the

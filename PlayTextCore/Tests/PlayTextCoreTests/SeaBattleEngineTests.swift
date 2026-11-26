@@ -1173,14 +1173,14 @@ struct SeaBattleEngineTests {
     @Test("Using a power deducts its cost")
     func spendingDeducts() throws {
         #expect(try poweredGame(["m11"]).energy(player: 1) == 0)
-        #expect(try poweredGame(["11", "11", "s33"]).energy(player: 1) == 1)
+        #expect(try poweredGame(["11", "11", "s11"]).energy(player: 1) == 1)
     }
 
     @Test("Sonar grants nobody energy")
     func sonarGrantsNothing() throws {
         let before = try poweredGame(["33", "33"])
 
-        let after = try poweredGame(["33", "33", "s11"])
+        let after = try poweredGame(["33", "33", "s33"])
 
         #expect(after.energy(player: 2) == before.energy(player: 2))
         #expect(after.energy(player: 1) == before.energy(player: 1) - 3)
@@ -1246,7 +1246,7 @@ struct SeaBattleEngineTests {
         #expect(!engine.isLegal(.sonar(11)))
         #expect(!engine.isLegal(.bomb(11)))
         #expect(SeaBattleEngine.replay(["m11"], placements: Self.setup) == nil)
-        #expect(SeaBattleEngine.replay(["11", "11", "s33"], placements: Self.setup) == nil)
+        #expect(SeaBattleEngine.replay(["11", "11", "s11"], placements: Self.setup) == nil)
         #expect(SeaBattleEngine.replay(["11", "11", "33", "33", "b55"], placements: Self.setup) == nil)
     }
 
@@ -1328,8 +1328,8 @@ struct SeaBattleEngineTests {
 
     @Test("Sonar counts the ship cells in the 3×3, hit or not, and keeps the turn")
     func sonarCountsShips() throws {
-        // P1 hits B's 00 before scanning around 11.
-        let engine = try poweredGame(["33", "33", "00", "s11"])
+        // P1 misses 11, then hits B's 00 before scanning around 11.
+        let engine = try poweredGame(["11", "33", "00", "s11"])
 
         #expect(engine.shotMap(player: 2).soundings == [11: 6])
         #expect(engine.currentPlayerNumber == 1)
@@ -1337,15 +1337,16 @@ struct SeaBattleEngineTests {
 
     @Test("Sonar is clipped at the edges")
     func sonarClipped() throws {
-        let engine = try poweredGame(["33", "33", "34", "34", "s00", "s99"])
+        // From misses in two corners: 09's 3×3 holds B's 08 and 18; 90's none.
+        let engine = try poweredGame(["09", "33", "90", "34", "s09", "s90"])
 
-        #expect(engine.shotMap(player: 2).soundings == [0: 2, 99: 1])
+        #expect(engine.shotMap(player: 2).soundings == [9: 2, 90: 0])
     }
 
     @Test("Sonar counts live mines but not spent ones, and the newest reading stands")
     func sonarCountsLiveMines() throws {
-        // P2 mines its 21; P1 scans around it.
-        let live = ["33", "m21", "33", "s11"]
+        // P1 misses 11; P2 mines its 21; P1 scans around 11.
+        let live = ["11", "m21", "33", "s11"]
         #expect(try poweredGame(live).shotMap(player: 2).soundings == [11: 7])
 
         // P1 sets the mine off, P2 plays twice, then P1 scans again.
@@ -1357,8 +1358,43 @@ struct SeaBattleEngineTests {
 
     @Test("Sonar needs the energy")
     func sonarNeedsEnergy() throws {
-        #expect(try !poweredGame([]).isLegal(.sonar(11)))
-        #expect(try poweredGame(["33", "33"]).isLegal(.sonar(11)))
+        // P1 spends its opening 2 on a mine, so it has 2 again after missing 11.
+        #expect(try !poweredGame(["m15", "11", "33"]).isLegal(.sonar(11)))
+        #expect(try poweredGame(["11", "33"]).isLegal(.sonar(11)))
+    }
+
+    @Test("Sonar centers only on one of the scanner's misses, not a hit, an unshot cell or a cleared dot")
+    func sonarCentersOnAMiss() throws {
+        // P1 misses 11, hits B's 1-cell 77 (sinking it, so 66 is cleared), keeps the turn.
+        let engine = try poweredGame(["11", "33", "77"])
+
+        #expect(engine.isLegal(.sonar(11)))
+        #expect(!engine.isLegal(.sonar(77)), "a hit")
+        #expect(!engine.isLegal(.sonar(55)), "unshot")
+        #expect(engine.shotMap(player: 2).cleared.contains(66))
+        #expect(!engine.isLegal(.sonar(66)), "known empty, but nobody shot it")
+        // P2's miss on 33 is P2's to scan from, not P1's.
+        #expect(!engine.isLegal(.sonar(33)))
+    }
+
+    @Test("A Bomb's miss is a Sonar center")
+    func sonarFromBombMiss() throws {
+        // Three rounds of misses give P1 8; the Bomb hits B's 00 and 10 and keeps the turn.
+        let engine = try poweredGame(Self.twoRounds + ["35", "35", "b00", "s01"], "sb")
+
+        // 01's 3×3 holds B's 00, 02, 10 and 12.
+        #expect(engine.shotMap(player: 2).soundings == [1: 4])
+        #expect(engine.currentPlayerNumber == 1)
+    }
+
+    @Test("A mine set off is no Sonar center, though the shot there missed")
+    func sonarNotOnSpentMine() throws {
+        // P1 sets P2's mine on 21 off; P2 plays twice; P1 is to move with 3 energy.
+        let engine = try poweredGame(["11", "m21", "33", "s11", "21", "34", "35"])
+        #expect(engine.currentPlayerNumber == 1 && engine.energy(player: 1) == 3)
+
+        #expect(!engine.isLegal(.sonar(21)))
+        #expect(engine.isLegal(.sonar(11)))
     }
 
     // MARK: Bomb
@@ -1435,13 +1471,16 @@ struct SeaBattleEngineTests {
     @Test("Power-up replay matches incremental application")
     func powerReplayMatchesIncremental() throws {
         try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered("sb", "ms"),
-                                           moves: Self.bombOnMine + ["35", "m66", "36", "s00"])
+                                           moves: Self.bombOnMine + ["35", "m66", "36", "s33"])
         try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered(),
-                                           moves: ["33", "m21", "33", "s11", "21", "34", "35", "s11"])
+                                           moves: ["11", "m21", "33", "s11", "21", "34", "35", "s11"])
     }
 
     @Test("Tampered power-up histories don't replay", arguments: [
-        ["s11"],                            // sonar unaffordable at 2
+        ["m15", "11", "33", "s11"],         // sonar from a miss, unaffordable at 2
+        ["11", "33", "s55"],                // sonar on a cell never shot
+        ["11", "33", "00", "s00"],          // sonar on a hit
+        ["11", "m21", "33", "s11", "21", "34", "35", "s21"],    // sonar on a mine set off
         twoRounds + ["b00"],                // a bomb outside the loadout
         ["m00"],                            // a mine on a ship
         ["m11", "m66"],                     // a second mine with no energy left
@@ -1509,14 +1548,17 @@ struct SeaBattleEngineTests {
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }
 
-    /// `longestGame` with a sonar on 00 before each shot while the shooter can afford one.
+    /// `longestGame` with a sonar before each shot while the shooter can
+    /// afford one, from their lowest miss (none until their first).
     private static func longestSonarGame() throws -> [String] {
         var engine = try #require(SeaBattleEngine(setup: powered()))
         var moves: [String] = []
         for string in longestGame {
-            while engine.isLegal(.sonar(0)) {
-                engine.apply(.sonar(0))
-                moves.append("s00")
+            while let shooter = engine.currentPlayerNumber,
+                  let center = engine.shotMap(player: shooter == 1 ? 2 : 1).misses.min(),
+                  engine.isLegal(.sonar(center)) {
+                engine.apply(.sonar(center))
+                moves.append(SeaBattleEngine.encodeMove(.sonar(center)))
             }
             let shot = try #require(SeaBattleEngine.decodeMove(string))
             engine.apply(shot)

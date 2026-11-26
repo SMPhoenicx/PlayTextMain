@@ -986,7 +986,7 @@ struct GameTypeTests {
 
     @Test("Mine and sonar keep the turn", arguments: [
         ([String](), "m11"),
-        (["33", "33"], "s11"),
+        (["11", "33"], "s11"),
     ])
     func freeActionsKeepTurn(moves: [String], move: String) {
         #expect(GameType.seaBattle.turnStep(payload: Self.poweredUp(moves), move: move, player: 1) == .keepsTurn)
@@ -1011,7 +1011,8 @@ struct GameTypeTests {
     @Test("A power is legal only with power-ups, in the loadout and affordable")
     func powerLegality() {
         #expect(GameType.seaBattle.isLegal(payload: Self.poweredUp([]), move: "m11"))
-        #expect(!GameType.seaBattle.isLegal(payload: Self.poweredUp([]), move: "s11"))    // 2 energy
+        // P1 misses 11 after a mine: 2 energy, too little for a Sonar there.
+        #expect(!GameType.seaBattle.isLegal(payload: Self.poweredUp(["m15", "11", "33"]), move: "s11"))
         #expect(!GameType.seaBattle.isLegal(payload: Self.poweredUp(["33", "33", "34", "34"]), move: "b00"))
         #expect(!GameType.seaBattle.isLegal(payload: payload(.seaBattle, moves: []), move: "m11"))
     }

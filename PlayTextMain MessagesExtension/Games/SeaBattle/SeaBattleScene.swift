@@ -323,24 +323,35 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
-                let move: SeaBattleEngine.Move = switch armed {
-                case nil:     .shot(index)
-                case .mine?:  .mine(index)
-                case .sonar?: .sonar(index)
-                case .bomb?:  .bomb(index)
-                }
-                return SeaBattleEngine.encodeMove(move)
+                return SeaBattleEngine.encodeMove(Self.move(armed, at: index))
             }
         }
         return nil
     }
 
-    /// Arms `power`, or disarms it if armed. A dimmed pill (unaffordable, or
-    /// not my turn, as once the game is over) does nothing. Arming or
-    /// disarming Mine swaps the grids.
+    /// What a board tap at `cell` proposes with `power` armed (nil: a shot).
+    private static func move(_ power: Power?, at cell: Int) -> SeaBattleEngine.Move {
+        switch power {
+        case nil:     .shot(cell)
+        case .mine?:  .mine(cell)
+        case .sonar?: .sonar(cell)
+        case .bomb?:  .bomb(cell)
+        }
+    }
+
+    /// Whether `power` could be used now: my turn, and the engine takes it
+    /// somewhere (affordable, and a target exists: a Sonar needs one of my
+    /// misses). A pill that can't is dimmed and won't arm.
+    private func canUse(_ power: Power) -> Bool {
+        guard let engine, engine.currentPlayerNumber == viewpoint else { return false }
+        return rules.cells.contains { engine.isLegal(Self.move(power, at: $0)) }
+    }
+
+    /// Arms `power`, or disarms it if armed. A dimmed pill (`canUse` false,
+    /// as once the game is over) does nothing. Arming or disarming Mine
+    /// swaps the grids.
     private func toggle(_ power: Power) {
-        guard let engine, engine.currentPlayerNumber == viewpoint,
-              engine.energy(player: viewpoint) >= power.cost else { return }
+        guard armed == power || canUse(power) else { return }
         let wasLarge = fleetDrawnLarge
         armed = armed == power ? nil : power
         onArmingChanged?()
@@ -484,13 +495,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private static let missPeg: CGFloat = 0.35
     private static let clearedDot: CGFloat = 0.26
     private static let ringSquare: CGFloat = 0.62
-    /// A mine, live or spent, and a Sonar reading's badge, as fractions of a
-    /// cell, as in the bubble. The badge sits on its center cell's top-right
-    /// corner, `soundingOffset` of a cell from the center each way, so a peg
-    /// under it still shows.
+    /// A mine, live or spent, and a Sonar reading's badge (the miss peg it
+    /// was scanned from, grown), as fractions of a cell, as in the bubble.
     private static let minePiece: CGFloat = 0.62
-    private static let soundingBadge: CGFloat = 0.5
-    private static let soundingOffset: CGFloat = 0.5
+    private static let soundingBadge: CGFloat = 0.7
     /// The grid's lines: `contactShadow` (the theme's black) at this alpha.
     private static let lineAlpha: CGFloat = 0.15
 
@@ -587,6 +595,23 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
         for cell in map.misses {
             let rect = cellRect(cell, in: grid)
+            // A Sonar reading replaces the peg it was scanned from; while it
+            // replays, the peg stays until the reading pops over it.
+            if map.soundings[cell] != nil {
+                guard let pop = delays.soundings[Mark(owner: grid.owner, cell: cell)] else { continue }
+                let peg = pegNode(in: centered(cell, Self.missPeg, in: grid), color: theme.markCream)
+                layer.addChild(peg)
+                // In a mine owner's double turn, the miss can land in the same replay.
+                if let landed = delays.shots[Mark(owner: grid.owner, cell: cell)] {
+                    shell(onto: rect, into: layer, landingAfter: landed)
+                    BoardNodes.squashPop(peg, after: landed)
+                    ripple(at: rect, reach: Self.missRippleReach, color: theme.inkMuted, into: layer, after: landed)
+                    splash(at: rect, droplets: 6, reach: 0.75, color: theme.inkMuted, into: layer, after: landed)
+                }
+                // Gone once the reading has faded in over it, not before.
+                peg.run(.sequence([.wait(forDuration: pop + Self.soundingPop + Self.popFadeIn), .removeFromParent()]))
+                continue
+            }
             // A mine that went off is also a miss: its marker replaces the peg.
             let spent = map.spentMines.contains(cell)
             let node = spent ? pieceNode(.mine, color: theme.markDark, in: centered(cell, Self.minePiece, in: grid))
@@ -628,27 +653,24 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             }
         }
 
-        if ringsLastShot, let last = map.lastShot {
-            let ring = BoardNodes.lastMoveRing(around: centered(last, Self.ringSquare, in: grid), traits: traits)
-            layer.addChild(ring)
-            if let delay = delays.shots[Mark(owner: grid.owner, cell: last)] {
-                BoardNodes.reveal(ring, after: delay + BoardNodes.landingDuration)
-            }
-        }
-
-        // Over everything, so a reading on a shot cell stays legible. Sorted:
-        // overlapping badges always stack the same way.
-        for (center, count) in map.soundings.sorted(by: { $0.key < $1.key }) {
-            let side = cellSide(in: grid)
-            let badge = centered(center, Self.soundingBadge, in: grid)
-                .offsetBy(dx: side * Self.soundingOffset, dy: side * Self.soundingOffset)
-            let node = pieceNode(.sounding(count), color: theme.ink, in: badge)
+        // The scanned miss's peg, grown, with its number.
+        for (center, count) in map.soundings {
+            let node = pieceNode(.sounding(count), color: theme.markCream,
+                                 in: centered(center, Self.soundingBadge, in: grid))
             layer.addChild(node)
             guard let delay = delays.soundings[Mark(owner: grid.owner, cell: center)] else { continue }
             // The ping spreads over the 3×3, then the number pops.
             ripple(at: cellRect(center, in: grid), reach: Self.pingReach, color: theme.inkMuted, into: layer,
                    after: delay)
             BoardNodes.squashPop(node, after: delay + Self.soundingPop)
+        }
+
+        if ringsLastShot, let last = map.lastShot {
+            let ring = BoardNodes.lastMoveRing(around: centered(last, Self.ringSquare, in: grid), traits: traits)
+            layer.addChild(ring)
+            if let delay = delays.shots[Mark(owner: grid.owner, cell: last)] {
+                BoardNodes.reveal(ring, after: delay + BoardNodes.landingDuration)
+            }
         }
 
         // Clear sprites, not shape nodes: up to 100 of them batch into one draw call.
@@ -662,16 +684,20 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     /// The cells that take taps: unarmed, the tracking grid's open ones (a
-    /// shot); with Bomb or Sonar armed, every tracking cell, since an area
-    /// may center on a shot one; with Mine armed, my own grid's cells the
-    /// engine would take one on (water nobody has shot, no mine yet).
+    /// shot); with Bomb armed, every tracking cell, since its area may center
+    /// on a shot one; with Sonar armed, my misses (its only centers, not a
+    /// mine I set off); with Mine armed, my own grid's cells the engine would
+    /// take one on (water nobody has shot, no mine yet).
     /// Replay is still the gate: an illegal tap is rejected without a toast.
     private func tappableCells(of grid: Grid, map: SeaBattleEngine.ShotMap) -> [Int] {
         switch armed {
         case nil:
             return grid.isTarget ? rules.cells.filter(map.isOpen) : []
-        case .bomb?, .sonar?:
+        case .bomb?:
             return grid.isTarget ? rules.cells : []
+        case .sonar?:
+            guard grid.isTarget, let engine else { return [] }
+            return map.misses.sorted().filter { engine.isLegal(.sonar($0)) }
         case .mine?:
             guard grid.showsShips, grid.owner == viewpoint, let engine else { return [] }
             return rules.cells.filter { engine.isLegal(.mine($0)) }
@@ -741,7 +767,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         guard height > 0 else { return }
         let loadout = engine.loadout(player: viewpoint)
         let energy = engine.energy(player: viewpoint)
-        let myTurn = engine.currentPlayerNumber == viewpoint
         let midY = height * Self.stripMargin + height / 2
         var x = (size.width - stripUnits(pills: loadout.count) * height) / 2
 
@@ -773,7 +798,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             pill.addChild(face)
             pill.addChild(stripLabel("\(power.name) · \(power.cost)", ramp: .button, size: height * Self.pillText,
                                      at: CGPoint(x: rect.midX, y: rect.midY)))
-            pill.alpha = myTurn && energy >= power.cost ? 1 : Self.dimmedAlpha
+            pill.alpha = canUse(power) ? 1 : Self.dimmedAlpha
             strip.addChild(pill)
             pillRects.append((power, rect))
             x += width + height * Self.pillGap
@@ -882,6 +907,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// before its number pops.
     private static let pingReach: CGFloat = 3.4
     private static let soundingPop: TimeInterval = 0.2
+    /// `BoardNodes.squashPop`'s fade-in.
+    private static let popFadeIn: TimeInterval = 0.08
     /// After a shot lands on a mine: the flash and the marker's pop.
     private static let mineReveal: TimeInterval = splashDuration
 
