@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced; D–F verified on devices; G next) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced; A–F verified on devices; G next) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
