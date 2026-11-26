@@ -34,7 +34,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - Reserved hues are listed in `docs/phases/04_5_VisualFoundation.md`.
 - **Reserved meanings (never repurpose):**
   - **Gold** (`win` / `lastMove`) is the one highlight: a win (line, rings, winner pill), the last move (a 3 pt ring outset 4, or chess's last-move squares at 55%), the Sea Battle aim reticle, checkers crowns and the Rematch button. Nothing else is gold.
-  - `danger` red: check, or an invalid flash
+  - **The result highlight follows the viewer:** on screen, the line, rings, Mancala's store ring and Sea Battle's sunk fleet are gold for the winner and for spectators, and `danger` red on the loser's own screen, in every game (Misère included, where the line is the loser's). Bubbles are shared by both players, so theirs stay gold. The winner pill stays gold: it marks who won.
+  - `danger` red: check, an invalid flash, or your loss (above)
   - `surfaceActive` with a 2 pt inner ring in the mover's `pillColor`: the active-turn pill
 
 ## 3. Typography
@@ -83,8 +84,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - `.highlight(title:)`: the same shape in gold: `win` fill, `winLedge` ledge, `markDark` title. Rematch only, because it follows a win.
   - Never two filled buttons (`.primary` or `.highlight`) at once.
   - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.
-- **Symbol vocabulary:**
   - **Faces are opaque:** the chrome surfaces are translucent whites, so a face is drawn as its color over the felt (`Theme.opaque`) and the ledge never shows through its top. The same for the SwiftUI twins (the gear, the `xmark`, the setup card's chips).
+- **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
   - `rotate.right`: rotate (Sea Battle placement)
@@ -183,6 +184,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - **Game Night rules:**
   1. **The table** is a radial gradient: `feltHi` at the center (42% of the height) → `background` → `feltLo` at the edges. No texture. It's the only gradient in the style, and it appears only behind full screens (`FeltView`; `FeltBackground`, the same view, in SwiftUI), never in a bubble.
   2. **A slab** is a rounded rect in the board color, with a ledge (the same rect 6 pt lower in the ledge color, underneath), a drop shadow under the ledge (offset y 8, blur 9, black @ 35%; on screen only, a 9-slice texture in scenes) and a 1 pt inner highlight stroke (white @ 35%). `.bone` and `.squares` slabs are `bone` / `boneLedge`; `.colored` slabs are `coloredSlab` / `coloredLedge` at their hue. A `.squares` slab is outset about 3.5% around the 8×8 rect, with `boneSquare` and `marking` squares at corner radius 8.
+     - **Tic-Tac-Toe's slab is framed**, like its home tile: a `tile` / `tileLedge` frame in the variant's tint (6% of its width each side, 1 pt highlight, the drop shadow under its ledge), with the bone slab inside on a 3 pt ledge, centered with it. Corners are concentric: the frame's radius is the bone's 18 plus the frame's width. On screen and in the bubble (`BoardNodes.framedSlab`, `BoardDrawing.framedSlab`).
   3. **A well** (hole, pit, cell) is always darker than its slab: a `wellShadow` shape, then the `well` shape shifted down by `depth = max(2, 0.14 r)` and clipped to the first, leaving a dark crescent along the top. Scenes draw a whole board's wells as two shape nodes (`BoardNodes.wells`), not two per hole.
   4. **A chip** (`stone`, `disc`, `checker`), in order: a contact shadow (a circle shifted down `0.6 e`, `contactShadow`); the edge (a full circle in the base color at L −0.12); the face (radius `r − 0.2 e`, raised by `e = max(1.5, 0.12 r)`, in the base color); and, on `.stone`, `.checker` and avatars only, a ring at `0.62 r`, stroke `max(1.2, 0.09 r)`, white @ 38%. A `.disc` is thinner: `e = max(1, 0.06 r)`, so a ringless disc doesn't read as stretched tall. `r = rect.height / 2.168`, and the stack (face top to shadow bottom) is centered in the piece's rect, so the lift and shadow fit inside it. No highlights, gloss, outlines or gradients on pieces. A king checker carries a gold three-point crown.
   5. **Marks** (X, O) are strokes 0.24 of the rect's width with round caps, drawn twice: in the edge color shifted down `0.04 × width`, then in the face color. A `.dot` and a `.mancalaStone` are flat shapes over a contact shadow shifted down `0.19 r`.

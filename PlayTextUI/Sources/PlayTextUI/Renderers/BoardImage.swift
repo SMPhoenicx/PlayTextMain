@@ -143,6 +143,60 @@ public enum BoardDrawing {
     /// The slab's 1 pt inner highlight, white at this alpha.
     public static let slabHighlightAlpha: CGFloat = 0.35
 
+    // MARK: Framed slab (Tic-Tac-Toe)
+
+    /// A framed board's tinted frame, like a home tile around its mini: its
+    /// width as a fraction of the frame's, and the short ledge under the bone
+    /// slab inside it. Tuned from screenshots.
+    public static let frameInsetFraction: CGFloat = 0.06
+    public static let frameInnerLedge: CGFloat = 3
+
+    /// The frame's width on each side of the bone, for a frame `width` wide.
+    public static func frameInset(forWidth width: CGFloat) -> CGFloat {
+        width * frameInsetFraction
+    }
+
+    /// A frame `width` wide is taller by the inner ledge, so the square bone
+    /// slab and its ledge sit centered in it with the same frame all round.
+    public static func frameHeight(forWidth width: CGFloat) -> CGFloat {
+        width + frameInnerLedge
+    }
+
+    /// A bone slab in a tinted frame (the scenes' `BoardNodes.framedSlab`):
+    /// the frame's `tileLedge` ledge and `tile` face with the 1 pt
+    /// highlight, then the bone slab on its own short ledge. Corners are
+    /// concentric: the frame's radius is the bone's plus the frame's width.
+    /// `frame` is the frame's face, `frameHeight(forWidth:)` tall; its ledge
+    /// hangs `boardLedge` below. Returns the bone face.
+    static func framedSlab(_ frame: CGRect, hue: Double, chroma: Double?, ctx: CGContext,
+                           traits: UITraitCollection) -> CGRect {
+        let theme = Theme.current
+        let inset = frameInset(forWidth: frame.width)
+        let side = frame.width - 2 * inset
+        let bone = CGRect(x: frame.minX + inset, y: frame.minY + inset, width: side, height: side)
+        let boneRadius = min(theme.radius.board, side / 2)
+        let frameRadius = boneRadius + inset
+
+        func fill(_ rect: CGRect, _ radius: CGFloat, _ color: UIColor) {
+            ctx.setFillColor(color.resolvedColor(with: traits).cgColor)
+            ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
+            ctx.fillPath()
+        }
+        func highlight(_ rect: CGRect, _ radius: CGFloat) {
+            ctx.setStrokeColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(slabHighlightAlpha).cgColor)
+            ctx.setLineWidth(1)
+            ctx.addPath(UIBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: max(radius - 1, 0)).cgPath)
+            ctx.strokePath()
+        }
+        fill(frame.offsetBy(dx: 0, dy: theme.metrics.boardLedge), frameRadius, theme.tileLedge(hue: hue, chroma: chroma))
+        fill(frame, frameRadius, theme.tile(hue: hue, chroma: chroma))
+        highlight(frame, frameRadius)
+        fill(bone.offsetBy(dx: 0, dy: frameInnerLedge), boneRadius, theme.slabLedge(.bone))
+        fill(bone, boneRadius, theme.slab(.bone))
+        highlight(bone, boneRadius)
+        return bone
+    }
+
     /// The board slab (UIUX §11 rule 2) over its ledge, with the 1 pt inner
     /// highlight and no drop shadow (it would be cut off at the image's edge).
     /// `rect` is the slab; the ledge hangs `boardLedge` below it, so leave

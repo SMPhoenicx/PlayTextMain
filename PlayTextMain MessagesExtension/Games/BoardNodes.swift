@@ -103,6 +103,57 @@ enum BoardNodes {
         return node
     }
 
+    // MARK: Framed slab (Tic-Tac-Toe)
+
+    /// A bone slab in a tinted frame, like a home tile around its mini
+    /// (`BoardDrawing.framedSlab`, the bubble's twin): the drop shadow, the
+    /// frame's `tileLedge` ledge and `tile` face with the 1 pt highlight,
+    /// then the bone slab on its own short ledge, centered with it. `frame`
+    /// is the frame's face, `BoardDrawing.frameHeight(forWidth:)` tall;
+    /// its ledge hangs `boardLedge` below. Returns the node and the bone face.
+    static func framedSlab(_ frame: CGRect, hue: Double, chroma: Double?,
+                           traits: UITraitCollection) -> (node: SKNode, bone: CGRect) {
+        let theme = Theme.current
+        let node = SKNode()
+        let inset = BoardDrawing.frameInset(forWidth: frame.width)
+        let side = frame.width - 2 * inset
+        // SpriteKit's y grows up: the bone's ledge sits below it, over the frame's bottom.
+        let bone = CGRect(x: frame.minX + inset, y: frame.minY + inset + BoardDrawing.frameInnerLedge,
+                          width: side, height: side)
+        let boneRadius = min(theme.radius.board, side / 2)
+        let frameRadius = boneRadius + inset
+        let frameLedge = frame.offsetBy(dx: 0, dy: -theme.metrics.boardLedge)
+
+        node.addChild(dropShadow(under: frameLedge))
+        node.addChild(filled(frameLedge, radius: frameRadius, color: theme.tileLedge(hue: hue, chroma: chroma),
+                             traits: traits))
+        node.addChild(filled(frame, radius: frameRadius, color: theme.tile(hue: hue, chroma: chroma), traits: traits))
+        node.addChild(innerHighlight(frame, radius: frameRadius, traits: traits))
+        node.addChild(filled(bone.offsetBy(dx: 0, dy: -BoardDrawing.frameInnerLedge), radius: boneRadius,
+                             color: theme.slabLedge(.bone), traits: traits))
+        node.addChild(filled(bone, radius: boneRadius, color: theme.slab(.bone), traits: traits))
+        node.addChild(innerHighlight(bone, radius: boneRadius, traits: traits))
+        return (node, bone)
+    }
+
+    private static func filled(_ rect: CGRect, radius: CGFloat, color: UIColor,
+                               traits: UITraitCollection) -> SKShapeNode {
+        let shape = SKShapeNode(rect: rect, cornerRadius: radius)
+        shape.fillColor = color.resolvedColor(with: traits)
+        shape.strokeColor = .clear
+        return shape
+    }
+
+    /// The slab's 1 pt inner highlight.
+    private static func innerHighlight(_ rect: CGRect, radius: CGFloat, traits: UITraitCollection) -> SKShapeNode {
+        let highlight = SKShapeNode(rect: rect.insetBy(dx: 1, dy: 1), cornerRadius: max(radius - 1, 0))
+        highlight.fillColor = .clear
+        highlight.strokeColor = Theme.current.onAccent.resolvedColor(with: traits)
+            .withAlphaComponent(slabHighlightAlpha)
+        highlight.lineWidth = 1
+        return highlight
+    }
+
     // MARK: Drop shadow
 
     /// The slab's drop shadow, as the mockup draws it: the ledge's shape
@@ -249,23 +300,37 @@ enum BoardNodes {
              color: Theme.current.lastMove.resolvedColor(with: traits))
     }
 
-    /// A 2.5 pt gold `win` ring around each piece, as one node so a reveal
-    /// fades them together.
-    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil,
+    // MARK: Result highlight
+
+    /// Whether the player viewing the board lost, which turns the result
+    /// highlight red (UIUX §2). A spectator never lost: they see gold.
+    static func viewerLost(_ outcome: GameOutcome, viewpoint: Int, isPlayer: Bool) -> Bool {
+        guard isPlayer, case .won(let winner) = outcome else { return false }
+        return winner != viewpoint
+    }
+
+    /// The result highlight: gold `win`, or `danger` red on the loser's screen.
+    static func resultColor(lost: Bool) -> UIColor {
+        lost ? Theme.current.danger : Theme.current.win
+    }
+
+    /// A 2.5 pt result ring around each piece, as one node so a reveal fades
+    /// them together: gold, or red when the viewer `lost`.
+    static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, lost: Bool,
                          traits: UITraitCollection) -> SKNode {
         let node = SKNode()
-        let win = Theme.current.win.resolvedColor(with: traits)
+        let color = resultColor(lost: lost).resolvedColor(with: traits)
         for rect in rects {
-            node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 2 + 1.25, width: 2.5, color: win))
+            node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 2 + 1.25, width: 2.5, color: color))
         }
         return node
     }
 
-    /// The gold capsule joining a winning line's end pieces, `max(6, 0.12 cell)`
-    /// wide, as in `BoardDrawing`. Add it after the pieces, so it reads over them.
-    /// It's drawn along its local x axis from `start`, so `drawOn` can grow it
-    /// by scaling x alone.
-    static func winLine(from start: CGPoint, to end: CGPoint, cell: CGFloat,
+    /// The result capsule joining a line's end pieces, `max(6, 0.12 cell)`
+    /// wide, as in `BoardDrawing`: gold, or red when the viewer `lost`. Add it
+    /// after the pieces, so it reads over them. It's drawn along its local x
+    /// axis from `start`, so `drawOn` can grow it by scaling x alone.
+    static func winLine(from start: CGPoint, to end: CGPoint, cell: CGFloat, lost: Bool,
                         traits: UITraitCollection) -> SKShapeNode {
         let path = CGMutablePath()
         path.move(to: .zero)
@@ -273,7 +338,7 @@ enum BoardNodes {
         let node = SKShapeNode(path: path)
         node.position = start
         node.zRotation = atan2(end.y - start.y, end.x - start.x)
-        node.strokeColor = Theme.current.win.resolvedColor(with: traits)
+        node.strokeColor = resultColor(lost: lost).resolvedColor(with: traits)
         node.lineWidth = max(6, 0.12 * cell)
         node.lineCap = .round
         return node

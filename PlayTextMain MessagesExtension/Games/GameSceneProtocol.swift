@@ -29,6 +29,12 @@ protocol GameSceneProtocol: SKScene {
     /// Set by the owner before rendering.
     var viewpoint: Int { get set }
 
+    /// Whether the viewer has a seat (or would take one), as opposed to
+    /// spectating. A player who lost sees the result highlight in red, a
+    /// spectator always in gold. Set by the owner before rendering, like
+    /// `viewpoint`. Ignored by scenes with no result highlight.
+    var isPlayer: Bool { get set }
+
     /// The payload's `su`, for a game whose moves alone don't replay (Sea
     /// Battle). Set by the owner before rendering, like `viewpoint`. Ignored
     /// by default.
@@ -96,6 +102,11 @@ extension GameSceneProtocol {
 
     var config: String? {
         get { nil }
+        set {}
+    }
+
+    var isPlayer: Bool {
+        get { false }
         set {}
     }
 

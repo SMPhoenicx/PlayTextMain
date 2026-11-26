@@ -29,6 +29,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private typealias Ship = SeaBattleEngine.Ship
 
     var viewpoint = 1
+    var isPlayer = false
     /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
     /// unlike every other game, the moves alone don't replay.
     var setup: SeaBattleEngine.Setup = nil
@@ -396,14 +397,16 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let sunk = map.sunk.map { ($0, sinkDelays[Mark(owner: grid.owner, cell: $0.anchor)]) }
             .sorted { ($0.1 ?? -1) < ($1.1 ?? -1) }
         // A fleet that's all down turns `win` with its last sinking, so a
-        // replayed streak doesn't show the result before it lands.
+        // replayed streak doesn't show the result before it lands. It's my
+        // loss when the fleet is mine: then it turns `danger` red instead.
         let winDelay = sunk.compactMap(\.1).max()
+        let result = BoardNodes.resultColor(lost: isPlayer && grid.owner == viewpoint)
         var clearedShown = Set<Int>()
         for (ship, delay) in sunk {
             let rect = shipRect(ship, in: grid)
             let group = SKNode()
             // Opaque, so on my fleet it covers the afloat ship in the same rect.
-            group.addChild(shipNode(ship, in: rect, color: map.isFleetSunk && winDelay == nil ? theme.win
+            group.addChild(shipNode(ship, in: rect, color: map.isFleetSunk && winDelay == nil ? result
                                                                                                 : theme.markDark))
             let cleared = SKNode()
             cleared.alpha = Self.clearedAlpha
@@ -415,8 +418,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             layer.addChild(group)
             if let delay { BoardNodes.reveal(group, after: delay) }
             if map.isFleetSunk, let winDelay {
-                // Over the dark wreck, the same ship in gold.
-                let win = shipNode(ship, in: rect, color: theme.win)
+                // Over the dark wreck, the same ship in the result's color.
+                let win = shipNode(ship, in: rect, color: result)
                 layer.addChild(win)
                 BoardNodes.reveal(win, after: winDelay)
             }

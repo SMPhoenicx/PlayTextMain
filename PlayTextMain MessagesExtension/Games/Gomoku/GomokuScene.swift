@@ -20,6 +20,7 @@ final class GomokuScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.gomoku
     var viewpoint = 1
+    var isPlayer = false
     private var engine = GomokuEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -163,10 +164,11 @@ final class GomokuScene: SKScene, GameSceneProtocol {
 
         // Indices rise along any straight line, so sorted is line order.
         let ordered = winning.sorted()
+        let lost = BoardNodes.viewerLost(engine.outcome, viewpoint: viewpoint, isPlayer: isPlayer)
         var line: SKNode?
         if let start = ordered.first, let end = ordered.last {
             line = BoardNodes.winLine(from: center(ofCell: start), to: center(ofCell: end), cell: pitch,
-                                      traits: traits)
+                                      lost: lost, traits: traits)
         }
 
         var stones: [Int: SKNode] = [:]
@@ -182,7 +184,7 @@ final class GomokuScene: SKScene, GameSceneProtocol {
 
         var rings: SKNode?
         if !winning.isEmpty {
-            let node = BoardNodes.winRings(around: winning.map(stoneRect(ofCell:)), traits: traits)
+            let node = BoardNodes.winRings(around: winning.map(stoneRect(ofCell:)), lost: lost, traits: traits)
             boardLayer.addChild(node)
             rings = node
         }

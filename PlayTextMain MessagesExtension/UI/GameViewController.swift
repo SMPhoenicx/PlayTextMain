@@ -402,6 +402,7 @@ final class GameViewController: UIViewController {
     private func configureScene() {
         guard let scene else { return }
         scene.viewpoint = myNumber ?? 1
+        scene.isPlayer = myNumber != nil
         scene.setup = setup
         scene.config = config
         (scene as? SeaBattleScene)?.hideAllShips = myNumber == nil

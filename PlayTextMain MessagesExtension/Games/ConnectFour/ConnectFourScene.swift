@@ -22,6 +22,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.connectFour
     var viewpoint = 1
+    var isPlayer = false
     private var engine = ConnectFourEngine()
     /// The newest move's column, for the last-move ring. nil before the first
     /// move, or while that move's drop is still falling.
@@ -202,11 +203,13 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
                                              colors: Theme.current.wells(on: game.boardStyle), traits: traits))
 
         let ends = winning.sorted { ($0.col, $0.row) < ($1.col, $1.row) }
+        let lost = BoardNodes.viewerLost(engine.outcome, viewpoint: viewpoint, isPlayer: isPlayer)
         var line: SKNode?
         if let start = ends.first, let end = ends.last {
             let a = cellRect(col: start.col, row: start.row), b = cellRect(col: end.col, row: end.row)
             line = BoardNodes.winLine(from: CGPoint(x: a.midX, y: a.midY),
-                                      to: CGPoint(x: b.midX, y: b.midY), cell: cellSide, traits: traits)
+                                      to: CGPoint(x: b.midX, y: b.midY), cell: cellSide, lost: lost,
+                                      traits: traits)
         }
 
         // Keyed by position along the line, so the hops follow it as it draws.
@@ -227,7 +230,7 @@ final class ConnectFourScene: SKScene, GameSceneProtocol {
         var highlights: [SKNode] = []
         if !winning.isEmpty {
             let rings = BoardNodes.winRings(around: winning.map { discRect(col: $0.col, row: $0.row) },
-                                            traits: traits)
+                                            lost: lost, traits: traits)
             boardLayer.addChild(rings)
             highlights.append(rings)
         }

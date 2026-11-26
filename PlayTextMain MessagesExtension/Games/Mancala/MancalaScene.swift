@@ -38,6 +38,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.mancala
     var viewpoint = 1
+    var isPlayer = false
     private var engine = MancalaEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -490,10 +491,11 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// The win ring on the winner's store.
+    /// The result ring on the winner's store: red on the loser's screen.
     private func storeRing(for player: Int) -> SKNode {
         let rect = bowlRect(MancalaEngine.storeIndex(for: player))
-        return BoardNodes.winRings(around: [rect], cornerRadius: rect.width / 2, traits: traits)
+        let lost = BoardNodes.viewerLost(.won(by: player), viewpoint: viewpoint, isPlayer: isPlayer)
+        return BoardNodes.winRings(around: [rect], cornerRadius: rect.width / 2, lost: lost, traits: traits)
     }
 
     private func countLabel(_ count: Int, at center: CGPoint) -> SKLabelNode {

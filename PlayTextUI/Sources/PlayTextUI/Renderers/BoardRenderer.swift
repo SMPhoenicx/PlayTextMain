@@ -32,9 +32,14 @@ enum BoardRenderer {
             cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
 
-            // Same proportions as the scene: the lattice sits 6% inside the slab.
-            let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.05, dy: size * 0.05)
-            BoardDrawing.slab(slab, game: game, ctx: cg, traits: traits)
+            // Same proportions as the scene: the frame is 90% of the width,
+            // centered with its ledge, and the lattice sits 6% inside the bone.
+            let frameWidth = size * 0.9
+            let frameHeight = BoardDrawing.frameHeight(forWidth: frameWidth)
+            let frame = CGRect(x: (size - frameWidth) / 2,
+                               y: (size - frameHeight - theme.metrics.boardLedge) / 2,
+                               width: frameWidth, height: frameHeight)
+            let slab = BoardDrawing.framedSlab(frame, hue: hue, chroma: game.accentChroma, ctx: cg, traits: traits)
             let lattice = slab.insetBy(dx: slab.width * 0.06, dy: slab.width * 0.06)
             let cellSize = lattice.width / 3
 

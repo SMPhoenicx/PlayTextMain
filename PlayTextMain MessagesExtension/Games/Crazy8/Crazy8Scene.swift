@@ -35,6 +35,7 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
     private typealias Move = Crazy8Engine.Move
 
     var viewpoint = 1
+    var isPlayer = false
     /// The table's size and seed (the payload's `p.count` and `s`): unlike
     /// most games, the moves alone don't replay. Set by the owner before
     /// rendering, like `viewpoint`. Without it the scene draws a bare slab.
@@ -499,10 +500,11 @@ final class Crazy8Scene: SKScene, GameSceneProtocol {
         guard let engine else { return }
         let discardRadius = PieceArt.cardCornerRadius(for: layout.discard)
         if let winner = engine.winnerSeat {
+            let lost = BoardNodes.viewerLost(engine.outcome, viewpoint: viewpoint, isPlayer: isPlayer)
             var rects = [(layout.discard, discardRadius)]
             if let badge = layout.badges[winner] { rects.append((badge, PieceArt.cardCornerRadius(for: badge))) }
             for (rect, radius) in rects {
-                let rings = BoardNodes.winRings(around: [rect], cornerRadius: radius, traits: traits)
+                let rings = BoardNodes.winRings(around: [rect], cornerRadius: radius, lost: lost, traits: traits)
                 rings.zPosition = 60
                 boardLayer.addChild(rings)
                 if animates { BoardNodes.reveal(rings, after: Self.flight + 0.4) }

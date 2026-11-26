@@ -20,6 +20,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.ticTacToe
     var viewpoint = 1
+    var isPlayer = false
     /// The payload's `c`. A config that doesn't parse can't reach a scene
     /// (`GameLoad` refuses it), so it falls back to the default game.
     var config: String? {
@@ -93,11 +94,23 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// The square slab, centered in the scene with padding.
+    /// The tinted frame's face, `frameWidthFraction` of the scene's short
+    /// side, centered with its ledge below it. As in the bubble.
+    private var frameRect: CGRect {
+        let width = min(size.width, size.height) * Self.frameWidthFraction
+        let height = BoardDrawing.frameHeight(forWidth: width)
+        let ledge = Theme.current.metrics.boardLedge
+        return CGRect(x: (size.width - width) / 2, y: (size.height - height - ledge) / 2 + ledge,
+                      width: width, height: height)
+    }
+    private static let frameWidthFraction: CGFloat = 0.9
+
+    /// The square bone slab inside the frame (`BoardNodes.framedSlab`).
     private var boardRect: CGRect {
-        let side = min(size.width, size.height) * 0.9
-        return CGRect(x: (size.width - side) / 2,
-                      y: (size.height - side) / 2,
+        let frame = frameRect
+        let inset = BoardDrawing.frameInset(forWidth: frame.width)
+        let side = frame.width - 2 * inset
+        return CGRect(x: frame.minX + inset, y: frame.minY + inset + BoardDrawing.frameInnerLedge,
                       width: side, height: side)
     }
 
@@ -120,9 +133,10 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     }
 
     /// A cell's tap area: its frame, with the edge cells stretched out over
-    /// the slab's border so a tap anywhere on the board lands on a cell.
+    /// the slab's border and the tinted frame, so a tap anywhere on the
+    /// board lands on a cell.
     private func hitRect(forCell index: Int) -> CGRect {
-        let cell = frame(forCell: index), board = boardRect
+        let cell = frame(forCell: index), board = frameRect
         let minX = index % 3 == 0 ? board.minX : cell.minX
         let maxX = index % 3 == 2 ? board.maxX : cell.maxX
         // Row 0 is the top, so it reaches up to the slab's maxY.
@@ -167,8 +181,11 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         let theme = Theme.current
         let winning = engine.winningLine ?? []
         let animatedCell = animatingLastMark ? lastCell : nil
+        let hue = game.accentHue(config: gameConfig)
+        let lost = BoardNodes.viewerLost(engine.outcome, viewpoint: viewpoint, isPlayer: isPlayer)
 
-        boardLayer.addChild(BoardNodes.slab(boardRect, game: game, traits: traits))
+        boardLayer.addChild(BoardNodes.framedSlab(frameRect, hue: hue, chroma: game.accentChroma,
+                                                  traits: traits).node)
 
         // Hit areas, one per cell.
         for index in 0..<9 {
@@ -180,7 +197,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         }
 
         let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = theme.marking(hue: game.accentHue(config: gameConfig)).resolvedColor(with: traits)
+        grid.strokeColor = theme.marking(hue: hue).resolvedColor(with: traits)
         // The mockup's 6 pt bars on its 107 pt cells, scaled to ours.
         grid.lineWidth = cellSide * 0.056
         grid.lineCap = .round
@@ -189,7 +206,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         var line: SKNode?
         if let first = winning.first, let last = winning.last {
             line = BoardNodes.winLine(from: center(ofCell: first), to: center(ofCell: last), cell: cellSide,
-                                      traits: traits)
+                                      lost: lost, traits: traits)
         }
 
         var marks: [Int: SKNode] = [:]
@@ -206,7 +223,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         var rings: SKNode?
         if !winning.isEmpty {
             let node = BoardNodes.winRings(around: winning.map(highlightRect(forCell:)),
-                                           cornerRadius: highlightRadius, traits: traits)
+                                           cornerRadius: highlightRadius, lost: lost, traits: traits)
             boardLayer.addChild(node)
             rings = node
         }
