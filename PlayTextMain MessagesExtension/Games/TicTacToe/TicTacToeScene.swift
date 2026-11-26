@@ -20,6 +20,15 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.ticTacToe
     var viewpoint = 1
+    /// The payload's `c`. A config that doesn't parse can't reach a scene
+    /// (`GameLoad` refuses it), so it falls back to the default game.
+    var config: String? {
+        didSet {
+            gameConfig = GameConfig(config, for: game) ?? GameConfig(defaultsFor: game)
+        }
+    }
+    private var gameConfig = GameConfig(defaultsFor: .ticTacToe)
+    private var rules: TicTacToeEngine.Rules { .init(config: gameConfig) }
     private var engine = TicTacToeEngine()
     /// The newest mark, for the last-move ring. nil before the first move.
     private var lastCell: Int?
@@ -73,11 +82,11 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
     /// Only a history that replays has a trustworthy last move.
     private func load(_ moves: [String]) {
-        if let replayed = TicTacToeEngine.replay(moves) {
+        if let replayed = TicTacToeEngine.replay(moves, setup: rules) {
             engine = replayed
             lastCell = moves.last.flatMap(TicTacToeEngine.decodeMove)
         } else {
-            engine = TicTacToeEngine()
+            engine = TicTacToeEngine(rules: rules)
             lastCell = nil
         }
     }
@@ -171,7 +180,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         }
 
         let grid = SKShapeNode(path: gridPath())
-        grid.strokeColor = theme.marking(hue: game.accentHue).resolvedColor(with: traits)
+        grid.strokeColor = theme.marking(hue: game.accentHue(config: gameConfig)).resolvedColor(with: traits)
         // The mockup's 6 pt bars on its 107 pt cells, scaled to ours.
         grid.lineWidth = cellSide * 0.056
         grid.lineCap = .round
@@ -215,7 +224,10 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         // The rings close around the marks as the line reaches the end.
         let lineDrawn = BoardNodes.winRevealDelay + BoardNodes.winLineDrawDuration
         if let rings { BoardNodes.reveal(rings, after: lineDrawn) }
-        if let first = winning.first, engine.board[first] == viewpoint {
+        // The hop celebrates my own winning line. Under misère the line
+        // loses for its owner, and hopping the loser's marks would read as
+        // their win, so nobody hops; the gold line and confetti stay.
+        if engine.outcome == .won(by: viewpoint), let first = winning.first, engine.board[first] == viewpoint {
             BoardNodes.hop(winning.compactMap { marks[$0] }, after: lineDrawn)
         }
     }

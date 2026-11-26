@@ -32,6 +32,25 @@ public extension GameType {
         }
     }
 
+    /// Misère's grid markings: a warm red against Classic's pink (340), so a
+    /// misère board reads differently at a glance. Tuned from screenshots.
+    static let misereHue: Double = 20
+
+    /// The accent hue for a game played with `config`: a variant may have
+    /// its own (UIUX §11). Scenes, renderers and the setup card's tile use
+    /// this; the home tiles and the menu keep `accentHue`, the default's.
+    func accentHue(config: GameConfig) -> Double {
+        switch self {
+        case .ticTacToe:
+            switch TicTacToeEngine.Rules(config: config).mode {
+            case .classic: return accentHue
+            case .misere:  return Self.misereHue
+            }
+        case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+            return accentHue
+        }
+    }
+
     /// The accent's chroma where a game departs from the theme's (tiles,
     /// confetti, the square selection); nil keeps the theme's. Checkers is
     /// muted so its hue-60 tile reads as wood, not as Connect Four's orange.

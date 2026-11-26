@@ -189,12 +189,23 @@ struct SettingsView: View {
             .accessibilityHint(isOpen ? "Hides the rules." : "Shows the rules.")
 
             if isOpen {
-                Text(game.rules)
-                    .font(.theme(.body, dynamicTypeSize))
-                    .foregroundStyle(Color(uiColor: theme.ink))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, theme.metrics.margin)
-                    .padding(.bottom, 14)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(game.rules)
+                        .font(.theme(.body, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The rules are the default game's; each variant adds its line.
+                    ForEach(game.options, id: \.key) { option in
+                        ForEach(option.choices.dropFirst(), id: \.value) { choice in
+                            Text("\(choice.label): \(choice.summary)")
+                                .font(.theme(.body, dynamicTypeSize))
+                                .foregroundStyle(Color(uiColor: theme.inkMuted))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, theme.metrics.margin)
+                .padding(.bottom, 14)
             }
         }
     }

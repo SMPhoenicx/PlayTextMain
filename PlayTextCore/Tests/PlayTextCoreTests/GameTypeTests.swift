@@ -776,4 +776,92 @@ struct GameTypeTests {
     func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
         #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)
     }
+
+    // MARK: - Config (Phase 10)
+
+    private static let misere = GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis")
+
+    private func misere(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "ttt", p: [nil, "bob"], m: moves, c: "m=mis")
+    }
+
+    @Test("Under misère, the snapshot gives the line to the other player")
+    func misereSnapshot() throws {
+        let snapshot = try #require(GameType.ticTacToe.snapshot(payload: misere(["0", "3", "1", "4", "2"])))
+
+        #expect(snapshot.outcome == .won(by: 2))
+        #expect(snapshot.currentPlayer == nil)
+    }
+
+    @Test("Under misère, the line-making move passes the turn: it needs Send")
+    func misereLosingMovePasses() {
+        let step = GameType.ticTacToe.turnStep(payload: misere(["0", "3", "1", "4"]), move: "2", player: 1)
+
+        #expect(step == .passesTurn)
+    }
+
+    @Test("A bad config fails replay like a tampered move", arguments: ["m=cls", "m=zzz", "", "M=mis"])
+    func badConfigFailsSnapshot(c: String) {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"], c: c)
+
+        #expect(GameType.ticTacToe.snapshot(payload: payload) == nil)
+        #expect(!GameType.ticTacToe.isLegal(payload: payload, move: "0"))
+    }
+
+    @Test("Any config on a game without options fails replay",
+          arguments: GameType.allCases.filter { $0.options.isEmpty })
+    func configOnOptionlessGame(gameType: GameType) {
+        var payload = payload(gameType, moves: [])
+        payload.c = "m=mis"
+
+        #expect(gameType.snapshot(payload: payload) == nil)
+    }
+
+    @Test("A variant name is nil for the default game and the labels otherwise")
+    func variantName() {
+        #expect(GameType.ticTacToe.variantName(payload: payload(.ticTacToe, moves: [])) == nil)
+        #expect(GameType.ticTacToe.variantName(payload: misere([])) == "Misère")
+        #expect(GameType.ticTacToe.variantName(payload: GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"))
+                == nil)
+    }
+
+    @Test("Captions name the variant and never whose turn it is", arguments: [
+        (GameOutcome.inProgress, nil as String?, "Tic-Tac-Toe"),
+        (.inProgress, "m=mis", "Tic-Tac-Toe · Misère"),
+        (.won(by: 1), nil, "Tic-Tac-Toe — game over!"),
+        (.won(by: 2), "m=mis", "Tic-Tac-Toe · Misère — game over!"),
+        (.draw, nil, "Tic-Tac-Toe — it's a draw!"),
+        (.draw, "m=mis", "Tic-Tac-Toe · Misère — it's a draw!"),
+    ])
+    func captions(outcome: GameOutcome, c: String?, expected: String) {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: c)
+
+        #expect(GameType.ticTacToe.caption(for: outcome, payload: payload) == expected)
+    }
+
+    @Test("An invite carries its config's canonical string")
+    func inviteCarriesConfig() {
+        let invite = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, config: Self.misere)
+
+        #expect(invite == GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=mis"))
+    }
+
+    @Test("A default config leaves c out of the invite", arguments: GameType.allCases)
+    func defaultInviteHasNoConfig(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: GameConfig(defaultsFor: gameType))
+
+        #expect(invite.c == nil)
+        #expect(invite == gameType.invitePayload(creatorToken: "bob", seed: 42))
+    }
+
+    @Test("A rematch built from a finished game's config keeps it")
+    func rematchCopiesConfig() throws {
+        let finished = misere(["0", "3", "1", "4", "2"])
+        let config = try #require(GameConfig(finished.c, for: .ticTacToe))
+
+        let rematch = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 7, config: config)
+
+        #expect(rematch.c == finished.c)
+        #expect(rematch.m.isEmpty)
+    }
 }

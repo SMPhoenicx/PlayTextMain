@@ -17,9 +17,14 @@
 //  (since iOS 17), so there the menu moves by its own drag (`DragScroll`).
 //
 //  Setup card (Phase 9 Part D): a tile opens its game's card, a screen of
-//  its own over the grid at either height, whose Send sends the invite. Until Phase 10 it has no options: it's there so a
-//  mis-tap can't post to the chat. Its state lives in `HomeMenuModel`, which
-//  the owner keeps across re-routes, so a resize doesn't close it.
+//  its own over the grid at either height, whose Send sends the invite, so
+//  a mis-tap can't post to the chat. Phase 10 adds the game's options as
+//  chip rows. Which card is open lives in `HomeMenuModel`, which the owner
+//  keeps across re-routes, so a resize doesn't close it.
+//
+//  Intro (Phase 10): the same card, read-only, is what a joiner sees on
+//  opening an invite: the options the creator picked and Start
+//  (`GameIntroViewController`).
 //
 
 import SwiftUI
@@ -45,7 +50,7 @@ final class HomeMenuModel {
 
 struct HomeMenuView: View {
     let model: HomeMenuModel
-    let onSendInvite: (GameType) -> Void
+    let onSendInvite: (GameType, GameConfig) -> Void
     let onOpenSettings: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -67,8 +72,11 @@ struct HomeMenuView: View {
             .allowsHitTesting(!cardOpen)
             .accessibilityHidden(cardOpen)
             if let game = model.setupGame {
-                GameSetupCard(game: game, isCompact: model.isCompact, isSending: model.isSending,
-                              onSend: { onSendInvite(game) }, onClose: { show(nil) })
+                GameSetupCard(game: game, config: GameConfig(defaultsFor: game), isCompact: model.isCompact,
+                              mode: .setup(isSending: model.isSending, onSend: { onSendInvite(game, $0) },
+                                           onClose: { show(nil) }))
+                    // A fresh card, back on the defaults, for each game opened.
+                    .id(game)
                     .transition(reduceMotion ? .opacity
                                              : .scale(scale: Self.cardEntranceScale).combined(with: .opacity))
             }
@@ -310,6 +318,8 @@ private struct GameTileStyle: ButtonStyle {
 /// ledge. Shared by the grid's tiles and the setup card.
 private struct TileSlab: View {
     let game: GameType
+    /// The variant whose tint the tile takes; nil for the default game's.
+    var config: GameConfig?
     var pressed = false
 
     /// The contact shadow under the ledge, as the mockup draws it (y 5, blur 4).
@@ -321,23 +331,24 @@ private struct TileSlab: View {
     var body: some View {
         let theme = Theme.current
         let ledge = theme.metrics.ledge
+        let hue = config.map(game.accentHue(config:)) ?? game.accentHue
         let shape = RoundedRectangle(cornerRadius: theme.radius.tile, style: .continuous)
         // The ledge stays while pressed, so the shadow doesn't blink: the
         // sunken face covers it exactly.
         ZStack {
             shape
-                .fill(Color(uiColor: theme.tileLedge(hue: game.accentHue, chroma: game.accentChroma)))
+                .fill(Color(uiColor: theme.tileLedge(hue: hue, chroma: game.accentChroma)))
                 .shadow(color: Color(uiColor: theme.contactShadow), radius: Self.shadowBlur,
                         x: 0, y: Self.shadowDrop)
                 .offset(y: ledge)
             shape
-                .fill(Color(uiColor: theme.tile(hue: game.accentHue, chroma: game.accentChroma)))
+                .fill(Color(uiColor: theme.tile(hue: hue, chroma: game.accentChroma)))
                 .overlay {
                     shape.strokeBorder(Color(uiColor: theme.onAccent)
                                            .opacity(BoardDrawing.slabHighlightAlpha), lineWidth: 1)
                 }
                 .overlay {
-                    GameTileArt(game: game)
+                    GameTileArt(game: game, hue: hue)
                         .padding(Self.artInset)
                 }
                 .offset(y: pressed ? ledge : 0)
@@ -345,27 +356,53 @@ private struct TileSlab: View {
     }
 }
 
-// MARK: - Setup card (Phase 9 Part D)
+// MARK: - Setup card (Phase 9 Part D, Phase 10)
 
 /// A game's setup card: a secondary screen (UIUX §4) with its name, its
-/// tile, who moves first, a close button, and Send pinned at the bottom. The
-/// same screen at both heights, so Phase 10's options have the room a pop-up
-/// wouldn't give them; the small tray only sets the tile beside the note.
+/// tile, its options, who moves first, and the primary action pinned at the
+/// bottom. The same screen at both heights; the small tray only sets the
+/// tile beside the note, and the middle moves by `DragScroll` there, like
+/// the menu, when the options don't fit.
+/// `.setup` is the creator's: one chip row per option, a close button and
+/// Send. `.intro` is a joiner's, read-only: a line per option and Start.
 private struct GameSetupCard: View {
+    enum Mode {
+        case setup(isSending: Bool, onSend: (GameConfig) -> Void, onClose: () -> Void)
+        case intro(onStart: () -> Void)
+    }
+
     let game: GameType
     let isCompact: Bool
-    let isSending: Bool
-    let onSend: () -> Void
-    let onClose: () -> Void
+    let mode: Mode
+    /// The creator's picks; the invite's options on the intro.
+    @State private var config: GameConfig
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    init(game: GameType, config: GameConfig, isCompact: Bool, mode: Mode) {
+        self.game = game
+        self.isCompact = isCompact
+        self.mode = mode
+        _config = State(initialValue: config)
+    }
+
     /// Seat 0, the first to join, moves first in every game (invariant 8).
-    static let note = "Whoever joins moves first."
+    static let setupNote = "Whoever joins moves first."
+    static let introNote = "You move first."
+    /// The intro's line for a game with every option at its default.
+    static let classicRules = "Classic rules."
     /// The tile's side in the small tray, and its widest at full height.
     private static let compactArt: CGFloat = 64
     private static let fullArt: CGFloat = 180
-    /// From the top to the title row, and from Send to the bottom.
+    /// From the top to the title row, and from the button to the bottom.
     private static let edgeInset: CGFloat = 22
+    /// Between the summary card and the option rows, and between rows.
+    private static let sectionSpacing: CGFloat = 16
+    /// A chip: its height, the gap between chips, its side padding and the
+    /// selected chip's ring, like the header's active pill (UIUX §4).
+    private static let chipHeight: CGFloat = 40
+    private static let chipSpacing: CGFloat = 8
+    private static let chipPadding: CGFloat = 14
+    private static let chipRing: CGFloat = 2
 
     var body: some View {
         let theme = Theme.current
@@ -373,18 +410,40 @@ private struct GameSetupCard: View {
             HStack(alignment: .center) {
                 title
                 Spacer(minLength: 8)
-                closeButton
+                if case .setup(_, _, let onClose) = mode {
+                    closeButton(onClose)
+                }
             }
-            SurfaceCard {
-                summary
-                    .frame(maxWidth: .infinity, alignment: isCompact ? .leading : .center)
-                    .padding(theme.metrics.margin)
+            Group {
+                if isCompact {
+                    DragScroll { content }
+                } else {
+                    ScrollView { content }
+                }
             }
-            Spacer(minLength: 0)
-            sendButton
+            primaryButton
         }
         .padding(.horizontal, theme.metrics.margin)
         .padding(.vertical, Self.edgeInset)
+    }
+
+    /// The summary card, then the options: chips to pick, or the picks.
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+            SurfaceCard {
+                summary
+                    .frame(maxWidth: .infinity, alignment: isCompact ? .leading : .center)
+                    .padding(Theme.current.metrics.margin)
+            }
+            switch mode {
+            case .setup:
+                ForEach(game.options, id: \.key) { option in
+                    optionRow(option)
+                }
+            case .intro:
+                introLines
+            }
+        }
     }
 
     /// The tile and who moves first: side by side in the small tray, where
@@ -392,14 +451,14 @@ private struct GameSetupCard: View {
     @ViewBuilder private var summary: some View {
         if isCompact {
             HStack(spacing: 14) {
-                TileSlab(game: game)
+                TileSlab(game: game, config: config)
                     .frame(width: Self.compactArt, height: Self.compactArt)
                     .accessibilityHidden(true)
                 note
             }
         } else {
             VStack(spacing: 16) {
-                TileSlab(game: game)
+                TileSlab(game: game, config: config)
                     .aspectRatio(1, contentMode: .fit)
                     .frame(maxWidth: Self.fullArt)
                     .accessibilityHidden(true)
@@ -418,14 +477,102 @@ private struct GameSetupCard: View {
     }
 
     private var note: some View {
-        Text(Self.note)
+        let text: String
+        switch mode {
+        case .setup: text = Self.setupNote
+        case .intro: text = Self.introNote
+        }
+        return Text(text)
             .font(.theme(.body, dynamicTypeSize))
             .foregroundStyle(Color(uiColor: Theme.current.inkMuted))
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    // MARK: Options
+
+    /// The option's title, a chip per choice, and the picked choice's summary.
+    private func optionRow(_ option: GameOption) -> some View {
+        let theme = Theme.current
+        let picked = config.choice(for: option.key)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(option.title)
+                .font(.theme(.pill, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: Self.chipSpacing) {
+                ForEach(option.choices, id: \.value) { choice in
+                    chip(choice, of: option, isSelected: choice == picked)
+                }
+            }
+            Text(picked.summary)
+                .font(.theme(.body, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.inkMuted))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A choice as a chip: `surfaceSunken` on the `line` ledge, like an icon
+    /// button, and when picked `surfaceActive` with a ring in the variant's
+    /// tint. Not a system segmented control, which brings system colors.
+    private func chip(_ choice: GameOption.Choice, of option: GameOption, isSelected: Bool) -> some View {
+        let theme = Theme.current
+        let shape = RoundedRectangle(cornerRadius: theme.radius.icon, style: .continuous)
+        let ring = theme.tile(hue: game.accentHue(config: config), chroma: game.accentChroma)
+        return Button {
+            config = config.setting(option.key, to: choice.value)
+            // A selection (UIUX §8).
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            SoundPlayer.shared.play(.move)
+        } label: {
+            Text(choice.label)
+                .font(.theme(.pill, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, Self.chipPadding)
+                .frame(minHeight: Self.chipHeight)
+                .overlay {
+                    if isSelected {
+                        shape.strokeBorder(Color(uiColor: ring), lineWidth: Self.chipRing)
+                    }
+                }
+        }
+        .buttonStyle(LedgeButtonStyle(face: isSelected ? theme.surfaceActive : theme.surfaceSunken,
+                                      ledge: theme.line, cornerRadius: theme.radius.icon))
+        .accessibilityLabel("\(option.title), \(choice.label)")
+        .accessibilityHint(choice.summary)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// The intro's picks: each option's chosen label and summary, or
+    /// "Classic rules." for a game with every option at its default.
+    @ViewBuilder private var introLines: some View {
+        let theme = Theme.current
+        if config.changed.isEmpty {
+            Text(Self.classicRules)
+                .font(.theme(.body, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+        } else {
+            ForEach(game.options, id: \.key) { option in
+                let choice = config.choice(for: option.key)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(option.title): \(choice.label)")
+                        .font(.theme(.pill, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.ink))
+                    Text(choice.summary)
+                        .font(.theme(.body, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    // MARK: Buttons
+
     /// The home menu's gear, as an `xmark`.
-    private var closeButton: some View {
+    private func closeButton(_ onClose: @escaping () -> Void) -> some View {
         let theme = Theme.current
         return Button(action: onClose) {
             Image(systemName: "xmark")
@@ -442,10 +589,21 @@ private struct GameSetupCard: View {
         .accessibilityLabel("Close")
     }
 
-    private var sendButton: some View {
+    /// Send on the creator's card, Start on the intro.
+    @ViewBuilder private var primaryButton: some View {
+        switch mode {
+        case .setup(let isSending, let onSend, _):
+            primary("Send", hint: "Sends the invite to the chat.") { onSend(config) }
+                .disabled(isSending)
+        case .intro(let onStart):
+            primary("Start", hint: "Starts the game.", action: onStart)
+        }
+    }
+
+    private func primary(_ title: String, hint: String, action: @escaping () -> Void) -> some View {
         let theme = Theme.current
-        return Button(action: onSend) {
-            Text("Send")
+        return Button(action: action) {
+            Text(title)
                 .font(.theme(.button, dynamicTypeSize))
                 .foregroundStyle(Color(uiColor: theme.onAccent))
                 .lineLimit(1)
@@ -453,8 +611,7 @@ private struct GameSetupCard: View {
                 .frame(maxWidth: .infinity, minHeight: theme.metrics.buttonHeight)
         }
         .buttonStyle(LedgeButtonStyle.primary)
-        .disabled(isSending)
-        .accessibilityHint("Sends the invite to the chat.")
+        .accessibilityHint(hint)
     }
 }
 
@@ -465,6 +622,8 @@ private struct GameSetupCard: View {
 /// through `PieceArt` and `BoardDrawing.well`, like the bubbles.
 private struct GameTileArt: View {
     let game: GameType
+    /// The markings' hue: the variant's on the setup card, else the game's.
+    let hue: Double
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -472,7 +631,8 @@ private struct GameTileArt: View {
         let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
         Canvas { context, size in
             context.withCGContext { cg in
-                TileMini.draw(game, in: CGRect(origin: .zero, size: size), pen: MiniPen(ctx: cg, traits: traits))
+                TileMini.draw(game, hue: hue, in: CGRect(origin: .zero, size: size),
+                              pen: MiniPen(ctx: cg, traits: traits))
             }
         }
         // Decorative: the button's label names the game.
@@ -493,10 +653,11 @@ private enum TileMini {
     /// Crazy 8 keeps today's card mini, which sat 18 pt inside the tile.
     static let crazy8Inset: CGFloat = 6
 
-    static func draw(_ game: GameType, in box: CGRect, pen: MiniPen) {
+    /// `hue` is the accent the markings take: the game's, or its variant's.
+    static func draw(_ game: GameType, hue: Double, in box: CGRect, pen: MiniPen) {
         let style = game.boardStyle
         switch game {
-        case .ticTacToe:    ticTacToe(pen.inset(in: box, style: style), pen, hue: game.accentHue)
+        case .ticTacToe:    ticTacToe(pen.inset(in: box, style: style), pen, hue: hue)
         case .connectFour:  connectFour(pen.inset(in: box, style: style), pen, style: style)
         case .gomoku:       gomoku(pen.inset(in: box, style: style), pen, hue: game.accentHue)
         case .reversi:      reversi(pen.inset(in: box, style: style), pen)
@@ -860,7 +1021,8 @@ private struct MiniPen {
 final class HomeMenuViewController: UIHostingController<HomeMenuView> {
     let model: HomeMenuModel
 
-    init(isCompact: Bool, onSendInvite: @escaping (GameType) -> Void, onOpenSettings: @escaping () -> Void) {
+    init(isCompact: Bool, onSendInvite: @escaping (GameType, GameConfig) -> Void,
+         onOpenSettings: @escaping () -> Void) {
         let model = HomeMenuModel(isCompact: isCompact)
         self.model = model
         super.init(rootView: HomeMenuView(model: model, onSendInvite: onSendInvite,
@@ -870,5 +1032,34 @@ final class HomeMenuViewController: UIHostingController<HomeMenuView> {
     @available(*, unavailable)
     required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// A joiner's intro (Phase 10): the invite's setup card, read-only, on the
+/// felt. Start hands back to the owner, which shows the board or placement.
+final class GameIntroViewController: UIHostingController<GameIntroView> {
+    /// The invite it introduces, so a re-route on it keeps this screen.
+    let selection: URL?
+
+    init(gameType: GameType, config: GameConfig, selection: URL?, onStart: @escaping () -> Void) {
+        self.selection = selection
+        super.init(rootView: GameIntroView(game: gameType, config: config, onStart: onStart))
+    }
+
+    @available(*, unavailable)
+    required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// The intro's root: always full height, since a tapped bubble expands.
+struct GameIntroView: View {
+    let game: GameType
+    let config: GameConfig
+    let onStart: () -> Void
+
+    var body: some View {
+        GameSetupCard(game: game, config: config, isCompact: false, mode: .intro(onStart: onStart))
+            .background(FeltBackground().ignoresSafeArea())
     }
 }

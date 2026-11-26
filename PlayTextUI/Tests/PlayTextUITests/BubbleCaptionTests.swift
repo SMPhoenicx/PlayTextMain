@@ -35,13 +35,15 @@ struct BubbleCaptionTests {
     }
 
     @Test("Scored games append P1's score first", arguments: [
-        (GameType.reversi, ["19"], "Reversi — your move! · 4 – 1"),
-        (.mancala, ["2"], "Mancala — your move! · 1 – 0"),
-        (.dotsAndBoxes, ["0", "4", "20", "21"], "Dots & Boxes — your move! · 0 – 1"),
+        (GameType.reversi, ["19"], "Reversi · 4 – 1"),
+        (.mancala, ["2"], "Mancala · 1 – 0"),
+        (.dotsAndBoxes, ["0", "4", "20", "21"], "Dots & Boxes · 0 – 1"),
     ])
     func scored(gameType: GameType, moves: [String], expected: String) {
-        let text = BubbleCaption.text(gameType.caption(for: .inProgress), gameType: gameType,
-                                      payload: payload(gameType, moves: moves))
+        let payload = payload(gameType, moves: moves)
+
+        let text = BubbleCaption.text(gameType.caption(for: .inProgress, payload: payload), gameType: gameType,
+                                      payload: payload)
 
         #expect(text == expected)
     }
@@ -57,7 +59,8 @@ struct BubbleCaptionTests {
     @Test("A bubble's caption follows its payload", arguments: [
         (GameType.ticTacToe, [String](), GameOutcome.inProgress, "Tic-Tac-Toe — tap to play!"),
         (.reversi, [], .inProgress, "Reversi — tap to play! · 2 – 2"),
-        (.reversi, ["19"], .inProgress, "Reversi — your move! · 4 – 1"),
+        (.reversi, ["19"], .inProgress, "Reversi · 4 – 1"),
+        (.ticTacToe, ["4"], .inProgress, "Tic-Tac-Toe"),
         // The outcome is passed in, so a won scored game needs no real win.
         (.reversi, ["19"], .won(by: 1), "Reversi — game over! · 4 – 1"),
         (.ticTacToe, ["0", "3", "1", "4", "2"], .won(by: 1), "Tic-Tac-Toe — game over!"),
@@ -74,11 +77,11 @@ struct BubbleCaptionTests {
         // The invite, then the joiner's fleet: the creator places next.
         (GamePayload(g: "sea", p: [nil, "bob"], m: []), "Sea Battle — tap to play!"),
         (GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [BubbleCaptionTests.fleetA, nil]),
-         "Sea Battle — your move!"),
+         "Sea Battle"),
         // A turn goes out on its miss: a hit on B's 4 at 00, then 55.
         (GamePayload(g: "sea", p: ["alice", "bob"], m: ["00", "55"],
                      su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
-         "Sea Battle — your move!"),
+         "Sea Battle"),
         // P1 hits every cell of B's fleet: the last hit wins, not another turn.
         (GamePayload(g: "sea", p: ["alice", "bob"], m: BubbleCaptionTests.fleetBCells,
                      su: [BubbleCaptionTests.fleetA, BubbleCaptionTests.fleetB]),
@@ -111,11 +114,34 @@ struct BubbleCaptionTests {
 
     @Test("A dealt Crazy 8 room gives the outcome's caption", arguments: [
         (GamePayload(g: "c8x", p: ["alice", "carol", "bob"], m: [], s: 42, su: ["r", "r", "r"]),
-         "Crazy 8 — your move!"),
+         "Crazy 8"),
     ])
     func crazy8(payload: GamePayload, expected: String) throws {
         let snapshot = try #require(GameType.crazy8.snapshot(payload: payload))
 
         #expect(BubbleCaption.text(gameType: .crazy8, payload: payload, outcome: snapshot.outcome) == expected)
+    }
+
+    // MARK: - Variants (Phase 10)
+
+    @Test("A variant's bubble names it, from the invite to the end", arguments: [
+        ([String](), GameOutcome.inProgress, "Tic-Tac-Toe · Misère — tap to play!"),
+        (["4"], .inProgress, "Tic-Tac-Toe · Misère"),
+        // P1 makes the line and loses: the outcome is passed in.
+        (["0", "3", "1", "4", "2"], .won(by: 2), "Tic-Tac-Toe · Misère — game over!"),
+        (["0", "1", "2", "4", "3", "5", "7", "6", "8"], .draw, "Tic-Tac-Toe · Misère — it's a draw!"),
+    ])
+    func misere(moves: [String], outcome: GameOutcome, expected: String) {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: moves, c: "m=mis")
+
+        #expect(BubbleCaption.text(gameType: .ticTacToe, payload: payload, outcome: outcome) == expected)
+    }
+
+    @Test("The score suffix follows the variant's title")
+    func scoreSuffixAfterTitle() {
+        let text = BubbleCaption.text("Dots & Boxes · 6×6", gameType: .dotsAndBoxes,
+                                      payload: payload(.dotsAndBoxes, moves: ["0", "4", "20", "21"]))
+
+        #expect(text == "Dots & Boxes · 6×6 · 0 – 1")
     }
 }

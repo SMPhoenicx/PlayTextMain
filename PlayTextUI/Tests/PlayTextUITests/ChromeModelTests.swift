@@ -20,7 +20,7 @@ struct ChromeModelTests {
                         game: GameType = .ticTacToe) -> ChromeModel {
         ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
                            currentPlayer: currentPlayer, scores: scores, accessibilityNote: note,
-                           seatCount: seats, game: game)
+                           seatCount: seats, game: game, variant: nil)
     }
 
     // MARK: - D.2 rows
@@ -410,5 +410,16 @@ struct ChromeModelTests {
     ])
     func seatAccessibilityLabel(seat: SeatModel, expected: String) {
         #expect(seat.accessibilityLabel == expected)
+    }
+
+    // MARK: - Variants (Phase 10)
+
+    @Test("The summary names the variant after the game")
+    func summaryNamesVariant() {
+        let model = ChromeModel.chrome(mode: .live, outcome: .inProgress, role: .seated(0), currentPlayer: 1,
+                                       scores: nil, accessibilityNote: nil, seatCount: 2, game: .ticTacToe,
+                                       variant: "Misère")
+
+        #expect(model.accessibilitySummary == "Tic-Tac-Toe, Misère. Your move.")
     }
 }

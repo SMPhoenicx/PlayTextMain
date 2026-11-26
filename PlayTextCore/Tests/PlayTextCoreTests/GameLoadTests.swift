@@ -173,4 +173,44 @@ struct GameLoadTests {
         #expect(snapshot.currentPlayer == 2)
         #expect(snapshot.outcome == .inProgress)
     }
+
+    // MARK: - Config (Phase 10)
+
+    @Test("An unknown config needs an update", arguments: [
+        GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"),
+        GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "q=1"),
+        GamePayload(g: "c4", p: [nil, "bob"], m: [], c: "m=mis"),
+    ])
+    func unknownConfigNeedsUpdate(payload: GamePayload) throws {
+        #expect(GameLoad.load(url: try url(payload)) == .needsUpdate)
+    }
+
+    @Test("A malformed config can't be loaded", arguments: ["m=cls", "m=mis;m=mis", "m=", "", "M=mis"])
+    func malformedConfigIsCorrupt(c: String) throws {
+        let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: c)
+
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
+    }
+
+    @Test("A misère game loads with the line-maker's loss")
+    func misereLoads() throws {
+        let payload = GamePayload(g: "ttt", p: ["alice", "bob"], m: ["0", "3", "1", "4", "2"], c: "m=mis")
+
+        guard case .game(_, _, let snapshot) = GameLoad.load(url: try url(payload)) else {
+            Issue.record("Expected a game")
+            return
+        }
+        #expect(snapshot.outcome == .won(by: 2))
+    }
+
+    @Test("A default invite writes no c and loads as before")
+    func defaultInviteHasNoConfig() throws {
+        let payload = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42)
+
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any]
+
+        #expect(json.map { Set($0.keys) } == ["v", "g", "p", "m"])
+        let snapshot = try #require(GameType.ticTacToe.snapshot(payload: payload))
+        #expect(GameLoad.load(url: try url(payload)) == .game(.ticTacToe, payload, snapshot))
+    }
 }

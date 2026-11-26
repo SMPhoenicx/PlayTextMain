@@ -30,8 +30,13 @@ public enum BoardImage {
         let moves = payload.m
         switch gameType {
         case .ticTacToe:
-            let (engine, last) = replayed(TicTacToeEngine.self, moves)
-            return BoardRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = TicTacToeEngine.Rules(config: config)
+            // As `replayed`: a history that doesn't replay has no trustworthy last move.
+            let engine = TicTacToeEngine.replay(moves, setup: rules)
+            return BoardRenderer.image(for: engine ?? TicTacToeEngine(rules: rules),
+                                       lastMove: engine == nil ? nil : moves.last.flatMap(TicTacToeEngine.decodeMove),
+                                       hue: gameType.accentHue(config: config), size: size, traits: traits)
         case .connectFour:
             let (engine, last) = replayed(ConnectFourEngine.self, moves)
             return ConnectFourRenderer.image(for: engine, lastColumn: last, size: size, traits: traits)

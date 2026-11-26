@@ -142,7 +142,7 @@ struct TicTacToeEngineTests {
               [4, 0],                        // in progress
           ])
     func replayMatchesIncremental(moves: [Int]) throws {
-        try assertReplayMatchesIncremental(TicTacToeEngine.self, moves: encoded(moves))
+        try assertReplayMatchesIncremental(TicTacToeEngine.self, setup: TicTacToeEngine.Rules(), moves: encoded(moves))
     }
 
     // MARK: - Move codec
@@ -189,5 +189,85 @@ struct TicTacToeEngineTests {
 
         #expect(engine.outcome == .inProgress)
         #expect(engine.winningLine == nil)
+    }
+
+    // MARK: - Misère
+
+    private static let misere = TicTacToeEngine.Rules(mode: .misere)
+
+    private func playMisere(_ moves: [Int]) -> TicTacToeEngine {
+        var engine = TicTacToeEngine(rules: Self.misere)
+        for move in moves { engine.apply(move) }
+        return engine
+    }
+
+    @Test("Under misère, completing a line loses", arguments: TicTacToeEngineTests.winningLines)
+    func misereLineLoses(line: [Int]) {
+        let fillers = (0..<9).filter { !line.contains($0) }
+
+        let engine = playMisere([line[0], fillers[0], line[1], fillers[1], line[2]])
+
+        #expect(engine.outcome == .won(by: 2))
+        #expect(engine.winningLine == line)
+        #expect(engine.currentPlayerNumber == nil)
+    }
+
+    @Test("Under misère, P2 completing a line hands P1 the win")
+    func misereP2LineLoses() {
+        let engine = playMisere([0, 3, 1, 4, 8, 5])
+
+        #expect(engine.outcome == .won(by: 1))
+    }
+
+    @Test("Under misère, a full board with no line is a draw")
+    func misereDraw() {
+        let engine = playMisere(Self.drawGame)
+
+        #expect(engine.outcome == .draw)
+        #expect(engine.winningLine == nil)
+    }
+
+    @Test("Classic is the default rule")
+    func classicIsDefault() {
+        #expect(TicTacToeEngine().rules == TicTacToeEngine.Rules(mode: .classic))
+        #expect(TicTacToeEngine.Rules() == TicTacToeEngine.Rules(mode: .classic))
+    }
+
+    @Test("Rules read the config's mode", arguments: [
+        (GameConfig(defaultsFor: .ticTacToe), TicTacToeEngine.Rules.Mode.classic),
+        (GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis"), .misere),
+    ])
+    func rulesFromConfig(config: GameConfig, mode: TicTacToeEngine.Rules.Mode) {
+        #expect(TicTacToeEngine.Rules(config: config).mode == mode)
+    }
+
+    @Test("Every mode choice maps to its own mode")
+    func everyModeChoiceMaps() throws {
+        let option = try #require(GameType.ticTacToe.options.first { $0.key == "m" })
+
+        let modes = option.choices.map {
+            TicTacToeEngine.Rules(config: GameConfig(defaultsFor: .ticTacToe).setting("m", to: $0.value)).mode
+        }
+
+        #expect(modes == [.classic, .misere])
+    }
+
+    @Test("Under misère, replay matches incremental application", arguments: [
+        [0, 1, 2, 4, 3, 5, 7, 6, 8],   // draw
+        [0, 3, 1, 4, 2],               // P1 makes a line and loses
+        [4, 0],                        // in progress
+    ])
+    func misereReplayMatchesIncremental(moves: [Int]) throws {
+        try assertReplayMatchesIncremental(TicTacToeEngine.self, setup: Self.misere, moves: encoded(moves))
+    }
+
+    @Test("Under misère, replay rejects tampered histories", arguments: [
+        ["4", "4"],
+        ["0", "3", "1", "4", "2", "5"],   // a move after the game ended
+        ["9"],
+        ["4", "abc"],
+    ])
+    func misereReplayRejectsTampered(moves: [String]) {
+        #expect(TicTacToeEngine.replay(moves, setup: Self.misere) == nil)
     }
 }

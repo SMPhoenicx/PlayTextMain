@@ -1,0 +1,171 @@
+//
+//  GameConfigTests.swift
+//  PlayTextCoreTests
+//
+//  The `c` config string: one canonical spelling per config, defaults
+//  omitted. A malformed string is corrupt; an unknown key or value may come
+//  from a newer app, so it's "needs an update" instead.
+//
+
+import Testing
+@testable import PlayTextCore
+
+@Suite("GameConfig")
+struct GameConfigTests {
+
+    /// Every config a game can have: one choice per option, all combinations.
+    private static func allConfigs(for gameType: GameType) -> [GameConfig] {
+        gameType.options.reduce([GameConfig(defaultsFor: gameType)]) { configs, option in
+            configs.flatMap { config in option.choices.map { config.setting(option.key, to: $0.value) } }
+        }
+    }
+
+    // MARK: - The option table
+
+    @Test("Every option has a default and distinct lowercase values", arguments: GameType.allCases)
+    func optionTable(gameType: GameType) {
+        for option in gameType.options {
+            let values = option.choices.map(\.value)
+
+            #expect(values.count >= 2)
+            #expect(Set(values).count == values.count)
+            #expect(values.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isLowercase || $0.isNumber } })
+            #expect(!option.title.isEmpty)
+            #expect(option.choices.allSatisfy { !$0.label.isEmpty && !$0.summary.isEmpty })
+        }
+    }
+
+    @Test("Tic-Tac-Toe's mode is Classic, then Misère")
+    func ticTacToeOptions() {
+        let options = GameType.ticTacToe.options
+
+        #expect(options.map(\.key) == ["m"])
+        #expect(options.first?.choices.map(\.value) == ["cls", "mis"])
+        #expect(options.first?.choices.map(\.label) == ["Classic", "Misère"])
+    }
+
+    @Test("Games without variants have no options",
+          arguments: GameType.allCases.filter { $0 != .ticTacToe })
+    func noOptions(gameType: GameType) {
+        #expect(gameType.options.isEmpty)
+    }
+
+    // MARK: - Canonical form
+
+    @Test("nil parses to the defaults, and the defaults encode to nil", arguments: GameType.allCases)
+    func nilIsDefault(gameType: GameType) {
+        let defaults = GameConfig(defaultsFor: gameType)
+
+        #expect(GameConfig.parse(nil, for: gameType) == .valid(defaults))
+        #expect(defaults.encoded == nil)
+    }
+
+    @Test("Every config of every game round-trips", arguments: GameType.allCases)
+    func roundTrip(gameType: GameType) {
+        for config in Self.allConfigs(for: gameType) {
+            #expect(GameConfig.parse(config.encoded, for: gameType) == .valid(config))
+        }
+    }
+
+    @Test("Misère encodes as m=mis")
+    func misereEncoding() {
+        let config = GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis")
+
+        #expect(config.encoded == "m=mis")
+        #expect(config.value(for: "m") == "mis")
+    }
+
+    // MARK: - Malformed
+
+    @Test("Malformed strings are corrupt", arguments: [
+        "m=cls",        // a default written out
+        "m=mis;m=mis",  // a duplicate key
+        "m=",
+        "m",
+        "=mis",
+        ";",
+        "",
+        "m=mis;",
+        "M=mis",
+        "m=MIS",
+        "m=mis=x",
+        "m = mis",
+    ])
+    func malformed(c: String) {
+        #expect(GameConfig.parse(c, for: .ticTacToe) == .malformed)
+    }
+
+    // MARK: - Unknown
+
+    @Test("Unknown keys and values may be newer, not corrupt", arguments: [
+        "m=zzz",
+        "q=1",
+        "m=mis;q=1",
+        "q=1;m=mis",    // a newer app may put a new key anywhere
+    ])
+    func unknown(c: String) {
+        #expect(GameConfig.parse(c, for: .ticTacToe) == .unknown)
+    }
+
+    @Test("Any config on a game without options is unknown", arguments: ["m=mis", "x=1", "", ";"])
+    func unknownOnConnectFour(c: String) {
+        #expect(GameConfig.parse(c, for: .connectFour) == .unknown)
+    }
+
+    @Test("The valid-only initializer accepts exactly the valid strings")
+    func validOnlyInit() {
+        #expect(GameConfig("m=mis", for: .ticTacToe) == GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis"))
+        #expect(GameConfig(nil, for: .ticTacToe) == GameConfig(defaultsFor: .ticTacToe))
+        #expect(GameConfig("m=cls", for: .ticTacToe) == nil)
+        #expect(GameConfig("m=zzz", for: .ticTacToe) == nil)
+    }
+
+    // MARK: - Labels
+
+    @Test("The chosen choices follow the option order")
+    func chosen() {
+        let config = GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis")
+
+        #expect(config.chosen.map(\.label) == ["Misère"])
+        #expect(config.choice(for: "m").summary == "Three in a row loses.")
+        #expect(GameConfig(defaultsFor: .ticTacToe).chosen.map(\.label) == ["Classic"])
+    }
+
+    @Test("A variant name lists the non-default labels; a default game has none")
+    func variantName() {
+        #expect(GameConfig(defaultsFor: .ticTacToe).variantName == nil)
+        #expect(GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis").variantName == "Misère")
+        #expect(GameConfig(defaultsFor: .connectFour).variantName == nil)
+    }
+
+    // MARK: - Two keys (an option table no game has yet)
+
+    /// Checkers' shape (Part E): two on/off keys, `f` before `k`.
+    private static let twoKeys = [
+        GameOption(key: "f", title: "Must capture", choices: [
+            .init(value: "1", label: "On", summary: "s"), .init(value: "0", label: "Off", summary: "s"),
+        ]),
+        GameOption(key: "k", title: "Flying kings", choices: [
+            .init(value: "0", label: "Off", summary: "s"), .init(value: "1", label: "On", summary: "s"),
+        ]),
+    ]
+
+    @Test("Two keys in option order parse", arguments: [
+        ("f=0", ["0", "0"]),
+        ("k=1", ["1", "1"]),
+        ("f=0;k=1", ["0", "1"]),
+    ])
+    func twoKeysInOrder(c: String, values: [String]) {
+        #expect(GameConfig.values(parsing: c, options: Self.twoKeys) == .valid(values))
+    }
+
+    @Test("Keys out of option order are malformed")
+    func wrongKeyOrder() {
+        #expect(GameConfig.values(parsing: "k=1;f=0", options: Self.twoKeys) == .malformed)
+    }
+
+    @Test("A default written out beside a changed key is malformed")
+    func defaultBesideChanged() {
+        #expect(GameConfig.values(parsing: "f=1;k=1", options: Self.twoKeys) == .malformed)
+    }
+}

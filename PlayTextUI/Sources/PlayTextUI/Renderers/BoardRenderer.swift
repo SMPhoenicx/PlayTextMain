@@ -15,9 +15,10 @@ import PlayTextCore
 
 enum BoardRenderer {
 
-    /// Renders the board for `engine` at the given point size. `lastMove` gets
-    /// the last-move ring unless it's part of the win.
-    static func image(for engine: TicTacToeEngine, lastMove: Int?, size: CGFloat = 300,
+    /// Renders the board for `engine` at the given point size, its grid in
+    /// `hue` (the variant's accent). `lastMove` gets the last-move ring
+    /// unless it's part of the win.
+    static func image(for engine: TicTacToeEngine, lastMove: Int?, hue: Double, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let game = GameType.ticTacToe
         let theme = Theme.current
@@ -51,7 +52,7 @@ enum BoardRenderer {
             }
             let highlightRadius = cellSize * 0.8 * 0.22
 
-            cg.setStrokeColor(theme.marking(hue: game.accentHue).resolvedColor(with: traits).cgColor)
+            cg.setStrokeColor(theme.marking(hue: hue).resolvedColor(with: traits).cgColor)
             // The mockup's 6 pt bars on its 107 pt cells, as in the scene.
             cg.setLineWidth(cellSize * 0.056)
             cg.setLineCap(.round)

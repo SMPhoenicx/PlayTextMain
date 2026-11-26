@@ -47,6 +47,12 @@
 //  claim) as its own message on the game's session. The phase is derived
 //  from the payload (`seatNeedingSetup`), never stored.
 //
+//  Intro (Phase 10): a join candidate opening a turn-based invite sees the
+//  intro screen (the game and its options) until they tap Start, which
+//  shows the board or placement. Nothing is sent or claimed until the first
+//  move. Start holds for that selection only, in memory: reopening the
+//  invite shows the intro again.
+//
 //  Rooms (Phase 8 Part G3): a game that `joinsBeforePlaying` (Crazy 8) shows
 //  the room screen to anyone who taps it before the deal, never the board.
 //  Join, Ready and Leave each send on the bubble's session, like moves, and
@@ -97,6 +103,11 @@ class MessagesViewController: MSMessagesAppViewController {
     /// keeps its screen, and the user's edits, while the bubble it began
     /// from stays selected.
     private var placing: Placing?
+
+    /// The invite whose intro Start was tapped on, so re-routes go past the
+    /// intro to the board. In memory only, cleared by any other selection
+    /// and on resign.
+    private var introStarted: URL?
 
     /// A seat placing for the tapped bubble. Done adds `seat`'s setup to
     /// `payload` and sends it on `session`.
@@ -213,6 +224,8 @@ class MessagesViewController: MSMessagesAppViewController {
         // A placement left by closing the extension: a reused controller
         // would otherwise reopen it over whatever bubble comes next.
         placing = nil
+        // Reopening the invite before moving shows the intro again.
+        introStarted = nil
         presentedViewController?.dismiss(animated: false)
     }
 
@@ -225,6 +238,10 @@ class MessagesViewController: MSMessagesAppViewController {
         if style == .transcript {
             showTranscriptBubble(conversation: conversation)
             return
+        }
+
+        if conversation.selectedMessage?.url != introStarted {
+            introStarted = nil
         }
 
         // Placement is never compact (UIUX §4): there, the expansion below
@@ -307,6 +324,13 @@ class MessagesViewController: MSMessagesAppViewController {
         // Resolve from the tapped message: seat-claim races come from the transport.
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
 
+        // A joiner opens an invite on its intro, until Start. Not a room:
+        // its screen has its own Join.
+        if case .joinCandidate = role, !gameType.joinsBeforePlaying, introStarted != selected.url {
+            showIntro(gameType: gameType, payload: payload, selection: selected.url, session: selected.session)
+            return
+        }
+
         // It's this seat's turn to set up: the placement screen, not the board.
         if let seat = gameType.seatNeedingSetup(payload: payload, role: role) {
             let screen = PlacementViewController { [weak self] placement in
@@ -380,8 +404,8 @@ class MessagesViewController: MSMessagesAppViewController {
             menu.model.isCompact = style == .compact
             return
         }
-        let menu = HomeMenuViewController(isCompact: style == .compact, onSendInvite: { [weak self] gameType in
-            self?.sendInvite(gameType)
+        let menu = HomeMenuViewController(isCompact: style == .compact, onSendInvite: { [weak self] gameType, config in
+            self?.sendInvite(gameType, config: config)
         }, onOpenSettings: { [weak self] in
             self?.showSheet(.settings)
         })
@@ -451,11 +475,12 @@ class MessagesViewController: MSMessagesAppViewController {
     /// move, it goes straight to the chat and the extension closes, so the
     /// bubble is in view; if Messages refuses, it's staged and the
     /// extension closes the same way. The card's Send stays disabled
-    /// meanwhile, and comes back with a toast only if both fail.
-    private func sendInvite(_ gameType: GameType) {
+    /// meanwhile, and comes back with a toast only if both fail. `config`
+    /// is the card's picks, which go in the invite's `c`.
+    private func sendInvite(_ gameType: GameType, config: GameConfig) {
         guard let conversation = activeConversation,
               let menu = currentChild as? HomeMenuViewController, !menu.model.isSending else { return }
-        let payload = newInvite(gameType)
+        let payload = newInvite(gameType, config: config)
         guard let message = inviteMessage(payload, gameType: gameType) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         SoundPlayer.shared.play(.confirm)
@@ -480,8 +505,9 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// A fresh invite with the creator in the last seat. Only replay needs
     /// the seed to be deterministic, so it comes from the system RNG.
-    private func newInvite(_ gameType: GameType) -> GamePayload {
-        gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max))
+    private func newInvite(_ gameType: GameType, config: GameConfig) -> GamePayload {
+        gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max),
+                               config: config)
     }
 
     /// A fresh game's invite message, in a fresh session; nil (with a
@@ -498,11 +524,11 @@ class MessagesViewController: MSMessagesAppViewController {
             boardImage: BoardImage.make(gameType: gameType, payload: payload, traits: staticImageTraits))
     }
 
-    /// Rematch: stages a fresh invite for the user to send (they may add a
-    /// note), then closes the extension so the staged bubble is in view, as
-    /// a move staged after a failed send does.
-    private func stageRematch(_ gameType: GameType, conversation: MSConversation) {
-        guard let message = inviteMessage(newInvite(gameType), gameType: gameType) else { return }
+    /// Rematch: stages a fresh invite of the same game and options for the
+    /// user to send (they may add a note), then closes the extension so the
+    /// staged bubble is in view, as a move staged after a failed send does.
+    private func stageRematch(_ gameType: GameType, config: GameConfig, conversation: MSConversation) {
+        guard let message = inviteMessage(newInvite(gameType, config: config), gameType: gameType) else { return }
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
                 Self.log.error("Staging a rematch failed: \(error.localizedDescription, privacy: .public)")
@@ -511,6 +537,30 @@ class MessagesViewController: MSMessagesAppViewController {
             }
             self?.dismiss()
         }
+    }
+
+    // MARK: - Intro
+
+    /// The invite's intro: the game, its options and Start. A re-route on
+    /// the same invite keeps the screen up.
+    private func showIntro(gameType: GameType, payload: GamePayload, selection: URL?, session: MSSession?) {
+        displayedSession = session
+        if let intro = currentChild as? GameIntroViewController, intro.selection == selection { return }
+        // `route` only gets here for a payload `GameLoad` accepted, so `c` parses.
+        let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+        setChild(GameIntroViewController(gameType: gameType, config: config, selection: selection) { [weak self] in
+            self?.startFromIntro(selection: selection)
+        })
+    }
+
+    /// Start: past the intro for this invite, to the board or placement.
+    /// Nothing is sent; the seat is claimed by the first move, as before.
+    /// If the selection moved on meanwhile, `route` drops the flag and shows
+    /// whatever is selected now.
+    private func startFromIntro(selection: URL?) {
+        guard let conversation = activeConversation else { return }
+        introStarted = selection
+        route(conversation: conversation, style: presentationStyle)
     }
 
     // MARK: - Rooms
@@ -654,6 +704,7 @@ class MessagesViewController: MSMessagesAppViewController {
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
             gameVC = existing
             gameVC.setup = payload.su
+            gameVC.config = payload.c
             gameVC.seatCount = payload.p.count
             gameVC.seed = payload.s
             gameVC.replaysEntrance = replaysEntrance
@@ -667,6 +718,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.gameType = gameType
             gameVC.moves = payload.m
             gameVC.setup = payload.su
+            gameVC.config = payload.c
             gameVC.seatCount = payload.p.count
             gameVC.seed = payload.s
             gameVC.role = role
@@ -712,11 +764,13 @@ class MessagesViewController: MSMessagesAppViewController {
         gameVC.onSpectatorTap = { [weak self] in
             self?.showToast(Self.notInGameToast)
         }
-        // Rematch = a brand-new invite of the same game (fresh session, so the
-        // finished game's bubble stays in the transcript).
+        // Rematch = a brand-new invite of the same game and options (fresh
+        // session, so the finished game's bubble stays in the transcript).
+        // A shown payload passed `GameLoad`, so its `c` parses.
+        let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
         gameVC.onRematch = { [weak self] in
             guard let self else { return }
-            self.stageRematch(gameType, conversation: conversation)
+            self.stageRematch(gameType, config: config, conversation: conversation)
         }
     }
 

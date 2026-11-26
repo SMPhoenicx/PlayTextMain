@@ -86,7 +86,7 @@ The worst case becomes a ball settling a hair off and then correcting, instead o
 
 ## Part D — Mini Golf (`mgf`)
 
-- **Course:** 9 holes from a course pack whose id is stored in `c` (for example `"v1"`).
+- **Course:** 9 holes from a course pack whose id is stored in `c` as the `k` key (for example `"k=v1"`; `docs/PAYLOAD_POLICY.md`, "The config string").
   - Courses are plain data in `MiniGolfCourses.swift`: wall segments, start pad, cup and par.
   - Placeholder layouts are rectangles with one or two obstacles (`// ASSET:`).
   - **Packs are frozen once shipped.** Changing a course means a new id.

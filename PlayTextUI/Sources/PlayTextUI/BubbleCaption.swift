@@ -16,21 +16,22 @@ public enum BubbleCaption {
         return "\(base) · \(scores.p1) – \(scores.p2)"
     }
 
-    /// The caption a bubble carries for `payload`: the invite line while a
-    /// seat is open and nothing's been played, else the outcome's. A room
-    /// that hasn't dealt counts its seats instead: "Crazy 8 — 2 players in
-    /// the room, tap to join!", then "Crazy 8 — 3 of 4 ready" once anyone
+    /// The caption a bubble carries for `payload` (UIUX §9): the invite line
+    /// while a seat is open and nothing's been played, else the outcome's,
+    /// both naming the variant ("Tic-Tac-Toe · Misère — tap to play!"). A
+    /// room that hasn't dealt counts its seats instead: "Crazy 8 — 2 players
+    /// in the room, tap to join!", then "Crazy 8 — 3 of 4 ready" once anyone
     /// is. A Sea Battle setup message has no moves but full seats, so it's
-    /// "your move!". The sender and a live bubble both build it here, so a
-    /// live bubble shows exactly what was sent.
+    /// the in-play caption. The sender and a live bubble both build it here,
+    /// so a live bubble shows exactly what was sent.
     public static func text(gameType: GameType, payload: GamePayload, outcome: GameOutcome) -> String {
         let base: String
         if gameType.joinsBeforePlaying && !gameType.hasDealt(payload: payload) {
             base = roomCaption(gameType: gameType, payload: payload)
         } else if payload.m.isEmpty && payload.p.contains(nil) {
-            base = "\(gameType.displayName) — tap to play!"
+            base = "\(gameType.title(payload: payload)) — tap to play!"
         } else {
-            base = gameType.caption(for: outcome)
+            base = gameType.caption(for: outcome, payload: payload)
         }
         return text(base, gameType: gameType, payload: payload)
     }

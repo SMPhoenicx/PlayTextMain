@@ -210,9 +210,9 @@ struct GamePayloadTests {
     private let fullSeats: [String?] = [String(repeating: "A", count: 36),
                                         String(repeating: "B", count: 36)]
 
-    @Test("A full Tic-Tac-Toe game fits in the URL budget")
+    @Test("A full Tic-Tac-Toe game fits in the URL budget, with its longest config")
     func ticTacToeWorstCaseFits() {
-        let payload = GamePayload(g: "ttt", p: fullSeats, m: Array(repeating: "8", count: 9))
+        let payload = GamePayload(g: "ttt", p: fullSeats, m: Array(repeating: "8", count: 9), c: "m=mis")
 
         let url = payload.encodeToURL()
 

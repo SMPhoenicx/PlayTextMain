@@ -66,9 +66,10 @@ public struct ChromeModel: Equatable, Sendable {
     /// The visible status line; nil hides it.
     public var status: String?
     public var buttons: [ButtonKind]
-    /// Always the full sentence, prefixed with the game name and followed by
-    /// any note and the scores, e.g. "Reversi. Your move. You 12, Them 9." or
-    /// "Chess. Your move. Check."
+    /// Always the full sentence, prefixed with the game name (and its
+    /// variant) and followed by any note and the scores, e.g. "Reversi. Your
+    /// move. You 12, Them 9.", "Chess. Your move. Check." or "Tic-Tac-Toe,
+    /// Misère. Your move."
     public var accessibilitySummary: String
     /// The title of the overlay that dims and blocks the board while I wait
     /// for the opponent; nil hides it. "Sent" right after my send, "Their
@@ -89,9 +90,10 @@ public struct ChromeModel: Equatable, Sendable {
     /// would-be outcome, so the winner pill shows too.
     /// `accessibilityNote` is `GameType.accessibilityNote(payload:)` for the
     /// board on screen: spoken only, since the board already shows it.
+    /// `variant` is `GameType.variantName(payload:)`, nil for the default game.
     public static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
                               currentPlayer: Int?, scores: Scores?, accessibilityNote: String?,
-                              seatCount: Int, game: GameType) -> ChromeModel {
+                              seatCount: Int, game: GameType, variant: String?) -> ChromeModel {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
         let state = displayState(mode: mode, outcome: outcome, role: role,
@@ -106,7 +108,8 @@ public struct ChromeModel: Equatable, Sendable {
                       isWinner: winner == seat)
         }
 
-        var summary = "\(game.displayName). \(terminated(state.spoken))"
+        let name = variant.map { "\(game.displayName), \($0)" } ?? game.displayName
+        var summary = "\(name). \(terminated(state.spoken))"
         if let accessibilityNote {
             summary += " \(accessibilityNote)"
         }

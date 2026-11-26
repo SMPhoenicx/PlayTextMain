@@ -34,6 +34,11 @@ protocol GameSceneProtocol: SKScene {
     /// by default.
     var setup: [String?]? { get set }
 
+    /// The payload's `c`, for a game whose rules or look follow its config
+    /// (Phase 10). Set by the owner before rendering, like `setup`. Ignored
+    /// by default.
+    var config: String? { get set }
+
     /// Re-render from a replayed move history. The scene replays internally for
     /// drawing (replay is cheap at this scale) and stores no authority. When
     /// `animatingLastMove` is true the newest move gets an entrance animation
@@ -85,6 +90,11 @@ protocol GameSceneProtocol: SKScene {
 
 extension GameSceneProtocol {
     var setup: [String?]? {
+        get { nil }
+        set {}
+    }
+
+    var config: String? {
         get { nil }
         set {}
     }

@@ -14,7 +14,7 @@ struct GamePayload: Codable, Equatable, Sendable {
     var m: [String]         // moves, per-game encoding (table below)
     var s: UInt64?          // seed, for games with shared randomness
     var su: [String?]?      // per-seat setup, set once and immutable (e.g. ship placement)
-    var c: String?          // game config, set at creation and immutable (e.g. puzzle letters, course pack)
+    var c: String?          // game config, set at creation and immutable (see "The config string")
 }
 ```
 
@@ -24,6 +24,27 @@ Decoding returns `DecodeResult`:
 - `.corrupt`: shows the "can't be loaded" screen
 
 An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a newer version." Never show "corrupt" for content that may come from a newer version.
+
+## The config string (`c`, Phase 10)
+
+- **Shape:** `key=value` pairs joined by `;`, keys in the game's fixed option order (`GameType.options`), for example `"f=0;k=1"`. Keys and values are lowercase ASCII letters and digits.
+- **Defaults are omitted.** A game with every option at its default has `c == nil`, never `""`, so a default invite is byte-identical to a pre-Phase-10 one and costs no URL space.
+- **One spelling per config.** A default written out, keys out of order, a duplicate key, an empty key or value, or bad syntax is **malformed**: `GameLoad` returns `.corrupt` and replay returns nil, like a tampered move.
+- **An unknown key or value is unknown,** not corrupt: it may come from a newer app that added an option. `GameLoad` returns `.needsUpdate`. Unknowns are judged before order, so a newer app may add a key anywhere.
+- **A game with no options** treats any non-nil `c` as unknown.
+- `c` is set at creation and never changes. Rematch copies it.
+- Engines never read the string: `GameConfig.parse` turns it into the game's typed `Rules`.
+- **Later phases use the same shape:** Phase 14's letters are `l=rtseac` and Phase 15's course pack `k=v1`.
+
+| Game | Key | Values (default first, never written; then the others) |
+|---|---|---|
+| `ttt` | `m` mode | `cls` Classic · `mis` Misère (Phase 10 A) · `ult` Ultimate (Part B) |
+| `man` | `m` mode | `cap` Capture · `ava` Avalanche (Part C) |
+| `dab` | `b` boxes per side | `4` · `6` (Part D) |
+| `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` · `f=0` `k=1` `b=1`, in that key order (Part E) |
+| `sea` | `f` fleet | `cls` Classic · `std` · `sk` (Part F) · `arm` (Part G) |
+
+Only the `ttt` row's `cls` and `mis` exist in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
 
 ## Rules
 
@@ -48,7 +69,7 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 
 | Code | Game | Move format | Uses |
 |---|---|---|---|
-| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros) | |
+| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros) | `c`: `m=mis` for Misère (a completed line loses), absent for Classic |
 | `c4` | Connect Four | column index `"0"`–`"6"`, canonical decimal (no sign, spaces or leading zeros) | |
 | `gmk` | Gomoku | cell index `"0"`–`"224"` on 15×15, row-major, row 0 at the top; canonical decimal | |
 | `rev` | Reversi | cell index `"0"`–`"63"` on 8×8, row-major, row 0 at the top; canonical decimal. Passes are never moves (engine auto-pass) | |

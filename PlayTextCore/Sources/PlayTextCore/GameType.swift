@@ -240,14 +240,17 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// leaves its open seats in front of the creator's. A game that
     /// `usesSeed` keeps `seed`, which the caller draws from the system RNG:
     /// only replay must be deterministic. It's required even where unused,
-    /// so no seeded game can ship a fixed deal.
-    public func invitePayload(creatorToken: String, seed: UInt64) -> GamePayload {
+    /// so no seeded game can ship a fixed deal. `config` (this game's) goes
+    /// in `c`, canonical; nil or the defaults leave `c` out.
+    public func invitePayload(creatorToken: String, seed: UInt64, config: GameConfig? = nil) -> GamePayload {
+        precondition(config.map { $0.gameType == self } ?? true, "a config for another game")
         let seed = usesSeed ? seed : nil
+        let c = config?.encoded
         guard !joinsBeforePlaying else {
-            return GamePayload(g: rawValue, p: [creatorToken], m: [], s: seed, su: [nil])
+            return GamePayload(g: rawValue, p: [creatorToken], m: [], s: seed, su: [nil], c: c)
         }
         let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
-        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: seed)
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: seed, c: c)
     }
 
     /// Whether a room has dealt: 2 or more seats, none open, every one
@@ -271,13 +274,25 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         return settled == player - 1 ? settled : nil
     }
 
-    /// Caption for the message bubble. Outcome phrasing is shared; only the game
-    /// name differs per game.
-    public func caption(for outcome: GameOutcome) -> String {
+    /// The non-default choices' labels ("Misère"), or nil for the default
+    /// game or a `c` that doesn't parse.
+    public func variantName(payload: GamePayload) -> String? {
+        GameConfig(payload.c, for: self)?.variantName
+    }
+
+    /// The game and its variant: "Tic-Tac-Toe · Misère", or just the name.
+    public func title(payload: GamePayload) -> String {
+        variantName(payload: payload).map { "\(displayName) · \($0)" } ?? displayName
+    }
+
+    /// Caption for the message bubble (UIUX §9). It names the variant, not
+    /// whose turn it is: the opponent's bubble isn't always theirs to move.
+    public func caption(for outcome: GameOutcome, payload: GamePayload) -> String {
+        let title = title(payload: payload)
         switch outcome {
-        case .inProgress: return "\(displayName) — your move!"
-        case .won:        return "\(displayName) — game over!"
-        case .draw:       return "\(displayName) — it's a draw!"
+        case .inProgress: return title
+        case .won:        return "\(title) — game over!"
+        case .draw:       return "\(title) — it's a draw!"
         }
     }
 }
@@ -323,12 +338,14 @@ extension GameType {
 
     /// Replays the payload in this game's engine. Replay IS the anti-tamper
     /// gate: nil means the history is undecodable, illegal or tampered.
-    /// Each branch takes what it needs from the payload (later games also use
-    /// `s`, `su`, `c` and `p.count`).
+    /// Each branch takes what it needs from the payload (`m`, and `s`, `su`,
+    /// `c` and `p.count` where the game uses them). A `c` that isn't valid
+    /// for the game fails here for every game, like a tampered move.
     public func snapshot(payload: GamePayload) -> Snapshot? {
+        guard GameConfig(payload.c, for: self) != nil else { return nil }
         switch self {
         case .ticTacToe:
-            guard let engine = TicTacToeEngine.replay(payload.m) else { return nil }
+            guard let engine = ticTacToeEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .connectFour:
             guard let engine = ConnectFourEngine.replay(payload.m) else { return nil }
@@ -388,6 +405,13 @@ extension GameType {
         }
     }
 
+    /// Tic-Tac-Toe's replay under the payload's rules. nil for a `c` that
+    /// isn't valid, like a tampered move.
+    private func ticTacToeEngine(_ payload: GamePayload) -> TicTacToeEngine? {
+        guard let config = GameConfig(payload.c, for: .ticTacToe) else { return nil }
+        return TicTacToeEngine.replay(payload.m, setup: .init(config: config))
+    }
+
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
     /// nil without a seed, or before the room has dealt.
     private func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine? {
@@ -432,12 +456,13 @@ extension GameType {
     }
 
     /// Whether `move` is legal after the payload's history. `false` for an
-    /// undecodable move or an already-invalid history too.
+    /// undecodable move or an already-invalid history or config too.
     public func isLegal(payload: GamePayload, move: String) -> Bool {
+        guard GameConfig(payload.c, for: self) != nil else { return false }
         switch self {
         case .ticTacToe:
             guard let decoded = TicTacToeEngine.decodeMove(move),
-                  let engine = TicTacToeEngine.replay(payload.m) else { return false }
+                  let engine = ticTacToeEngine(payload) else { return false }
             return engine.isLegal(decoded)
         case .connectFour:
             guard let decoded = ConnectFourEngine.decodeMove(move),

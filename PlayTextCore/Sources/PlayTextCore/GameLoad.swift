@@ -13,10 +13,11 @@ import Foundation
 public enum GameLoad: Equatable, Sendable {
     /// A payload that passed replay, with its replayed state.
     case game(GameType, GamePayload, GameType.Snapshot)
-    /// "Needs a newer version": a newer payload version or an unknown game id.
+    /// "Needs a newer version": a newer payload version, an unknown game id,
+    /// or a config key or value this build doesn't have.
     case needsUpdate
-    /// "Can't be loaded": no URL, undecodable, the wrong seat count or an
-    /// illegal history.
+    /// "Can't be loaded": no URL, undecodable, a malformed config, the wrong
+    /// seat count or an illegal history.
     case corrupt
 
     public static func load(url: URL?) -> GameLoad {
@@ -31,6 +32,12 @@ public enum GameLoad: Equatable, Sendable {
         // An old install seeing a game it doesn't have: friendlier than
         // "corrupt", and it keeps working as games are added.
         guard let gameType = GameType(rawValue: payload.g) else { return .needsUpdate }
+        // Same reasoning for a setting this build doesn't know.
+        switch GameConfig.parse(payload.c, for: gameType) {
+        case .valid:     break
+        case .unknown:   return .needsUpdate
+        case .malformed: return .corrupt
+        }
         guard gameType.seatCount.contains(payload.p.count),
               let snapshot = gameType.snapshot(payload: payload) else { return .corrupt }
         return .game(gameType, payload, snapshot)

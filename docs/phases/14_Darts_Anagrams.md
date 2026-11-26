@@ -72,7 +72,7 @@ Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
 ## Part C — Anagrams (`ana`)
 
 **Letters, stored in `c`:**
-- The creator picks a random 6-letter word from the bundled list with the system RNG, shuffles its letters, and stores them in `c` (for example `"RTSEAC"`).
+- The creator picks a random 6-letter word from the bundled list with the system RNG, shuffles its letters, and stores them in `c` as the `l` key, lowercase like every config value (for example `"l=rtseac"`; `docs/PAYLOAD_POLICY.md`, "The config string"). The board shows them uppercase.
 - Storing them guarantees at least one 6-letter answer, and the puzzle doesn't depend on any RNG or word-list version.
 
 **Rules:**

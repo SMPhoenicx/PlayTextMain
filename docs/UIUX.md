@@ -70,7 +70,9 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Margins:** 16 pt horizontal for chrome. Every full screen sits on the felt (`FeltView`, §11 rule 1). The `SKView` is edge to edge with a clear background. Each scene draws its own board slab (§11 rule 2: `radius.board` 18, Mancala `bowlBoard` 18, in the colors its `boardStyle` picks) inset about 5% inside the scene. The header sits 16 pt from the top and the buttons 22 pt from the bottom.
 - **Never add chrome per game.** Scores go through `scores(payload:)` into the header pills and the caption suffix. Overlays (suit picker, Crazy 8's Play / Keep choice, scorecard, ball-in-hand hint) live in the scene or a temporary overlay, dismissible and holding no state.
 - **Compact** = home menu and waiting-to-send states only. **Expanded** = boards, including the sent state and its waiting overlay. A tapped game bubble requests expanded. Never render a playable board in compact.
-- **Home menu (Phase 9):** opening from the app drawer keeps the height Messages picks (usually the small tray); nothing asks for expanded. In compact the grid moves by its own drag, not a scroll view (Part C; if that fails on the phone, compact becomes one horizontal row). A tile opens its **setup card**, a secondary screen at both heights (more room than a pop-up, for Phase 10's options); the `xmark` closes it. Menu tiles have no entrance animation. It shows the `.title` game name, the tile, "Whoever joins moves first." and the `.primary` Send, which sends the invite and closes the extension. The card survives a resize and closes on resign.
+- **Home menu (Phase 9):** opening from the app drawer keeps the height Messages picks (usually the small tray); nothing asks for expanded. In compact the grid moves by its own drag, not a scroll view (Part C; if that fails on the phone, compact becomes one horizontal row). A tile opens its **setup card**, a secondary screen at both heights (more room than a pop-up, for Phase 10's options); the `xmark` closes it. Menu tiles have no entrance animation. It shows the `.title` game name, the tile, "Whoever joins moves first.", one row per option (Phase 10) and the `.primary` Send, which sends the invite with the chosen options and closes the extension. The card survives a resize and closes on resign.
+  - **Option rows:** the option's title, then one chip per choice, styled from `Theme` (never a system segmented control): `surfaceSunken` on a `line` ledge, and the picked chip `surfaceActive` with a 2 pt ring in the variant's tint, like the active header pill. Two-value options are chips too, never switches. The picked choice's summary shows under its row, and the tile takes the variant's tint. The card always opens on the defaults. In the small tray the middle moves by the menu's own drag when the rows don't fit; nothing asks for expanded.
+- **Intro (Phase 10):** a join candidate opening a turn-based invite (every game, default or not; never the creator, a spectator or a Crazy 8 room) sees the setup card read-only: the title, the tile in the variant's tint, a line per option ("Mode: Misère" over its summary), or "Classic rules." for a default game, then "You move first." and the `.primary` Start. Start shows the board, or Sea Battle's placement. Nothing is sent and no seat is claimed until the first move. A re-route keeps whichever screen is up; reopening the invite before moving shows the intro again.
 - **Secondary full screens** (info, error, placement, the Crazy 8 room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border, `ink` / `inkMuted` text), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
   - **The room** (Crazy 8, hidden from the menu until Phase 13): a row per seat up to 6 ("You", "P2", …, then "Open"), each with a `win` check or "Not ready". The primary is Join (not in the room, room not full) or Ready (in, not ready); a ready player sees "Waiting for N players" instead. Leave sits in the secondary slot for members not alone in the room. Each action sends, and the screen stays open on the new room; the Ready that deals goes to the board. A Leave that deals (everyone left is ready) leaves the leaver spectating.
 
@@ -151,12 +153,13 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - **The image is the same in light and dark mode.** The sent image is still rendered with light traits, because the sender draws it once and everyone sees it; that's harmless now and keeps it byte-identical if a future theme brings mode-dependent tokens back. A live bubble re-renders with the viewer's own traits.
 - **The live bubble's caption bar** is the one element that follows the chat's mode: `captionBar` with `captionInk` text, updating when the mode toggles with the thread open.
 - **Caption grammar:**
-  - "*Game* — tap to play!" (invite)
-  - "*Game* — your move!"
-  - "*Game* — game over!" or "*Game* — it's a draw!"
+  - "*Game* · *Variant* — tap to play!" (invite)
+  - "*Game* · *Variant*" (in play: the caption never says whose turn it is)
+  - "*Game* · *Variant* — game over!" or "— it's a draw!"
+  - A default game drops " · *Variant*": "Tic-Tac-Toe — tap to play!". *Variant* is the non-default choices' labels joined by ", " (`variantName(payload:)`), for example "Checkers · Flying kings, Men capture backward".
   - "*Game* — 2 players in the room, tap to join!" (a room before the deal; a full room drops "tap to join!")
   - "*Game* — 3 of 4 ready" (a room once anyone is ready)
-  - plus the optional score suffix, built from `scores(payload:)` ("12 – 9")
+  - plus the optional score suffix, built from `scores(payload:)`: "Dots & Boxes · 6×6 · 12 – 9"
 - **Perspective and secrecy:** bubbles render from P1's perspective, show win highlights, and never show hidden information. A bubble shows at most what a spectator may see.
   - Sea Battle's bubble is one tracking grid: the newest shooter's (P1's before the first shot), so every turn shows in its bubble. Ships appear only once sunk, as dark ships with their hit pegs.
   - Crazy 8's bubble is the table as a spectator sees it: the stock, the top discard (with the suit an 8 named) and one card-count chip per seat in seat order. Never a hand: its renderer only receives counts. Before the deal it's the felt with one chip per seat and no cards, checked once that seat is ready.
@@ -166,12 +169,13 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - Sentence case, plain verbs, short.
 - **Show text only when the board can't say it.** Whose turn it is, the score and the preview are shown by the header and the board, not by a sentence.
 - **Status sentences still exist:** one line, second person, present tense. Every state's full sentence goes into the accessibility summary. Only results, spectating and errors also show it on screen.
-  - Accessibility only: "Your move." · "Your move — tap to join!" · "Waiting for the other player…" · "Send your move" · "Sending…"
+  - Accessibility only: "Your move." · "Your move — tap to join!" · "Waiting for the other player…" · "Send your move" · "Sending…". The summary names a variant after the game: "Tic-Tac-Toe, Misère. Your move."
+  - The setup card and intro: "Whoever joins moves first." · "You move first." · "Classic rules." · each option's choice summary, one short sentence ("Three in a row loses.")
   - Also visible: "You won! 🎉" · "You lost — rematch?" · "It's a draw." · "Spectating"
 - **Errors** say what happened and what to do, without apologizing: "This game needs a newer version of the app." · "This game can't be loaded." · "This game is too long to continue."
 - **Buttons** name the result ("Send", "Join", "Done"), and the same action has the same name everywhere.
 - **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix.
-- **Rules text:** at most 120 words per game, imperative.
+- **Rules text:** at most 120 words per game, imperative, describing the default game. The rules sheet lists each non-default choice under it as "*Label*: *summary*".
 
 ## 11. Art
 - **The Game Night look is the shipping art, not a placeholder.** Pieces are `PieceArt` kinds. Scenes use `PieceArt.texture`, while renderers and tiles use `PieceArt.draw`. Boards, wells and slabs are `SKShapeNode` / Core Graphics shapes colored from `Theme` (`BoardNodes` in scenes, `BoardDrawing` in renderers), and home tiles are programmatic `GameTileArt` minis in the same shapes and hues.

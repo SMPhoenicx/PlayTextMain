@@ -153,4 +153,20 @@ struct GameTypeAppearanceTests {
         let d = abs(a - b).truncatingRemainder(dividingBy: 360)
         return min(d, 360 - d)
     }
+
+    // MARK: - Variants (Phase 10)
+
+    @Test("Misère tints Tic-Tac-Toe's markings; Classic keeps the tile's hue")
+    func misereHue() {
+        let classic = GameConfig(defaultsFor: .ticTacToe)
+
+        #expect(GameType.ticTacToe.accentHue(config: classic) == GameType.ticTacToe.accentHue)
+        #expect(GameType.ticTacToe.accentHue(config: classic.setting("m", to: "mis")) == GameType.misereHue)
+        #expect(GameType.misereHue == 20)
+    }
+
+    @Test("A game's default config has its default hue", arguments: GameType.allCases)
+    func defaultConfigHue(game: GameType) {
+        #expect(game.accentHue(config: GameConfig(defaultsFor: game)) == game.accentHue)
+    }
 }

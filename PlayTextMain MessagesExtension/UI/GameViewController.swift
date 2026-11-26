@@ -73,6 +73,11 @@ final class GameViewController: UIViewController {
     var setup: [String?]? {
         didSet { configureScene() }
     }
+    /// The payload's `c`: the scene's rules and tint, and the variant the
+    /// accessibility summary names.
+    var config: String? {
+        didSet { configureScene() }
+    }
     /// The payload's `p.count` and `s`: Crazy 8 deals from them, and the
     /// header has a pill per seat.
     var seatCount = 2 {
@@ -398,6 +403,7 @@ final class GameViewController: UIViewController {
         guard let scene else { return }
         scene.viewpoint = myNumber ?? 1
         scene.setup = setup
+        scene.config = config
         (scene as? SeaBattleScene)?.hideAllShips = myNumber == nil
         if let crazy8 = scene as? Crazy8Scene {
             crazy8.crazy8Setup = seed.map { Crazy8Engine.Setup(seatCount: seatCount, seed: $0) }
@@ -823,11 +829,13 @@ final class GameViewController: UIViewController {
     /// it too, so it refreshes here.
     private func refreshChrome() {
         let shown = pending ?? turnBase
-        // Only `m` matters to the note; seats don't change what the board shows.
-        let note = gameType.accessibilityNote(payload: GamePayload(g: gameType.rawValue, p: [], m: shownMoves))
+        // Only `m` and `c` matter to the note; seats don't change what the board shows.
+        let board = GamePayload(g: gameType.rawValue, p: [], m: shownMoves, c: config)
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
                                         currentPlayer: shown.currentPlayer, scores: shown.scores,
-                                        accessibilityNote: note, seatCount: seatCount, game: gameType)
+                                        accessibilityNote: gameType.accessibilityNote(payload: board),
+                                        seatCount: seatCount, game: gameType,
+                                        variant: gameType.variantName(payload: board))
         headerView.configure(header: chrome.header, gameType: gameType, mySeat: myNumber)
         setStatus(chrome.status)
         undoButton.isHidden = !chrome.buttons.contains(.undo)

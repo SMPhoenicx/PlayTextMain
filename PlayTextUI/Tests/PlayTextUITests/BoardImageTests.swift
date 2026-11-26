@@ -231,8 +231,8 @@ struct BoardImageTests {
         }
 
         let ttt = try #require(TicTacToeEngine.replay(["4"]))
-        #expect(try differs(BoardRenderer.image(for: ttt, lastMove: 4, traits: light),
-                            BoardRenderer.image(for: ttt, lastMove: nil, traits: light)))
+        #expect(try differs(BoardRenderer.image(for: ttt, lastMove: 4, hue: GameType.ticTacToe.accentHue, traits: light),
+                            BoardRenderer.image(for: ttt, lastMove: nil, hue: GameType.ticTacToe.accentHue, traits: light)))
 
         let c4 = try #require(ConnectFourEngine.replay(["3"]))
         #expect(try differs(ConnectFourRenderer.image(for: c4, lastColumn: 3, traits: light),
@@ -342,5 +342,18 @@ struct BoardImageTests {
             }
         }
         #expect(inkBelowWell, "the count sits below the well")
+    }
+
+    @Test("A misère board's grid takes the variant's tint")
+    func misereTint() throws {
+        let light = traits(.light, scale: 2)
+        let classic = GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"])
+        var misere = classic
+        misere.c = "m=mis"
+
+        let classicPNG = try #require(BoardImage.make(gameType: .ticTacToe, payload: classic, traits: light).pngData())
+        let miserePNG = try #require(BoardImage.make(gameType: .ticTacToe, payload: misere, traits: light).pngData())
+
+        #expect(classicPNG != miserePNG)
     }
 }
