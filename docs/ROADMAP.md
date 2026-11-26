@@ -23,7 +23,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 9 | **Game setup flow:** full-screen menu, a horizontal library in the small tray, a setup card that sends | To write |
+| 9 | **Game setup flow:** saved turns, replay by who moved last, a half-tray menu that scrolls, a setup card that sends | `phases/09_GameSetup.md` (Part A specced) |
 | 10 | **Variants and house rules,** one Part per shipped game | To write (variant lists from Suman) |
 | 11 | **Sea Battle cleanup:** draggable ships, one grid at a time, power-ups | To write |
 | 12 | **Chess:** piece art and the UI redo | To write |
@@ -34,7 +34,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 17+ | Content: more games in existing families | |
 
 ### 9 — Game setup flow
-- **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Storage is decided in the Part A spec: local (App Group, cleared on Send, which narrows invariant 1) or one message per final move.
+- **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Stored locally in the App Group, cleared on Send, and expired after 30 days (narrows invariant 1).
 - **Part B — Replay by who moved last.** The opponent's sent turn replays whole; my saved, unsent moves replay only my last one; my sent turn shows statically as sent, including a win; a spectator sees the whole last sent turn.
 - **Part C — Half-tray scrolling test.** GamePigeon scrolls vertically in the half tray, so first try a list moved by a custom drag gesture instead of a standard scroll view, on one phone and time-boxed. If it works, keep the vertical grid; if not, use the horizontal row below.
 - **Full screen is the main menu.** Opening PlayText from the app drawer asks for expanded. The vertical grid can't scroll in the small tray: Messages' own resize drag wins over a scroll view at its top since iOS 17, and Apple's forums have no fix.
