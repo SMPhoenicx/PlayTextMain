@@ -1,6 +1,6 @@
 # Phase 11 — Sea Battle cleanup
 
-**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → E, then Parts still to spec. One Part per session, one commit per Part.
+**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → F → D2 → E, then Parts still to spec. Part F fixes every game's entrance replay; it sits here because it blocks testing Sea Battle turns. One Part per session, one commit per Part.
 
 Started 2026-11-26. Phase 10 closed with Fleets (its Part F); Armada (its Part G) moved here so all Sea Battle work is one phase.
 
@@ -185,6 +185,35 @@ The same files. Tests: Torpedo stopping at the first ship or mine, every edge an
 
 ---
 
+## Part F — Replay timing (every game), and the iPad bubble window
+
+Suman (2026-11-26): on iPhone, a move received while the game is open doesn't replay, or replays fast and swaps the grids at once. Its own Part, before D2. It was "Entrance replays sometimes play too fast" in the ROADMAP's known issues (2026-11-24).
+
+**Cause:** `GameViewController.playEntrance` starts the replay a fixed 0.45 s after first layout. A tapped bubble re-routes through compact → expanded, and Messages is often still resizing the extension then. Every real size change runs `redrawCurrentMode()` → `scene.relayout()`, which redraws the finished board statically and drops the running animation (Sea Battle's shots and grid swap with it). So the replay is skipped, cut short, or jumps to the swap, depending on when the resize ends.
+
+**Fix:**
+- `MessagesViewController` tells the game screen when a presentation transition starts and ends (`willTransition` / `didTransition`).
+- The entrance replay, and `update`'s replay of new moves on a reused board, wait until no transition is running, then start after the board's rise-in (`revealBoard`). With no transition (the board opened already expanded, as on iPad), they start after the first layout as today.
+- A fallback, `entranceFallbackDelay` (1.0 s), starts a waiting replay if `didTransition` never comes.
+- A resize after the replay has started still redraws statically (UIUX §6: animations are disposable). The turn chime still waits for the replay.
+
+**iPad bubble window (logged check):** opening PlayText from the app drawer gives a full-size window, but tapping a game bubble opens it in a small card, which crowds the placement screen. Messages chooses the window; the only API is `requestPresentationStyle`. Our live bubble handles the tap itself and calls `requestPresentationStyle(.expanded)` from the transcript instance, and that may be what picks the card.
+- Log the expanded view's size on both paths.
+- On iPad, try letting Messages handle a bubble tap (no tap recognizer in the live bubble), and keep it if that opens the full-size window and still opens the game.
+- No `requestPresentationStyle(.compact)` (invariant 6). If neither path gives the full-size window, the small card stays, and the placement and board layouts are made to fit it later (with D2 and "one grid at a time").
+
+### Allowed changes
+`GameViewController.swift`, `MessagesViewController.swift`, `TranscriptBubbleViewController.swift`, this doc, `ROADMAP.md`. No Core change, so no new `swift test` cases; it gets the reviewer (Messages APIs and the move flow).
+
+### Phone checks
+1. iPhone: open an opponent's Sea Battle turn from its bubble. The shots play at full speed once the window has settled, then the grids swap. Also a Connect Four drop and a Mancala sowing.
+2. iPhone and iPad: tap a new move's bubble while the game is open. It replays the same way.
+3. iPad: entrance replays still play (no regression), and the log shows each path's window size. Report whether a bubble tap now opens the full-size window.
+
+---
+
 ## To spec (after Part E)
+- **A fleet list:** each player's ships, sunk and still afloat, shown beside the grids (Suman, 2026-11-26).
+- **The placement screen in the iPad's small window:** the title and hint get pushed off the top and the tray's second row draws over Done. The grid should shrink to fit (see Part F's iPad check). With D2, which adds the loadout row to that screen.
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".

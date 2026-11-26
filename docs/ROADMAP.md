@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–E specced) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–F specced; D committed, F next, then D2) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -52,6 +52,8 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10. Part C: drag ships into place and tap one to turn it (no Rotate button). Parts D–E: power-ups behind a `p` toggle: energy (+2 a turn, +1 per hit taken, cap 10) and a loadout of 2 minis (Mine, Sonar, Bomb) and 2 bigs (Torpedo, Airstrike, Precision strike).
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
+- Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped), plus a logged check of the iPad's small window for a tapped bubble. Before D2.
+- Later in the phase: a fleet list (sunk and afloat ships), and fitting the placement screen to the iPad's small window.
 
 ### 12 — Chess
 - Real piece silhouettes (the remaining `// ASSET:` art) and the selection look.
@@ -67,7 +69,6 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - **Feel and visual tooling** (`~/Downloads/VISUAL_TOOLING.md`): snapshot tests → simulator access → scene snapshots → motion tokens → final art. Animations for every game and screen with the bouncy 2D feel. Visual work is coded blind and tuned from phone screenshots.
 
 ## Later (known issues and ideas)
-- **Entrance replays sometimes play too fast on iPhone (fine on iPad).** Likely cause: `GameViewController.playEntrance` starts the replay a fixed 0.45 s after first layout while the iPhone expand transition is still running. Fix idea: start it from `didTransition(to: .expanded)`. Found 2026-11-24.
 - **Live updates for turn-based games (was Phase 8 G5).** G1's log shows `didReceive` fires on an open, expanded extension with the same session. An open game could play the opponent's move as it arrives instead of waiting for a bubble tap. Spec in `phases/08_Crazy8.md` G5; it applies to any game.
 - **A Skip button for replays.** Entrance replays and long sowings (an Avalanche move can run 10 s or more) should be skippable: a tap jumps straight to the static board, which every animation already settles into. Suman's idea, 2026-11-26.
 - **Cleanup:** `Crazy8Scene`'s unreachable preview drawing; the "1 of 1 ready" caption for a creator who readies alone. Both go away with Phase 13.
