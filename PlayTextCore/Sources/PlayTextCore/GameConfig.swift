@@ -32,6 +32,17 @@ public struct GameOption: Equatable, Sendable {
     public let title: String
     /// The first is the default, which `c` never spells out.
     public let choices: [Choice]
+    /// An on/off house rule (Checkers' captures, Sea Battle's touching)
+    /// rather than the game's mode, fleet or board. The setup card and the
+    /// intro show it; the caption and the header name only the mode.
+    public let isToggle: Bool
+
+    init(key: String, title: String, isToggle: Bool = false, choices: [Choice]) {
+        self.key = key
+        self.title = title
+        self.choices = choices
+        self.isToggle = isToggle
+    }
 
     public var defaultChoice: Choice { choices[0] }
 }
@@ -62,21 +73,20 @@ extension GameType {
                 .init(value: "6", label: "6×6", summary: "36 boxes: a longer game."),
             ])]
         case .checkers:
-            // On/off rules as chip pairs. Each label reads on its own, since
-            // the caption lists the changed ones ("Flying kings, Men capture
-            // backward").
+            // On/off rules as chip pairs, each label reading on its own.
+            // Toggles, so the caption names none of them.
             return [
-                GameOption(key: "f", title: "Captures", choices: [
+                GameOption(key: "f", title: "Captures", isToggle: true, choices: [
                     .init(value: "1", label: "Must capture", summary: "When a capture is open, you must take one."),
                     .init(value: "0", label: "Optional captures",
                           summary: "You may step even when a capture is open."),
                 ]),
-                GameOption(key: "k", title: "Kings", choices: [
+                GameOption(key: "k", title: "Kings", isToggle: true, choices: [
                     .init(value: "0", label: "Short kings", summary: "Kings move one square at a time."),
                     .init(value: "1", label: "Flying kings",
                           summary: "Kings move and jump any distance along a diagonal."),
                 ]),
-                GameOption(key: "b", title: "Men", choices: [
+                GameOption(key: "b", title: "Men", isToggle: true, choices: [
                     .init(value: "0", label: "Men capture forward", summary: "Men move and jump forward only."),
                     .init(value: "1", label: "Men capture backward",
                           summary: "Men may also jump backward, but step forward only."),
@@ -90,7 +100,7 @@ extension GameType {
                     .init(value: "sk", label: "Skirmish", summary: "Four ships, sizes 2 to 5, on 8×8."),
                     .init(value: "arm", label: "Armada", summary: "Six ships, with a T and an L, on 10×10."),
                 ]),
-                GameOption(key: "t", title: "Touching", choices: [
+                GameOption(key: "t", title: "Touching", isToggle: true, choices: [
                     .init(value: "0", label: "Ships can't touch", summary: "Not even at a corner."),
                     .init(value: "1", label: "Ships may touch", summary: "Side by side is fine; ships never overlap."),
                 ]),
@@ -180,10 +190,13 @@ public struct GameConfig: Equatable, Sendable {
         return pairs.isEmpty ? nil : pairs.joined(separator: ";")
     }
 
-    /// The non-default labels joined by ", " ("Misère"), or nil for the
-    /// default game. The caption, the chrome and the intro use it.
+    /// The non-default mode, fleet or board label ("Misère", "Armada"), or
+    /// nil when there's none. Toggles never show: "Sea Battle · Armada",
+    /// not "…, Ships may touch". The caption and the chrome use it.
     public var variantName: String? {
-        let labels = changed.map(\.label)
+        let labels = zip(gameType.options, chosen).compactMap { option, choice in
+            option.isToggle || choice == option.defaultChoice ? nil : choice.label
+        }
         return labels.isEmpty ? nil : labels.joined(separator: ", ")
     }
 

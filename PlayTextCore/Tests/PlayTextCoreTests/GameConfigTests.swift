@@ -211,13 +211,24 @@ struct GameConfigTests {
         #expect(GameConfig(defaultsFor: .ticTacToe).chosen.map(\.label) == ["Classic"])
     }
 
-    @Test("A variant name lists the non-default labels; a default game has none")
+    @Test("A variant name is the non-default mode, never a toggle; a default game has none")
     func variantName() {
         #expect(GameConfig(defaultsFor: .ticTacToe).variantName == nil)
         #expect(GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis").variantName == "Misère")
         #expect(GameConfig(defaultsFor: .connectFour).variantName == nil)
-        #expect(GameConfig(defaultsFor: .checkers).setting("k", to: "1").setting("b", to: "1").variantName
-                == "Flying kings, Men capture backward")
+        #expect(GameConfig(defaultsFor: .checkers).setting("k", to: "1").setting("b", to: "1").variantName == nil)
+        #expect(GameConfig(defaultsFor: .seaBattle).setting("f", to: "arm").setting("t", to: "1").variantName
+                == "Armada")
+        #expect(GameConfig(defaultsFor: .seaBattle).setting("t", to: "1").variantName == nil)
+    }
+
+    @Test("Only on/off house rules are toggles")
+    func toggles() {
+        #expect(GameType.checkers.options.allSatisfy { $0.isToggle })
+        #expect(GameType.seaBattle.options.map(\.isToggle) == [false, true])
+        #expect(!GameType.ticTacToe.options.contains { $0.isToggle })
+        #expect(!GameType.mancala.options.contains { $0.isToggle })
+        #expect(!GameType.dotsAndBoxes.options.contains { $0.isToggle })
     }
 
     @Test("Checkers' keys parse only in option order with defaults left out", arguments: [

@@ -159,7 +159,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
   - "*Game* · *Variant* — tap to play!" (invite)
   - "*Game* · *Variant*" (in play: the caption never says whose turn it is)
   - "*Game* · *Variant* — game over!" or "— it's a draw!"
-  - A default game drops " · *Variant*": "Tic-Tac-Toe — tap to play!". *Variant* is the non-default choices' labels joined by ", " (`variantName(payload:)`), for example "Checkers · Flying kings, Men capture backward".
+  - A default game drops " · *Variant*": "Tic-Tac-Toe — tap to play!". *Variant* is the non-default mode, fleet or board (`variantName(payload:)`), for example "Sea Battle · Armada". On/off toggles (Checkers' house rules, Sea Battle's touching) never show in the caption or the header; the setup card and the intro list them.
   - "*Game* — 2 players in the room, tap to join!" (a room before the deal; a full room drops "tap to join!")
   - "*Game* — 3 of 4 ready" (a room once anyone is ready)
   - plus the optional score suffix, built from `scores(payload:)`: "Dots & Boxes · 6×6 · 12 – 9"

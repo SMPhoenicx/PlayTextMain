@@ -868,12 +868,11 @@ struct GameTypeTests {
         #expect(GameType.checkers.snapshot(payload: payload(.checkers, moves: flying)) == nil)
     }
 
-    @Test("A Checkers caption lists the changed rules")
+    @Test("A Checkers caption names no house rules: they're toggles")
     func checkersCaption() {
         let payload = checkers(["22-18"], c: "k=1;b=1")
 
-        #expect(GameType.checkers.caption(for: .inProgress, payload: payload)
-                == "Checkers · Flying kings, Men capture backward")
+        #expect(GameType.checkers.caption(for: .inProgress, payload: payload) == "Checkers")
     }
 
     @Test("A bad Checkers config fails replay", arguments: ["f=1", "k=0;b=1", "b=1;k=1", "k=2", "f="])
@@ -907,9 +906,12 @@ struct GameTypeTests {
         #expect(GameType.ticTacToe.variantName(payload: misere([])) == "Misère")
         #expect(GameType.ticTacToe.variantName(payload: GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"))
                 == nil)
-        #expect(GameType.seaBattle.variantName(payload: Self.skirmish([])) == "Skirmish, Ships may touch")
+        // Toggles never show: only the fleet.
+        #expect(GameType.seaBattle.variantName(payload: Self.skirmish([])) == "Skirmish")
         #expect(GameType.seaBattle.variantName(payload: GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "t=1"))
-                == "Ships may touch")
+                == nil)
+        #expect(GameType.seaBattle.title(payload: GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "f=arm;t=1"))
+                == "Sea Battle · Armada")
     }
 
     // MARK: - Sea Battle fleets (Phase 10 Part F)
