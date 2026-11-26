@@ -372,7 +372,7 @@ private final class PlacementGridView: UIView {
     private var ships: [SeaBattleEngine.Ship?] = []
     private var selected: Int?
     /// The dragged slot, shown only as the ghost.
-    private var hidden: Int?
+    private var draggedSlot: Int?
 
     /// A dragged ship's opacity, so the water and any red under it show.
     private static let ghostAlpha: Float = 0.85
@@ -445,10 +445,10 @@ private final class PlacementGridView: UIView {
                      cornerRadius: cellSize * 0.18).cgPath
     }
 
-    func render(ships: [SeaBattleEngine.Ship?], selected: Int?, hiding hidden: Int?) {
+    func render(ships: [SeaBattleEngine.Ship?], selected: Int?, hiding draggedSlot: Int?) {
         self.ships = ships
         self.selected = selected
-        self.hidden = hidden
+        self.draggedSlot = draggedSlot
         let placedCount = ships.compactMap { $0 }.count
         accessibilityLabel = "Ships placed: \(placedCount) of \(ships.count)"
         // Redraws the ships too, inside a transaction with actions off:
@@ -553,7 +553,7 @@ private final class PlacementGridView: UIView {
     private func layoutShips() {
         guard bounds.width > 0 else { return }
         for (slot, shipLayer) in shipLayers.enumerated() {
-            guard slot < ships.count, slot != hidden, let ship = ships[slot] else {
+            guard slot < ships.count, slot != draggedSlot, let ship = ships[slot] else {
                 shipLayer.isHidden = true
                 continue
             }
