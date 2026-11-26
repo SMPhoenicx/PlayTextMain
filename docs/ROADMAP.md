@@ -24,8 +24,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 9 | **Game setup flow:** saved turns, replay by who moved last, a half-tray menu that scrolls, a setup card that sends | `phases/09_GameSetup.md` (Part A specced) |
-| 10 | **Variants and house rules,** one Part per shipped game | To write (variant lists from Suman) |
+| 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe, Mancala, Dots & Boxes, Checkers, Sea Battle | `phases/10_Variants.md` (Parts A–G specced) |
 | 11 | **Sea Battle cleanup:** draggable ships, one grid at a time, power-ups | To write |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
@@ -45,9 +44,9 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Replaces today's compact menu, the expanded menu's collapse after staging (`50fce5d`) and the "invites are staged" rule.
 
 ### 10 — Variants and house rules
-- One Part per shipped game: Tic-Tac-Toe, Connect Four, Gomoku, Reversi, Mancala, Dots & Boxes, Checkers, Chess, Sea Battle. Crazy 8's house rules come with Phase 13.
-- Settings travel in the payload's `c` (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move. Before 1.0 the format can still change freely (`PAYLOAD_POLICY.md` rule 1). Phases 14–15 also plan to use `c`, so its shape has to hold both.
-- The setup card from Phase 9 shows each game's options.
+- Part A: options on the setup card, a joiner's intro screen with Start, the caption names the variant (and drops "your move!"), and Tic-Tac-Toe Misère. Then B Ultimate Tic-Tac-Toe, C Mancala Avalanche, D Dots & Boxes 6×6, E Checkers house rules, F Sea Battle fleets (Standard, Skirmish 8×8), G Sea Battle Armada (shaped ships).
+- No variants for Connect Four, Gomoku or Reversi. Chess's come with Phase 12, Crazy 8's with Phase 13.
+- Settings travel in the payload's `c` as canonical `key=value;…` with defaults omitted (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move; an unknown option shows "needs a newer version". Phases 14–15 use the same shape (`l=…`, `k=…`).
 
 ### 11 — Sea Battle cleanup
 - Draggable ships on the placement screen (today: tap, rotate, shuffle).
