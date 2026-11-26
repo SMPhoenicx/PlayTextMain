@@ -316,3 +316,4 @@ The tradeoff can't be abused in other ways. Replay checks every shot against bot
 
 - **The change:** add a line to `PAYLOAD_POLICY.md`: "Sea Battle trusts both players: fleets and loadouts are readable by anyone who decodes the payload. The UI and the bubble never show them; replay still rejects any illegal shot or changed fleet."
 - **Allowed changes:** `PAYLOAD_POLICY.md`, this doc, `ROADMAP.md`. There are no phone checks.
+- **Done (2026-11-26):** written as Rules item 4 in `PAYLOAD_POLICY.md`. Reworded at Suman's review: the reader is the opponent, on their own device (iMessage's encryption keeps everyone else out), not "anyone who decodes the payload".

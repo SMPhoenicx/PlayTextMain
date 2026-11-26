@@ -58,6 +58,7 @@ Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `c
       - course geometry and table geometry: new packs get new ids in `c`
       - RNG and shuffle algorithms: golden tests enforce this
 3. **Size:** the encoder refuses URLs over 4,900 characters. Every game has a worst-case size test.
+4. **Sea Battle trusts both players** (Phase 11 Part J): fleets and loadouts travel in `su` as plain text, so the opponent could read them by decoding the payload on their own device (iMessage's encryption keeps everyone else out). The UI and the bubble never show them, and replay still rejects any illegal shot or changed fleet. This is deliberate: the shooter's device resolves each shot at once, which is what allows a hit to shoot again and Fire to reveal instantly. Committing to a hashed fleet would cost a message round trip per shot. Don't hide fleets without replacing that flow.
 
 ## Fields added after v2 launch
 
