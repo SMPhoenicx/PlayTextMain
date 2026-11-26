@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced; A–F verified on devices; G next) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced and verified on devices; the rest still to spec) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -53,7 +53,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
 - Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped). After D2 and E, so power-ups get playtested first. Verified on devices 2026-11-26.
-- Part G (2026-11-26): a rotate screen on game screens for every game: iPhone upright, iPad sideways; the menu is exempt. Replaces fitting layouts to iPhone landscape and to the small card Messages opens for a tapped bubble on iPad in portrait.
+- Part G (2026-11-26): a rotate screen on game screens for every game: iPhone upright, iPad sideways; the menu is exempt. Replaces fitting layouts to iPhone landscape and to the small card Messages opens for a tapped bubble on iPad in portrait. Verified on devices 2026-11-26.
 - Later in the phase: a fleet list (sunk and afloat ships).
 
 ### 12 — Chess
