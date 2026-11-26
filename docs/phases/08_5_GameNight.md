@@ -334,6 +334,24 @@ Implementation once approved:
 - Ships afloat are `markCream` (were `inkMuted`). Sunk cells no longer darken: the opaque ship covers them.
 - The no-darker-than-slab test is in `SeaBattleRendererTests` (with the other Sea Battle pixel tests), not `BoardImageTests`.
 
+
+## Part I — Sea Battle: my fleet large while I wait (planned 2026-11-24)
+
+From Suman's phone review of H: after I send, my own board should be the large one. I see more of my fleet while I wait, and when the opponent's shots arrive they replay on a grid that's already large, with no swap first.
+
+**Rule:** the scene picks the large grid from engine state alone. My fleet is large whenever the game is in progress and it isn't my turn (`currentPlayerNumber != viewpoint`); otherwise, and always for spectators and once the game is over, the tracking grid is large. No new state in `GameViewController` or `ChromeModel`.
+
+- **After a Fire that misses** (the turn passes): the miss lands on the tracking grid as today, then the grids swap (the existing 0.35 s move-and-scale) so my fleet is large in the sent state.
+- **Reopening a bubble while it's their turn:** my fleet is already large, statically.
+- **Their turn arrives:** `renderBeforeEntrance` draws the pre-turn board, which by the rule already has my fleet large. Their shots replay on it, and once it's my turn the grids swap back, as today.
+- **A streak of hits** keeps the turn, so nothing swaps.
+- **Taps:** unchanged. The tracking grid only takes taps when it's my turn, so it's always large then. Keep the "no taps while a swap runs" guard.
+- **Simplify:** `swapsBeforeEntrance` and `landsOnMyFleet` become derived from the rule. Delete what the rule replaces, and don't keep two sources for "which grid is large".
+
+**Allowed changes:** `SeaBattleScene` only: `grids`/`drawnGrids`, the swap animation's trigger, and the entrance code. No layout math changes (`layout(ratio:)` stays). Not the iPad one-grid-at-a-time idea (`ROADMAP.md` "Later"), which this may make unnecessary; re-check it on iPad after I.
+
+**Tests:** there are no scene tests (scenes run on a simulator). The acceptance is the two-phone check: send a miss and watch the swap; reopen while waiting; receive a streak that hits my fleet; receive a turn that only misses; win and lose.
+
 ---
 
 ## Out of scope (don't build)
