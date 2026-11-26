@@ -280,7 +280,7 @@ Suman (2026-11-26): each player's ships, sunk and still afloat. Suman's calls: t
   - **Sizing:** named fractions for the gaps and the band's height.
 - **States:**
   - **Afloat:** `markCream`, as on the grid.
-  - **Sunk:** `markDark` at the strip's `dimmedAlpha`, with an `ink` line struck through its length, so color isn't the only signal (UIUX §12); a T's or L's strike runs corner to corner across its box, since a level line would miss most of a T (as built). Once a fleet is down, its ships are `win`, as on the grid.
+  - **Sunk:** greyed, `markDark` at the strip's `dimmedAlpha`. The first build also struck it through; Suman dropped the strike after the phone check (2026-11-26). Once a fleet is down, its ships are `win`, as on the grid.
   - **My own ships** also carry a small hit peg on each hit cell while afloat. That's my information.
   - **Their ships** never show hits: that would say which ship a hit belongs to.
 - **Which slot is sunk:** the engine's sunk ships are matched to fleet slots by shape. Among ships of the same shape, sunk ones fill from the left. A Classic sinking of one of three 2s greys the first 2. That's for their list and a spectator's. **My own list** maps each slot to my own ship of that slot (my ships come in fleet order), since a left-filled slot could put hit pegs on a ship that's sunk while the slot showing them is afloat (as built, 2026-11-26).

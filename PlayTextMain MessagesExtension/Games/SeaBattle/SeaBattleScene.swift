@@ -979,8 +979,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private static let listGap: CGFloat = 0.6
     private static let listRowGap: CGFloat = 0.5
     private static let listMargin: CGFloat = 0.6
-    /// A sunk ship's `ink` strike, in list cells.
-    private static let listStrikeWidth: CGFloat = 0.14
 
     /// The list's rows (fleet slots, in fleet order) and its cell size.
     private struct ListLayout {
@@ -1067,9 +1065,9 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     /// The shown grid's fleet in the band under it, every ship in fleet
-    /// order at one cell size: `markCream` afloat; sunk, `markDark` at
-    /// `dimmedAlpha` with an `ink` strike, so color isn't the only signal
-    /// (UIUX §12); the result's color once the fleet is down, as on the grid.
+    /// order at one cell size: `markCream` afloat; sunk, greyed (`markDark`
+    /// at `dimmedAlpha`, so it reads by lightness as well as color, UIUX §12);
+    /// the result's color once the fleet is down, as on the grid.
     /// Only my own afloat ships carry hit pegs: on theirs, a peg would say
     /// which ship a hit belongs to. A slot replays its sinking with the
     /// grid's outline (`delays.sinks`).
@@ -1128,11 +1126,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                 }
                 let delay = delays.sinks[Mark(owner: owner, cell: wreck.cells[0])]
                 let settled = map.isFleetSunk && winDelay == nil
+                // The dimming sits on the hull, under a wrapper the reveal
+                // fades to full alpha.
                 let dark = SKNode()
                 let hull = shipNode(ship, in: rect, color: settled ? result : theme.markDark)
                 hull.alpha = settled ? 1 : Self.dimmedAlpha
                 dark.addChild(hull)
-                dark.addChild(strikeNode(ship, in: rect, cell: cell))
                 if let delay {
                     // The afloat ship gives way as the wreck fades in over it.
                     layer.addChild(afloat)
@@ -1143,9 +1142,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                 layer.addChild(dark)
                 if map.isFleetSunk, let winDelay {
                     // Over the dim wreck, the same ship in the result's color.
-                    let win = SKNode()
-                    win.addChild(shipNode(ship, in: rect, color: result))
-                    win.addChild(strikeNode(ship, in: rect, cell: cell))
+                    let win = shipNode(ship, in: rect, color: result)
                     layer.addChild(win)
                     listReveal(win, after: winDelay)
                 }
@@ -1161,25 +1158,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private func listReveal(_ node: SKNode, after delay: TimeInterval) {
         node.alpha = 0
         node.run(.sequence([.wait(forDuration: delay), .fadeIn(withDuration: listFade)]))
-    }
-
-    /// The strike through a sunk ship in the list: along a straight ship's
-    /// length, corner to corner across a T's or L's box (a level line would
-    /// miss most of a T).
-    private func strikeNode(_ ship: Ship, in rect: CGRect, cell: CGFloat) -> SKShapeNode {
-        let path = CGMutablePath()
-        if ship.shape.isShaped {
-            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        } else {
-            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        }
-        let node = SKShapeNode(path: path)
-        node.strokeColor = Theme.current.ink.resolvedColor(with: traits)
-        node.lineWidth = max(1.5, cell * Self.listStrikeWidth)
-        node.lineCap = .round
-        return node
     }
 
     // MARK: - Power strip
