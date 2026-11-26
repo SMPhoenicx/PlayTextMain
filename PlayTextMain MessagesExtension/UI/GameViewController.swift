@@ -12,7 +12,9 @@
 //  one that wins for the mover. In a game that doesn't preview (Mancala, Crazy 8) a
 //  move that passes the turn goes to `playSendingMove` instead: the tap is
 //  the Send. Moves committed locally form the `chain`, which the
-//  owner sends together with the move that passes the turn. Send (button or
+//  owner sends together with the move that passes the turn, and reports
+//  through `onChainChanged` so the owner can save it until then; a saved
+//  chain comes back through `restoreChain` (Phase 9 Part A). Send (button or
 //  sending tap) reports up via `onSendMove`; after a successful send the
 //  owner calls `showSent`. In a game whose preview hides the consequences
 //  (Sea Battle), every move previews, and the button (Fire) reports up via
@@ -36,7 +38,8 @@
 //  GamePigeon; D&B, Mancala and Sea Battle replay the opponent's whole turn). Until then
 //  the scene shows the board from before, so the pieces are only ever seen
 //  arriving. Animations never carry state — a re-render at any moment
-//  produces the correct static board.
+//  produces the correct static board. A restored chain (`restoreChain`)
+//  skips the entrance and shows statically.
 //
 
 import UIKit
@@ -94,6 +97,9 @@ final class GameViewController: UIViewController {
     /// A spectator tapped the board → owner toasts. The scene isn't asked:
     /// a two-tap scene would select for whoever is to move.
     var onSpectatorTap: (() -> Void)?
+    /// A move joined the chain → owner saves the whole chain, so it survives
+    /// swiping out until the turn is sent.
+    var onChainChanged: (([String]) -> Void)?
 
     private(set) var mode: BoardMode = .live
     /// The real, last-sent state.
@@ -104,8 +110,9 @@ final class GameViewController: UIViewController {
     private var pending: DisplayState?
     /// This turn's moves that kept my turn, committed locally, final and not
     /// yet sent, each with the scores after it so the header needn't replay
-    /// (the turn and outcome can't change mid-chain). Disposable
-    /// like a preview: `update` and `showSent` drop it, `revertToLive` keeps it.
+    /// (the turn and outcome can't change mid-chain). `update` and
+    /// `showSent` drop it and `revertToLive` keeps it; the owner saves it
+    /// (`onChainChanged`) and puts it back after a re-route (`restoreChain`).
     private var links: [(move: String, scores: Scores?)] = []
 
     /// The moves after `moves` that go out with this turn's Send.
@@ -519,8 +526,9 @@ final class GameViewController: UIViewController {
 
     /// Refresh to the real, last-sent state. Resets any in-flight preview and
     /// the chain to `.live` — route() re-derives everything from the selected
-    /// message, so a dropped preview or chain is correct and free (spec Part A
-    /// lifecycle). New moves in the history get the entrance animation.
+    /// message, so a dropped preview is correct and free, and the owner puts
+    /// a saved chain back with `restoreChain`. New moves in the history get
+    /// the entrance animation.
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
@@ -560,6 +568,24 @@ final class GameViewController: UIViewController {
         refreshChrome()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         SoundPlayer.shared.play(.move)
+        onChainChanged?(chain)
+    }
+
+    /// Put back a saved chain the owner validated against `moves`, each
+    /// link with the scores after it. Called right after `update` or a
+    /// fresh setup. The board shows it statically, with no entrance: the
+    /// entrance would render `moves` without the chain (Phase 9 Part B
+    /// replays the last saved move instead). A send in flight keeps its
+    /// board and guard, as in `update`.
+    func restoreChain(_ restored: [(move: String, scores: Scores?)]) {
+        guard mode != .sending, !restored.isEmpty else { return }
+        links = restored
+        mode = .chaining
+        pending = nil
+        hasPlayedEntrance = true
+        scene?.clearSelection()
+        scene?.render(moves: boardMoves)
+        refreshChrome()
     }
 
     /// Enter preview mode for a validated move (owner calls this).

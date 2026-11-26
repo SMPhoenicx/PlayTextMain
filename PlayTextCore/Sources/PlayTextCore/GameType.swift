@@ -494,6 +494,24 @@ extension GameType {
         return .passesTurn
     }
 
+    /// `moves` if they still hold as `token`'s chain on `payload`: each one
+    /// legal for `token`'s seat (the open seat a joiner would claim, as
+    /// `turnPayload` builds the turn) and each keeping the turn. nil for a
+    /// spectator, an empty chain, or when any move fails, including when it
+    /// isn't `token`'s turn or the game is over. Replay stays the gate for a
+    /// saved turn (`SavedTurns`) as for a message.
+    public func restorableChain(payload: GamePayload, token: String, moves: [String]) -> [String]? {
+        let claimed = payload.claimingOpenSeat(for: token)
+        guard !moves.isEmpty,
+              let player = PlayerRole.resolve(token: token, seats: claimed.p).playerNumber else { return nil }
+        var turn = claimed
+        for move in moves {
+            guard turnStep(payload: turn, move: move, player: player) == .keepsTurn else { return nil }
+            turn = preparePayloadForAppend(payload: turn, newMove: move)
+        }
+        return moves
+    }
+
     /// How a legal tap plays, from what it does to the turn and the game's
     /// policy. A move that keeps the turn commits (a Reversi forced pass
     /// too) and a win celebrates, then sends. Where the preview hides the

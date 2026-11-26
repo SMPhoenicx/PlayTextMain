@@ -7,7 +7,11 @@
 //  re-derived from the tapped message, which makes the compact -> expanded
 //  transition free and means a dropped preview costs nothing. One exception:
 //  right after a send, the selection may still be the pre-move message, and
-//  the in-memory `lastSent` overrides it (Phase 4 F3).
+//  the in-memory `lastSent` overrides it (Phase 4 F3). The other: the
+//  mover's unsent chained moves are saved in the App Group under the
+//  message they build on (`SavedTurns`, Phase 9 Part A), put back on reopen
+//  if replay still accepts them, and cleared once the turn is sent or after
+//  30 days.
 //
 //  Multi-game (Part B): the game is dispatched from `GameType(rawValue:
 //  payload.g)`. The owner works with the payload's `[String]` moves + `GameType`
@@ -134,6 +138,11 @@ class MessagesViewController: MSMessagesAppViewController {
         #if DEBUG
         MemoryDiagnostics.logAvailable("Became active")
         #endif
+        // No background time while closed, so expiry runs on open and on
+        // send. Not in a live bubble's instance, which only draws.
+        if presentationStyle != .transcript {
+            SavedTurns.removeExpired()
+        }
         route(conversation: conversation, style: presentationStyle)
     }
 
@@ -311,9 +320,21 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
+        // The sent game shown instead never chains, so it has no key.
+        let base = display == .opened ? selected.url.map { Self.savedTurnKey($0, in: conversation) } : nil
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation,
-                 display: display)
+                 display: display, base: base)
+    }
+
+    /// What a turn built on `url` is saved under: the URL exactly as Messages
+    /// gives it, scoped to this conversation. Without the scope, a creator's
+    /// invites to one game are identical in every chat (no seed), so a turn
+    /// left on one would come back on another. The participant ID is
+    /// device-scoped, which is fine here: it never leaves this device or
+    /// goes in a payload (invariant 3).
+    private static func savedTurnKey(_ url: URL, in conversation: MSConversation) -> String {
+        "\(conversation.localParticipantIdentifier.uuidString) \(url.absoluteString)"
     }
 
     // MARK: - Live bubbles
@@ -533,7 +554,7 @@ class MessagesViewController: MSMessagesAppViewController {
         // bubble had none, and the screen now shows the room going out on it.
         displayedSession = message.session
         deliver(message, gameType: gameType, payload: next, snapshot: snapshot, in: conversation, gameVC: nil,
-                failureToast: "Couldn't update the room. Try again.")
+                base: nil, failureToast: "Couldn't update the room. Try again.")
     }
 
     // MARK: - Setup phase (placement)
@@ -585,16 +606,17 @@ class MessagesViewController: MSMessagesAppViewController {
         if let session = message.session { lastSent = (settled, snapshot, session) }
         displayedSession = message.session
         deliver(message, gameType: gameType, payload: settled, snapshot: snapshot, in: conversation, gameVC: nil,
-                failureToast: "Couldn't send your fleet. Try again.")
+                base: nil, failureToast: "Couldn't send your fleet. Try again.")
     }
 
     /// `.sent` and `.finishingSend` show the payload as the one this
     /// extension just sent (the waiting overlay, or a finished game) instead
-    /// of as an opened bubble.
+    /// of as an opened bubble. `base` is the key this turn's chain is saved
+    /// under (`savedTurnKey`); nil for a sent game.
     private func showGame(gameType: GameType, snapshot: GameType.Snapshot,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
-                          display: GameDisplay = .opened) {
+                          display: GameDisplay = .opened, base: String?) {
         let gameVC: GameViewController
         let scores = gameType.scores(payload: payload)
         // Reuse only if the SAME game is already on screen (avoids a flash);
@@ -627,22 +649,33 @@ class MessagesViewController: MSMessagesAppViewController {
                             scores: scores, finishingSend: display == .finishingSend)
         }
         displayedSession = session
+        // A re-route (a resize, a transition) rebuilt the board from the
+        // message, so the chain comes back from the store too.
+        if display == .opened, let base {
+            restoreSavedChain(base: base, gameType: gameType, payload: payload, gameVC: gameVC)
+        }
 
         // Re-wire callbacks every route: payload/session change each turn.
         gameVC.onProposeMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
             self.proposeMove(move, firing: false, gameType: gameType, payload: payload, role: role,
-                             session: session, conversation: conversation, gameVC: gameVC)
+                             session: session, conversation: conversation, gameVC: gameVC, base: base)
         }
         gameVC.onFireMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
             self.proposeMove(move, firing: true, gameType: gameType, payload: payload, role: role,
-                             session: session, conversation: conversation, gameVC: gameVC)
+                             session: session, conversation: conversation, gameVC: gameVC, base: base)
         }
         gameVC.onSendMove = { [weak self, weak gameVC] move in
             guard let self, let gameVC else { return }
             self.sendMove(move, gameType: gameType, payload: payload, role: role,
-                          session: session, conversation: conversation, gameVC: gameVC)
+                          session: session, conversation: conversation, gameVC: gameVC, base: base)
+        }
+        // Each chained move is final on its tap, so it's saved at once.
+        if let base {
+            gameVC.onChainChanged = { chain in SavedTurns.save(moves: chain, base: base) }
+        } else {
+            gameVC.onChainChanged = nil
         }
         gameVC.onSpectatorTap = { [weak self] in
             self?.showToast(Self.notInGameToast)
@@ -654,6 +687,26 @@ class MessagesViewController: MSMessagesAppViewController {
             self.stageInvite(self.newInvite(gameType), gameType: gameType,
                              conversation: conversation, afterStaging: .dismiss)
         }
+    }
+
+    /// Puts back the chain saved on `base` if replay still accepts it as
+    /// mine on this message, with each link's scores from replay. Otherwise
+    /// the entry is stale (a reset identity, a tampered store) and goes.
+    private func restoreSavedChain(base: String, gameType: GameType, payload: GamePayload,
+                                   gameVC: GameViewController) {
+        guard let saved = SavedTurns.moves(base: base) else { return }
+        guard let chain = gameType.restorableChain(payload: payload, token: PlayerIdentity.token, moves: saved)
+        else {
+            Self.log.notice("Dropped a saved turn that no longer holds: \(saved.count) moves")
+            SavedTurns.clear(base: base)
+            return
+        }
+        var links: [(move: String, scores: Scores?)] = []
+        for (index, move) in chain.enumerated() {
+            let after = turnPayload(payload, chain: Array(chain[...index]), gameType: gameType)
+            links.append((move, gameType.scores(payload: after)))
+        }
+        gameVC.restoreChain(links)
     }
 
     private func showWaitingToSendState() {
@@ -718,7 +771,7 @@ class MessagesViewController: MSMessagesAppViewController {
     private func proposeMove(_ move: String, firing: Bool, gameType: GameType,
                              payload: GamePayload, role: PlayerRole,
                              session: MSSession?, conversation: MSConversation,
-                             gameVC: GameViewController) {
+                             gameVC: GameViewController, base: String?) {
         let turn = turnPayload(payload, chain: gameVC.chain, gameType: gameType)
         guard let myNumber = validate(move, gameType: gameType, payload: turn, role: role),
               // validate() just checked turn and legality, so this is never nil.
@@ -742,7 +795,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.playSendingMove(move: move, scores: scores)
         case .celebrateThenSend:
             sendMove(move, gameType: gameType, payload: payload, role: role,
-                     session: session, conversation: conversation, gameVC: gameVC)
+                     session: session, conversation: conversation, gameVC: gameVC, base: base)
         }
     }
 
@@ -750,11 +803,12 @@ class MessagesViewController: MSMessagesAppViewController {
     /// claim seat if joining → build the message from the chain plus this move,
     /// with the reused session → play the win if this move wins → deliver.
     /// Moves from the Send button or a sending tap never win, since
-    /// `proposeMove` plays those itself.
+    /// `proposeMove` plays those itself. `base` is the key the turn's chain
+    /// is saved under, cleared once the send succeeds.
     private func sendMove(_ move: String, gameType: GameType,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
-                          gameVC: GameViewController) {
+                          gameVC: GameViewController, base: String?) {
         let turn = turnPayload(payload, chain: gameVC.chain, gameType: gameType)
         guard let myNumber = validate(move, gameType: gameType, payload: turn, role: role) else {
             gameVC.revertToLive()
@@ -786,7 +840,7 @@ class MessagesViewController: MSMessagesAppViewController {
 
         guard newSnapshot.outcome == .won(by: myNumber) else {
             deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
-                    in: conversation, gameVC: gameVC, failureToast: Self.moveFailedToast)
+                    in: conversation, gameVC: gameVC, base: base, failureToast: Self.moveFailedToast)
             return
         }
         // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
@@ -794,7 +848,7 @@ class MessagesViewController: MSMessagesAppViewController {
                                scores: gameType.scores(payload: newPayload)) {
             [weak self, weak gameVC] in
             self?.deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
-                          in: conversation, gameVC: gameVC, failureToast: Self.moveFailedToast)
+                          in: conversation, gameVC: gameVC, base: base, failureToast: Self.moveFailedToast)
         }
     }
 
@@ -813,17 +867,19 @@ class MessagesViewController: MSMessagesAppViewController {
     /// it; only if that fails too does the board revert, or, with no board
     /// (a fleet or a room change), the screen re-route, with `failureToast`.
     /// A fleet sent from Done was already `lastSent`, which neither fallback
-    /// may keep.
+    /// may keep. A staged move keeps its saved chain (`base`): if the user
+    /// sends it from the field the bubble moves on and the entry expires, and
+    /// if they delete it the chain comes back on the next open.
     private func deliver(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
                          in conversation: MSConversation, gameVC: GameViewController?,
-                         failureToast: String) {
+                         base: String?, failureToast: String) {
         MessageComposer.send(message, in: conversation) { [weak self, weak gameVC] error in
             guard error != nil else {
                 // A room's send is over, so the room `didSend` shows is live.
                 self?.roomSend = nil
                 self?.didSend(message, gameType: gameType, payload: payload, snapshot: snapshot,
-                              in: conversation)
+                              in: conversation, base: base)
                 return
             }
             if self?.lastSent?.payload == payload { self?.lastSent = nil }
@@ -856,9 +912,13 @@ class MessagesViewController: MSMessagesAppViewController {
     /// pre-move message, which would otherwise stay playable and fork the
     /// game, on the placement screen whose Done sent a fleet, or on the room
     /// screen whose action sent; a different game on screen is left alone.
+    /// The turn's saved chain went out with it, so it's cleared.
     private func didSend(_ message: MSMessage, gameType: GameType,
                          payload: GamePayload, snapshot: GameType.Snapshot,
-                         in conversation: MSConversation) {
+                         in conversation: MSConversation, base: String?) {
+        if let base { SavedTurns.clear(base: base) }
+        SavedTurns.removeExpired()
+
         // The spec's verify-first check: what Messages has selected right
         // after `send`, and whether its session compares equal.
         let selected = conversation.selectedMessage
@@ -883,7 +943,7 @@ class MessagesViewController: MSMessagesAppViewController {
         }
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
-                 session: session, conversation: conversation, display: .finishingSend)
+                 session: session, conversation: conversation, display: .finishingSend, base: nil)
     }
 
     // MARK: - Child VC swapping

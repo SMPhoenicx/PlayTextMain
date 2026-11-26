@@ -436,6 +436,49 @@ struct GameTypeTests {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
+    // MARK: - restorableChain(payload:token:moves:)
+
+    // Seats are `[nil, "bob"]`, or `["alice", "bob"]` in Sea Battle: alice
+    // is the joiner (seat 0, moving first), bob the creator.
+    @Test("A saved chain that still holds on the message restores", arguments: [
+        // bob's edge 21 closes box (0, 0).
+        (GameType.dotsAndBoxes, ["0", "4", "20"], "bob", ["21"]),
+        // The joiner's store landing on the invite, with the seat still open.
+        (.mancala, [], "alice", ["2"]),
+        // Two hits on bob's 4.
+        (.seaBattle, [], "alice", ["00", "10"]),
+    ])
+    func chainRestores(gameType: GameType, history: [String], token: String, chain: [String]) {
+        let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
+                                                moves: chain)
+
+        #expect(restored == chain)
+    }
+
+    @Test("A saved chain that no longer holds doesn't restore", arguments: [
+        // The store landing, then a move that passes the turn.
+        (GameType.mancala, [String](), "alice", ["2", "1"]),
+        // The same edge twice.
+        (.dotsAndBoxes, ["0", "4", "20"], "bob", ["21", "21"]),
+        // Edge 21 would close a box, but bob is to move, not alice.
+        (.dotsAndBoxes, ["0", "4", "20"], "alice", ["21"]),
+        // bob's last edge wins: a win sends from its tap, so it's never saved.
+        (.dotsAndBoxes, Array(GameTypeTests.encoded(DotsAndBoxesEngineTests.p2WinGame).dropLast()), "bob",
+         [GameTypeTests.encoded(DotsAndBoxesEngineTests.p2WinGame).last!]),
+        // The game is over.
+        (.dotsAndBoxes, GameTypeTests.encoded(DotsAndBoxesEngineTests.p2WinGame), "bob", ["0"]),
+        (.dotsAndBoxes, ["0", "4", "20"], "bob", ["abc"]),
+        // A spectator: both Sea Battle seats are taken.
+        (.seaBattle, [], "carol", ["00"]),
+        (.dotsAndBoxes, ["0", "4", "20"], "bob", []),
+    ])
+    func chainDoesntRestore(gameType: GameType, history: [String], token: String, chain: [String]) {
+        let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
+                                                moves: chain)
+
+        #expect(restored == nil)
+    }
+
     // MARK: - previewsMoves, previewsConsequences, hasUndo, movePlay(for:)
 
     // Previewing every pit's sowing would solve Mancala, and Crazy 8 plays

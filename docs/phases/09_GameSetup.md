@@ -16,6 +16,7 @@
 3. **Saved turns expire after 30 days.** Past that, nobody remembers the turn and the game is lost in the conversation anyway.
 4. **Cleanup runs on open and on send, not on a schedule.** Each entry has a timestamp. When the extension opens (`didBecomeActive`) and after a successful send, a cleanup deletes only the entries more than 30 days old. Every newer saved turn stays, in every game. There's no daily job because an iMessage extension gets no background time while it's closed.
 5. **No size cap.** The entries are tiny, and they're cleared on Send and by expiry.
+6. **The key is scoped to the conversation** (review finding). A creator's invites to an unseeded game are byte-identical in every chat, so a URL-only key brought a turn left on one invite back on another. `base` is `localParticipantIdentifier` plus the URL string: device-scoped, which is fine because it never leaves the device. Two identical invites in the same chat still share a key, until Send clears it.
 
 ### Storage — `SavedTurns` (Core, tests first)
 - New file `PlayTextCore/Sources/PlayTextCore/SavedTurns.swift`, beside `PlayerIdentity` and following its pattern: the App Group `UserDefaults` (`PlayerIdentity.suiteName`), with the defaults and the clock injected so tests use their own.
