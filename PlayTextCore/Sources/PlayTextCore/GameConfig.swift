@@ -47,6 +47,8 @@ extension GameType {
                 // default written out can be told from an unknown value.
                 .init(value: "cls", label: "Classic", summary: "Three in a row wins."),
                 .init(value: "mis", label: "Misère", summary: "Three in a row loses."),
+                .init(value: "ult", label: "Ultimate",
+                      summary: "Win three boards in a row. Your move picks their next board."),
             ])]
         case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
             return []

@@ -36,6 +36,10 @@ public extension GameType {
     /// misère board reads differently at a glance. Tuned from screenshots.
     static let misereHue: Double = 20
 
+    /// Ultimate's frame and markings: a violet, far from both Classic's
+    /// pink and Misère's red. Tuned from screenshots.
+    static let ultimateHue: Double = 285
+
     /// The accent hue for a game played with `config`: a variant may have
     /// its own (UIUX §11). Scenes, renderers and the setup card's tile use
     /// this; the home tiles and the menu keep `accentHue`, the default's.
@@ -43,8 +47,9 @@ public extension GameType {
         switch self {
         case .ticTacToe:
             switch TicTacToeEngine.Rules(config: config).mode {
-            case .classic: return accentHue
-            case .misere:  return Self.misereHue
+            case .classic:  return accentHue
+            case .misere:   return Self.misereHue
+            case .ultimate: return Self.ultimateHue
             }
         case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
             return accentHue

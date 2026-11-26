@@ -165,6 +165,14 @@ struct GameTypeAppearanceTests {
         #expect(GameType.misereHue == 20)
     }
 
+    @Test("Ultimate tints Tic-Tac-Toe violet")
+    func ultimateHue() {
+        let ultimate = GameConfig(defaultsFor: .ticTacToe).setting("m", to: "ult")
+
+        #expect(GameType.ticTacToe.accentHue(config: ultimate) == GameType.ultimateHue)
+        #expect(GameType.ultimateHue == 285)
+    }
+
     @Test("A game's default config has its default hue", arguments: GameType.allCases)
     func defaultConfigHue(game: GameType) {
         #expect(game.accentHue(config: GameConfig(defaultsFor: game)) == game.accentHue)

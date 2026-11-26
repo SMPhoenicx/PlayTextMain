@@ -44,7 +44,7 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 | `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` · `f=0` `k=1` `b=1`, in that key order (Part E) |
 | `sea` | `f` fleet | `cls` Classic · `std` · `sk` (Part F) · `arm` (Part G) |
 
-Only the `ttt` row's `cls` and `mis` exist in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
+Only the `ttt` row (`cls`, `mis`, `ult`) exists in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
 
 ## Rules
 
@@ -69,7 +69,7 @@ Only the `ttt` row's `cls` and `mis` exist in code today; the rest land with the
 
 | Code | Game | Move format | Uses |
 |---|---|---|---|
-| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros) | `c`: `m=mis` for Misère (a completed line loses), absent for Classic |
+| `ttt` | Tic-Tac-Toe | cell index `"0"`–`"8"`, canonical decimal (no sign, spaces or leading zeros). Under Ultimate, `board × 9 + cell` (both row-major 0–8), `"0"`–`"80"`; the cell sends the opponent to board `move % 9` | `c`: `m=mis` for Misère (a completed line loses), `m=ult` for Ultimate (nine boards), absent for Classic |
 | `c4` | Connect Four | column index `"0"`–`"6"`, canonical decimal (no sign, spaces or leading zeros) | |
 | `gmk` | Gomoku | cell index `"0"`–`"224"` on 15×15, row-major, row 0 at the top; canonical decimal | |
 | `rev` | Reversi | cell index `"0"`–`"63"` on 8×8, row-major, row 0 at the top; canonical decimal. Passes are never moves (engine auto-pass) | |

@@ -35,13 +35,13 @@ struct GameConfigTests {
         }
     }
 
-    @Test("Tic-Tac-Toe's mode is Classic, then Misère")
+    @Test("Tic-Tac-Toe's mode is Classic, then Misère, then Ultimate")
     func ticTacToeOptions() {
         let options = GameType.ticTacToe.options
 
         #expect(options.map(\.key) == ["m"])
-        #expect(options.first?.choices.map(\.value) == ["cls", "mis"])
-        #expect(options.first?.choices.map(\.label) == ["Classic", "Misère"])
+        #expect(options.first?.choices.map(\.value) == ["cls", "mis", "ult"])
+        #expect(options.first?.choices.map(\.label) == ["Classic", "Misère", "Ultimate"])
     }
 
     @Test("Games without variants have no options",
