@@ -158,6 +158,8 @@ Suman (2026-11-26), from the energy mechanics of other digital Battleship games.
 - **Placement screen:** a loadout row under the tray: three mini chips, exactly two picked.
 - **Bubble:** spent mines show on the tracking grid as a mine marker, and sonar numbers show where they were scanned. Live mines never show (hidden information).
 
+**Split (2026-11-26):** Part D is the engine, wire format, config and Core placement; the UI moves to **Part D2** (power strip, arming, mine mode, loadout chips, bubble and `PieceArt` marks, `UIUX.md` §6 and §11). Until D2, `SeaBattlePlacement` sends the default loadout (Sonar and Bomb), so a power-up game sets up and plays as plain shots. Rules the spec left open, as built: the mine owner's second turn starts with +2 like any turn; two pending skips cancel out; a spot may be scanned again and the newest number stands; a mine may sit on a cell already marked empty beside a sunk ship.
+
 ### Part D: Allowed changes
 `GameConfig.swift` (the `p` option), `SeaBattleEngine.swift`, `SeaBattlePlacement.swift`, `GameType.swift` (the Sea Battle setup and legality paths) and their tests; `SeaBattleScene.swift`, `PlacementViewController.swift`, `SeaBattleRenderer.swift`, `PieceArt`/`PieceKind` (the mine and sonar marks) and their tests; `PAYLOAD_POLICY.md` (the keys table and `sea` row), `UIUX.md` §6 and §11. If the UI runs long, it splits off as Part D2 (engine and wire first, then UI), said in the Part summary.
 

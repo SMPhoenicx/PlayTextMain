@@ -383,7 +383,7 @@ extension GameType {
                 // nothing is fired before both fleets are in.
                 guard payload.m.isEmpty,
                       setup[..<settled].allSatisfy({
-                          $0.flatMap { SeaBattleEngine.decodePlacement($0, rules: rules) } != nil
+                          $0.flatMap { SeaBattleEngine.decodeSeatSetup($0, rules: rules) } != nil
                       })
                 else { return nil }
                 return Snapshot(currentPlayer: settled + 1, outcome: .inProgress)

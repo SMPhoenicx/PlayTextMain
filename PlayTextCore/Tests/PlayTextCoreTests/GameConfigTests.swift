@@ -75,16 +75,19 @@ struct GameConfigTests {
         ])
     }
 
-    @Test("Sea Battle's fleet is Classic, Standard, Skirmish or Armada, then ships can't or may touch")
+    @Test("Sea Battle's fleet is Classic, Standard, Skirmish or Armada, then touching, then power-ups")
     func seaBattleOptions() {
         let options = GameType.seaBattle.options
 
-        #expect(options.map(\.key) == ["f", "t"])
-        #expect(options.map { $0.choices.map(\.value) } == [["cls", "std", "sk", "arm"], ["0", "1"]])
+        #expect(options.map(\.key) == ["f", "t", "p"])
+        #expect(options.map { $0.choices.map(\.value) } == [["cls", "std", "sk", "arm"], ["0", "1"], ["0", "1"]])
         #expect(options.map { $0.choices.map(\.label) } == [
             ["Classic", "Standard", "Skirmish", "Armada"],
             ["Ships can't touch", "Ships may touch"],
+            ["No power-ups", "Power-ups"],
         ])
+        #expect(options[2].title == "Power-ups")
+        #expect(options[2].choices.map(\.summary) == ["Shots only.", "Earn energy and spend it on powers."])
     }
 
     @Test("Sea Battle's keys parse only in option order with defaults left out", arguments: [
@@ -97,6 +100,13 @@ struct GameConfigTests {
         ("f=sk;t=0", .malformed),
         ("t=1;f=sk", .malformed),   // out of order
         ("t=2", .unknown),
+        ("p=1", .valid(GameConfig(defaultsFor: .seaBattle).setting("p", to: "1"))),
+        ("f=arm;t=1;p=1", .valid(GameConfig(defaultsFor: .seaBattle)
+            .setting("f", to: "arm").setting("t", to: "1").setting("p", to: "1"))),
+        ("p=0", .malformed),
+        ("p=1;t=1", .malformed),
+        ("p=1;f=sk", .malformed),
+        ("p=2", .unknown),
     ])
     func seaBattleParse(c: String, expected: ConfigParse) {
         #expect(GameConfig.parse(c, for: .seaBattle) == expected)
@@ -220,12 +230,15 @@ struct GameConfigTests {
         #expect(GameConfig(defaultsFor: .seaBattle).setting("f", to: "arm").setting("t", to: "1").variantName
                 == "Armada")
         #expect(GameConfig(defaultsFor: .seaBattle).setting("t", to: "1").variantName == nil)
+        #expect(GameConfig(defaultsFor: .seaBattle).setting("p", to: "1").variantName == nil)
+        #expect(GameConfig(defaultsFor: .seaBattle).setting("f", to: "sk").setting("p", to: "1").variantName
+                == "Skirmish")
     }
 
     @Test("Only on/off house rules are toggles")
     func toggles() {
         #expect(GameType.checkers.options.allSatisfy { $0.isToggle })
-        #expect(GameType.seaBattle.options.map(\.isToggle) == [false, true])
+        #expect(GameType.seaBattle.options.map(\.isToggle) == [false, true, true])
         #expect(!GameType.ticTacToe.options.contains { $0.isToggle })
         #expect(!GameType.mancala.options.contains { $0.isToggle })
         #expect(!GameType.dotsAndBoxes.options.contains { $0.isToggle })

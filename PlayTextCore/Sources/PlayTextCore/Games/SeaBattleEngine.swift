@@ -17,6 +17,11 @@
 //  target cell as two digits ("07", "34"). The payload carries both fleets in
 //  the clear: the UI hides the opponent's ships, the payload can't.
 //
+//  Power-ups (`p=1`, Phase 11 Part D): each player brings two of the minis
+//  (Mine, Sonar, Bomb), sent after their placement (`"…+sb"`), and spends
+//  energy on them: +2 at the start of each turn and +1 for each own ship
+//  cell hit, up to 10. A power move is its letter and a cell ("m07").
+//
 
 import Foundation
 
@@ -32,6 +37,8 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         /// Ships may share an edge or a corner, never a cell. Then a sunk
         /// ship's neighbors aren't known empty, so none are marked.
         public let shipsMayTouch: Bool
+        /// Players earn energy and spend it on their loadout's powers.
+        public let hasPowerUps: Bool
 
         // The fleets, each with the default touching rule (`t` absent): ships
         // can't touch. `touching(_:)` turns it on.
@@ -39,19 +46,20 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         public static let standard = Rules(straight: [5, 4, 3, 3, 2], gridSize: 10)
         public static let skirmish = Rules(straight: [5, 3, 2, 2], gridSize: 8)
         public static let armada = Rules(fleet: [.tee, .ell, .straight(3), .straight(3), .straight(2), .straight(2)],
-                                         gridSize: 10, shipsMayTouch: false)
+                                         gridSize: 10, shipsMayTouch: false, hasPowerUps: false)
 
         private init(straight lengths: [Int], gridSize: Int) {
-            self.init(fleet: lengths.map(Shape.straight), gridSize: gridSize, shipsMayTouch: false)
+            self.init(fleet: lengths.map(Shape.straight), gridSize: gridSize, shipsMayTouch: false, hasPowerUps: false)
         }
 
-        private init(fleet: [Shape], gridSize: Int, shipsMayTouch: Bool) {
+        private init(fleet: [Shape], gridSize: Int, shipsMayTouch: Bool, hasPowerUps: Bool) {
             self.fleet = fleet
             self.gridSize = gridSize
             self.shipsMayTouch = shipsMayTouch
+            self.hasPowerUps = hasPowerUps
         }
 
-        /// The fleet and touching rule `config` chose.
+        /// The fleet, touching rule and power-ups `config` chose.
         public init(config: GameConfig) {
             precondition(config.gameType == .seaBattle, "another game's config")
             // `GameConfig` holds only listed choices: a new one must be added here.
@@ -63,16 +71,27 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             case "arm": fleet = .armada
             default:    preconditionFailure("no fleet for \(config.value(for: "f"))")
             }
+            let touching: Rules
             switch config.value(for: "t") {
-            case "0": self = fleet
-            case "1": self = fleet.touching(true)
+            case "0": touching = fleet
+            case "1": touching = fleet.touching(true)
             default:  preconditionFailure("no touching rule for \(config.value(for: "t"))")
+            }
+            switch config.value(for: "p") {
+            case "0": self = touching
+            case "1": self = touching.powerUps(true)
+            default:  preconditionFailure("no power-up rule for \(config.value(for: "p"))")
             }
         }
 
-        /// This fleet with ships allowed, or not, to touch.
+        /// These rules with ships allowed, or not, to touch.
         public func touching(_ mayTouch: Bool) -> Rules {
-            Rules(fleet: fleet, gridSize: gridSize, shipsMayTouch: mayTouch)
+            Rules(fleet: fleet, gridSize: gridSize, shipsMayTouch: mayTouch, hasPowerUps: hasPowerUps)
+        }
+
+        /// These rules with power-ups on or off.
+        public func powerUps(_ on: Bool) -> Rules {
+            Rules(fleet: fleet, gridSize: gridSize, shipsMayTouch: shipsMayTouch, hasPowerUps: on)
         }
 
         /// Hits that sink the whole fleet.
@@ -89,7 +108,96 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         public var cells: [Int] {
             (0..<gridSize).flatMap { row in (0..<gridSize).map { row * SeaBattleEngine.rowStride + $0 } }
         }
+
+        /// The 3×3 around `center`, clipped at the grid's edges, ascending:
+        /// what a Sonar scans and a Bomb shoots. Expects a cell on the grid.
+        public func area(around center: Int) -> [Int] {
+            let stride = SeaBattleEngine.rowStride
+            let (row, col) = (center / stride, center % stride)
+            let lines = 0..<gridSize
+            return (row - 1...row + 1).flatMap { r in
+                (col - 1...col + 1).compactMap { c in
+                    lines.contains(r) && lines.contains(c) ? r * stride + c : nil
+                }
+            }
+        }
     }
+
+    /// A power a player may bring when the rules have power-ups. Mine and
+    /// Sonar are free actions; Bomb is a shot. Part E adds the bigs.
+    public enum Power: Hashable, CaseIterable, Sendable {
+        case mine, sonar, bomb
+
+        /// Its energy cost.
+        public var cost: Int {
+            switch self {
+            case .mine:  return 2
+            case .sonar: return 3
+            case .bomb:  return 5
+            }
+        }
+
+        /// Not a shot: the mover keeps the turn and still fires.
+        public var isFreeAction: Bool {
+            switch self {
+            case .mine, .sonar: return true
+            case .bomb:         return false
+            }
+        }
+
+        /// Its letter in a move and in a loadout. `allCases` is the
+        /// loadout's canonical order.
+        var letter: UInt8 {
+            switch self {
+            case .mine:  return UInt8(ascii: "m")
+            case .sonar: return UInt8(ascii: "s")
+            case .bomb:  return UInt8(ascii: "b")
+            }
+        }
+    }
+
+    /// A shot, or a power used at a cell.
+    public enum Move: Hashable, Sendable {
+        case shot(Int)
+        /// Hides a mine on one of the mover's own water cells.
+        case mine(Int)
+        /// Counts the ship cells and live mines in the opponent's 3×3 around the cell.
+        case sonar(Int)
+        /// Shoots the opponent's 3×3 around the cell.
+        case bomb(Int)
+
+        /// The power it uses; nil for a shot.
+        public var power: Power? {
+            switch self {
+            case .shot:  return nil
+            case .mine:  return .mine
+            case .sonar: return .sonar
+            case .bomb:  return .bomb
+            }
+        }
+
+        /// The cell it targets or centers on.
+        public var cell: Int {
+            switch self {
+            case .shot(let cell), .mine(let cell), .sonar(let cell), .bomb(let cell): return cell
+            }
+        }
+    }
+
+    /// One seat's `su`: its fleet and, with power-ups, its loadout.
+    public struct SeatSetup: Equatable, Sendable {
+        /// In canonical order.
+        public let ships: [Ship]
+        /// In canonical order (`Power.allCases`); empty without power-ups.
+        public let loadout: [Power]
+    }
+
+    /// Energy gained at the start of each of your turns.
+    public static let energyPerTurn = 2
+    /// Energy past this is lost.
+    public static let energyCap = 10
+    /// Powers each player brings.
+    public static let loadoutSize = 2
 
     /// The game's rules beside the payload's `su`: each seat's placement
     /// string, seat 0 first.
@@ -252,7 +360,10 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     public let rules: Rules
     /// Each player's ships in canonical order, index player - 1.
     private let fleets: [[Ship]]
-    /// Each player's shots in firing order, index player - 1.
+    /// Each player's powers, index player - 1; empty without power-ups.
+    private let loadouts: [[Power]]
+    /// Each player's shots in firing order, index player - 1. A Bomb's new
+    /// cells go in ascending order.
     private var shots: [[Int]] = [[], []]
     /// Whose turn it is, as stored state; a hit leaves it unchanged.
     private(set) var playerToMove = 1
@@ -260,15 +371,27 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// Who fired the newest shot; nil before the first. The bubble shows
     /// that shooter's tracking grid, so every turn shows up in its bubble.
     public private(set) var lastShooter: Int?
+    /// Each player's energy, index player - 1. Player 1's first turn has
+    /// started. Kept without power-ups too, where nothing spends it.
+    private var energyLeft = [SeaBattleEngine.energyPerTurn, 0]
+    /// Mines nobody has set off, on their owner's grid, index owner - 1.
+    private var mines: [Set<Int>] = [[], []]
+    /// Mines set off, on their owner's grid, index owner - 1.
+    private var spentMines: [Set<Int>] = [[], []]
+    /// Each scanner's newest Sonar reading per center, index scanner - 1.
+    private var soundings: [[Int: Int]] = [[:], [:]]
+    /// A player who set off a mine loses their next turn, index player - 1.
+    private var skipsNextTurn = [false, false]
 
-    /// nil unless `setup` holds exactly two placements valid under its rules.
+    /// nil unless `setup` holds exactly two seat strings valid under its rules.
     public init?(setup: Setup) {
         let rules = setup.rules
         guard let placements = setup.placements, placements.count == 2,
-              let first = placements[0].flatMap({ Self.decodePlacement($0, rules: rules) }),
-              let second = placements[1].flatMap({ Self.decodePlacement($0, rules: rules) }) else { return nil }
+              let first = placements[0].flatMap({ Self.decodeSeatSetup($0, rules: rules) }),
+              let second = placements[1].flatMap({ Self.decodeSeatSetup($0, rules: rules) }) else { return nil }
         self.rules = rules
-        fleets = [first, second]
+        fleets = [first.ships, second.ships]
+        loadouts = [first.loadout, second.loadout]
     }
 
     /// A Classic game from these placements: the default rules' shorthand.
@@ -305,6 +428,31 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             ships.append(Ship(shape: shape, anchor: anchor, rotation: rotation))
         }
         return validatePlacement(ships, rules: rules) ? ships : nil
+    }
+
+    /// A seat's whole `su` string: its placement (`decodePlacement`), then,
+    /// with power-ups and only then, `+` and exactly `loadoutSize` distinct
+    /// power letters in canonical order ("…+sb"). nil for anything else.
+    public static func decodeSeatSetup(_ s: String, rules: Rules) -> SeatSetup? {
+        let parts = s.split(separator: "+", omittingEmptySubsequences: false)
+        guard let ships = decodePlacement(String(parts[0]), rules: rules) else { return nil }
+        guard rules.hasPowerUps else { return parts.count == 1 ? SeatSetup(ships: ships, loadout: []) : nil }
+        guard parts.count == 2 else { return nil }
+        let indices = parts[1].utf8.map { letter in Power.allCases.firstIndex { $0.letter == letter } }
+        guard indices.count == loadoutSize, !indices.contains(nil) else { return nil }
+        let ranks = indices.compactMap { $0 }
+        // Strictly ascending: canonical order, no repeats.
+        guard zip(ranks, ranks.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
+        return SeatSetup(ships: ships, loadout: ranks.map { Power.allCases[$0] })
+    }
+
+    /// The canonical `su` string: the placement, then `+` and the loadout
+    /// when there is one. Expects ships `validatePlacement` accepts and a
+    /// loadout the rules allow.
+    public static func encodeSeatSetup(ships: [Ship], loadout: [Power]) -> String {
+        guard !loadout.isEmpty else { return encodePlacement(ships) }
+        let letters = Power.allCases.filter(loadout.contains).map { Character(UnicodeScalar($0.letter)) }
+        return encodePlacement(ships) + "+" + String(letters)
     }
 
     /// The canonical placement string. Expects ships `validatePlacement` accepts.
@@ -377,41 +525,129 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
 
     // MARK: - Codec
 
-    /// Strict: exactly two ASCII digits, "00"-"99".
-    public static func decodeMove(_ s: String) -> Int? {
+    /// Strict: a shot is exactly two ASCII digits, "00"-"99"; a power is
+    /// its lowercase letter and then those two digits ("m07").
+    public static func decodeMove(_ s: String) -> Move? {
         let bytes = Array(s.utf8)
-        guard bytes.count == 2 else { return nil }
-        return twoDigitCell(bytes[...])
+        switch bytes.count {
+        case 2:
+            return twoDigitCell(bytes[...]).map(Move.shot)
+        case 3:
+            guard let cell = twoDigitCell(bytes[1...]),
+                  let power = Power.allCases.first(where: { $0.letter == bytes[0] }) else { return nil }
+            switch power {
+            case .mine:  return .mine(cell)
+            case .sonar: return .sonar(cell)
+            case .bomb:  return .bomb(cell)
+            }
+        default:
+            return nil
+        }
     }
 
-    public static func encodeMove(_ m: Int) -> String {
-        m < 10 ? "0\(m)" : "\(m)"
+    public static func encodeMove(_ m: Move) -> String {
+        let cell = m.cell < 10 ? "0\(m.cell)" : "\(m.cell)"
+        guard let power = m.power else { return cell }
+        return String(Character(UnicodeScalar(power.letter))) + cell
+    }
+
+    /// A shot at `cell`: the shorthand for the plain game's only move.
+    public static func encodeMove(_ cell: Int) -> String {
+        encodeMove(.shot(cell))
     }
 
     // MARK: - Rules
 
-    /// Legal iff the game is live, the cell is on the rules' grid and the
-    /// shooter hasn't fired there. A cell beside a sunk ship is still legal
-    /// here; the scene doesn't offer it.
-    public func isLegal(_ move: Int) -> Bool {
-        outcome == .inProgress && rules.contains(move) && !shots[playerToMove - 1].contains(move)
+    /// Legal iff the game is live and the cell is on the rules' grid, and:
+    /// - a shot: the shooter hasn't fired there. A cell beside a sunk ship
+    ///   is still legal here; the scene doesn't offer it.
+    /// - a power: the rules have power-ups, it's in the mover's loadout and
+    ///   they can afford it. A Mine goes on the mover's own water where the
+    ///   opponent hasn't shot and no mine is; a Bomb's 3×3 needs a cell the
+    ///   mover hasn't shot. A Sonar may scan anywhere, again too.
+    public func isLegal(_ move: Move) -> Bool {
+        let mover = playerToMove
+        guard outcome == .inProgress, rules.contains(move.cell) else { return false }
+        if let power = move.power {
+            guard rules.hasPowerUps, loadouts[mover - 1].contains(power),
+                  energyLeft[mover - 1] >= power.cost else { return false }
+        }
+        switch move {
+        case .shot(let cell):
+            return !shots[mover - 1].contains(cell)
+        case .mine(let cell):
+            return !fleets[mover - 1].contains { $0.cells.contains(cell) }
+                && !shotsReceived(player: mover).contains(cell) && !mines[mover - 1].contains(cell)
+        case .sonar:
+            return true
+        case .bomb(let center):
+            return rules.area(around: center).contains { !shots[mover - 1].contains($0) }
+        }
     }
 
-    public mutating func apply(_ move: Int) {
+    public mutating func apply(_ move: Move) {
         let mover = playerToMove
-        let opponent = mover == 1 ? 2 : 1
-        shots[mover - 1].append(move)
+        if let power = move.power { energyLeft[mover - 1] -= power.cost }
+        switch move {
+        case .shot(let cell):
+            strike([cell])
+        case .bomb(let center):
+            strike(rules.area(around: center))
+        case .mine(let cell):
+            mines[mover - 1].insert(cell)
+        case .sonar(let center):
+            let opponent = Self.opponent(of: mover)
+            let found = Set(fleets[opponent - 1].flatMap(\.cells)).union(mines[opponent - 1])
+            soundings[mover - 1][center] = rules.area(around: center).filter(found.contains).count
+        }
+    }
+
+    /// Shoots `cells`, skipping those the mover already shot. Each new hit
+    /// gives the opponent 1 energy, and mines under the cells go off once
+    /// they've all landed. Then a win ends the game, a mine ends the turn
+    /// (and skips the shooter's next), and otherwise any hit keeps it.
+    private mutating func strike(_ cells: [Int]) {
+        let mover = playerToMove
+        let opponent = Self.opponent(of: mover)
+        let fresh = cells.filter { !shots[mover - 1].contains($0) }
+        shots[mover - 1] += fresh
         lastShooter = mover
 
         let targetCells = Set(fleets[opponent - 1].flatMap(\.cells))
-        guard targetCells.contains(move) else {
-            playerToMove = opponent
-            return
-        }
-        if shots[mover - 1].filter(targetCells.contains).count == rules.fleetCellCount {
+        let hits = fresh.filter(targetCells.contains).count
+        gain(hits, player: opponent)
+        let triggered = mines[opponent - 1].intersection(fresh)
+        mines[opponent - 1].subtract(triggered)
+        spentMines[opponent - 1].formUnion(triggered)
+
+        if hits > 0, shots[mover - 1].filter(targetCells.contains).count == rules.fleetCellCount {
             outcome = .won(by: mover)
+        } else if !triggered.isEmpty {
+            skipsNextTurn[mover - 1] = true
+            passTurn()
+        } else if hits == 0 {
+            passTurn()
         }
     }
+
+    /// Hands the turn on, past any player who loses it to a mine (both
+    /// skipping cancels out), and starts it with its energy. So a mine's
+    /// owner, once the shooter is skipped, plays two turns in a row.
+    private mutating func passTurn() {
+        var next = Self.opponent(of: playerToMove)
+        while skipsNextTurn[next - 1] {
+            skipsNextTurn[next - 1] = false
+            next = Self.opponent(of: next)
+        }
+        playerToMove = next
+        gain(Self.energyPerTurn, player: next)
+    }
+
+    private mutating func gain(_ amount: Int, player: Int) {
+        energyLeft[player - 1] = min(Self.energyCap, energyLeft[player - 1] + amount)
+    }
+
+    private static func opponent(of player: Int) -> Int { player == 1 ? 2 : 1 }
 
     // MARK: - Accessors (player is 1 or 2)
 
@@ -428,6 +664,22 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// The cells the opponent has shot at on the player's grid, in firing order.
     public func shotsReceived(player: Int) -> [Int] {
         shots[player == 1 ? 1 : 0]
+    }
+
+    /// The player's energy, 0 to `energyCap`.
+    public func energy(player: Int) -> Int {
+        energyLeft[player - 1]
+    }
+
+    /// The player's powers in canonical order; empty without power-ups.
+    public func loadout(player: Int) -> [Power] {
+        loadouts[player - 1]
+    }
+
+    /// The player's mines nobody has set off. Only ever drawn for the
+    /// viewer's own fleet: they're hidden from the opponent.
+    public func liveMines(player: Int) -> Set<Int> {
+        mines[player - 1]
     }
 
     /// The player's ships with every cell hit, in canonical order.
@@ -449,7 +701,9 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
                        misses: Set(received.filter { !shipCells.contains($0) }),
                        sunk: sunk,
                        cleared: around.subtracting(received),
-                       lastShot: received.last)
+                       lastShot: received.last,
+                       spentMines: spentMines[player - 1],
+                       soundings: soundings[Self.opponent(of: player) - 1])
     }
 
     /// One grid as the shooter knows it, never a ship still afloat. The
@@ -466,19 +720,28 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         /// as automatic misses. Always empty where ships may touch.
         public let cleared: Set<Int>
         public let lastShot: Int?
+        /// Mines the shooter set off here, shown to both. Each is also a miss.
+        /// Live mines never appear.
+        public let spentMines: Set<Int>
+        /// The shooter's newest Sonar count per center scanned here.
+        public let soundings: [Int: Int]
 
         /// An untouched grid, as on an invite nobody has joined yet.
         public init(rules: Rules) {
-            self.init(rules: rules, hits: [], misses: [], sunk: [], cleared: [], lastShot: nil)
+            self.init(rules: rules, hits: [], misses: [], sunk: [], cleared: [], lastShot: nil,
+                      spentMines: [], soundings: [:])
         }
 
-        init(rules: Rules, hits: Set<Int>, misses: Set<Int>, sunk: [Ship], cleared: Set<Int>, lastShot: Int?) {
+        init(rules: Rules, hits: Set<Int>, misses: Set<Int>, sunk: [Ship], cleared: Set<Int>, lastShot: Int?,
+             spentMines: Set<Int>, soundings: [Int: Int]) {
             self.rules = rules
             self.hits = hits
             self.misses = misses
             self.sunk = sunk
             self.cleared = cleared
             self.lastShot = lastShot
+            self.spentMines = spentMines
+            self.soundings = soundings
         }
 
         /// Whether a shot here could still tell the shooter anything: the

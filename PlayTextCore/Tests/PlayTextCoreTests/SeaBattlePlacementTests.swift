@@ -382,6 +382,32 @@ struct SeaBattlePlacementTests {
         #expect(placement.ships[4] == Self.ship(2, 33, vertical: true))
     }
 
+    @Test("With power-ups, the finished string carries the default minis, Sonar and Bomb")
+    func encodedWithLoadout() throws {
+        var placement = SeaBattlePlacement(rules: SeaBattleEngine.Rules.classic.powerUps(true))
+        var generator = SplitMix64(seed: 3)
+        #expect(placement.loadout == [.sonar, .bomb])
+
+        placement.randomize(using: &generator)
+
+        let encoded = try #require(placement.encoded)
+        #expect(encoded.hasSuffix("+sb"))
+        #expect(encoded.count == 33)
+        let seat = try #require(SeaBattleEngine.decodeSeatSetup(encoded, rules: placement.rules))
+        #expect(seat.loadout == [.sonar, .bomb])
+    }
+
+    @Test("Without power-ups, there's no loadout and the string is the fleet alone")
+    func encodedWithoutLoadout() throws {
+        var placement = SeaBattlePlacement(rules: .classic)
+        var generator = SplitMix64(seed: 3)
+
+        placement.randomize(using: &generator)
+
+        #expect(placement.loadout.isEmpty)
+        #expect(try #require(placement.encoded).count == 30)
+    }
+
     @Test("Randomize places a valid Armada fleet with its rotations")
     func randomizesArmada() throws {
         var placement = SeaBattlePlacement(rules: .armada)

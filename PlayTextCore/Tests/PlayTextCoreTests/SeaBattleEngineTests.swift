@@ -219,10 +219,10 @@ struct SeaBattleEngineTests {
     @Test("Shots encode as two digits and decode back")
     func shotRoundTrip() {
         for n in [0, 7, 34, 99] {
-            #expect(SeaBattleEngine.decodeMove(SeaBattleEngine.encodeMove(n)) == n)
+            #expect(SeaBattleEngine.decodeMove(SeaBattleEngine.encodeMove(n)) == .shot(n))
         }
         #expect(SeaBattleEngine.encodeMove(7) == "07")
-        #expect(SeaBattleEngine.decodeMove("34") == 34)
+        #expect(SeaBattleEngine.decodeMove("34") == .shot(34))
     }
 
     @Test("Malformed shots are rejected", arguments: ["5", "100", "a1", " 5", "5 ", "", "-1", "+5", "٣٤"])
@@ -264,10 +264,10 @@ struct SeaBattleEngineTests {
     func repeatedCells() throws {
         let engine = try replayed(["11", "11"])
         #expect(engine.currentPlayerNumber == 1)
-        #expect(!engine.isLegal(11))
-        #expect(engine.isLegal(12))
-        #expect(!engine.isLegal(100))
-        #expect(!engine.isLegal(-1))
+        #expect(!engine.isLegal(.shot(11)))
+        #expect(engine.isLegal(.shot(12)))
+        #expect(!engine.isLegal(.shot(100)))
+        #expect(!engine.isLegal(.shot(-1)))
     }
 
     @Test("Shots fired and received are tracked per player, in order")
@@ -375,7 +375,7 @@ struct SeaBattleEngineTests {
                 let target = shooter == 1 ? 2 : 1
                 let received = Set(engine.shotsReceived(player: target))
                 let open = (0..<SeaBattleEngine.cellCount).filter { !received.contains($0) }
-                engine.apply(open[Int.random(in: 0..<open.count, using: &generator)])
+                engine.apply(.shot(open[Int.random(in: 0..<open.count, using: &generator)]))
 
                 for player in 1...2 {
                     let map = engine.shotMap(player: player)
@@ -400,7 +400,7 @@ struct SeaBattleEngineTests {
         let engine = try replayed(Self.cellsB.map(Self.cell))
         #expect(engine.outcome == .won(by: 1))
         #expect(engine.currentPlayerNumber == nil)
-        #expect(!engine.isLegal(11))
+        #expect(!engine.isLegal(.shot(11)))
         #expect(engine.sunkShips(player: 2).count == 10)
         #expect(engine.shotMap(player: 2).isFleetSunk)
         #expect(!nineteen.shotMap(player: 2).isFleetSunk)
@@ -510,6 +510,8 @@ struct SeaBattleEngineTests {
         ("f=sk;t=1", .skirmishTouching),
         ("f=arm", .armada),
         ("f=arm;t=1", .armada.touching(true)),
+        ("p=1", .classic.powerUps(true)),
+        ("f=sk;t=1;p=1", .skirmishTouching.powerUps(true)),
     ] as [(String?, SeaBattleEngine.Rules)])
     func rulesFromConfig(c: String?, rules: SeaBattleEngine.Rules) throws {
         let config = try #require(GameConfig(c, for: .seaBattle))
@@ -519,20 +521,25 @@ struct SeaBattleEngineTests {
 
     // `Rules(config:)` traps on a value it doesn't know, so a fleet added to the
     // option table without its rules must fail here, not crash a bubble.
-    @Test("Every fleet and touching choice in the option table has its own rules")
+    @Test("Every fleet, touching and power-up choice in the option table has its own rules")
     func everyFleetHasRules() throws {
         let fleets = try #require(GameType.seaBattle.options.first { $0.key == "f" })
         let touching = try #require(GameType.seaBattle.options.first { $0.key == "t" })
+        let powerUps = try #require(GameType.seaBattle.options.first { $0.key == "p" })
 
         let rules = fleets.choices.flatMap { fleet in
-            touching.choices.map {
-                SeaBattleEngine.Rules(config: GameConfig(defaultsFor: .seaBattle)
-                    .setting("f", to: fleet.value).setting("t", to: $0.value))
+            touching.choices.flatMap { touch in
+                powerUps.choices.map {
+                    SeaBattleEngine.Rules(config: GameConfig(defaultsFor: .seaBattle)
+                        .setting("f", to: fleet.value).setting("t", to: touch.value).setting("p", to: $0.value))
+                }
             }
         }
 
         #expect(Set(rules.map(\.fleet)).count == fleets.choices.count)
-        #expect(rules.filter(\.shipsMayTouch).count == fleets.choices.count)
+        #expect(rules.filter(\.shipsMayTouch).count == fleets.choices.count * powerUps.choices.count)
+        #expect(rules.filter(\.hasPowerUps).count == fleets.choices.count * touching.choices.count)
+        #expect(Set(rules.map { [$0.shipsMayTouch, $0.hasPowerUps] }).count == 4)
     }
 
     @Test("Each fleet has its grid and its ships, and ships can't touch by default")
@@ -649,10 +656,10 @@ struct SeaBattleEngineTests {
     func skirmishShots() throws {
         let engine = try #require(SeaBattleEngine(setup: Self.skirmishSetup))
 
-        #expect(!engine.isLegal(8))
-        #expect(!engine.isLegal(80))
-        #expect(!engine.isLegal(99))
-        #expect(engine.isLegal(77))
+        #expect(!engine.isLegal(.shot(8)))
+        #expect(!engine.isLegal(.shot(80)))
+        #expect(!engine.isLegal(.shot(99)))
+        #expect(engine.isLegal(.shot(77)))
         #expect(SeaBattleEngine.replay(["08"], setup: Self.skirmishSetup) == nil)
     }
 
@@ -1033,6 +1040,489 @@ struct SeaBattleEngineTests {
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
+    }
+
+    // MARK: - Power-ups (Phase 11 Part D)
+
+    typealias Move = SeaBattleEngine.Move
+
+    static let poweredRules = SeaBattleEngine.Rules.classic.powerUps(true)
+
+    /// layoutA and layoutB with each seat's two minis.
+    private static func powered(_ a: String = "ms", _ b: String = "ms") -> SeaBattleEngine.Setup {
+        .init(rules: poweredRules, placements: [layoutA + "+" + a, layoutB + "+" + b])
+    }
+
+    private func poweredGame(_ moves: [String], _ a: String = "ms", _ b: String = "ms",
+                             sourceLocation: SourceLocation = #_sourceLocation) throws -> SeaBattleEngine {
+        try #require(SeaBattleEngine.replay(moves, setup: Self.powered(a, b)), "replay rejected the history",
+                     sourceLocation: sourceLocation)
+    }
+
+    @Test("Power moves encode as a letter and two digits and decode back", arguments: [
+        (Move.mine(7), "m07"), (.sonar(34), "s34"), (.bomb(99), "b99"), (.shot(5), "05"),
+    ])
+    func powerMoveRoundTrip(move: Move, string: String) {
+        #expect(SeaBattleEngine.encodeMove(move) == string)
+        #expect(SeaBattleEngine.decodeMove(string) == move)
+    }
+
+    @Test("Malformed power moves are rejected",
+          arguments: ["m7", "m100", "x07", "M07", "s-1", "b 5", "mm07", "07m", "s", "m٣٤", "m+7"])
+    func malformedPowerMoves(move: String) {
+        #expect(SeaBattleEngine.decodeMove(move) == nil)
+    }
+
+    @Test("With power-ups, a seat's string ends in its two minis and round-trips", arguments: [
+        ("ms", [SeaBattleEngine.Power.mine, .sonar]), ("mb", [.mine, .bomb]), ("sb", [.sonar, .bomb]),
+    ])
+    func loadoutRoundTrip(suffix: String, loadout: [SeaBattleEngine.Power]) throws {
+        let string = Self.layoutA + "+" + suffix
+
+        let seat = try #require(SeaBattleEngine.decodeSeatSetup(string, rules: Self.poweredRules))
+
+        #expect(seat.loadout == loadout)
+        #expect(seat.ships == SeaBattleEngine.decodePlacement(Self.layoutA, rules: .classic))
+        #expect(SeaBattleEngine.encodeSeatSetup(ships: seat.ships, loadout: seat.loadout) == string)
+    }
+
+    @Test("With power-ups, a missing, extra, unknown, repeated or out-of-order mini is rejected", arguments: [
+        layoutA, layoutA + "+", layoutA + "+s", layoutA + "+msb", layoutA + "+mx", layoutA + "+ss",
+        layoutA + "+sm", layoutA + "+bs", layoutA + "+SB", layoutA + "+sb+", layoutA + "+s+b", "junk+sb",
+    ])
+    func badLoadouts(string: String) {
+        #expect(SeaBattleEngine.decodeSeatSetup(string, rules: Self.poweredRules) == nil)
+    }
+
+    @Test("Without power-ups, a seat's string has no loadout")
+    func noLoadoutWithoutPowerUps() throws {
+        let plain = try #require(SeaBattleEngine.decodeSeatSetup(Self.layoutA, rules: .classic))
+
+        #expect(plain.loadout.isEmpty)
+        #expect(SeaBattleEngine.decodeSeatSetup(Self.layoutA + "+sb", rules: .classic) == nil)
+        #expect(SeaBattleEngine.encodeSeatSetup(ships: plain.ships, loadout: []) == Self.layoutA)
+    }
+
+    @Test("Replay needs a loadout on both seats with power-ups, and none without")
+    func replayNeedsLoadouts() {
+        #expect(SeaBattleEngine(setup: .init(rules: Self.poweredRules, placements: Self.setup)) == nil)
+        #expect(SeaBattleEngine(setup: .init(rules: Self.poweredRules,
+                                             placements: [Self.layoutA + "+ms", Self.layoutB])) == nil)
+        #expect(SeaBattleEngine(setup: .init(rules: .classic,
+                                             placements: [Self.layoutA + "+ms", Self.layoutB + "+ms"])) == nil)
+        #expect(SeaBattleEngine(setup: Self.powered()) != nil)
+    }
+
+    @Test("Each player keeps their own loadout")
+    func loadoutAccessor() throws {
+        let engine = try poweredGame([], "mb", "sb")
+
+        #expect(engine.loadout(player: 1) == [.mine, .bomb])
+        #expect(engine.loadout(player: 2) == [.sonar, .bomb])
+    }
+
+    // MARK: Energy
+
+    @Test("Player 1 opens with 2 energy and player 2 with none")
+    func openingEnergy() throws {
+        let engine = try poweredGame([])
+
+        #expect(engine.energy(player: 1) == 2)
+        #expect(engine.energy(player: 2) == 0)
+    }
+
+    @Test("Each turn start adds 2 energy")
+    func energyPerTurn() throws {
+        #expect(try poweredGame(["11"]).energy(player: 2) == 2)
+        #expect(try poweredGame(["11", "11"]).energy(player: 1) == 4)
+        #expect(try poweredGame(["11", "11"]).energy(player: 2) == 2)
+    }
+
+    /// Misses on water cells, alternating P1 then P2.
+    private static let alternatingMisses = ["11", "11", "33", "33", "34", "98", "35", "99", "55", "66"]
+
+    @Test("Energy stops at 10")
+    func energyCap() throws {
+        let afterRounds = try (1...5).map { round in
+            try poweredGame(Array(Self.alternatingMisses.prefix(round * 2))).energy(player: 1)
+        }
+
+        #expect(afterRounds == [4, 6, 8, 10, 10])
+    }
+
+    @Test("Each of your ship cells hit adds 1 energy")
+    func energyFromHits() throws {
+        // P1 misses; P2 hits A's 00 and 01, keeping its turn.
+        let engine = try poweredGame(["11", "00", "01"])
+
+        #expect(engine.energy(player: 1) == 4)
+        #expect(engine.energy(player: 2) == 2)
+    }
+
+    @Test("Energy from hits taken stops at 10 too")
+    func energyFromHitsCapped() throws {
+        let full = Array(Self.alternatingMisses.prefix(8))
+        #expect(try poweredGame(full).energy(player: 1) == 10)
+
+        // P1 misses, then P2 hits A's 00.
+        let engine = try poweredGame(full + ["55", "00"])
+
+        #expect(engine.energy(player: 1) == 10)
+    }
+
+    @Test("Using a power deducts its cost")
+    func spendingDeducts() throws {
+        #expect(try poweredGame(["m11"]).energy(player: 1) == 0)
+        #expect(try poweredGame(["11", "11", "s33"]).energy(player: 1) == 1)
+    }
+
+    @Test("Sonar grants nobody energy")
+    func sonarGrantsNothing() throws {
+        let before = try poweredGame(["33", "33"])
+
+        let after = try poweredGame(["33", "33", "s11"])
+
+        #expect(after.energy(player: 2) == before.energy(player: 2))
+        #expect(after.energy(player: 1) == before.energy(player: 1) - 3)
+    }
+
+    // MARK: Mine
+
+    @Test("A mine goes on your own water, and keeps your turn")
+    func mineOnOwnWater() throws {
+        let start = try poweredGame([])
+        #expect(start.isLegal(.mine(11)))
+        #expect(!start.isLegal(.mine(0)))      // A's 4
+
+        let mined = try poweredGame(["m11"])
+
+        #expect(mined.currentPlayerNumber == 1)
+        #expect(mined.liveMines(player: 1) == [11])
+        #expect(mined.liveMines(player: 2).isEmpty)
+    }
+
+    @Test("A mine can't go where the opponent has shot")
+    func mineNotOnShotCell() throws {
+        // P1 misses; P2 misses on A's 98.
+        let engine = try poweredGame(["11", "98"])
+
+        #expect(!engine.isLegal(.mine(98)))
+        #expect(engine.isLegal(.mine(99)))
+    }
+
+    @Test("Mines don't stack")
+    func minesDontStack() throws {
+        let engine = try poweredGame(["11", "33", "m66"])
+
+        #expect(engine.energy(player: 1) == 2)
+        #expect(!engine.isLegal(.mine(66)))
+        #expect(engine.isLegal(.mine(88)))
+    }
+
+    @Test("A mine needs the loadout and the energy")
+    func mineNeedsLoadoutAndEnergy() throws {
+        #expect(try !poweredGame([], "sb").isLegal(.mine(11)))
+        #expect(try !poweredGame(["m11"]).isLegal(.mine(66)))
+    }
+
+    @Test("A mine stays on the grid")
+    func mineOnGrid() throws {
+        let rules = SeaBattleEngine.Rules.skirmishTouching.powerUps(true)
+        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+ms", Self.skirmishB + "+ms"])
+
+        let engine = try #require(SeaBattleEngine(setup: setup))
+
+        #expect(!engine.isLegal(.mine(8)))
+        #expect(!engine.isLegal(.mine(80)))
+        #expect(engine.isLegal(.mine(77)))
+    }
+
+    @Test("Without power-ups, no power is legal")
+    func noPowersWithoutPowerUps() throws {
+        let engine = try replayed(["11", "11", "33", "33"])
+        #expect(engine.energy(player: 1) == 6)
+
+        #expect(!engine.isLegal(.mine(11)))
+        #expect(!engine.isLegal(.sonar(11)))
+        #expect(!engine.isLegal(.bomb(11)))
+        #expect(SeaBattleEngine.replay(["m11"], placements: Self.setup) == nil)
+        #expect(SeaBattleEngine.replay(["11", "11", "s33"], placements: Self.setup) == nil)
+        #expect(SeaBattleEngine.replay(["11", "11", "33", "33", "b55"], placements: Self.setup) == nil)
+    }
+
+    @Test("A live mine never shows on its owner's shot map")
+    func liveMineHidden() throws {
+        let map = try poweredGame(["m11"]).shotMap(player: 1)
+
+        #expect(map.spentMines.isEmpty)
+        #expect(!map.hits.contains(11))
+        #expect(!map.misses.contains(11))
+        #expect(map == SeaBattleEngine.ShotMap(rules: Self.poweredRules))
+    }
+
+    @Test("A mine may go on a cell marked empty beside a sunk ship")
+    func mineOnClearedCell() throws {
+        // P1 misses; P2 sinks A's 1 at 43 and misses.
+        let engine = try poweredGame(["11", "43", "98"])
+
+        #expect(engine.shotMap(player: 1).cleared.contains(33))
+        #expect(engine.isLegal(.mine(33)))
+    }
+
+    @Test("Two pending skips cancel out, and neither skipped turn grants energy")
+    func bothSkipsCancel() throws {
+        // P2 mines its 21 and P1 its 11; P1 sets off P2's mine, then P2 sets off P1's.
+        let engine = try poweredGame(["33", "m21", "33", "m11", "21", "11"])
+
+        #expect(engine.currentPlayerNumber == 1)
+        #expect(engine.energy(player: 1) == 4)
+        #expect(engine.energy(player: 2) == 2)
+    }
+
+    /// P1 mines A's 11 and misses; P2 hits A's 00, then shoots the mine.
+    private static let mineTriggered = ["m11", "33", "00", "11"]
+
+    @Test("A shot on a mine spends it and ends the shooter's turn, keeping the hits before it")
+    func mineTriggers() throws {
+        let engine = try poweredGame(Self.mineTriggered)
+
+        let map = engine.shotMap(player: 1)
+
+        #expect(engine.currentPlayerNumber == 1)
+        #expect(engine.liveMines(player: 1).isEmpty)
+        #expect(map.spentMines == [11])
+        #expect(map.hits == [0])
+        #expect(map.misses == [11])
+        // 0 after the mine, +1 for the hit, +2 for the turn.
+        #expect(engine.energy(player: 1) == 3)
+    }
+
+    @Test("After a mine, its owner plays two turns in a row and the skipped turn grants nothing")
+    func mineOwnerMovesTwice() throws {
+        let second = try poweredGame(Self.mineTriggered + ["34"])
+        #expect(second.currentPlayerNumber == 1)
+        #expect(second.energy(player: 1) == 5)
+        #expect(second.energy(player: 2) == 2)
+
+        let after = try poweredGame(Self.mineTriggered + ["34", "35"])
+
+        #expect(after.currentPlayerNumber == 2)
+        #expect(after.energy(player: 2) == 4)
+    }
+
+    @Test("A win ends the game even when the winning shot sets off a mine")
+    func winBeatsMine() throws {
+        // P2 mines its 98 between misses; P1 then hits all of B but 97 and
+        // 99, and bombs 98, sinking the last two and setting off the mine.
+        let opening = ["33", "m98", "11", "34", "33"]
+        let hits = Self.cellsB.filter { $0 != 97 && $0 != 99 }.map(Self.cell)
+
+        let engine = try poweredGame(opening + hits + ["b98"], "sb", "ms")
+
+        #expect(engine.outcome == .won(by: 1))
+        #expect(engine.currentPlayerNumber == nil)
+        #expect(engine.shotMap(player: 2).spentMines == [98])
+    }
+
+    // MARK: Sonar
+
+    @Test("Sonar counts the ship cells in the 3×3, hit or not, and keeps the turn")
+    func sonarCountsShips() throws {
+        // P1 hits B's 00 before scanning around 11.
+        let engine = try poweredGame(["33", "33", "00", "s11"])
+
+        #expect(engine.shotMap(player: 2).soundings == [11: 6])
+        #expect(engine.currentPlayerNumber == 1)
+    }
+
+    @Test("Sonar is clipped at the edges")
+    func sonarClipped() throws {
+        let engine = try poweredGame(["33", "33", "34", "34", "s00", "s99"])
+
+        #expect(engine.shotMap(player: 2).soundings == [0: 2, 99: 1])
+    }
+
+    @Test("Sonar counts live mines but not spent ones, and the newest reading stands")
+    func sonarCountsLiveMines() throws {
+        // P2 mines its 21; P1 scans around it.
+        let live = ["33", "m21", "33", "s11"]
+        #expect(try poweredGame(live).shotMap(player: 2).soundings == [11: 7])
+
+        // P1 sets the mine off, P2 plays twice, then P1 scans again.
+        let engine = try poweredGame(live + ["21", "34", "35", "s11"])
+
+        #expect(engine.shotMap(player: 2).spentMines == [21])
+        #expect(engine.shotMap(player: 2).soundings == [11: 6])
+    }
+
+    @Test("Sonar needs the energy")
+    func sonarNeedsEnergy() throws {
+        #expect(try !poweredGame([]).isLegal(.sonar(11)))
+        #expect(try poweredGame(["33", "33"]).isLegal(.sonar(11)))
+    }
+
+    // MARK: Bomb
+
+    /// Two rounds of misses: P1 has 6 energy.
+    private static let twoRounds = ["33", "33", "34", "34"]
+
+    @Test("A bomb shoots the 3×3, clipped at the edges, and any hit keeps the turn")
+    func bombClipped() throws {
+        let engine = try poweredGame(Self.twoRounds + ["b00"], "sb")
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 0, 1, 10, 11])
+        #expect(engine.shotMap(player: 2).hits == [0, 10])
+        #expect(engine.currentPlayerNumber == 1)
+        #expect(engine.energy(player: 1) == 1)
+        #expect(engine.energy(player: 2) == 6)
+    }
+
+    @Test("A bomb skips the cells already shot")
+    func bombSkipsShotCells() throws {
+        // P1 misses 11, then 01 (B's 0 and 2 flank it).
+        let opening = ["11", "33", "01", "34"]
+
+        let engine = try poweredGame(opening + ["b00"], "sb")
+
+        #expect(engine.shotsFired(player: 1) == [11, 1, 0, 10])
+    }
+
+    @Test("A bomb needs a cell nobody has shot in its 3×3")
+    func bombNeedsNewCell() throws {
+        // P1 has shot 11 and 01, then hits 00 and 10: all of 00's clipped 3×3.
+        let engine = try poweredGame(["11", "33", "01", "34", "00", "10"], "sb")
+
+        #expect(engine.energy(player: 1) == 6)
+        #expect(!engine.isLegal(.bomb(0)))
+        #expect(engine.isLegal(.bomb(1)))
+    }
+
+    @Test("A bomb with no hit passes the turn")
+    func bombMissPasses() throws {
+        let engine = try poweredGame(Self.twoRounds + ["b56"], "sb")
+
+        #expect(engine.shotMap(player: 2).hits.isEmpty)
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    /// P2 mines its 11; after two rounds P1 bombs around it: six hits and the mine.
+    private static let bombOnMine = ["33", "m11", "33", "34", "34", "b11"]
+
+    @Test("A mine in a bomb's 3×3 goes off once the bomb resolves")
+    func bombTriggersMine() throws {
+        let engine = try poweredGame(Self.bombOnMine, "sb", "ms")
+
+        #expect(engine.shotMap(player: 2).hits.count == 6)
+        #expect(engine.shotMap(player: 2).spentMines == [11])
+        #expect(engine.currentPlayerNumber == 2)
+        // 2, +6 for the hits, +2 for the turn.
+        #expect(engine.energy(player: 2) == 10)
+
+        let after = try poweredGame(Self.bombOnMine + ["35"], "sb", "ms")
+
+        #expect(after.currentPlayerNumber == 2)
+    }
+
+    @Test("A bomb needs the loadout and the energy")
+    func bombNeedsLoadoutAndEnergy() throws {
+        #expect(try !poweredGame(Self.twoRounds, "ms").isLegal(.bomb(0)))
+        #expect(try !poweredGame(["33", "33"], "sb").isLegal(.bomb(0)))
+        #expect(try poweredGame(Self.twoRounds, "sb").isLegal(.bomb(0)))
+    }
+
+    // MARK: Replay
+
+    @Test("Power-up replay matches incremental application")
+    func powerReplayMatchesIncremental() throws {
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered("sb", "ms"),
+                                           moves: Self.bombOnMine + ["35", "m66", "36", "s00"])
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered(),
+                                           moves: ["33", "m21", "33", "s11", "21", "34", "35", "s11"])
+    }
+
+    @Test("Tampered power-up histories don't replay", arguments: [
+        ["s11"],                            // sonar unaffordable at 2
+        twoRounds + ["b00"],                // a bomb outside the loadout
+        ["m00"],                            // a mine on a ship
+        ["m11", "m66"],                     // a second mine with no energy left
+        ["11", "98", "m98"],                // a mine where the opponent shot
+        ["x11"],                            // an unknown power
+        ["m7"],                             // undecodable
+    ])
+    func powerTampered(moves: [String]) {
+        #expect(SeaBattleEngine.replay(moves, setup: Self.powered()) == nil)
+    }
+
+    @Test("A bomb on an area already shot doesn't replay")
+    func bombOnShotAreaTampered() {
+        let moves = ["11", "33", "01", "34", "00", "10", "b00"]
+
+        #expect(SeaBattleEngine.replay(moves, setup: Self.powered("sb")) == nil)
+    }
+
+    @Test("A power centered off the 8×8 grid doesn't replay", arguments: [
+        ["33", "33", "s88"], ["33", "33", "34", "34", "b08"], ["m80"],
+    ])
+    func powerOffGridTampered(moves: [String]) {
+        let rules = SeaBattleEngine.Rules.skirmishTouching.powerUps(true)
+        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+sb", Self.skirmishB + "+ms"])
+
+        #expect(SeaBattleEngine.replay(moves, setup: setup) == nil)
+        #expect(SeaBattleEngine.replay(Array(moves.dropLast()), setup: setup) != nil)
+    }
+
+    // MARK: Payload size
+
+    @Test("The longest game with a sonar whenever it's affordable is legal")
+    func longestSonarGame() throws {
+        let moves = try Self.longestSonarGame()
+
+        let engine = try #require(SeaBattleEngine.replay(moves, setup: Self.powered()))
+
+        #expect(engine.outcome == .won(by: 1))
+        #expect(moves.count > Self.longestGame.count)
+    }
+
+    /// No Classic power-up game is longer than `bound` moves, none over 3
+    /// characters (Standard's 3 more water cells allow 2 more moves, which
+    /// its 15-character-shorter fleets more than pay for):
+    /// - Attacks: each shoots a new cell, and the loser fires at most 99: 199.
+    /// - Turns: each one but a player's last ends on a new water cell (a miss,
+    ///   or a mine going off), so at most 80 + 1 per player.
+    /// - Free actions: income is at most 2 a turn plus 1 per own cell hit, so
+    ///   (2 × 81 + 20) / 2 = 91 per player at the cheapest power's cost.
+    @Test("The power-up worst case fits in the URL budget")
+    func powerUpWorstCaseSize() throws {
+        let rules = Self.poweredRules.touching(true)
+        let turns = SeaBattleEngine.cellCount - rules.fleetCellCount + 1
+        let income = SeaBattleEngine.energyPerTurn * turns + rules.fleetCellCount
+        let cheapest = try #require(SeaBattleEngine.Power.allCases.map(\.cost).min())
+        let bound = 2 * SeaBattleEngine.cellCount - 1 + 2 * (income / cheapest)
+        #expect(bound == 381)
+        #expect(try Self.longestSonarGame().count <= bound)
+
+        let moves = Array(repeating: "s00", count: bound)
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves,
+                                  su: [Self.layoutA + "+ms", Self.layoutB + "+sb"], c: "f=cls;t=1;p=1")
+
+        let url = try #require(payload.encodeToURL())
+        #expect(url.absoluteString.count <= GamePayload.maxURLLength)
+    }
+
+    /// `longestGame` with a sonar on 00 before each shot while the shooter can afford one.
+    private static func longestSonarGame() throws -> [String] {
+        var engine = try #require(SeaBattleEngine(setup: powered()))
+        var moves: [String] = []
+        for string in longestGame {
+            while engine.isLegal(.sonar(0)) {
+                engine.apply(.sonar(0))
+                moves.append("s00")
+            }
+            let shot = try #require(SeaBattleEngine.decodeMove(string))
+            engine.apply(shot)
+            moves.append(string)
+        }
+        return moves
     }
 }
 

@@ -44,18 +44,23 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     /// with (north until a layout is randomized).
     public private(set) var rotation: [SeaBattleEngine.Rotation]
     public private(set) var selected: Int?
+    /// The powers sent with the fleet: Sonar and Bomb by default where the
+    /// rules have power-ups, none otherwise.
+    public let loadout: [SeaBattleEngine.Power]
 
     public init(rules: SeaBattleEngine.Rules) {
         self.rules = rules
         ships = Array(repeating: nil, count: rules.fleet.count)
         rotation = Array(repeating: .north, count: rules.fleet.count)
+        loadout = rules.hasPowerUps ? [.sonar, .bomb] : []
     }
 
     public var isComplete: Bool { ships.allSatisfy { $0 != nil } }
 
-    /// The canonical placement string once every ship is placed.
+    /// The seat's canonical `su` string once every ship is placed: the
+    /// placement, plus the loadout with power-ups.
     public var encoded: String? {
-        isComplete ? SeaBattleEngine.encodePlacement(ships.compactMap { $0 }) : nil
+        isComplete ? SeaBattleEngine.encodeSeatSetup(ships: ships.compactMap { $0 }, loadout: loadout) : nil
     }
 
     /// The slot whose placed ship covers `cell`.

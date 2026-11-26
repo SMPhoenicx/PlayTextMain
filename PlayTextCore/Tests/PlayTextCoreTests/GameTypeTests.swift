@@ -955,6 +955,67 @@ struct GameTypeTests {
         #expect(GameType.seaBattle.isLegal(payload: Self.skirmish([]), move: "77"))
     }
 
+    // MARK: - Sea Battle power-ups (Phase 11 Part D)
+
+    /// A power-up game with both fleets and their minis in.
+    private static func poweredUp(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "sea", p: ["alice", "bob"], m: moves,
+                    su: [SeaBattleEngineTests.layoutA + "+ms", SeaBattleEngineTests.layoutB + "+sb"], c: "p=1")
+    }
+
+    @Test("A power-up fleet needs its loadout, during setup and after", arguments: [
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil], c: "p=1"),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: SeaBattleEngineTests.setup, c: "p=1"),
+        // A loadout in a game without power-ups.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA + "+ms", nil]),
+    ])
+    func powerUpFleetNeedsLoadout(payload: GamePayload) {
+        #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
+    }
+
+    @Test("A power-up fleet with its loadout sets up and plays")
+    func powerUpFleetSetsUp() throws {
+        let joiner = GamePayload(g: "sea", p: ["alice", "bob"], m: [],
+                                 su: [SeaBattleEngineTests.layoutA + "+ms", nil], c: "p=1")
+        #expect(GameType.seaBattle.snapshot(payload: joiner)?.currentPlayer == 2)
+
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: Self.poweredUp(["m11"])))
+
+        #expect(snapshot.currentPlayer == 1)
+    }
+
+    @Test("Mine and sonar keep the turn", arguments: [
+        ([String](), "m11"),
+        (["33", "33"], "s11"),
+    ])
+    func freeActionsKeepTurn(moves: [String], move: String) {
+        #expect(GameType.seaBattle.turnStep(payload: Self.poweredUp(moves), move: move, player: 1) == .keepsTurn)
+    }
+
+    /// P1 mines its 11 and misses; P2 hits A's 00, then shoots the mine.
+    private static let mineTriggered = ["m11", "33", "00", "11"]
+
+    @Test("Across a mine: the shot setting it off passes, then the owner's first miss keeps the turn")
+    func turnStepsAcrossMine() {
+        let triggering = GameType.seaBattle.turnStep(payload: Self.poweredUp(Array(Self.mineTriggered.dropLast())),
+                                                     move: "11", player: 2)
+        let firstMiss = GameType.seaBattle.turnStep(payload: Self.poweredUp(Self.mineTriggered), move: "34", player: 1)
+        let secondMiss = GameType.seaBattle.turnStep(payload: Self.poweredUp(Self.mineTriggered + ["34"]),
+                                                     move: "35", player: 1)
+
+        #expect(triggering == .passesTurn)
+        #expect(firstMiss == .keepsTurn)
+        #expect(secondMiss == .passesTurn)
+    }
+
+    @Test("A power is legal only with power-ups, in the loadout and affordable")
+    func powerLegality() {
+        #expect(GameType.seaBattle.isLegal(payload: Self.poweredUp([]), move: "m11"))
+        #expect(!GameType.seaBattle.isLegal(payload: Self.poweredUp([]), move: "s11"))    // 2 energy
+        #expect(!GameType.seaBattle.isLegal(payload: Self.poweredUp(["33", "33", "34", "34"]), move: "b00"))
+        #expect(!GameType.seaBattle.isLegal(payload: payload(.seaBattle, moves: []), move: "m11"))
+    }
+
     @Test("Captions name the variant and never whose turn it is", arguments: [
         (GameOutcome.inProgress, nil as String?, "Tic-Tac-Toe"),
         (.inProgress, "m=mis", "Tic-Tac-Toe · Misère"),

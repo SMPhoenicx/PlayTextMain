@@ -135,12 +135,19 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         var time: TimeInterval = Self.shellFall
         var end: TimeInterval = 0
         // `engine` replayed, so every move decodes and is legal.
-        for cell in moves[start...].compactMap(SeaBattleEngine.decodeMove) {
+        for move in moves[start...].compactMap(SeaBattleEngine.decodeMove) {
             guard let shooter = state.currentPlayerNumber else { break }
             let target = opponent(of: shooter)
             let sunkBefore = state.sunkShips(player: target)
-            state.apply(cell)
-            shotDelays[Mark(owner: target, cell: cell)] = time
+            let firedBefore = state.shotsFired(player: shooter).count
+            state.apply(move)
+            // The cells this move shot: one for a shot, a Bomb's new ones,
+            // none for a Mine or Sonar (their marks come with Part D2).
+            let landed = state.shotsFired(player: shooter).dropFirst(firedBefore)
+            guard !landed.isEmpty else { continue }
+            for cell in landed {
+                shotDelays[Mark(owner: target, cell: cell)] = time
+            }
             // The landing, then the last-shot ring's fade.
             end = time + BoardNodes.landingDuration + Self.sinkReveal
             for ship in state.sunkShips(player: target) where !sunkBefore.contains(ship) {
@@ -194,7 +201,9 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         shownMoves = realMoves
         lastAnimationDuration = 0
         redraw()
-        guard let engine, let cell = SeaBattleEngine.decodeMove(previewMove), engine.isLegal(cell),
+        // Only a shot previews here; powers' previews come with Part D2.
+        guard let engine, let move = SeaBattleEngine.decodeMove(previewMove), case .shot(let cell) = move,
+              engine.isLegal(move),
               let shooter = engine.currentPlayerNumber,
               let grid = grids.first(where: { $0.isTarget && $0.owner == opponent(of: shooter) }),
               shotMap(of: grid.owner).isOpen(cell) else { return }
@@ -228,7 +237,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
-                return SeaBattleEngine.encodeMove(index)
+                return SeaBattleEngine.encodeMove(.shot(index))
             }
         }
         return nil
@@ -267,7 +276,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         if let engine { return engine.ships(player: player) }
         guard let setup, setup.indices.contains(player - 1),
               let placement = setup[player - 1] else { return [] }
-        return SeaBattleEngine.decodePlacement(placement, rules: rules) ?? []
+        return SeaBattleEngine.decodeSeatSetup(placement, rules: rules)?.ships ?? []
     }
 
     // MARK: - Geometry

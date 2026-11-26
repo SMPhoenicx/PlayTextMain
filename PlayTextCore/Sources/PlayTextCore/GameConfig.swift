@@ -32,7 +32,7 @@ public struct GameOption: Equatable, Sendable {
     public let title: String
     /// The first is the default, which `c` never spells out.
     public let choices: [Choice]
-    /// An on/off house rule (Checkers' captures, Sea Battle's touching)
+    /// An on/off house rule (Checkers' captures, Sea Battle's touching and power-ups)
     /// rather than the game's mode, fleet or board. The setup card and the
     /// intro show it; the caption and the header name only the mode.
     public let isToggle: Bool
@@ -103,6 +103,10 @@ extension GameType {
                 GameOption(key: "t", title: "Touching", isToggle: true, choices: [
                     .init(value: "0", label: "Ships can't touch", summary: "Not even at a corner."),
                     .init(value: "1", label: "Ships may touch", summary: "Side by side is fine; ships never overlap."),
+                ]),
+                GameOption(key: "p", title: "Power-ups", isToggle: true, choices: [
+                    .init(value: "0", label: "No power-ups", summary: "Shots only."),
+                    .init(value: "1", label: "Power-ups", summary: "Earn energy and spend it on powers."),
                 ]),
             ]
         case .connectFour, .gomoku, .reversi, .chess, .crazy8:
