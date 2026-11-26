@@ -64,7 +64,7 @@ struct HomeMenuView: View {
                 }
 
                 LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(Array(GameType.allCases.enumerated()), id: \.element) { index, game in
+                    ForEach(Array(Self.listedGames.enumerated()), id: \.element) { index, game in
                         Button {
                             onSelectGame(game)
                         } label: {
@@ -88,6 +88,11 @@ struct HomeMenuView: View {
 
     /// Tiles pop in from 85%, in registry order, this far apart (UIUX §7's
     /// sequence step, shortened: ten tiles at 0.12 s would take over a second).
+    /// The games the menu and the rules list offer. Crazy 8 is hidden while
+    /// testers have the app: it moves to the live server (ROADMAP Phase 13).
+    /// Its bubbles still open, so a game already in a chat isn't stranded.
+    static let listedGames = GameType.allCases.filter { $0 != .crazy8 }
+
     private static let tileEntranceScale: CGFloat = 0.85
     private static let tileStagger: Double = 0.03
 }

@@ -67,8 +67,8 @@ struct SettingsView: View {
 
                     SurfaceCard {
                         VStack(spacing: 0) {
-                            ForEach(GameType.allCases) { game in
-                                if game != GameType.allCases.first {
+                            ForEach(HomeMenuView.listedGames) { game in
+                                if game != HomeMenuView.listedGames.first {
                                     Rectangle()
                                         .fill(Color(uiColor: theme.line))
                                         .frame(height: 1)
