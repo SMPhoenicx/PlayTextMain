@@ -280,10 +280,10 @@ Suman (2026-11-26): each player's ships, sunk and still afloat. Suman's calls: t
   - **Sizing:** named fractions for the gaps and the band's height.
 - **States:**
   - **Afloat:** `markCream`, as on the grid.
-  - **Sunk:** `markDark` at the strip's `dimmedAlpha`, with an `ink` line struck through its length, so color isn't the only signal (UIUX §12). Once a fleet is down, its ships are `win`, as on the grid.
+  - **Sunk:** `markDark` at the strip's `dimmedAlpha`, with an `ink` line struck through its length, so color isn't the only signal (UIUX §12); a T's or L's strike runs corner to corner across its box, since a level line would miss most of a T (as built). Once a fleet is down, its ships are `win`, as on the grid.
   - **My own ships** also carry a small hit peg on each hit cell while afloat. That's my information.
   - **Their ships** never show hits: that would say which ship a hit belongs to.
-- **Which slot is sunk:** the engine's sunk ships are matched to fleet slots by shape. Among ships of the same shape, sunk ones fill from the left. A Classic sinking of one of three 2s greys the first 2.
+- **Which slot is sunk:** the engine's sunk ships are matched to fleet slots by shape. Among ships of the same shape, sunk ones fill from the left. A Classic sinking of one of three 2s greys the first 2. That's for their list and a spectator's. **My own list** maps each slot to my own ship of that slot (my ships come in fleet order), since a left-filled slot could put hit pegs on a ship that's sunk while the slot showing them is afloat (as built, 2026-11-26).
 - **Spectators:** the shown grid's fleet, afloat or sunk only, like the opponent's list.
 - **Replay:** a ship greys in the list as its sinking shows on the grid (the same delay as the outline), with a 0.2 s fade. Reduce Motion makes it instant.
 - **Accessibility:** `GameType.accessibilityNote(payload:)` for Sea Battle, in Core, returns "Ships afloat: Player 1 4 of 5, Player 2 3 of 5." once both fleets are in. It's neutral because the note has no viewpoint. It returns nil before both fleets are in.

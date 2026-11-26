@@ -609,9 +609,40 @@ struct GameTypeTests {
         #expect(GameType.chess.accessibilityNote(payload: payload(.chess, moves: moves)) == nil)
     }
 
-    @Test("Other games have no note", arguments: GameType.allCases.filter { $0 != .chess })
+    @Test("Other games have no note", arguments: GameType.allCases.filter { $0 != .chess && $0 != .seaBattle })
     func otherGamesHaveNoNote(gameType: GameType) {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
+    }
+
+    // Afloat counts need both fleets; a tampered history has no state to count.
+    @Test("Sea Battle has no afloat note before both fleets are in, or for a tampered history", arguments: [
+        openInvite,
+        joinerPlaced,
+        GamePayload(g: "sea", p: ["alice", "bob"], m: ["00", "00"], su: SeaBattleEngineTests.setup),
+    ])
+    func seaBattleNoNote(payload: GamePayload) {
+        #expect(GameType.seaBattle.accessibilityNote(payload: payload) == nil)
+    }
+
+    @Test("Sea Battle notes each fleet's ships afloat", arguments: [
+        ([String](), "Ships afloat: Player 1 10 of 10, Player 2 10 of 10."),
+        // P1 sinks layout B's 4 down at 00 and keeps the turn.
+        (["00", "10", "20", "30"], "Ships afloat: Player 1 10 of 10, Player 2 9 of 10."),
+        // P2 shot every cell but 49, A's last 1-cell ship; P1 sank them all.
+        (SeaBattleEngineTests.longestGame, "Ships afloat: Player 1 1 of 10, Player 2 0 of 10."),
+    ])
+    func seaBattleAfloatNote(moves: [String], note: String) {
+        #expect(GameType.seaBattle.accessibilityNote(payload: payload(.seaBattle, moves: moves)) == note)
+    }
+
+    @Test("Armada counts its shaped ships")
+    func seaBattleArmadaNote() {
+        // P1 sinks armada B's T facing east at 00 (2, 10-12, 22), all hits.
+        let payload = GamePayload(g: "sea", p: ["alice", "bob"], m: ["02", "10", "11", "12", "22"],
+                                  su: [SeaBattleEngineTests.armadaA, SeaBattleEngineTests.armadaB], c: "f=arm")
+
+        #expect(GameType.seaBattle.accessibilityNote(payload: payload)
+                == "Ships afloat: Player 1 6 of 6, Player 2 5 of 6.")
     }
 
     // MARK: - rules

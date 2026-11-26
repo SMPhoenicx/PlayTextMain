@@ -472,12 +472,20 @@ extension GameType {
     /// A short sentence for the board's accessibility summary that the
     /// header can't carry: "Check." while the chess player to move is in
     /// check (the board tints the king's square). nil otherwise, including at
-    /// mate, whose outcome sentence already says it.
+    /// mate, whose outcome sentence already says it. Sea Battle's ships
+    /// afloat per player once both fleets are in (the fleet list's counts);
+    /// neutral, since the note has no viewpoint.
     public func accessibilityNote(payload: GamePayload) -> String? {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .seaBattle,
-             .crazy8:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .crazy8:
             return nil
+        case .seaBattle:
+            guard let rules = seaBattleRules(payload),
+                  let engine = SeaBattleEngine.replay(payload.m, setup: .init(rules: rules, placements: payload.su))
+            else { return nil }
+            let total = rules.fleet.count
+            let afloat = { (player: Int) in total - engine.sunkShips(player: player).count }
+            return "Ships afloat: Player 1 \(afloat(1)) of \(total), Player 2 \(afloat(2)) of \(total)."
         case .chess:
             guard let engine = ChessEngine.replay(payload.m),
                   let mover = engine.currentPlayerNumber,

@@ -33,6 +33,10 @@
 //  that row turns it to the cell's column, and back; a Torpedo launches from
 //  the edge nearer the tapped cell. Their cells land one after another.
 //
+//  The fleet list (Part I) sits under the grid and flips with it: the shown
+//  grid's fleet, afloat or sunk (struck through), with hit pegs only on my
+//  own ships. A slot greys as its sinking replays on the grid.
+//
 
 import SpriteKit
 import UIKit
@@ -590,12 +594,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// The switch's band above the grid: the switch and the gap under it.
     private var switchBand: CGFloat { switchHeight + switchGapPoints }
 
-    /// The grid: as large as fits in `boardArea` under the switch, with the
-    /// usual 5% inset, the two centered together.
+    /// The grid: as large as fits in `boardArea` between the switch and the
+    /// fleet list's band, with the usual 5% inset, the three centered together.
     private var gridRect: CGRect {
         let area = boardArea
-        let side = max(min(area.width * 0.95, area.height * 0.95 - switchBand), 0)
-        let bottom = area.minY + (area.height - side - switchBand) / 2
+        let band = listBand
+        let side = max(min(area.width * 0.95, area.height * 0.95 - switchBand - band), 0)
+        let bottom = area.minY + (area.height - side - switchBand - band) / 2 + band
         return CGRect(x: area.midX - side / 2, y: bottom, width: side, height: side)
     }
 
@@ -674,9 +679,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         draw(owner: shownOwner, delays: Delays())
     }
 
-    /// The switch, `owner`'s grid and the strip. Each mark in `delays` lands
-    /// after its delay: a shot, a sinking's outline and cleared cells, my
-    /// Mine, a Sonar reading. The end state is identical.
+    /// The switch, `owner`'s grid with its fleet list, and the strip. Each
+    /// mark in `delays` lands after its delay: a shot, a sinking's outline
+    /// and cleared cells (and its list slot), my Mine, a Sonar reading. The
+    /// end state is identical.
     private func draw(owner: Int, delays: Delays) {
         boardLayer.removeAllChildren()
         gridLayer = nil
@@ -692,6 +698,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         // The ring shows only on the grid the newest shot landed on.
         let ringOwner = engine?.lastShooter.map { opponent(of: $0) }
         draw(grid, into: layer, delays: delays, ringsLastShot: owner == ringOwner)
+        // In the grid's layer, so a flip carries it: both center on the scene.
+        drawFleetList(owner: owner, into: layer, delays: delays)
         drawSwitch(showing: owner)
         drawStrip()
     }
@@ -954,6 +962,224 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                              width: rect.width + slop, height: rect.height + 2 * slop)
             switchRects.append((side.owner, hit))
         }
+    }
+
+    // MARK: - Fleet list
+
+    /// The list's cell as a share of the scene's short side, before the
+    /// width shrinks it. Tuned from screenshots.
+    private static let listCellFraction: CGFloat = 0.036
+    /// A one-row list whose cell the width would push below this (and below
+    /// the wanted cell) goes to two rows instead, in points.
+    private static let minListCell: CGFloat = 12
+    /// The widest row's share of the scene's width.
+    private static let listWidthShare: CGFloat = 0.95
+    /// In list cells: the gap between ships in a row, between rows, and the
+    /// band's margin above (to the grid) and below (to the tray).
+    private static let listGap: CGFloat = 0.6
+    private static let listRowGap: CGFloat = 0.5
+    private static let listMargin: CGFloat = 0.6
+    /// A sunk ship's `ink` strike, in list cells.
+    private static let listStrikeWidth: CGFloat = 0.14
+
+    /// The list's rows (fleet slots, in fleet order) and its cell size.
+    private struct ListLayout {
+        let rows: [Range<Int>]
+        let cell: CGFloat
+    }
+
+    /// Slot `slot` as the list draws it: lying across, a T or L in the
+    /// rotation the placement tray starts it in (`SeaBattlePlacement`'s
+    /// `.north`). Anchored at 0, so its offsets are list cells.
+    private func listShip(_ slot: Int) -> Ship {
+        Ship(shape: rules.fleet[slot], anchor: 0, rotation: .north)
+    }
+
+    /// A row's width in list cells: its ships' boxes and the gaps between.
+    private func listRowUnits(_ row: Range<Int>) -> CGFloat {
+        let cells = row.map { CGFloat(listShip($0).box.cols) }.reduce(0, +)
+        return cells + CGFloat(max(row.count - 1, 0)) * Self.listGap
+    }
+
+    /// A row's height in list cells: its tallest box (Armada's T and L
+    /// stand three cells tall).
+    private func listRowCells(_ row: Range<Int>) -> CGFloat {
+        CGFloat(row.map { listShip($0).box.rows }.max() ?? 0)
+    }
+
+    /// One row at the wanted cell, or as wide as fits; two rows only when
+    /// one would push the cell below both `minListCell` and the wanted size.
+    private var listLayout: ListLayout {
+        let wanted = min(size.width, size.height) * Self.listCellFraction
+        let width = size.width * Self.listWidthShare
+        let cell = { (rows: [Range<Int>]) in
+            rows.map { width / self.listRowUnits($0) }.reduce(wanted) { min($0, $1) }
+        }
+        let one = [rules.fleet.indices]
+        let oneCell = cell(one)
+        if oneCell >= min(wanted, Self.minListCell) { return ListLayout(rows: one, cell: max(oneCell, 0)) }
+        let two = Self.splitListRows(rules.fleet)
+        return ListLayout(rows: two, cell: max(cell(two), 0))
+    }
+
+    /// As the placement tray splits the fleet (`PlacementTrayView`): the
+    /// first row takes ships until it holds at least half the cells, the
+    /// second the rest.
+    private static func splitListRows(_ fleet: [SeaBattleEngine.Shape]) -> [Range<Int>] {
+        let total = fleet.map(\.cellCount).reduce(0, +)
+        var cells = 0
+        let split = fleet.firstIndex { shape in
+            cells += shape.cellCount
+            return 2 * cells >= total
+        }.map { $0 + 1 } ?? fleet.count
+        return [0..<split, split..<fleet.count].filter { !$0.isEmpty }
+    }
+
+    /// The band under the grid: the rows, the gaps between them and the
+    /// margins, in points.
+    private var listBand: CGFloat {
+        let layout = listLayout
+        let rows = layout.rows.map(listRowCells).reduce(0, +)
+        let gaps = CGFloat(max(layout.rows.count - 1, 0)) * Self.listRowGap
+        return layout.cell * (rows + gaps + 2 * Self.listMargin)
+    }
+
+    /// Each slot's sunk ship, if any. On my fleet, the slot's own ship
+    /// (my ships come in fleet order), so its hit pegs stay on the right
+    /// slot. On theirs, sunk ships by shape, filling from the left: those
+    /// already down, then the ones a replay sinks, in the order they sink.
+    private func sunkBySlot(owner: Int, map: SeaBattleEngine.ShotMap, delays: Delays,
+                            isMine: Bool) -> [Ship?] {
+        if isMine {
+            let mine = ships(of: owner)
+            return rules.fleet.indices.map { slot -> Ship? in
+                mine.indices.contains(slot) && map.sunk.contains(mine[slot]) ? mine[slot] : nil
+            }
+        }
+        let delay = { (ship: Ship) -> TimeInterval in delays.sinks[Mark(owner: owner, cell: ship.cells[0])] ?? -1 }
+        var queues = Dictionary(grouping: map.sunk, by: \.shape)
+            .mapValues { group in group.sorted { delay($0) < delay($1) } }
+        return rules.fleet.map { shape -> Ship? in
+            guard let next = queues[shape]?.first else { return nil }
+            queues[shape]?.removeFirst()
+            return next
+        }
+    }
+
+    /// The shown grid's fleet in the band under it, every ship in fleet
+    /// order at one cell size: `markCream` afloat; sunk, `markDark` at
+    /// `dimmedAlpha` with an `ink` strike, so color isn't the only signal
+    /// (UIUX §12); the result's color once the fleet is down, as on the grid.
+    /// Only my own afloat ships carry hit pegs: on theirs, a peg would say
+    /// which ship a hit belongs to. A slot replays its sinking with the
+    /// grid's outline (`delays.sinks`).
+    private func drawFleetList(owner: Int, into layer: SKNode, delays: Delays) {
+        let layout = listLayout
+        let cell = layout.cell
+        guard cell > 0 else { return }
+        let theme = Theme.current
+        let map = shotMap(of: owner)
+        let isMine = !hideAllShips && owner == viewpoint
+        let mine = isMine ? ships(of: owner) : []
+        let sunk = sunkBySlot(owner: owner, map: map, delays: delays, isMine: isMine)
+        let winDelay = map.sunk.compactMap { delays.sinks[Mark(owner: owner, cell: $0.cells[0])] }.max()
+        let result = BoardNodes.resultColor(lost: isPlayer && owner == viewpoint)
+        let stride = Self.rowStride
+
+        var top = gridRect.minY - cell * Self.listMargin
+        for row in layout.rows {
+            let rowCells = listRowCells(row)
+            var x = size.width / 2 - listRowUnits(row) * cell / 2
+            for slot in row {
+                let ship = listShip(slot)
+                // Centered down the row, so a straight ship sits level with
+                // a T's middle.
+                let boxTop = top - (rowCells - CGFloat(ship.box.rows)) * cell / 2
+                let originX = x
+                let listCell = { (index: Int) in
+                    CGRect(x: originX + CGFloat(index % stride) * cell,
+                           y: boxTop - CGFloat(index / stride + 1) * cell, width: cell, height: cell)
+                }
+                let rect = PieceArt.shipRect(ship, cellRect: listCell)
+                x += (CGFloat(ship.box.cols) + Self.listGap) * cell
+
+                let afloat = SKNode()
+                afloat.addChild(shipNode(ship, in: rect, color: theme.markCream))
+                if mine.indices.contains(slot) {
+                    let real = mine[slot]
+                    // `offsets` and `baseCells` share an order, so a turned
+                    // ship's hit lands on the matching list cell.
+                    for (offset, base) in zip(real.offsets, ship.shape.baseCells) {
+                        let target = real.anchor + offset.row * stride + offset.col
+                        guard map.hits.contains(target) else { continue }
+                        let peg = listCell(base.row * stride + base.col)
+                        let inset = peg.width * (1 - Self.hitPeg) / 2
+                        let node = pegNode(in: peg.insetBy(dx: inset, dy: inset), color: theme.markP2)
+                        afloat.addChild(node)
+                        if let delay = delays.shots[Mark(owner: owner, cell: target)] {
+                            listReveal(node, after: delay)
+                        }
+                    }
+                }
+
+                guard let wreck = sunk[slot] else {
+                    layer.addChild(afloat)
+                    continue
+                }
+                let delay = delays.sinks[Mark(owner: owner, cell: wreck.cells[0])]
+                let settled = map.isFleetSunk && winDelay == nil
+                let dark = SKNode()
+                let hull = shipNode(ship, in: rect, color: settled ? result : theme.markDark)
+                hull.alpha = settled ? 1 : Self.dimmedAlpha
+                dark.addChild(hull)
+                dark.addChild(strikeNode(ship, in: rect, cell: cell))
+                if let delay {
+                    // The afloat ship gives way as the wreck fades in over it.
+                    layer.addChild(afloat)
+                    afloat.run(.sequence([.wait(forDuration: delay), .fadeOut(withDuration: listFade),
+                                          .removeFromParent()]))
+                    listReveal(dark, after: delay)
+                }
+                layer.addChild(dark)
+                if map.isFleetSunk, let winDelay {
+                    // Over the dim wreck, the same ship in the result's color.
+                    let win = SKNode()
+                    win.addChild(shipNode(ship, in: rect, color: result))
+                    win.addChild(strikeNode(ship, in: rect, cell: cell))
+                    layer.addChild(win)
+                    listReveal(win, after: winDelay)
+                }
+            }
+            top -= (rowCells + Self.listRowGap) * cell
+        }
+    }
+
+    /// A list slot's fade, as the grid's reveals; Reduce Motion swaps it at
+    /// the same moment instead.
+    private var listFade: TimeInterval { UIAccessibility.isReduceMotionEnabled ? 0 : Self.sinkReveal }
+
+    private func listReveal(_ node: SKNode, after delay: TimeInterval) {
+        node.alpha = 0
+        node.run(.sequence([.wait(forDuration: delay), .fadeIn(withDuration: listFade)]))
+    }
+
+    /// The strike through a sunk ship in the list: along a straight ship's
+    /// length, corner to corner across a T's or L's box (a level line would
+    /// miss most of a T).
+    private func strikeNode(_ ship: Ship, in rect: CGRect, cell: CGFloat) -> SKShapeNode {
+        let path = CGMutablePath()
+        if ship.shape.isShaped {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        } else {
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+        let node = SKShapeNode(path: path)
+        node.strokeColor = Theme.current.ink.resolvedColor(with: traits)
+        node.lineWidth = max(1.5, cell * Self.listStrikeWidth)
+        node.lineCap = .round
+        return node
     }
 
     // MARK: - Power strip
