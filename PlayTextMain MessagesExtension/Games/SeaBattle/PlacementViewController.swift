@@ -11,7 +11,9 @@
 //  live in Core; this file renders it and forwards input. Done hands back
 //  the canonical placement string; routing decides what follows. With
 //  power-ups, loadout rows under the tray pick two minis and two bigs
-//  (Phase 11 Parts D2 and E).
+//  (Phase 11 Parts D2 and E). Everything above the buttons scrolls when it
+//  can't fit, as in the iPad's card, which is about an iPhone's size: the
+//  grid shrinks to fit first, but never below `minGridSide`.
 //
 
 import UIKit
@@ -49,6 +51,13 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     /// under it. Tune from screenshots if the finger hides the ship.
     private static let dragLift: CGFloat = 0
 
+    /// Everything but the buttons, which stay pinned below it.
+    private let scrollView = UIScrollView()
+    private let content = UIView()
+    /// The grid's smallest side, in points, before the screen scrolls
+    /// instead: about 30 pt cells on 10×10, still easy to drag onto.
+    private static let minGridSide: CGFloat = 300
+
     /// `rules` is the game's fleet and grid, from its config.
     init(rules: SeaBattleEngine.Rules, onDone: @escaping (String) -> Void) {
         self.onDone = onDone
@@ -66,6 +75,16 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         let theme = Theme.current
         view.backgroundColor = theme.background
         FeltView.install(in: view)
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.backgroundColor = .clear
+        // A tray ship or chip responds at once; a scroll that starts on one
+        // still cancels its touch.
+        scrollView.delaysContentTouches = false
+        // Its top already sits on the safe area.
+        scrollView.contentInsetAdjustmentBehavior = .never
+        view.addSubview(scrollView)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(content)
 
         let titleLabel = UILabel()
         titleLabel.text = "Place your ships"
@@ -76,7 +95,7 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         titleLabel.minimumScaleFactor = 0.7
         titleLabel.accessibilityTraits = .header
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(titleLabel)
+        content.addSubview(titleLabel)
 
         // With no Rotate button, the board can't say that a tap turns a ship (UIUX §10).
         let hintLabel = UILabel()
@@ -86,18 +105,18 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         hintLabel.textColor = theme.inkMuted
         hintLabel.numberOfLines = 0
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(hintLabel)
+        content.addSubview(hintLabel)
 
         grid.onTapCell = { [weak self] cell in self?.tapped(cell: cell) }
         grid.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(grid)
+        content.addSubview(grid)
 
         tray.onSelect = { [weak self] slot in self?.selected(slot: slot) }
         let trayCard = CardView()
         tray.translatesAutoresizingMaskIntoConstraints = false
         trayCard.addSubview(tray)
         trayCard.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(trayCard)
+        content.addSubview(trayCard)
 
         // The chips sit between the tray and the buttons; without power-ups
         // the tray card meets the buttons directly.
@@ -114,25 +133,50 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         // The grid is the largest square that fits between the title and the
         // tray: full width on a tall screen, the leftover height on a short one.
         let gridArea = UILayoutGuide()
-        view.addLayoutGuide(gridArea)
+        content.addLayoutGuide(gridArea)
+        // The priorities, lowest first: the grid's fill (700), fitting the
+        // visible height (720), the labels' and tray's compression resistance
+        // (750), the chips' height (760), the grid's minimum (900). So a
+        // short screen shrinks the grid first, never squeezes the text or
+        // tray, and scrolls once the grid is at its minimum.
         let fillWidth = grid.widthAnchor.constraint(equalTo: gridArea.widthAnchor)
-        fillWidth.priority = .defaultHigh
+        fillWidth.priority = UILayoutPriority(700)
         let fillHeight = grid.heightAnchor.constraint(equalTo: gridArea.heightAnchor)
-        fillHeight.priority = .defaultHigh
+        fillHeight.priority = UILayoutPriority(700)
+        // Under the width cap, so a narrow screen keeps the grid inside its margins.
+        let minSide = grid.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.minGridSide)
+        minSide.priority = UILayoutPriority(900)
+        // The content fills the visible height when it can, and grows past
+        // it to scroll when it can't.
+        let fitsHeight = content.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor)
+        fitsHeight.priority = UILayoutPriority(720)
 
         let margin = theme.metrics.margin
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
-            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16),
+
+            content.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            content.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.frameLayoutGuide.heightAnchor),
+            fitsHeight,
+
+            titleLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            titleLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
+            titleLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
 
             hintLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            hintLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
-            hintLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+            hintLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
+            hintLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
 
             gridArea.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 12),
-            gridArea.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
-            gridArea.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+            gridArea.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
+            gridArea.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
             gridArea.bottomAnchor.constraint(equalTo: trayCard.topAnchor, constant: -12),
 
             grid.centerXAnchor.constraint(equalTo: gridArea.centerXAnchor),
@@ -142,14 +186,15 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
             grid.heightAnchor.constraint(lessThanOrEqualTo: gridArea.heightAnchor),
             fillWidth,
             fillHeight,
+            minSide,
 
             tray.topAnchor.constraint(equalTo: trayCard.topAnchor, constant: 12),
             tray.bottomAnchor.constraint(equalTo: trayCard.bottomAnchor, constant: -12),
             tray.leadingAnchor.constraint(equalTo: trayCard.leadingAnchor, constant: margin),
             tray.trailingAnchor.constraint(equalTo: trayCard.trailingAnchor, constant: -margin),
 
-            trayCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
-            trayCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+            trayCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
+            trayCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
 
             buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
@@ -158,12 +203,12 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         if let loadoutRow {
             NSLayoutConstraint.activate([
                 loadoutRow.topAnchor.constraint(equalTo: trayCard.bottomAnchor, constant: 12),
-                loadoutRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
-                loadoutRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
-                loadoutRow.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16),
+                loadoutRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
+                loadoutRow.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
+                loadoutRow.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             ])
         } else {
-            trayCard.bottomAnchor.constraint(equalTo: buttonStack.topAnchor, constant: -16).isActive = true
+            trayCard.bottomAnchor.constraint(equalTo: content.bottomAnchor).isActive = true
         }
 
         // On the whole screen, so a drag can start in the tray and end on
@@ -178,6 +223,10 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         liftRecognizer.delegate = self
         liftRecognizer.minimumPressDuration = Self.liftDelay
         view.addGestureRecognizer(liftRecognizer)
+        // A drag that starts on a ship moves it; any other drag scrolls. Both
+        // fail at once off a ship (the delegate), so scrolling doesn't wait.
+        scrollView.panGestureRecognizer.require(toFail: dragRecognizer)
+        scrollView.panGestureRecognizer.require(toFail: liftRecognizer)
 
         render()
     }
@@ -396,7 +445,7 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         row.axis = .vertical
         row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(row)
+        content.addSubview(row)
         return row
     }
 
@@ -886,7 +935,7 @@ private final class LoadoutChip: UIControl {
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
-        // Just above the grid's fill (750), so the grid's pull can't stretch
+        // Above the grid's fill (700), so the grid's pull can't stretch
         // the chips; the required minimums below still let large text grow them.
         let height = heightAnchor.constraint(equalToConstant: Theme.current.metrics.buttonHeight)
         height.priority = UILayoutPriority(760)
