@@ -4,26 +4,40 @@
 //
 //  Sea Battle's placement screen (Phase 7 Part D), a secondary screen in
 //  plain UIKit (UIUX §4): the grid (10×10, or Skirmish's 8×8 in the same
-//  space), the tray of the fleet's ships, and Rotate, Randomize and Done.
-//  All editing goes through `SeaBattlePlacement`, so the rules live in Core;
-//  this file renders it and forwards taps. Done hands back the canonical
-//  placement string; routing decides what follows.
+//  space), the tray of the fleet's ships, and Randomize and Done. Ships are
+//  dragged from the tray or around the grid, and a tap on a placed ship
+//  turns it (Phase 11 Part C); tapping a tray ship, then a cell, still
+//  places it. All editing goes through `SeaBattlePlacement`, so the rules
+//  live in Core; this file renders it and forwards input. Done hands back
+//  the canonical placement string; routing decides what follows.
 //
 
 import UIKit
 import PlayTextCore
 import PlayTextUI
 
-final class PlacementViewController: UIViewController {
+final class PlacementViewController: UIViewController, UIGestureRecognizerDelegate {
 
     private let onDone: (String) -> Void
     private var placement: SeaBattlePlacement
 
     private let grid: PlacementGridView
     private let tray: PlacementTrayView
-    private let rotateButton = PressableButton(.icon(symbol: "rotate.right", label: "Rotate"))
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
+    private let dragRecognizer = UIPanGestureRecognizer()
+
+    /// A ship being dragged: its slot, and which cell of its bounding box
+    /// the finger holds, so it doesn't jump on pickup.
+    private struct Drag {
+        let slot: Int
+        let grabRow: Int
+        let grabCol: Int
+    }
+    private var drag: Drag?
+    /// How far above the finger a dragged ship rides, in cells. Zero: right
+    /// under it. Tune from screenshots if the finger hides the ship.
+    private static let dragLift: CGFloat = 0
 
     /// `rules` is the game's fleet and grid, from its config.
     init(rules: SeaBattleEngine.Rules, onDone: @escaping (String) -> Void) {
@@ -53,6 +67,16 @@ final class PlacementViewController: UIViewController {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
 
+        // With no Rotate button, the board can't say that a tap turns a ship (UIUX §10).
+        let hintLabel = UILabel()
+        hintLabel.text = "Drag ships onto the grid. Tap one to turn it."
+        hintLabel.font = Theme.font(.body)
+        hintLabel.adjustsFontForContentSizeCategory = true
+        hintLabel.textColor = theme.inkMuted
+        hintLabel.numberOfLines = 0
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hintLabel)
+
         grid.onTapCell = { [weak self] cell in self?.tapped(cell: cell) }
         grid.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(grid)
@@ -64,10 +88,9 @@ final class PlacementViewController: UIViewController {
         trayCard.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(trayCard)
 
-        rotateButton.addTarget(self, action: #selector(rotateTapped), for: .touchUpInside)
         randomizeButton.addTarget(self, action: #selector(randomizeTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
-        let buttonStack = UIStackView(arrangedSubviews: [rotateButton, randomizeButton, doneButton])
+        let buttonStack = UIStackView(arrangedSubviews: [randomizeButton, doneButton])
         buttonStack.axis = .horizontal
         buttonStack.spacing = 12
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
@@ -88,7 +111,11 @@ final class PlacementViewController: UIViewController {
             titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
 
-            gridArea.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
+            hintLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            hintLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
+            hintLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
+
+            gridArea.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 12),
             gridArea.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             gridArea.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
             gridArea.bottomAnchor.constraint(equalTo: trayCard.topAnchor, constant: -12),
@@ -115,7 +142,21 @@ final class PlacementViewController: UIViewController {
             buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
         ])
 
+        // On the whole screen, so a drag can start in the tray and end on
+        // the grid. The delegate starts it only on a ship; once it begins it
+        // cancels the tray button's touch, so a drag never also selects.
+        dragRecognizer.addTarget(self, action: #selector(dragged(_:)))
+        dragRecognizer.delegate = self
+        dragRecognizer.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(dragRecognizer)
+
         render()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // Drags are disposable (UIUX §6): a resize drops one where it started.
+        cancelDrag()
     }
 
     // MARK: - Input
@@ -130,11 +171,8 @@ final class PlacementViewController: UIViewController {
         apply(placement.tap(cell: cell))
     }
 
-    @objc private func rotateTapped() {
-        apply(placement.rotate())
-    }
-
     @objc private func randomizeTapped() {
+        cancelDrag()
         // Local randomness: nobody else needs to reproduce this layout.
         var generator = SystemRandomNumberGenerator()
         placement.randomize(using: &generator)
@@ -158,9 +196,107 @@ final class PlacementViewController: UIViewController {
         case .rejected(let cells):
             grid.flash(cells: cells)
         case .ignored:
-            // Nothing selected yet: a deliberate no-op, like a full column.
+            // Nothing selected, or a 1-cell ship tapped: a deliberate no-op,
+            // like a full column.
             break
         }
+    }
+
+    // MARK: - Dragging
+
+    /// Starts only on a ship: a placed one on the grid, or any in the tray.
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer === dragRecognizer else { return true }
+        return pickUp(dragRecognizer) != nil
+    }
+
+    /// The ship where the drag touched down (the pan begins only after the
+    /// finger has moved a little), held there: the grabbed cell of a placed
+    /// ship, or a tray ship's middle.
+    private func pickUp(_ recognizer: UIPanGestureRecognizer) -> Drag? {
+        let moved = recognizer.translation(in: view)
+        let current = recognizer.location(in: view)
+        let start = CGPoint(x: current.x - moved.x, y: current.y - moved.y)
+        let inGrid = view.convert(start, to: grid)
+        if grid.bounds.contains(inGrid) {
+            let finger = grid.coordinates(at: inGrid)
+            let stride = SeaBattleEngine.rowStride
+            // The slab's rim is outside every cell; a column past the edge
+            // would read as the next row's first cell.
+            let lines = 0..<placement.rules.gridSize
+            guard lines.contains(finger.row), lines.contains(finger.col),
+                  let slot = placement.slot(at: finger.row * stride + finger.col),
+                  let ship = placement.ships[slot] else { return nil }
+            return Drag(slot: slot, grabRow: finger.row - ship.anchor / stride,
+                        grabCol: finger.col - ship.anchor % stride)
+        }
+        guard let slot = tray.slot(at: view.convert(start, to: tray)) else { return nil }
+        let box = SeaBattleEngine.Ship(shape: placement.rules.fleet[slot], anchor: 0,
+                                       rotation: placement.rotation[slot]).box
+        return Drag(slot: slot, grabRow: box.rows / 2, grabCol: box.cols / 2)
+    }
+
+    @objc private func dragged(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            drag = pickUp(recognizer)
+            guard drag != nil else { return }
+            playSelectionFeedback()
+            render()
+            showGhost(for: recognizer)
+        case .changed:
+            showGhost(for: recognizer)
+        case .ended:
+            guard let drag else { return }
+            let anchor = dropAnchor(of: drag, at: recognizer)
+            self.drag = nil
+            // A bad spot already showed red while held, so it just goes back.
+            if placement.drop(slot: drag.slot, row: anchor.row, col: anchor.col) == .applied {
+                playSelectionFeedback()
+            }
+            grid.hideGhost()
+            render()
+        case .cancelled, .failed:
+            drag = nil
+            grid.hideGhost()
+            render()
+        case .possible, .recognized:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    /// Where the dragged ship's box would sit: the finger's cell (raised
+    /// `dragLift` cells) less the grabbed offset. May be off the grid.
+    private func dropAnchor(of drag: Drag, at recognizer: UIGestureRecognizer) -> (row: Int, col: Int) {
+        var point = recognizer.location(in: grid)
+        point.y -= Self.dragLift * grid.cellSide
+        let finger = grid.coordinates(at: point)
+        return (finger.row - drag.grabRow, finger.col - drag.grabCol)
+    }
+
+    /// The dragged ship snapped to its spot, with the spot's cells in red
+    /// if it may not land there. Hidden while no part of it is on the grid.
+    private func showGhost(for recognizer: UIGestureRecognizer) {
+        guard let drag else { return }
+        let anchor = dropAnchor(of: drag, at: recognizer)
+        let spot = placement.spot(slot: drag.slot, row: anchor.row, col: anchor.col)
+        guard !spot.cells.isEmpty else {
+            grid.hideGhost()
+            return
+        }
+        let ship = SeaBattleEngine.Ship(shape: placement.rules.fleet[drag.slot], anchor: 0,
+                                        rotation: placement.rotation[drag.slot])
+        grid.showGhost(PieceKind(ship: ship), row: anchor.row, col: anchor.col, box: ship.box,
+                       invalidCells: spot.isValid ? [] : spot.cells)
+    }
+
+    /// Ends a drag in progress as cancelled: the ship stays where it was.
+    private func cancelDrag() {
+        guard drag != nil else { return }
+        dragRecognizer.isEnabled = false
+        dragRecognizer.isEnabled = true
     }
 
     /// UIUX §8's selection feedback, for every edit that lands.
@@ -172,10 +308,10 @@ final class PlacementViewController: UIViewController {
     // MARK: - Rendering
 
     private func render() {
-        grid.render(ships: placement.ships, selected: placement.selected)
-        tray.render(placed: placement.ships.map { $0 != nil }, selected: placement.selected,
+        // The dragged ship shows only as the ghost, and stands out in the tray.
+        grid.render(ships: placement.ships, selected: drag?.slot ?? placement.selected, hiding: drag?.slot)
+        tray.render(placed: placement.ships.map { $0 != nil }, selected: drag?.slot ?? placement.selected,
                     rotations: placement.rotation)
-        setEnabled(rotateButton, placement.canRotate)
         setEnabled(doneButton, placement.isComplete)
     }
 
@@ -227,10 +363,21 @@ private final class PlacementGridView: UIView {
     /// The flat water's lines, around and between the cells.
     private let gridLayer = CAShapeLayer()
     private let shipLayers: [CALayer]
+    /// A dragged ship's spot: the cells it may not land on, in `danger`,
+    /// under the ship itself.
+    private let ghostCellsLayer = CAShapeLayer()
+    private let ghostLayer = CALayer()
     private let flashLayer = CAShapeLayer()
 
     private var ships: [SeaBattleEngine.Ship?] = []
     private var selected: Int?
+    /// The dragged slot, shown only as the ghost.
+    private var hidden: Int?
+
+    /// A dragged ship's opacity, so the water and any red under it show.
+    private static let ghostAlpha: Float = 0.85
+    /// The red on cells a dragged ship may not land on.
+    private static let invalidAlpha: Float = 0.55
 
     /// Rows and columns drawn.
     private let size: Int
@@ -248,6 +395,12 @@ private final class PlacementGridView: UIView {
             $0.contentsGravity = .resize
             layer.addSublayer($0)
         }
+        ghostCellsLayer.opacity = Self.invalidAlpha
+        layer.addSublayer(ghostCellsLayer)
+        ghostLayer.contentsGravity = .resize
+        ghostLayer.opacity = Self.ghostAlpha
+        ghostLayer.isHidden = true
+        layer.addSublayer(ghostLayer)
         flashLayer.opacity = 0
         layer.addSublayer(flashLayer)
 
@@ -267,6 +420,15 @@ private final class PlacementGridView: UIView {
     /// The cells sit inside the slab's rounded edge.
     private var inset: CGFloat { bounds.width * 0.04 }
     private var cellSize: CGFloat { (bounds.width - 2 * inset) / CGFloat(size) }
+    /// One cell's side, for the drag's lift.
+    var cellSide: CGFloat { cellSize }
+
+    /// The row and column under `point`, not clamped: a dragged ship may
+    /// hang off the grid.
+    func coordinates(at point: CGPoint) -> (row: Int, col: Int) {
+        guard cellSize > 0 else { return (0, 0) }
+        return (Int(((point.y - inset) / cellSize).rounded(.down)), Int(((point.x - inset) / cellSize).rounded(.down)))
+    }
 
     private func cellRect(_ cell: Int) -> CGRect {
         CGRect(x: inset + CGFloat(cell % Self.rowStride) * cellSize,
@@ -283,14 +445,46 @@ private final class PlacementGridView: UIView {
                      cornerRadius: cellSize * 0.18).cgPath
     }
 
-    func render(ships: [SeaBattleEngine.Ship?], selected: Int?) {
+    func render(ships: [SeaBattleEngine.Ship?], selected: Int?, hiding hidden: Int?) {
         self.ships = ships
         self.selected = selected
+        self.hidden = hidden
         let placedCount = ships.compactMap { $0 }.count
         accessibilityLabel = "Ships placed: \(placedCount) of \(ships.count)"
         // Redraws the ships too, inside a transaction with actions off:
         // edits jump into place rather than animating, Reduce Motion or not.
         applyColors()
+    }
+
+    /// Draws the dragged ship snapped with its box's top-left at (`row`,
+    /// `col`), which may be off the grid, in `brand` with its outline, over
+    /// `invalidCells` in red.
+    func showGhost(_ kind: PieceKind, row: Int, col: Int, box: (rows: Int, cols: Int), invalidCells: [Int]) {
+        guard cellSize > 0 else { return }
+        let boxRect = CGRect(x: inset + CGFloat(col) * cellSize, y: inset + CGFloat(row) * cellSize,
+                             width: CGFloat(box.cols) * cellSize, height: CGFloat(box.rows) * cellSize)
+        // Inset as a placed ship is, less the image's 1.5 pt outline margin.
+        let rect = boxRect.insetBy(dx: cellSize * PieceArt.shipInset - 1.5, dy: cellSize * PieceArt.shipInset - 1.5)
+        let cells = CGMutablePath()
+        for cell in invalidCells {
+            cells.addPath(flashPath(cell))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ghostCellsLayer.path = cells
+        ghostLayer.frame = rect
+        ghostLayer.contentsScale = traitCollection.displayScale
+        ghostLayer.contents = shipImage(kind, size: rect.size, isSelected: true, traits: traitCollection)
+        ghostLayer.isHidden = false
+        CATransaction.commit()
+    }
+
+    func hideGhost() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ghostLayer.isHidden = true
+        ghostCellsLayer.path = nil
+        CATransaction.commit()
     }
 
     /// Flashes the cells of a position that broke a rule: shown, then faded
@@ -359,7 +553,7 @@ private final class PlacementGridView: UIView {
     private func layoutShips() {
         guard bounds.width > 0 else { return }
         for (slot, shipLayer) in shipLayers.enumerated() {
-            guard slot < ships.count, let ship = ships[slot] else {
+            guard slot < ships.count, slot != hidden, let ship = ships[slot] else {
                 shipLayer.isHidden = true
                 continue
             }
@@ -386,6 +580,7 @@ private final class PlacementGridView: UIView {
             .withAlphaComponent(Self.lineAlpha).cgColor
         layoutShips()
         flashLayer.fillColor = theme.danger.resolvedColor(with: traitCollection).cgColor
+        ghostCellsLayer.fillColor = flashLayer.fillColor
         CATransaction.commit()
     }
 
@@ -445,6 +640,12 @@ private final class PlacementTrayView: UIView {
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(rows.count) * Self.rowHeight)
+    }
+
+    /// The slot whose tray ship is under `point`, gaps included, as a tap
+    /// would find it.
+    func slot(at point: CGPoint) -> Int? {
+        items.firstIndex { $0.point(inside: convert(point, to: $0), with: nil) }
     }
 
     func render(placed: [Bool], selected: Int?, rotations: [SeaBattleEngine.Rotation]) {

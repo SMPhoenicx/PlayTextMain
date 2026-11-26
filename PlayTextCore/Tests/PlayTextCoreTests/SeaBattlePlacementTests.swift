@@ -3,8 +3,8 @@
 //  PlayTextCoreTests
 //
 //  The placement screen's editing model: selecting from the tray, placing by
-//  anchor, rejections with the cells to flash, picking up, rotating,
-//  randomizing and the finished string. Slots follow `SeaBattleEngine.Rules.classic.fleet`:
+//  anchor, rejections with the cells to flash, tapping a ship to turn it,
+//  dragging (`spot` and `drop`), randomizing and the finished string. Slots follow `SeaBattleEngine.Rules.classic.fleet`:
 //  0 is the 4, 1-2 the 3s, 3-5 the 2s, 6-9 the 1s.
 //
 
@@ -40,9 +40,9 @@ struct SeaBattlePlacementTests {
         #expect(placement.encoded == nil)
     }
 
-    // MARK: - Placing
+    // MARK: - Tap to place
 
-    @Test("Tapping a cell with a ship selected places it there and keeps it selected")
+    @Test("Tapping a cell with a ship selected places it there and clears the selection")
     func placesSelectedShip() {
         var placement = SeaBattlePlacement(rules: .classic)
         placement.select(0)
@@ -51,64 +51,32 @@ struct SeaBattlePlacementTests {
 
         #expect(change == .applied)
         #expect(placement.ships[0] == Self.ship(4, 22))
-        #expect(placement.selected == 0)
+        #expect(placement.selected == nil)
         #expect(placement.slot(at: 25) == 0)
         #expect(placement.slot(at: 26) == nil)
     }
 
     @Test("Tapping an empty cell with nothing selected does nothing")
     func tapWithoutSelection() {
-        var placement = SeaBattlePlacement(rules: .classic)
+        var placement = Self.placing(0, at: 0)
+        let before = placement
 
         let change = placement.tap(cell: 22)
 
         #expect(change == .ignored)
-        #expect(placement == SeaBattlePlacement(rules: .classic))
+        #expect(placement == before)
     }
 
-    @Test("Tapping a new cell with a placed ship selected moves it")
-    func movesPlacedShip() {
+    @Test("Selecting a placed ship in the tray, then a cell, moves it")
+    func movesPlacedShipByTap() {
         var placement = Self.placing(0, at: 0)
+        placement.select(0)
 
         let change = placement.tap(cell: 60)
 
         #expect(change == .applied)
         #expect(placement.ships[0] == Self.ship(4, 60))
         #expect(placement.slot(at: 0) == nil)
-    }
-
-    @Test("A ship may move to a spot that touches only where it was")
-    func moveIgnoresOwnOldPosition() {
-        var placement = Self.placing(0, at: 0)
-
-        let change = placement.tap(cell: 10)
-
-        #expect(change == .applied)
-        #expect(placement.ships[0] == Self.ship(4, 10))
-    }
-
-    @Test("A ship may move onto some of its own old cells")
-    func moveOverlapsOwnOldCells() {
-        var placement = SeaBattlePlacement(rules: .classic)
-        placement.select(1)
-        placement.rotate()
-        placement.tap(cell: 30)
-
-        let change = placement.tap(cell: 20)
-
-        #expect(change == .applied)
-        #expect(placement.ships[1] == Self.ship(3, 20, vertical: true))
-    }
-
-    @Test("Tapping the selected ship's own cell picks it up rather than moving it")
-    func tapOwnCellPicksUp() {
-        var placement = Self.placing(0, at: 0)
-
-        let change = placement.tap(cell: 1)
-
-        #expect(change == .applied)
-        #expect(placement.ships[0] == nil)
-        #expect(placement.selected == 0)
     }
 
     @Test("A position touching another ship is rejected, flashing the cells it would cover")
@@ -128,67 +96,36 @@ struct SeaBattlePlacementTests {
         var placement = SeaBattlePlacement(rules: .classic)
         placement.select(0)
 
-        let horizontal = placement.tap(cell: 8)
-        placement.rotate()
-        let vertical = placement.tap(cell: 80)
+        let change = placement.tap(cell: 8)
 
-        #expect(horizontal == .rejected(cells: [8, 9]))
-        #expect(vertical == .rejected(cells: [80, 90]))
+        #expect(change == .rejected(cells: [8, 9]))
         #expect(placement.ships[0] == nil)
     }
 
-    // MARK: - Picking up
+    // MARK: - Tap to turn (Phase 11 Part C)
 
-    @Test("Tapping a placed ship picks it up into the tray, selected, keeping its orientation")
-    func picksUpShip() {
-        var placement = SeaBattlePlacement(rules: .classic)
-        placement.select(1)
-        placement.rotate()
-        placement.tap(cell: 30)
-        placement.select(0)
-
-        let change = placement.tap(cell: 40)
-
-        #expect(change == .applied)
-        #expect(placement.ships[1] == nil)
-        #expect(placement.selected == 1)
-        #expect(placement.rotation[1] == .east)
-    }
-
-    // MARK: - Rotating
-
-    @Test("Rotating a tray ship flips the orientation it will be placed with")
-    func rotatesTrayShip() {
-        var placement = SeaBattlePlacement(rules: .classic)
-        placement.select(0)
-
-        let change = placement.rotate()
-        placement.tap(cell: 5)
-
-        #expect(change == .applied)
-        #expect(placement.ships[0] == Self.ship(4, 5, vertical: true))
-    }
-
-    @Test("Rotating a placed ship turns it about its anchor")
-    func rotatesPlacedShip() {
+    @Test("Tapping a placed ship turns it about its anchor, and again turns it back")
+    func tapTurnsShip() {
         var placement = Self.placing(0, at: 0)
 
-        let change = placement.rotate()
+        let down = placement.tap(cell: 2)
+        let downShip = placement.ships[0]
+        let across = placement.tap(cell: 10)
 
-        #expect(change == .applied)
-        #expect(placement.ships[0] == Self.ship(4, 0, vertical: true))
-        #expect(placement.rotation[0] == .east)
+        #expect(down == .applied && across == .applied)
+        #expect(downShip == Self.ship(4, 0, vertical: true))
+        #expect(placement.ships[0] == Self.ship(4, 0))
+        #expect(placement.rotation[0] == .north)
     }
 
-    @Test("A rotation into another ship or off the grid is rejected and leaves the ship")
-    func rejectsRotation() {
+    @Test("A turn into another ship or off the grid is rejected and leaves the ship")
+    func rejectsTurn() {
         var placement = Self.placing(0, at: 0)
         placement = Self.placing(1, at: 30, into: placement)
-        placement.select(0)
 
-        let blocked = placement.rotate()
-        placement.tap(cell: 76)
-        let offGrid = placement.rotate()
+        let blocked = placement.tap(cell: 1)
+        placement.drop(slot: 0, row: 7, col: 6)
+        let offGrid = placement.tap(cell: 77)
 
         #expect(blocked == .rejected(cells: [0, 10, 20, 30]))
         #expect(offGrid == .rejected(cells: [76, 86, 96]))
@@ -196,17 +133,88 @@ struct SeaBattlePlacementTests {
         #expect(placement.rotation[0] == .north)
     }
 
-    @Test("Nothing rotates with no selection or a 1-cell ship selected")
-    func rotateIgnored() {
+    @Test("Tapping a 1-cell ship does nothing: it looks the same either way")
+    func oneCellShipDoesNotTurn() {
+        var placement = Self.placing(9, at: 99)
+        let before = placement
+
+        #expect(placement.tap(cell: 99) == .ignored)
+        #expect(placement == before)
+    }
+
+    // MARK: - Dragging (Phase 11 Part C)
+
+    @Test("A spot on open water is valid and changes nothing")
+    func spotOnOpenWater() {
+        let placement = Self.placing(0, at: 0)
+
+        let spot = placement.spot(slot: 1, row: 5, col: 5)
+
+        #expect(spot == SeaBattlePlacement.Spot(cells: [55, 56, 57], isValid: true))
+        #expect(placement == Self.placing(0, at: 0))
+    }
+
+    @Test("A ship hanging off an edge is invalid, with only its cells on the grid", arguments: [
+        (SeaBattleEngine.Rules.classic, -1, 0, [Int]()),   // above the top
+        (.classic, 0, -2, [0, 1]),                       // off the left
+        (.classic, 0, 8, [8, 9]),                        // off the right
+        (.classic, 10, 3, []),                           // below the bottom
+        (.skirmish, 0, 5, [5, 6, 7]),                    // the 5 past Skirmish's column 7
+    ])
+    func spotOffEdge(rules: SeaBattleEngine.Rules, row: Int, col: Int, cells: [Int]) {
+        let placement = SeaBattlePlacement(rules: rules)
+
+        #expect(placement.spot(slot: 0, row: row, col: col) == SeaBattlePlacement.Spot(cells: cells, isValid: false))
+    }
+
+    @Test("A spot that overlaps is invalid; one that touches is invalid unless ships may touch")
+    func spotOverlapAndTouching() {
+        let apart = Self.placing(0, at: 0)
+        let touching = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: .classic.touching(true)))
+
+        #expect(!apart.spot(slot: 1, row: 0, col: 2).isValid)
+        #expect(!touching.spot(slot: 1, row: 0, col: 2).isValid)
+        #expect(!apart.spot(slot: 1, row: 0, col: 4).isValid)
+        #expect(touching.spot(slot: 1, row: 0, col: 4).isValid)
+    }
+
+    @Test("Dropping a placed ship moves it in its own rotation, even onto its old cells")
+    func dropMovesShip() {
+        var placement = Self.placing(1, at: 30)
+        placement.tap(cell: 30)   // down: 30, 40, 50
+
+        let change = placement.drop(slot: 1, row: 2, col: 0)
+
+        #expect(change == .applied)
+        #expect(placement.ships[1] == Self.ship(3, 20, vertical: true))
+    }
+
+    @Test("Dropping a tray ship places it and clears the selection")
+    func dropPlacesTrayShip() {
         var placement = SeaBattlePlacement(rules: .classic)
-        #expect(!placement.canRotate)
-        #expect(placement.rotate() == .ignored)
+        placement.select(2)
 
-        placement.select(9)
+        let change = placement.drop(slot: 0, row: 3, col: 3)
 
-        #expect(!placement.canRotate)
-        #expect(placement.rotate() == .ignored)
-        #expect(placement.rotation[9] == .north)
+        #expect(change == .applied)
+        #expect(placement.ships[0] == Self.ship(4, 33))
+        #expect(placement.selected == nil)
+    }
+
+    @Test("A rejected drop leaves every ship where it was", arguments: [
+        (0, 1),    // onto the 4
+        (-1, 5),   // off the top
+        (9, 8),    // off the bottom-right
+    ])
+    func rejectedDrop(row: Int, col: Int) {
+        var placement = Self.placing(0, at: 0)
+        placement = Self.placing(1, at: 50, into: placement)
+        let before = placement.ships
+
+        let change = placement.drop(slot: 1, row: row, col: col)
+
+        #expect(change != .applied)
+        #expect(placement.ships == before)
     }
 
     // MARK: - Randomize and finish
@@ -293,8 +301,9 @@ struct SeaBattlePlacementTests {
         placement.select(0)
 
         #expect(placement.tap(cell: 5) == .rejected(cells: [5, 6, 7]))
-        placement.rotate()
-        #expect(placement.tap(cell: 50) == .rejected(cells: [50, 60, 70]))
+        placement.tap(cell: 0)   // places the 5 across from 00
+        placement.tap(cell: 0)   // turns it down column 0
+        #expect(placement.drop(slot: 0, row: 5, col: 0) == .rejected(cells: [50, 60, 70]))
     }
 
     @Test("Randomize places a valid Skirmish fleet")
@@ -311,40 +320,28 @@ struct SeaBattlePlacementTests {
 
     // MARK: - Armada (Phase 11 Part B): slot 0 is the T, 1 the L
 
-    @Test("Rotate turns a tray T through all four rotations and back")
-    func rotatesTrayTee() {
-        var placement = SeaBattlePlacement(rules: .armada)
-        placement.select(0)
+    @Test("Tapping a placed T turns it through all four rotations and back")
+    func tapTurnsTee() {
+        // The T's box is 44-66; its middle, 55, is a T cell every way round.
+        var placement = Self.placing(0, at: 44, into: SeaBattlePlacement(rules: .armada))
         var seen: [SeaBattleEngine.Rotation] = []
 
         for _ in 0..<4 {
-            #expect(placement.rotate() == .applied)
+            #expect(placement.tap(cell: 55) == .applied)
             seen.append(placement.rotation[0])
         }
 
         #expect(seen == [.east, .south, .west, .north])
     }
 
-    @Test("A straight ship still has two rotations")
-    func rotatesStraightTwoWays() {
-        var placement = SeaBattlePlacement(rules: .classic)
-        placement.select(0)
-
-        placement.rotate()
-        let first = placement.rotation[0]
-        placement.rotate()
-
-        #expect(first == .east)
-        #expect(placement.rotation[0] == .north)
-    }
-
-    @Test("A placed L turns about its anchor in every rotation")
-    func rotatesPlacedEll() throws {
+    @Test("Tapping a placed L turns it about its anchor in every rotation")
+    func tapTurnsEll() throws {
         var placement = Self.placing(1, at: 44, into: SeaBattlePlacement(rules: .armada))
         var cells: [[Int]] = []
 
         for _ in 0..<4 {
-            #expect(placement.rotate() == .applied)
+            let tapped = try #require(placement.ships[1]).cells[0]
+            #expect(placement.tap(cell: tapped) == .applied)
             cells.append(try #require(placement.ships[1]).cells)
         }
 
@@ -362,12 +359,12 @@ struct SeaBattlePlacementTests {
     @Test("A ship in a T's empty box corner, beside its stem, is rejected; two columns over is fine")
     func teeTouchRejected() {
         var placement = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: .armada))   // 0-2, 11, 21
-        placement.select(4)
-        placement.rotate()
+        placement = Self.placing(4, at: 50, into: placement)
+        placement.tap(cell: 50)   // down: 50, 60
 
         // 20 and 30, down column 0: no overlap, but 20 is beside the stem's 21.
-        let beside = placement.tap(cell: 20)
-        let apart = placement.tap(cell: 33)
+        let beside = placement.drop(slot: 4, row: 2, col: 0)
+        let apart = placement.drop(slot: 4, row: 3, col: 3)
 
         #expect(beside == .rejected(cells: [20, 30]))
         #expect(apart == .applied)

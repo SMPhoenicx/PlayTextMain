@@ -1,6 +1,6 @@
 # Phase 11 — Sea Battle cleanup
 
-**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, and the rest of the Sea Battle cleanup. Order: A → B, then Parts still to spec. One Part per session, one commit per Part.
+**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, and the rest of the Sea Battle cleanup. Order: A → B → C, then Parts still to spec. One Part per session, one commit per Part.
 
 Started 2026-11-26. Phase 10 closed with Fleets (its Part F); Armada (its Part G) moved here so all Sea Battle work is one phase.
 
@@ -74,8 +74,42 @@ Suman (2026-11-26): "ships may touch" is an option for every fleet, and **can't 
 
 ---
 
-## To spec (after Part B)
-- Draggable ships on the placement screen (today: tap, rotate, shuffle).
+## Part C — Drag ships, tap to turn
+
+Suman (2026-11-26): ships are dragged into place, and tapping a placed ship turns it. The Rotate button goes. This comes before the phone check of A–B. Placement is local editing only: no engine or wire-format change.
+
+**Placement screen:**
+- **Drag a placed ship** to move it. It follows the finger, snapping to cells, holding the cell you grabbed, and draws in `brand` with its outline. Where it would break a rule (off the grid, overlap, touching without `t=1`), the cells under it also show `danger` red. Release on a valid spot and it lands (`.light` + `move`). Release on an invalid spot, or off the grid, and it goes back where it was.
+- **Drag a tray ship** onto the grid the same way, held by its middle. An invalid release leaves it in the tray. A placed ship can't be dragged back to the tray; you just move it.
+- **Tap a placed ship** to turn it a quarter clockwise about its anchor (a straight ship flips across ↔ down; a T or L goes four ways). If it doesn't fit, its turned cells flash red and it stays. Tapping a 1-cell ship is a deliberate no-op.
+- **Tap-to-place stays** as the path without dragging: tap a tray ship, then a cell, which takes the top-left of its bounding box. Placing clears the selection, and an empty-cell tap with nothing selected is a deliberate no-op.
+- **Buttons:** Randomize and Done. The Rotate button and its `rotate.right` symbol go.
+- **Hint** under the title, `.body` `inkMuted`: "Drag ships onto the grid. Tap one to turn it." Nothing on screen says this any more, so it's text (UIUX §10).
+- **Disposable** (UIUX §6): a resize or Randomize cancels a drag, and the ship stays where it was.
+- **Tunable constants:** `dragLift` (cells the ship rides above the finger, 0 to start), `ghostAlpha` 0.85, `invalidAlpha` 0.55.
+
+**Core:** `SeaBattlePlacement` loses `rotate()` and `canRotate`. `tap(cell:)` on a placed ship turns it. New `spot(slot:row:col:)` (cells on the grid and whether the ship may land, for the ghost; `row`/`col` may be off the grid) and `drop(slot:row:col:)`. Every check is still `SeaBattleEngine.canAdd`.
+
+**UI:** one `UIPanGestureRecognizer` on the placement screen, covering the grid and the tray. Its delegate starts it only on a ship. The placement screen is a UIKit screen, not a scene, so the scenes' one-tap-recognizer rule doesn't apply.
+
+### Allowed changes
+`SeaBattlePlacement.swift` and `SeaBattlePlacementTests.swift`, `PlacementViewController.swift`, `UIUX.md` §5 (symbols) and §6 (input modes), this doc, `ROADMAP.md`.
+
+### Tests
+- **Tap to turn:** a straight ship across ↔ down; a T and an L four ways. A blocked or off-grid turn is rejected with its cells, and the ship stays. A 1-cell ship is ignored.
+- **Tap to place:** it places and clears the selection; an empty-cell tap with nothing selected is ignored.
+- **Spot:** open water is valid; a ship hanging off any edge is invalid, listing only its on-grid cells (Classic and Skirmish); overlap is always invalid; touching is invalid unless `t=1`.
+- **Drop:** it moves a ship in its own rotation, also onto its old cells; it places a tray ship; a rejected drop changes nothing.
+
+### Phone checks
+1. Drag tray ships onto the grid and placed ships around: they snap, show red on bad spots, and go back on a bad release.
+2. Tapping a ship turns it (T and L four ways), with a red flash where it doesn't fit.
+3. No Rotate button, and the hint reads clearly. A downward drag on the grid moves the ship and doesn't collapse Messages.
+4. Randomize, then drag, still works, and Done enables once every ship is placed.
+
+---
+
+## To spec (after Part C)
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Power-ups, such as a multi-cell shot: new move kinds, so engine and wire-format work.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".

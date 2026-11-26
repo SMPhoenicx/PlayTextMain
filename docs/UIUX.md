@@ -88,7 +88,6 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Symbol vocabulary:**
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
-  - `rotate.right`: rotate (Sea Battle placement)
   - `shuffle`: randomize (Sea Battle placement)
   - `rectangle.portrait.and.arrow.right`: leave (the Crazy 8 room)
 - **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
@@ -112,7 +111,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Only four input modes exist:**
   - single tap
   - two-tap select → destination (selection highlight plus legal-destination dots; any invalid tap clears)
-  - tap-compose (card fan, letter tiles, placement)
+  - tap-compose (card fan, letter tiles, placement). Sea Battle placement also drags (Phase 11 Part C): a ship follows the finger snapped to cells, shows `danger` red under cells it may not land on, lands on release or goes back; a tap on a placed ship turns it.
   - drag-release aim (pull back for power, guide line while dragging)
 - **Dead taps are never silent:** either a toast ("It's not your turn.") or a deliberate no-op, such as tapping a full column. Each spec says which.
 - Selections, previews and drags are disposable. Any re-route, resize or `update()` may clear them.

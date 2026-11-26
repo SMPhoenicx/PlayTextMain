@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–B specced) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–C specced) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -49,8 +49,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Settings travel in the payload's `c` as canonical `key=value;…` with defaults omitted (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move; an unknown option shows "needs a newer version". Phases 14–15 use the same shape (`l=…`, `k=…`).
 
 ### 11 — Sea Battle cleanup
-- Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10.
-- Draggable ships on the placement screen (today: tap, rotate, shuffle).
+- Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10. Part C: drag ships into place and tap one to turn it (no Rotate button).
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Power-ups, such as a multi-cell shot: new move kinds, so engine and wire-format work.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
