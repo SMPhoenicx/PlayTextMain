@@ -168,6 +168,14 @@ final class GameViewController: UIViewController {
     /// The history the board shows while a move goes out, for the
     /// accessibility note.
     private var outgoingMoves: [String] = []
+    /// A restored chain is on screen without its last move, waiting for the
+    /// entrance to replay just that one. Any re-route or tap drops the wait,
+    /// since either leaves a board the entrance must not replay over.
+    private var chainEntrancePending = false
+    /// Whether the last `update` brought a different history: a reused
+    /// board opened on another bubble, whose restored chain then replays its
+    /// last move like a fresh board's.
+    private var lastUpdateChangedMoves = false
 
     /// Local player's number (seat index + 1), or nil for spectators. A join
     /// candidate counts as the seat it would claim.
@@ -472,7 +480,8 @@ final class GameViewController: UIViewController {
             if self.mode == .live {
                 self.scene?.render(moves: self.moves, animatingLastMove: true)
                 self.chimeIfMyTurn(animated: true)
-            } else if self.mode == .chaining, !restored.isEmpty, self.chain == restored {
+            } else if self.chainEntrancePending, self.mode == .chaining, self.chain == restored {
+                self.chainEntrancePending = false
                 // The scene shows the board without the last saved move, so
                 // only that one animates (`firstAnimatedMove`).
                 self.scene?.render(moves: self.boardMoves, animatingLastMove: true)
@@ -550,6 +559,8 @@ final class GameViewController: UIViewController {
     func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
+        lastUpdateChangedMoves = movesChanged
+        chainEntrancePending = false
         self.moves = moves
         self.role = role
         setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
@@ -594,21 +605,28 @@ final class GameViewController: UIViewController {
 
     /// Put back a saved chain the owner validated against `moves`, each
     /// link with the scores after it. Called right after `update` or a
-    /// fresh setup. On a fresh board the entrance replays only the last
-    /// saved move, so the board shows the rest until then; a board that
-    /// already played its entrance (a re-route), or Reduce Motion, shows
-    /// the whole chain statically. A send in flight keeps its board and
-    /// guard, as in `update`.
+    /// fresh setup. Only the last saved move replays: on a fresh board the
+    /// entrance plays it, so the board shows the rest until then; on a
+    /// reused board opened on another bubble it plays now. A re-route of
+    /// the same board, Reduce Motion, or a board with no entrance shows the
+    /// whole chain statically. A send in flight keeps its board and guard,
+    /// as in `update`.
     func restoreChain(_ restored: [(move: String, scores: Scores?)]) {
         guard mode != .sending, !restored.isEmpty else { return }
         links = restored
         mode = .chaining
         pending = nil
         scene?.clearSelection()
-        if hasPlayedEntrance || reduceMotion {
-            scene?.render(moves: boardMoves)
-        } else {
+        let replaysLast = replaysEntrance && !reduceMotion
+        if replaysLast, !hasPlayedEntrance {
             scene?.render(moves: Array(boardMoves.dropLast()))
+            chainEntrancePending = true
+        } else if replaysLast, lastUpdateChangedMoves {
+            // `firstAnimatedMove` then animates only the last move.
+            scene?.render(moves: Array(boardMoves.dropLast()))
+            scene?.render(moves: boardMoves, animatingLastMove: true)
+        } else {
+            scene?.render(moves: boardMoves)
         }
         refreshChrome()
     }
@@ -754,6 +772,8 @@ final class GameViewController: UIViewController {
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
+        // Whatever this tap plays redraws the board under a pending replay.
+        chainEntrancePending = false
         // Elsewhere another move replaces the preview; the same one again
         // would only replay its appear.
         if case .previewing(let previewed) = mode, previewed == move { return }

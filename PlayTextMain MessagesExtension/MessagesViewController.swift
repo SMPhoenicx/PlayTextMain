@@ -621,7 +621,12 @@ class MessagesViewController: MSMessagesAppViewController {
         let scores = gameType.scores(payload: payload)
         // My own sent turn isn't news: it shows statically (Phase 9 Part B).
         // Spectators and join candidates never moved, so theirs replays.
-        let replaysEntrance = gameType.lastMover(payload: payload) != role.playerNumber
+        let replaysEntrance: Bool
+        if case .seated(let seat) = role {
+            replaysEntrance = gameType.lastMover(payload: payload) != seat + 1
+        } else {
+            replaysEntrance = true
+        }
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {

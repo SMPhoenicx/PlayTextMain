@@ -441,11 +441,12 @@ struct GameTypeTests {
     @Test("The newest move's mover follows engine turn order", arguments: [
         (GameType.ticTacToe, ["4"], 1),
         (.ticTacToe, ["4", "0"], 2),
-        // bob's edge 21 closes a box: still bob's, then bob's again.
-        (.dotsAndBoxes, ["0", "4", "20", "21"], 2),
-        (.mancala, ["2"], 1),                       // a store landing
+        // bob's edge 21 closes a box, so bob's edge 1 follows it.
+        (.dotsAndBoxes, ["0", "4", "20", "21", "1"], 2),
+        (.mancala, ["2", "1"], 1),                  // a store landing, then P1 again
         (.seaBattle, ["00", "10"], 1),              // two hits
-        (.seaBattle, ["55"], 1),                    // a miss
+        (.seaBattle, ["00", "10", "55"], 1),        // a miss after them
+        (.seaBattle, ["00", "10", "55", "00"], 2),  // then P2 shoots
     ])
     func lastMover(gameType: GameType, moves: [String], mover: Int) {
         #expect(gameType.lastMover(payload: payload(gameType, moves: moves)) == mover)
