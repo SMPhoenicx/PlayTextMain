@@ -88,6 +88,13 @@ class MessagesViewController: MSMessagesAppViewController {
     /// A sheet asked for in compact: presented once the expansion lands.
     private var pendingSheet: Sheet?
 
+    /// Between `willTransition` and `didTransition`, while Messages is still
+    /// resizing the extension. The game screen holds its replays until it
+    /// ends, since each resize redraws the board statically (Phase 11 Part F).
+    private var isTransitioning = false {
+        didSet { (currentChild as? GameViewController)?.isTransitioning = isTransitioning }
+    }
+
     /// The sheets this controller presents over the menu.
     private enum Sheet {
         case settings
@@ -159,6 +166,7 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func didSelect(_ message: MSMessage, conversation: MSConversation) {
         super.didSelect(message, conversation: conversation)
+        Self.log.notice("Select: style \(Self.name(of: self.presentationStyle), privacy: .public)")
         route(conversation: conversation, style: presentationStyle)
     }
 
@@ -174,18 +182,27 @@ class MessagesViewController: MSMessagesAppViewController {
         case .needsUpdate:               decoded = "needs update"
         case .corrupt:                   decoded = "corrupt"
         }
-        let style: String
-        switch presentationStyle {
-        case .compact:      style = "compact"
-        case .expanded:     style = "expanded"
-        case .transcript:   style = "transcript"
-        @unknown default:   style = "unknown"
-        }
+        let style = Self.name(of: presentationStyle)
         Self.log.notice("Received: same session \(sameSession), \(decoded, privacy: .public), style \(style, privacy: .public)")
+    }
+
+    /// For the logs. Part F's replay gate assumes a tapped bubble re-routes
+    /// inside `willTransition`; the order of select and transition logs on
+    /// two phones confirms it.
+    private static func name(of style: MSMessagesAppPresentationStyle) -> String {
+        switch style {
+        case .compact:      "compact"
+        case .expanded:     "expanded"
+        case .transcript:   "transcript"
+        @unknown default:   "unknown"
+        }
     }
 
     override func willTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.willTransition(to: presentationStyle)
+        Self.log.notice("Will transition to \(Self.name(of: presentationStyle), privacy: .public)")
+        // Before the re-route, so a game screen it builds starts out waiting.
+        isTransitioning = true
         // A sheet squeezed into the compact drawer is unusable; close it.
         if presentationStyle == .compact {
             presentedViewController?.dismiss(animated: false)
@@ -199,6 +216,8 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func didTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
         super.didTransition(to: presentationStyle)
+        Self.log.notice("Did transition to \(Self.name(of: presentationStyle), privacy: .public)")
+        isTransitioning = false
         // Consumed by any transition, so a stale request can't open a sheet later.
         let sheet = pendingSheet
         pendingSheet = nil
@@ -216,6 +235,9 @@ class MessagesViewController: MSMessagesAppViewController {
         // or a leftover sheet greet the next activation, which may be a game.
         pendingSheet = nil
         roomSend = nil
+        // A transition cut off by closing never reports its end, and would
+        // hold every replay of a reused controller to the fallback.
+        isTransitioning = false
         // A reused controller reopens on the grid, with Send live again.
         if let menu = currentChild as? HomeMenuViewController {
             menu.model.setupGame = nil
@@ -726,6 +748,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.seed = payload.s
             gameVC.role = role
             gameVC.replaysEntrance = replaysEntrance
+            gameVC.isTransitioning = isTransitioning
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
                               scores: scores)
             setChild(gameVC)

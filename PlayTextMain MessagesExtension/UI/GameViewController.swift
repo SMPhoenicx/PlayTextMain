@@ -33,12 +33,15 @@
 //  history and displays the turn/outcome the owner computed, so no concrete
 //  engine type leaks in here (spec Part B — no existentials).
 //
-//  Entrance animation: on first stable layout the scene renders with the last
-//  move animated (the opponent's move "replays" when you open the game, like
-//  GamePigeon; D&B, Mancala and Sea Battle replay the opponent's whole turn). Until then
-//  the scene shows the board from before, so the pieces are only ever seen
-//  arriving. Animations never carry state — a re-render at any moment
-//  produces the correct static board. Who moved last decides what replays
+//  Entrance animation: after the board's rise-in the scene renders with the
+//  last move animated (the opponent's move "replays" when you open the game,
+//  like GamePigeon; D&B, Mancala and Sea Battle replay the opponent's whole
+//  turn). It, and `update`'s replay of new moves, wait out a presentation
+//  transition the owner reports (`isTransitioning`), since a resize would
+//  redraw the board statically under them. Until then the scene shows the
+//  board from before, so the pieces are only ever seen arriving. Animations
+//  never carry state — a re-render at any moment produces the correct
+//  static board. Who moved last decides what replays
 //  (Phase 9 Part B): my own sent turn shows statically (`replaysEntrance`
 //  false), and a restored chain (`restoreChain`) replays only its last move.
 //
@@ -91,6 +94,16 @@ final class GameViewController: UIViewController {
     /// celebration or `lose` sound. Set by the owner before presentation
     /// and before each `update`.
     var replaysEntrance = true
+    /// Set by the owner while Messages runs a presentation transition. The
+    /// extension is still resizing then, and each resize redraws the board
+    /// statically, so a replay waits for the end (`scheduleReplay`).
+    var isTransitioning = false {
+        didSet {
+            guard isTransitioning != oldValue, replayWaiting else { return }
+            // One starting holds a waiting replay again; one ending releases it.
+            if isTransitioning { scheduleReplay() } else { startWaitingReplay() }
+        }
+    }
 
     /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
     /// `showPreview`, `playSendingMove` or `playWinningMove`, by what the move
@@ -181,6 +194,20 @@ final class GameViewController: UIViewController {
     /// board opened on another bubble, whose restored chain then replays its
     /// last move like a fresh board's.
     private var lastUpdateChangedMoves = false
+    /// A replay is waiting for the transition to end and the rise-in. The
+    /// board shows the state before it meanwhile (`renderBeforeEntrance`, or
+    /// a restored chain without its last move).
+    private var replayWaiting = false
+    /// The newest replay timer's; scheduling again or cancelling voids older ones.
+    private var replayToken = 0
+    /// When the rise-in ends (media time). No replay starts before it.
+    private var riseInSettles: CFTimeInterval = 0
+
+    /// The rise-in plus a beat: an entrance replay starts this long after
+    /// the board first lays out, transition permitting.
+    private static let riseInDelay: TimeInterval = 0.45
+    /// How long a replay waits for `didTransition` before playing anyway.
+    private static let entranceFallbackDelay: TimeInterval = 1.0
 
     /// Local player's number (seat index + 1), or nil for spectators. A join
     /// candidate counts as the seat it would claim.
@@ -454,11 +481,12 @@ final class GameViewController: UIViewController {
     }
 
     /// The board rises in when the game opens: from 96% and transparent to
-    /// its place, with a small spring, inside the 0.45 s before the entrance
-    /// replay starts. A transform doesn't change the view's bounds, so the
-    /// scene doesn't relayout under it.
+    /// its place, with a small spring, inside the `riseInDelay` before the
+    /// entrance replay may start. A transform doesn't change the view's
+    /// bounds, so the scene doesn't relayout under it.
     private func revealBoard() {
         guard !reduceMotion else { return }
+        riseInSettles = CACurrentMediaTime() + Self.riseInDelay
         skView.alpha = 0
         skView.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
         UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0,
@@ -468,13 +496,9 @@ final class GameViewController: UIViewController {
         }
     }
 
-    /// Replay the newest move (the newest turn, for D&B and Mancala) with an
-    /// entrance animation once the expand transition has (roughly) settled.
-    /// A restored chain replays only its last saved move, which
-    /// `restoreChain` left off the board. If the user already started a
-    /// preview, a chain or a winning send, the board is current — skip
-    /// straight to the celebration check. My own sent turn has no entrance
-    /// at all: `setupScene` drew it statically.
+    /// Replay the newest move (the newest turn, for D&B, Mancala and Sea
+    /// Battle) with an entrance animation, through `scheduleReplay`. My own
+    /// sent turn has no entrance at all: `setupScene` drew it statically.
     /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
         guard !boardMoves.isEmpty, replaysEntrance else { return }
@@ -484,20 +508,64 @@ final class GameViewController: UIViewController {
             concludeIfNeeded()
             return
         }
-        let restored = chain
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self else { return }
-            if self.mode == .live {
-                self.scene?.render(moves: self.moves, animatingLastMove: true)
-                self.chimeIfMyTurn(animated: true)
-            } else if self.chainEntrancePending, self.mode == .chaining, self.chain == restored {
-                self.chainEntrancePending = false
-                // The scene shows the board without the last saved move, so
-                // only that one animates (`firstAnimatedMove`).
-                self.scene?.render(moves: self.boardMoves, animatingLastMove: true)
-            }
-            self.concludeIfNeeded()
+        scheduleReplay()
+    }
+
+    /// Hold a replay until the board can keep it: a resize redraws the
+    /// board statically and drops a running animation, and a tapped bubble
+    /// opens mid-transition. So it waits until no transition runs (or
+    /// `entranceFallbackDelay`, if `didTransition` never comes), then for the
+    /// rise-in. A resize after it starts still redraws statically (UIUX §6).
+    private func scheduleReplay() {
+        replayWaiting = true
+        replayToken += 1
+        guard isTransitioning else {
+            startWaitingReplay()
+            return
         }
+        let token = replayToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.entranceFallbackDelay) { [weak self] in
+            guard let self, self.replayToken == token else { return }
+            self.startWaitingReplay()
+        }
+    }
+
+    /// The transition is over (or given up on): play a waiting replay once
+    /// the rise-in has settled. Voids the fallback timer.
+    private func startWaitingReplay() {
+        guard replayWaiting else { return }
+        replayToken += 1
+        let token = replayToken
+        let delay = max(0, riseInSettles - CACurrentMediaTime())
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.replayToken == token else { return }
+            self.replayWaiting = false
+            // A size change still pending redraws now, not over the replay.
+            self.view.layoutIfNeeded()
+            self.playReplay()
+        }
+    }
+
+    private func cancelWaitingReplay() {
+        replayWaiting = false
+        replayToken += 1
+    }
+
+    /// The waiting replay: the newest turn on a live board, or a restored
+    /// chain's last saved move, which `restoreChain` left off the board. If
+    /// the user already started a preview, a send or another chained move,
+    /// the board is current, so it goes straight to the result check. The
+    /// turn chime waits for the replay.
+    private func playReplay() {
+        if mode == .live {
+            scene?.render(moves: moves, animatingLastMove: true)
+            chimeIfMyTurn(animated: true)
+        } else if chainEntrancePending, mode == .chaining {
+            chainEntrancePending = false
+            // Only the last saved move animates (`firstAnimatedMove`).
+            scene?.render(moves: boardMoves, animatingLastMove: true)
+        }
+        concludeIfNeeded()
     }
 
     /// `yourTurnOpen` once the opponent's move has landed, if it left me to
@@ -552,7 +620,8 @@ final class GameViewController: UIViewController {
     private func celebrate() {
         didCelebrate = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            guard let self else { return }
+            // Not into a closing extension, as for the chime and `lose`.
+            guard let self, self.view.window != nil else { return }
             ConfettiView.burst(in: self.view, over: self.skView.frame)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             SoundPlayer.shared.play(.win)
@@ -585,14 +654,23 @@ final class GameViewController: UIViewController {
         pending = nil
         links = []
         scene?.clearSelection()
-        let replays = movesChanged && !moves.isEmpty && replaysEntrance
-        scene?.render(moves: moves, animatingLastMove: replays && !reduceMotion)
-        refreshChrome()
+        // New moves replay through the entrance's gate, as does a replay
+        // already waiting: a re-route mid-transition mustn't show it statically.
+        let replays = replaysEntrance && !moves.isEmpty && !reduceMotion
+            && (movesChanged || replayWaiting || !hasPlayedEntrance)
         if replays {
-            chimeIfMyTurn(animated: !reduceMotion)
+            scene?.renderBeforeEntrance(moves: moves)
+            // Before the first layout, the entrance schedules it.
+            if hasPlayedEntrance { scheduleReplay() }
+        } else {
+            cancelWaitingReplay()
+            scene?.render(moves: moves)
         }
-        // My own turn's result isn't news (`replaysEntrance`).
-        if replaysEntrance {
+        refreshChrome()
+        // My own turn's result isn't news (`replaysEntrance`). A replay
+        // chimes and concludes when it plays.
+        if !replays, replaysEntrance {
+            if movesChanged, !moves.isEmpty { chimeIfMyTurn(animated: false) }
             concludeIfNeeded()
         }
     }
@@ -615,12 +693,12 @@ final class GameViewController: UIViewController {
 
     /// Put back a saved chain the owner validated against `moves`, each
     /// link with the scores after it. Called right after `update` or a
-    /// fresh setup. Only the last saved move replays: on a fresh board the
-    /// entrance plays it, so the board shows the rest until then; on a
-    /// reused board opened on another bubble it plays now. A re-route of
-    /// the same board, Reduce Motion, or a board with no entrance shows the
-    /// whole chain statically. A send in flight keeps its board and guard,
-    /// as in `update`.
+    /// fresh setup. Only the last saved move replays, through the entrance's
+    /// gate, so the board shows the rest until then: on a fresh board, on a
+    /// reused board opened on another bubble, or while a replay waits. Any
+    /// other re-route of the same board, Reduce Motion, or a board with no
+    /// entrance shows the whole chain statically. A send in flight keeps its
+    /// board and guard, as in `update`.
     func restoreChain(_ restored: [(move: String, scores: Scores?)]) {
         guard mode != .sending, !restored.isEmpty else { return }
         links = restored
@@ -631,10 +709,10 @@ final class GameViewController: UIViewController {
         if replaysLast, !hasPlayedEntrance {
             scene?.render(moves: Array(boardMoves.dropLast()))
             chainEntrancePending = true
-        } else if replaysLast, lastUpdateChangedMoves {
-            // `firstAnimatedMove` then animates only the last move.
+        } else if replaysLast, lastUpdateChangedMoves || replayWaiting {
             scene?.render(moves: Array(boardMoves.dropLast()))
-            scene?.render(moves: boardMoves, animatingLastMove: true)
+            chainEntrancePending = true
+            scheduleReplay()
         } else {
             scene?.render(moves: boardMoves)
         }
@@ -720,6 +798,7 @@ final class GameViewController: UIViewController {
         setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
         guard finishingSend || mode != .sending else { return }
         hasPlayedEntrance = true
+        cancelWaitingReplay()
         let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
         let remaining = outgoingSettles - CACurrentMediaTime()
         guard remaining > 0 else {
@@ -791,12 +870,17 @@ final class GameViewController: UIViewController {
             if display.outcome == .inProgress { onSpectatorTap?() }
             return
         }
-        // A restored chain held back for the entrance is a move behind: show
-        // it all first, so the tap (a cell, or a Sea Battle pill reading my
-        // energy) hit-tests the real board, and the entrance won't replay over it.
-        if chainEntrancePending {
+        // A board waiting on its replay (or a restored chain held back for
+        // it) is a move behind: show it all first, so the tap (a cell, or a
+        // Sea Battle pill reading my energy) hit-tests the real board, and
+        // the replay won't play over it. The result still lands, and the
+        // chime too unless the tap goes on to preview or send.
+        if replayWaiting || chainEntrancePending {
+            cancelWaitingReplay()
             chainEntrancePending = false
             scene.render(moves: boardMoves)
+            if mode == .live { chimeIfMyTurn(animated: false) }
+            concludeIfNeeded()
         }
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
