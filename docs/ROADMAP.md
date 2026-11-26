@@ -25,7 +25,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced; E committed; F next, then G) |
+| 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, one grid at a time, power-ups | `phases/11_SeaBattle.md` (Parts A–G specced; D–F verified on devices; G next) |
 | 12 | **Chess:** piece art and the UI redo | To write |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
@@ -52,7 +52,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Part A: a "ships may touch" toggle for every fleet, can't touch by default. Part B: Armada (shaped ships), from Phase 10. Part C: drag ships into place and tap one to turn it (no Rotate button). Parts D–E: power-ups behind a `p` toggle: energy (+2 a turn, +1 per hit taken, cap 10) and a loadout of 2 minis (Mine, Sonar, Bomb) and 2 bigs (Torpedo, Airstrike, Precision strike).
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
-- Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped). After D2 and E, so power-ups get playtested first.
+- Part F (2026-11-26): the entrance-replay timing fix for every game (a replay started mid-resize was dropped). After D2 and E, so power-ups get playtested first. Verified on devices 2026-11-26.
 - Part G (2026-11-26): a rotate screen on game screens for every game: iPhone upright, iPad sideways; the menu is exempt. Replaces fitting layouts to iPhone landscape and to the small card Messages opens for a tapped bubble on iPad in portrait.
 - Later in the phase: a fleet list (sunk and afloat ships).
 
