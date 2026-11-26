@@ -2,9 +2,10 @@
 //  DotsAndBoxesScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of the 5×5-dot Dots & Boxes board. Edge geometry comes
-//  from `DotsAndBoxesEngine.Edge`, the index scheme the engine and renderer
-//  share; dot (row, col) counts from the top-left. Input is a single tap
+//  SpriteKit rendering of the Dots & Boxes board, n×n boxes (4×4, or 6×6 from
+//  the config). Edge geometry comes from `DotsAndBoxesEngine.Edge`, the index
+//  scheme the engine and renderer share; dot (row, col) counts from the
+//  top-left. Dots, edges, boxes and tap targets all scale with the spacing. Input is a single tap
 //  through named `edge-N` hit nodes on the unclaimed edges. The scene only
 //  draws and hit-tests; it never mutates game state.
 //
@@ -24,6 +25,15 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     private let game = GameType.dotsAndBoxes
     var viewpoint = 1
+    /// The payload's `c`. A config that doesn't parse can't reach a scene
+    /// (`GameLoad` refuses it), so it falls back to the default game.
+    var config: String? {
+        didSet {
+            gameConfig = GameConfig(config, for: game) ?? GameConfig(defaultsFor: game)
+        }
+    }
+    private var gameConfig = GameConfig(defaultsFor: .dotsAndBoxes)
+    private var rules: DotsAndBoxesEngine.Rules { .init(config: gameConfig) }
     private var engine = DotsAndBoxesEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -48,22 +58,22 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        let replayed = DotsAndBoxesEngine.replay(moves)
-        engine = replayed ?? DotsAndBoxesEngine()
+        let replayed = DotsAndBoxesEngine.replay(moves, setup: rules)
+        engine = replayed ?? DotsAndBoxesEngine(rules: rules)
         let shown = shownMoves
         shownMoves = moves
         guard animatingLastMove, replayed != nil else {
             redraw()
             return
         }
-        let start = firstAnimatedMove(moves, shown: shown, engine: DotsAndBoxesEngine.self)
-        guard start < moves.count, var state = DotsAndBoxesEngine.replay(Array(moves[..<start])) else {
+        let start = firstAnimatedMove(moves, shown: shown, setup: rules, engine: DotsAndBoxesEngine.self)
+        guard start < moves.count, var state = DotsAndBoxesEngine.replay(Array(moves[..<start]), setup: rules) else {
             redraw()
             return
         }
 
         // One move after another: its edge grows, then the boxes it closed pop in.
-        let side = DotsAndBoxesEngine.boxesPerSide
+        let side = engine.boxesPerSide
         var edgeDelays: [Int: TimeInterval] = [:]
         var boxDelays: [Int: TimeInterval] = [:]
         var time: TimeInterval = 0
@@ -84,18 +94,18 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     }
 
     func renderBeforeEntrance(moves: [String]) {
-        render(moves: Array(moves.prefix(turnStart(of: moves, engine: DotsAndBoxesEngine.self))))
+        render(moves: Array(moves.prefix(turnStart(of: moves, setup: rules, engine: DotsAndBoxesEngine.self))))
     }
 
     /// Draw the real state, then the previewed edge translucent and pulsing.
     /// Each box it would complete pops in at full opacity once the edge has
     /// appeared, and holds.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = DotsAndBoxesEngine.replay(realMoves) ?? DotsAndBoxesEngine()
+        engine = DotsAndBoxesEngine.replay(realMoves, setup: rules) ?? DotsAndBoxesEngine(rules: rules)
         shownMoves = realMoves
         redraw()
         guard let index = DotsAndBoxesEngine.decodeMove(previewMove),
-              engine.isLegal(index), let edge = Edge(index: index),
+              engine.isLegal(index), let edge = Edge(index: index, boxesPerSide: engine.boxesPerSide),
               let player = engine.currentPlayerNumber, spacing > 0 else { return }
 
         let node = edgeNode(edge, player: player)
@@ -114,7 +124,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
         var preview = engine
         preview.apply(index)
-        let side = DotsAndBoxesEngine.boxesPerSide
+        let side = engine.boxesPerSide
         let completed = (0..<side * side).filter {
             engine.boxOwner(row: $0 / side, col: $0 % side) == nil
                 && preview.boxOwner(row: $0 / side, col: $0 % side) != nil
@@ -147,8 +157,6 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    private static let dotsPerSide = DotsAndBoxesEngine.boxesPerSide + 1
-
     /// The square spanned by the dots. Inset more than the other boards' 5%
     /// because the outer edges' tap targets extend half their thickness
     /// (up to 12 pt) past the dots.
@@ -158,7 +166,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
                       width: side, height: side)
     }
 
-    private var spacing: CGFloat { gridRect.width / CGFloat(DotsAndBoxesEngine.boxesPerSide) }
+    private var spacing: CGFloat { gridRect.width / CGFloat(engine.boxesPerSide) }
 
     /// The slab behind the dots, wider than the grid so the outer edges sit on it.
     private var slabRect: CGRect {
@@ -205,7 +213,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
         slab.zPosition = -2
         boardLayer.addChild(slab)
 
-        let side = DotsAndBoxesEngine.boxesPerSide
+        let side = engine.boxesPerSide
         for row in 0..<side {
             for col in 0..<side {
                 guard let owner = engine.boxOwner(row: row, col: col) else { continue }
@@ -217,11 +225,9 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
             }
         }
 
-        // Tap targets about 24 pt thick, thinner on a small board so parallel
-        // edges don't overlap; 80% long so they stay clear of the dots.
-        let thickness = min(24, spacing * 0.5)
-        for index in 0..<DotsAndBoxesEngine.edgeCount {
-            guard let edge = Edge(index: index) else { continue }
+        let thickness = min(Self.hitMaxThickness, spacing * Self.hitThicknessScale)
+        for index in 0..<engine.edgeCount {
+            guard let edge = Edge(index: index, boxesPerSide: side) else { continue }
             if let owner = engine.edgeOwner(index) {
                 let node = edgeNode(edge, player: owner)
                 boardLayer.addChild(node)
@@ -232,7 +238,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
                                         snap(across: edge)]))
                 }
             } else {
-                let length = spacing * 0.8
+                let length = spacing * Self.hitLengthScale
                 let hitSize: CGSize
                 switch edge {
                 case .horizontal: hitSize = CGSize(width: length, height: thickness)
@@ -247,8 +253,8 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
         // Dots cap the line ends; zPosition keeps them above the preview edge,
         // which is added after this redraw.
-        for row in 0..<Self.dotsPerSide {
-            for col in 0..<Self.dotsPerSide {
+        for row in 0...side {
+            for col in 0...side {
                 let node = BoardNodes.piece(.dot, color: Theme.current.markDark, diameter: spacing * Self.dotScale,
                                             at: dot(row: row, col: col), traits: traits)
                 node.zPosition = 1
@@ -256,6 +262,14 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
             }
         }
     }
+
+    /// Tap targets: at most this thick (pt), thinner on a dense board so
+    /// parallel edges don't overlap, and this fraction of the spacing long
+    /// so they stay clear of the dots. On a 6×6 board on a 375 pt phone the
+    /// spacing is about 53 pt, so a target is 24 × 42 pt.
+    private static let hitMaxThickness: CGFloat = 24
+    private static let hitThicknessScale: CGFloat = 0.5
+    private static let hitLengthScale: CGFloat = 0.8
 
     // MARK: - Animation
 

@@ -53,7 +53,9 @@ public enum BoardImage {
             return MancalaRenderer.image(for: engine, style: gameType.boardStyle(config: config), size: size,
                                          traits: traits)
         case .dotsAndBoxes:
-            let engine = DotsAndBoxesEngine.replay(moves) ?? DotsAndBoxesEngine()
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = DotsAndBoxesEngine.Rules(config: config)
+            let engine = DotsAndBoxesEngine.replay(moves, setup: rules) ?? DotsAndBoxesEngine(rules: rules)
             return DotsAndBoxesRenderer.image(for: engine, size: size, traits: traits)
         case .chess:
             // The engine keeps its own last move.

@@ -44,7 +44,7 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 | `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` · `f=0` `k=1` `b=1`, in that key order (Part E) |
 | `sea` | `f` fleet | `cls` Classic · `std` · `sk` (Part F) · `arm` (Part G) |
 
-Only the `ttt` (`cls`, `mis`, `ult`) and `man` (`cap`, `ava`) rows exist in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
+Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`) and `dab` (`4`, `6`) rows exist in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
 
 ## Rules
 
@@ -74,7 +74,7 @@ Only the `ttt` (`cls`, `mis`, `ult`) and `man` (`cap`, `ava`) rows exist in code
 | `gmk` | Gomoku | cell index `"0"`–`"224"` on 15×15, row-major, row 0 at the top; canonical decimal | |
 | `rev` | Reversi | cell index `"0"`–`"63"` on 8×8, row-major, row 0 at the top; canonical decimal. Passes are never moves (engine auto-pass) | |
 | `man` | Mancala | absolute pit index `"0"`–`"5"` (P1) or `"7"`–`"12"` (P2); stores 6 and 13 are never moves; canonical decimal. Under Avalanche, a move still sowing after 1,000 drops is illegal | `c`: `m=ava` for Avalanche (a last stone in a pit with stones picks them up and sows on; no captures), absent for Capture |
-| `dab` | Dots & Boxes | edge index `"0"`–`"39"`: horizontal `row*4 + col` (0–19), vertical `20 + row*5 + col` (20–39); canonical decimal | |
+| `dab` | Dots & Boxes | edge index for n boxes per side, `"0"` to `2n(n+1) − 1`: horizontal `row*n + col`, vertical `n(n+1) + row*(n+1) + col`; canonical decimal. For n = 4 that's 0–19 and 20–39 (`"0"`–`"39"`); for 6×6, `"0"`–`"83"` | `c`: `b=6` for 6×6 boxes, absent for 4×4 |
 | `chk` | Checkers | dark square `0`–`31`, row-major from the top-left dark square (P1 starts on 20–31). A step is `"from-to"` (`"22-18"`); a jump lists every landing square, `"from:land[:land…]"` (`"9:16:25"`). The separator is part of the move: `"16-9"` is never a jump and `"22:18"` never a step. Each square is a canonical decimal | |
 | `chs` | Chess | UCI long algebraic on squares a1–h8 (a1 = 0 … h8 = 63 internally, rank-major): `"e2e4"`. A pawn reaching the last rank must add a lowercase `q`/`r`/`b`/`n` (`"e7e8q"`), and no other move may carry one. Castling is the king's two-square move (`"e1g1"`). Lowercase only; castling rights, en passant and the halfmove clock come from replay | |
 | `sea` | Sea Battle | target cell `"00"`–`"99"`, always two digits: row × 10 + col, row 0 at the top. The shooter is derived by replay (a hit shoots again) | `su`: each seat's placement, seat 0 first, set once. 30 characters: 10 groups of a two-digit anchor (the ship's top-left cell) plus `h` (runs right) or `v` (runs down), in fleet order 4, 3, 3, 2, 2, 2, 1, 1, 1, 1. Same-length ships ascend by anchor, and a 1-cell ship is always `h`. Ships stay on the grid and never touch, diagonals included. An invite has no `su`. The joiner's placement arrives with their seat claim (`su = [joiner's, null]`, `m = []`), then the creator's in its own message; shots start only once both are set |

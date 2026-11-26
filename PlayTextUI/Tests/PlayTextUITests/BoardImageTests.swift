@@ -344,6 +344,23 @@ struct BoardImageTests {
         #expect(inkBelowWell, "the count sits below the well")
     }
 
+    // A 6×6 grid spans 255 pt from x 22.5, so its second top-row dot is at
+    // (65, 22.5). A 4×4 grid's second dot is at 86.25, leaving bare slab there.
+    @Test("A 6×6 bubble lays its dots out on the 6×6 grid")
+    func sixBySixBubbleDots() throws {
+        let light = traits(.light, scale: 1)
+        var six = Self.payload(.dotsAndBoxes, [])
+        six.c = "b=6"
+        let sixBitmap = try #require(Bitmap(BoardImage.make(gameType: .dotsAndBoxes, payload: six, traits: light)))
+        let fourBitmap = try #require(Bitmap(BoardImage.make(gameType: .dotsAndBoxes,
+                                                             payload: Self.payload(.dotsAndBoxes, []), traits: light)))
+
+        let onSixDot = sixBitmap.pixel(x: 65, y: 22)
+        let onFourSlab = fourBitmap.pixel(x: 65, y: 22)
+
+        #expect(onSixDot.rgb != onFourSlab.rgb, "a dot sits at the 6×6 grid's second column")
+    }
+
     @Test("An Avalanche bubble draws the Avalanche slab")
     func avalancheBubbleSlab() throws {
         let light = traits(.light, scale: 1)

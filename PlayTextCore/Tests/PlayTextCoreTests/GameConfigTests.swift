@@ -53,8 +53,17 @@ struct GameConfigTests {
         #expect(options.first?.choices.map(\.label) == ["Capture", "Avalanche"])
     }
 
+    @Test("Dots & Boxes' board is 4×4, then 6×6")
+    func dotsAndBoxesOptions() {
+        let options = GameType.dotsAndBoxes.options
+
+        #expect(options.map(\.key) == ["b"])
+        #expect(options.first?.choices.map(\.value) == ["4", "6"])
+        #expect(options.first?.choices.map(\.label) == ["4×4", "6×6"])
+    }
+
     @Test("Games without variants have no options",
-          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala].contains($0) })
+          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala, .dotsAndBoxes].contains($0) })
     func noOptions(gameType: GameType) {
         #expect(gameType.options.isEmpty)
     }
@@ -92,6 +101,16 @@ struct GameConfigTests {
         #expect(config.variantName == "Avalanche")
         #expect(GameConfig.parse("m=cap", for: .mancala) == .malformed)
         #expect(GameConfig.parse("m=zzz", for: .mancala) == .unknown)
+    }
+
+    @Test("6×6 encodes as b=6; 4 written out is malformed and 5 is unknown")
+    func sixBySixEncoding() {
+        let config = GameConfig(defaultsFor: .dotsAndBoxes).setting("b", to: "6")
+
+        #expect(config.encoded == "b=6")
+        #expect(config.variantName == "6×6")
+        #expect(GameConfig.parse("b=4", for: .dotsAndBoxes) == .malformed)
+        #expect(GameConfig.parse("b=5", for: .dotsAndBoxes) == .unknown)
     }
 
     // MARK: - Malformed

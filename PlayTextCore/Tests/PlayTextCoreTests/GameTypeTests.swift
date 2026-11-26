@@ -823,6 +823,36 @@ struct GameTypeTests {
         #expect(GameType.mancala.turnStep(payload: avalanche(["5", "5"]), move: "0", player: 1) == .passesTurn)
     }
 
+    private func sixBySix(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "dab", p: [nil, "bob"], m: moves, c: "b=6")
+    }
+
+    @Test("Dots & Boxes replays on the payload's board")
+    func sixBySixSnapshot() throws {
+        let snapshot = try #require(GameType.dotsAndBoxes.snapshot(payload: sixBySix(["60"])))
+
+        #expect(snapshot.currentPlayer == 2)
+        #expect(GameType.dotsAndBoxes.snapshot(payload: payload(.dotsAndBoxes, moves: ["60"])) == nil)
+        #expect(GameType.dotsAndBoxes.isLegal(payload: sixBySix([]), move: "83"))
+        #expect(!GameType.dotsAndBoxes.isLegal(payload: sixBySix([]), move: "84"))
+    }
+
+    @Test("A bad Dots & Boxes config fails replay", arguments: ["b=4", "b=5", "b="])
+    func badBoardConfigFailsSnapshot(c: String) {
+        let payload = GamePayload(g: "dab", p: [nil, "bob"], m: ["0"], c: c)
+
+        #expect(GameType.dotsAndBoxes.snapshot(payload: payload) == nil)
+        #expect(!GameType.dotsAndBoxes.isLegal(payload: payload, move: "1"))
+    }
+
+    @Test("6×6 scores follow its replay and the caption names the board")
+    func sixBySixScoresAndCaption() {
+        let payload = sixBySix(["0", "6", "42", "43"])
+
+        #expect(GameType.dotsAndBoxes.scores(payload: payload) == Scores(p1: "0", p2: "1"))
+        #expect(GameType.dotsAndBoxes.caption(for: .inProgress, payload: payload) == "Dots & Boxes · 6×6")
+    }
+
     @Test("A bad config fails replay like a tampered move", arguments: ["m=cls", "m=zzz", "", "M=mis"])
     func badConfigFailsSnapshot(c: String) {
         let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"], c: c)

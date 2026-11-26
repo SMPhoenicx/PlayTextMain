@@ -56,7 +56,12 @@ extension GameType {
                 .init(value: "ava", label: "Avalanche",
                       summary: "Land in a pit with stones to pick them up and keep sowing."),
             ])]
-        case .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+        case .dotsAndBoxes:
+            return [GameOption(key: "b", title: "Board", choices: [
+                .init(value: "4", label: "4×4", summary: "16 boxes: a quick game."),
+                .init(value: "6", label: "6×6", summary: "36 boxes: a longer game."),
+            ])]
+        case .connectFour, .gomoku, .reversi, .chess, .checkers, .seaBattle, .crazy8:
             return []
         }
     }

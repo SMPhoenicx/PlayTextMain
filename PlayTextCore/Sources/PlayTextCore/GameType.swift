@@ -88,8 +88,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .dotsAndBoxes:
             return """
             Take turns drawing a line between two neighboring dots. Close the \
-            fourth side of a box to claim it and draw again. When all 16 boxes \
-            are claimed, the most boxes wins. An 8–8 tie is a draw.
+            fourth side of a box to claim it and draw again. When every box is \
+            claimed, the most boxes wins. A tie is a draw.
             """
         case .chess:
             return """
@@ -360,7 +360,7 @@ extension GameType {
             guard let engine = mancalaEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .dotsAndBoxes:
-            guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
+            guard let engine = dotsAndBoxesEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .chess:
             guard let engine = ChessEngine.replay(payload.m) else { return nil }
@@ -419,6 +419,13 @@ extension GameType {
         return MancalaEngine.replay(payload.m, setup: .init(config: config))
     }
 
+    /// Dots & Boxes' replay on the payload's board. nil for a `c` that isn't
+    /// valid, like a tampered move.
+    private func dotsAndBoxesEngine(_ payload: GamePayload) -> DotsAndBoxesEngine? {
+        guard let config = GameConfig(payload.c, for: .dotsAndBoxes) else { return nil }
+        return DotsAndBoxesEngine.replay(payload.m, setup: .init(config: config))
+    }
+
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
     /// nil without a seed, or before the room has dealt.
     private func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine? {
@@ -440,7 +447,7 @@ extension GameType {
             guard let engine = mancalaEngine(payload) else { return nil }
             return Scores(p1: "\(engine.store(for: 1))", p2: "\(engine.store(for: 2))")
         case .dotsAndBoxes:
-            guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
+            guard let engine = dotsAndBoxesEngine(payload) else { return nil }
             return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
         }
     }
@@ -489,7 +496,7 @@ extension GameType {
             return engine.isLegal(decoded)
         case .dotsAndBoxes:
             guard let decoded = DotsAndBoxesEngine.decodeMove(move),
-                  let engine = DotsAndBoxesEngine.replay(payload.m) else { return false }
+                  let engine = dotsAndBoxesEngine(payload) else { return false }
             return engine.isLegal(decoded)
         case .chess:
             guard let decoded = ChessEngine.decodeMove(move),

@@ -3,8 +3,9 @@
 //  PlayTextCoreTests
 //
 //  Edge-index/extra-turn/scoring/outcome/codec/replay/size coverage for the
-//  Dots & Boxes engine (5×5 dots, 4×4 boxes, 40 edges). The full games were
-//  found with a reference model and are frozen here with their final scores.
+//  Dots & Boxes engine: the default 4×4 boxes (40 edges) and 6×6 (84 edges,
+//  Phase 10 Part D). The full games were found with a reference model and
+//  are frozen here with their final scores.
 //
 
 import PlayTextCore
@@ -44,23 +45,23 @@ struct DotsAndBoxesEngineTests {
 
     @Test("Edge index helpers match the documented scheme")
     func edgeIndexScheme() {
-        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 0, col: 0).index == 0)
-        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 4, col: 3).index == 19)
-        #expect(DotsAndBoxesEngine.Edge.vertical(row: 0, col: 0).index == 20)
-        #expect(DotsAndBoxesEngine.Edge.vertical(row: 3, col: 4).index == 39)
-        #expect(DotsAndBoxesEngine.Edge.vertical(row: 1, col: 2).index == 27)
+        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 0, col: 0).index(boxesPerSide: 4) == 0)
+        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 4, col: 3).index(boxesPerSide: 4) == 19)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 0, col: 0).index(boxesPerSide: 4) == 20)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 3, col: 4).index(boxesPerSide: 4) == 39)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 1, col: 2).index(boxesPerSide: 4) == 27)
     }
 
     @Test("Every edge index round-trips through the helpers", arguments: 0..<40)
     func edgeIndexRoundTrip(index: Int) throws {
-        let edge = try #require(DotsAndBoxesEngine.Edge(index: index))
+        let edge = try #require(DotsAndBoxesEngine.Edge(index: index, boxesPerSide: 4))
 
-        #expect(edge.index == index)
+        #expect(edge.index(boxesPerSide: 4) == index)
     }
 
     @Test("Indices outside 0-39 aren't edges", arguments: [-1, 40])
     func edgeIndexOutOfRange(index: Int) {
-        #expect(DotsAndBoxesEngine.Edge(index: index) == nil)
+        #expect(DotsAndBoxesEngine.Edge(index: index, boxesPerSide: 4) == nil)
     }
 
     // MARK: - Boxes and extra turns
@@ -180,7 +181,7 @@ struct DotsAndBoxesEngineTests {
               [0],
           ])
     func replayMatchesIncremental(moves: [Int]) throws {
-        try assertReplayMatchesIncremental(DotsAndBoxesEngine.self, moves: encoded(moves))
+        try assertReplayMatchesIncremental(DotsAndBoxesEngine.self, setup: DotsAndBoxesEngine.Rules(), moves: encoded(moves))
     }
 
     // MARK: - Move codec
@@ -208,6 +209,170 @@ struct DotsAndBoxesEngineTests {
     @Test("The longest game (40 moves) fits in the URL budget")
     func worstCasePayloadFits() {
         let payload = GamePayload(g: "dab", p: Self.fullSeats, m: encoded(Self.p1WinGame))
+
+        let url = payload.encodeToURL()
+
+        #expect(url != nil)
+    }
+    // MARK: - 6×6 (Phase 10 Part D)
+
+    private static let sixBySix = DotsAndBoxesEngine.Rules(boxesPerSide: 6)
+
+    private func playSix(_ moves: [Int]) -> DotsAndBoxesEngine {
+        var engine = DotsAndBoxesEngine(rules: Self.sixBySix)
+        for move in moves { engine.apply(move) }
+        return engine
+    }
+
+    /// Ends 25-11 for P1. Box owners row by row:
+    /// 1 1 1 1 1 2 / 1 1 1 1 1 2 / 1 1 2 2 2 2 / 1 1 2 1 1 1 / 1 1 2 1 1 1 / 1 1 2 2 2 1.
+    static let sixWinGame = [49, 20, 29, 31, 62, 0, 66, 39, 43, 16, 28, 47, 32, 72, 1, 45, 5, 42, 44, 38, 22,
+                             76, 81, 10, 24, 13, 17, 21, 15, 33, 57, 51, 71, 78, 23, 77, 83, 80, 65, 48, 82,
+                             73, 60, 34, 79, 26, 18, 67, 35, 2, 59, 69, 25, 56, 61, 3, 37, 58, 40, 14, 63, 36,
+                             52, 75, 54, 70, 30, 8, 53, 55, 11, 4, 27, 64, 7, 74, 46, 12, 68, 9, 6, 50, 19, 41]
+
+    @Test("4×4 is the default board")
+    func fourIsDefault() {
+        let engine = DotsAndBoxesEngine()
+
+        #expect(engine.rules == DotsAndBoxesEngine.Rules(boxesPerSide: 4))
+        #expect(engine.boxesPerSide == 4)
+        #expect(engine.edgeCount == 40)
+    }
+
+    @Test("Every board choice maps to its box count")
+    func everyBoardChoiceMaps() throws {
+        let option = try #require(GameType.dotsAndBoxes.options.first { $0.key == "b" })
+
+        let sizes = option.choices.map {
+            DotsAndBoxesEngine.Rules(config: GameConfig(defaultsFor: .dotsAndBoxes).setting("b", to: $0.value))
+                .boxesPerSide
+        }
+
+        #expect(sizes == [4, 6])
+    }
+
+    @Test("6×6 edge indices follow the generalized scheme")
+    func sixEdgeIndexScheme() {
+        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 0, col: 0).index(boxesPerSide: 6) == 0)
+        #expect(DotsAndBoxesEngine.Edge.horizontal(row: 6, col: 5).index(boxesPerSide: 6) == 41)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 0, col: 0).index(boxesPerSide: 6) == 42)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 5, col: 6).index(boxesPerSide: 6) == 83)
+        #expect(DotsAndBoxesEngine.Edge.vertical(row: 2, col: 3).index(boxesPerSide: 6) == 59)
+    }
+
+    @Test("Every 6×6 edge index round-trips through the helpers", arguments: 0..<84)
+    func sixEdgeIndexRoundTrip(index: Int) throws {
+        let edge = try #require(DotsAndBoxesEngine.Edge(index: index, boxesPerSide: 6))
+
+        #expect(edge.index(boxesPerSide: 6) == index)
+    }
+
+    @Test("Indices outside 0-83 aren't 6×6 edges", arguments: [-1, 84])
+    func sixEdgeIndexOutOfRange(index: Int) {
+        #expect(DotsAndBoxesEngine.Edge(index: index, boxesPerSide: 6) == nil)
+    }
+
+    @Test("On 6×6, every edge 0-83 is legal at the start and 84 isn't")
+    func sixEdgeRange() {
+        let engine = DotsAndBoxesEngine(rules: Self.sixBySix)
+
+        #expect(engine.edgeCount == 84)
+        #expect((0..<84).allSatisfy(engine.isLegal))
+        #expect(!engine.isLegal(84))
+        #expect(!engine.isLegal(-1))
+    }
+
+    @Test("On 6×6, closing a corner box on the outline scores it and keeps the turn")
+    func sixCornerBox() {
+        // Box (0,0) is edges 0 (top), 6 (bottom), 42 (left), 43 (right).
+        // P2 draws the fourth.
+        let engine = playSix([0, 6, 42, 43])
+
+        #expect(engine.boxOwner(row: 0, col: 0) == 2)
+        #expect(engine.score(for: 2) == 1)
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("On 6×6, closing a middle box scores it and keeps the turn")
+    func sixMiddleBox() {
+        // Box (2,2) is edges 14 (top), 20 (bottom), 58 (left), 59 (right).
+        // P2 draws the fourth.
+        let engine = playSix([14, 20, 58, 59])
+
+        #expect(engine.boxOwner(row: 2, col: 2) == 2)
+        #expect(engine.score(for: 1) + engine.score(for: 2) == 1)
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("On 6×6, one interior edge can close the boxes on both its sides", arguments: [
+        // Vertical edge 59 between boxes (2,2) and (2,3).
+        ([14, 20, 58, 15, 21, 60], 59, [(2, 2), (2, 3)]),
+        // Horizontal edge 20 between boxes (2,2) and (3,2).
+        ([14, 58, 59, 26, 65, 66], 20, [(2, 2), (3, 2)]),
+    ])
+    func sixDoubleBox(setup: [Int], edge: Int, boxes: [(Int, Int)]) {
+        let before = playSix(setup)
+
+        let after = playSix(setup + [edge])
+
+        #expect(before.score(for: 1) + before.score(for: 2) == 0)
+        #expect(boxes.allSatisfy { after.boxOwner(row: $0.0, col: $0.1) == 1 })
+        #expect(after.score(for: 1) == 2)
+        #expect(after.currentPlayerNumber == 1)
+    }
+
+    @Test("On 6×6, an edge that closes no box passes the turn")
+    func sixNoBoxPasses() {
+        let engine = playSix([83])
+
+        #expect(engine.currentPlayerNumber == 2)
+        #expect(engine.score(for: 1) == 0)
+    }
+
+    @Test("A full 6×6 game ends with the most boxes winning")
+    func sixFullGame() {
+        let before = playSix(Array(Self.sixWinGame.dropLast()))
+
+        let after = playSix(Self.sixWinGame)
+
+        #expect(before.outcome == .inProgress)
+        #expect(after.outcome == .won(by: 1))
+        #expect(after.score(for: 1) == 25)
+        #expect(after.score(for: 2) == 11)
+        #expect(after.boxOwner(row: 0, col: 5) == 2)
+        #expect(after.boxOwner(row: 5, col: 5) == 1)
+        #expect(after.currentPlayerNumber == nil)
+    }
+
+    @Test("On 6×6, replay matches incremental application", arguments: [
+        DotsAndBoxesEngineTests.sixWinGame,
+        [0, 6, 42, 43, 1],
+        [83],
+    ])
+    func sixReplayMatchesIncremental(moves: [Int]) throws {
+        try assertReplayMatchesIncremental(DotsAndBoxesEngine.self, setup: Self.sixBySix, moves: encoded(moves))
+    }
+
+    @Test("On 6×6, replay rejects tampered histories", arguments: [
+        ["84"],                 // off the board
+        ["0", "0"],             // claimed edge
+        ["83", "x"],            // undecodable
+        DotsAndBoxesEngineTests.sixWinGame.map(DotsAndBoxesEngine.encodeMove) + ["0"],   // move after the end
+    ])
+    func sixReplayRejectsTampered(moves: [String]) {
+        #expect(DotsAndBoxesEngine.replay(moves, setup: Self.sixBySix) == nil)
+    }
+
+    @Test("A 6×6 edge doesn't replay on the 4×4 board")
+    func sixEdgeIllegalOnFour() {
+        #expect(DotsAndBoxesEngine.replay(["60"]) == nil)
+        #expect(DotsAndBoxesEngine.replay(["60"], setup: Self.sixBySix) != nil)
+    }
+
+    @Test("The longest 6×6 game (84 moves) fits in the URL budget")
+    func sixWorstCasePayloadFits() {
+        let payload = GamePayload(g: "dab", p: Self.fullSeats, m: Array(repeating: "83", count: 84), c: "b=6")
 
         let url = payload.encodeToURL()
 

@@ -18,18 +18,25 @@ enum DotsAndBoxesRenderer {
 
     private typealias Edge = DotsAndBoxesEngine.Edge
 
+    /// The scene's proportions, as fractions of the dot spacing: the
+    /// mockup's 16 pt dots, 9 pt edges, and boxes inset 6 pt with a 10 pt
+    /// radius, on its 72.5 pt spacing.
+    private static let dotRadius: CGFloat = 0.11
+    private static let edgeWidth: CGFloat = 0.124
+    private static let boxInset: CGFloat = 0.083
+    private static let boxRadius: CGFloat = 0.138
+
     static func image(for engine: DotsAndBoxesEngine, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let game = GameType.dotsAndBoxes
         let theme = Theme.current
-        let boxes = DotsAndBoxesEngine.boxesPerSide
+        let boxes = engine.boxesPerSide
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
         // Same proportions as the scene: the dots span 85% of the side, on a
-        // slab spanning 95%. Dots, edges and boxes scale with the spacing as
-        // the scene's do (the mockup's 16 pt dots, 9 pt edges, boxes inset
-        // 6 pt with a 10 pt radius, on its 72.5 pt spacing).
+        // slab spanning 95%, at either board size. Dots, edges and boxes
+        // scale with the spacing as the scene's do.
         let slab = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.025, dy: size * 0.025)
         let grid = CGRect(origin: .zero, size: canvas).insetBy(dx: size * 0.075, dy: size * 0.075)
         let spacing = grid.width / CGFloat(boxes)
@@ -53,18 +60,19 @@ enum DotsAndBoxesRenderer {
                 for col in 0..<boxes {
                     guard let owner = engine.boxOwner(row: row, col: col) else { continue }
                     let box = CGRect(origin: dot(row: row, col: col), size: CGSize(width: spacing, height: spacing))
-                        .insetBy(dx: spacing * 0.083, dy: spacing * 0.083)
+                        .insetBy(dx: spacing * Self.boxInset, dy: spacing * Self.boxInset)
                     cg.setFillColor(mark(owner).withAlphaComponent(0.22).cgColor)
-                    cg.addPath(CGPath(roundedRect: box, cornerWidth: spacing * 0.138, cornerHeight: spacing * 0.138,
-                                      transform: nil))
+                    cg.addPath(CGPath(roundedRect: box, cornerWidth: spacing * Self.boxRadius,
+                                      cornerHeight: spacing * Self.boxRadius, transform: nil))
                     cg.fillPath()
                 }
             }
 
-            cg.setLineWidth(spacing * 0.124)
+            cg.setLineWidth(spacing * Self.edgeWidth)
             cg.setLineCap(.round)
-            for index in 0..<DotsAndBoxesEngine.edgeCount {
-                guard let owner = engine.edgeOwner(index), let edge = Edge(index: index) else { continue }
+            for index in 0..<engine.edgeCount {
+                guard let owner = engine.edgeOwner(index),
+                      let edge = Edge(index: index, boxesPerSide: boxes) else { continue }
                 let from: CGPoint, to: CGPoint
                 switch edge {
                 case let .horizontal(row, col):
@@ -79,7 +87,7 @@ enum DotsAndBoxesRenderer {
             }
 
             // Dots last, so they cap the line ends.
-            let radius = spacing * 0.11
+            let radius = spacing * Self.dotRadius
             for row in 0...boxes {
                 for col in 0...boxes {
                     let c = dot(row: row, col: col)
