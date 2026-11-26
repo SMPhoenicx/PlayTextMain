@@ -1,6 +1,6 @@
 # Phase 11 — Sea Battle cleanup
 
-**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, and the rest of the Sea Battle cleanup. Order: A → B → C, then Parts still to spec. One Part per session, one commit per Part.
+**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → E, then Parts still to spec. One Part per session, one commit per Part.
 
 Started 2026-11-26. Phase 10 closed with Fleets (its Part F); Armada (its Part G) moved here so all Sea Battle work is one phase.
 
@@ -110,7 +110,79 @@ Suman (2026-11-26): ships are dragged into place, and tapping a placed ship turn
 
 ---
 
-## To spec (after Part C)
+## Power-ups (Parts D and E)
+
+Suman (2026-11-26), from the energy mechanics of other digital Battleship games. We use our own names, with no characters or commanders. Part D is the toggle, energy, the loadout and the three minis; Part E adds the three bigs. Both are engine and wire-format work: tests first, a worst-case payload test, and the reviewer.
+
+**The option:** `p` power-ups, after `t`: `0` No power-ups (omitted) · `1` Power-ups. Off by default, so every game without it stays byte-identical. It's a toggle (`isToggle`), so it never shows in captions.
+- **Copy:** title "Power-ups"; labels "No power-ups" / "Power-ups"; summaries "Shots only." / "Earn energy and spend it on powers."
+
+**Energy** (engine state, replayed):
+- **Per turn:** +2 at the start of each of your turns, so player 1 opens with 2. A skipped turn (see Mine) grants nothing (assumed).
+- **When hit:** +1 for each of your ship cells the opponent hits, by any shot or power. Sonar never grants energy.
+- **Cap:** 10; energy past the cap is lost.
+- **Spending:** a power costs its energy when used. There's no limit on uses beyond energy.
+
+**Loadout:** each player brings 2 of the 3 minis (and in Part E, 2 of the 3 bigs), picked on the placement screen. It's sent with their fleet and hidden from the opponent in the UI. Like fleets, it travels in plain text.
+- **Default pick** (assumed): Sonar and Bomb (E: Torpedo and Airstrike).
+- **Wire:** the seat's `su` string is the placement, then `+`, then one letter per power in canonical order: minis `m` Mine, `s` Sonar, `b` Bomb; bigs `t` Torpedo, `a` Airstrike, `x` Precision strike. For example `"00n05n40h48v80h85h+sb"` in D, or `"…+sbta"` in E.
+  - The `+` part is required when `p=1` and must be absent otherwise. A wrong count, an unknown letter or an out-of-order letter fails replay.
+
+**Turn rule:**
+- **Free actions:** Mine and Sonar cost energy but aren't shots. You keep your turn and still fire.
+- **Attack powers are shots:** if any of their cells hits a ship, you go again; if none do, the turn passes, exactly as a single shot does.
+- **A win ends everything:** an attack that sinks the last ship wins, even if it also sets off a mine.
+
+**Minis (Part D):**
+
+| Power | Cost | Move | Effect |
+|---|---|---|---|
+| Mine | 2 | `m` + cell, on your own grid | Hidden on one of your water cells the opponent hasn't shot (not a ship, not an existing mine), placed during the game only. When the opponent's shot or power covers it, it's spent and shown to both, and after that shot resolves **the shooter's turn ends and their next turn is skipped**. The mine's owner then plays two turns back to back, sent as one message. |
+| Sonar | 3 | `s` + center cell | Scans the 3×3 around the center on the opponent's grid (clipped at the edges) and returns **one number: ship cells (hit or not) plus live mines** inside. Damages nothing, reveals no positions, grants no energy. The scanner's tracking grid keeps the number at that spot. |
+| Bomb | 5 | `b` + center cell | A shot at every cell of the 3×3 around the center (clipped at the edges). Cells already shot are skipped. It's legal only if at least one cell is new. Mines in it trigger once all its cells resolve. |
+
+**Bigs (Part E):**
+
+| Power | Cost | Move | Effect |
+|---|---|---|---|
+| Torpedo | 6 | `t` + `r`/`c` + index + direction (`e`/`w` along a row, `s`/`n` along a column), e.g. `tr3e` | Runs from the edge along the line and stops at the first ship cell or live mine, which it hits (or triggers). Cells it passes become misses. It's legal only if the line has an unshot cell. |
+| Airstrike | 8 | `a` + `r`/`c` + index, e.g. `ac5` | A shot at every unshot cell of the row or column. Mines in it trigger once it resolves. |
+| Precision strike | 8 | `x` + cell | One shot. If it hits a ship, the **whole ship sinks**: every one of its cells counts as hit, granting the opponent +1 energy per newly hit cell. Works on any ship, hit or not. |
+
+**Legality** (replay is the gate, as always): the power is in the mover's loadout, the mover has the energy, and the target is on the grid. A Mine can only go on the mover's own grid; every other power targets the opponent's grid. Any illegal or malformed move makes replay return nil.
+
+**UI (Part D):**
+- **Power strip:** inside the scene, under the boards: an energy meter (0–10) and one pill per loadout power showing its cost. A pill is dimmed when you can't afford it. It's an in-scene `surfaceSunken` pill like Ultimate's Back, not a `PressableButton`.
+- **Using a power:** tap a pill to arm it, tap it again to disarm. The next board tap previews the power's area. Fire uses it: a Bomb resolves like a shot, and Sonar's number appears and joins the chain (final).
+- **Mine:** arming it brings your own fleet grid up large; you tap a water cell, and the primary button reads "Place".
+- **Placement screen:** a loadout row under the tray: three mini chips, exactly two picked.
+- **Bubble:** spent mines show on the tracking grid as a mine marker, and sonar numbers show where they were scanned. Live mines never show (hidden information).
+
+### Part D: Allowed changes
+`GameConfig.swift` (the `p` option), `SeaBattleEngine.swift`, `SeaBattlePlacement.swift`, `GameType.swift` (the Sea Battle setup and legality paths) and their tests; `SeaBattleScene.swift`, `PlacementViewController.swift`, `SeaBattleRenderer.swift`, `PieceArt`/`PieceKind` (the mine and sonar marks) and their tests; `PAYLOAD_POLICY.md` (the keys table and `sea` row), `UIUX.md` §6 and §11. If the UI runs long, it splits off as Part D2 (engine and wire first, then UI), said in the Part summary.
+
+### Part D: Tests
+- **Config:** `p=1` and `f=arm;t=1;p=1` valid; `p=0` and out-of-order keys malformed; `p=2` unknown.
+- **Loadout codec:** valid two-mini suffixes; a missing, extra, unknown, repeated or out-of-order letter rejected; a suffix without `p=1`, or none with it, rejected.
+- **Energy:** +2 per turn start, +1 per own cell hit, capped at 10; sonar grants nothing; a skipped turn grants nothing; spending deducts.
+- **Mine:** placement rules (own water, unshot, no stacking, in loadout, affordable); a triggered mine ends the turn and skips the next, so the owner moves twice; hits before it in the same turn stay; a mine never ends a game that a win ended.
+- **Sonar:** counts ship cells plus live mines, clipped at edges, and spent mines don't count; it keeps the turn.
+- **Bomb:** clipping, skipped cells, the legality of an all-shot area, any hit keeps the turn, a mine triggers after resolving.
+- **Replay and tamper:** replay equals incremental; unaffordable, not-in-loadout and malformed power moves give nil.
+- **Payload:** the worst case, with the longest power-up game (most free actions energy allows) under `c = "f=cls;t=1;p=1"` spelled canonically. It must fit the 4,900-character budget.
+
+### Part E: Allowed changes and tests
+The same files. Tests: Torpedo stopping at the first ship or mine, every edge and direction; Airstrike skipping shot cells and triggering mines; Precision strike sinking a whole ship (hit or not) and its energy grant; the loadout growing to 2 + 2; tamper; a new worst-case payload.
+
+### Phone checks (D, then E)
+1. The setup card has a Power-ups toggle row; captions never mention it.
+2. Placement offers the loadout chips and keeps exactly two picked.
+3. The energy meter fills +2 per turn and +1 per hit taken, and stops at 10.
+4. Sonar shows one number and the turn continues. A Bomb hits a 3×3. A Mine set off ends the shooter's turn, and the owner then moves twice.
+5. Live mines never show to the opponent or in the bubble.
+
+---
+
+## To spec (after Part E)
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
-- Power-ups, such as a multi-cell shot: new move kinds, so engine and wire-format work.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
