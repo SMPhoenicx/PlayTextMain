@@ -45,6 +45,11 @@
 //  (Phase 9 Part B): my own sent turn shows statically (`replaysEntrance`
 //  false), and a restored chain (`restoreChain`) replays only its last move.
 //
+//  Rotate screen (Phase 11 Part G): in the wrong orientation a
+//  `RotateScreenView` covers everything. Showing it drops a preview or a
+//  selection (a send in flight carries on), and a replay waits until it has
+//  gone, so the opponent's turn is never played behind it.
+//
 
 import UIKit
 import SpriteKit
@@ -165,6 +170,8 @@ final class GameViewController: UIViewController {
     private let waitingCard = CardView()
     private let waitingTitle = UILabel()
     private let waitingDots = WaitingDotsView()
+    /// Covers the screen in the wrong orientation; above everything else.
+    private let rotateScreen = RotateScreenView()
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
@@ -200,8 +207,9 @@ final class GameViewController: UIViewController {
     private var replayWaiting = false
     /// The newest replay timer's; scheduling again or cancelling voids older ones.
     private var replayToken = 0
-    /// When the rise-in ends (media time). No replay starts before it.
-    private var riseInSettles: CFTimeInterval = 0
+    /// When the rise-in, or the rotate screen's fade-out, ends (media time).
+    /// No replay starts before it.
+    private var replayNotBefore: CFTimeInterval = 0
 
     /// The rise-in plus a beat: an entrance replay starts this long after
     /// the board first lays out, transition permitting.
@@ -296,6 +304,7 @@ final class GameViewController: UIViewController {
         buttonStack.addArrangedSubview(rematchButton)
         view.addSubview(buttonStack)
         setupWaitingOverlay()
+        setupRotateScreen()
 
         let margin = theme.metrics.margin
         let buttonRowHeight = buttonStack.heightAnchor.constraint(equalToConstant: theme.metrics.buttonHeight)
@@ -389,6 +398,12 @@ final class GameViewController: UIViewController {
         ])
     }
 
+    /// Last, so it covers the waiting overlay and the buttons too.
+    private func setupRotateScreen() {
+        rotateScreen.onChange = { [weak self] shown in self?.rotateScreenChanged(shown) }
+        rotateScreen.install(in: view)
+    }
+
     private func setupScene() {
         let size = skView.bounds.size == .zero ? CGSize(width: 300, height: 300) : skView.bounds.size
         let scene = makeScene(size: size)
@@ -443,6 +458,12 @@ final class GameViewController: UIViewController {
         }
     }
 
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // The window scene reports the new orientation by the end.
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.rotateScreen.recheck() }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let scene, skView.bounds.size != .zero else { return }
@@ -486,7 +507,7 @@ final class GameViewController: UIViewController {
     /// bounds, so the scene doesn't relayout under it.
     private func revealBoard() {
         guard !reduceMotion else { return }
-        riseInSettles = CACurrentMediaTime() + Self.riseInDelay
+        replayNotBefore = CACurrentMediaTime() + Self.riseInDelay
         skView.alpha = 0
         skView.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
         UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0,
@@ -516,9 +537,12 @@ final class GameViewController: UIViewController {
     /// opens mid-transition. So it waits until no transition runs (or
     /// `entranceFallbackDelay`, if `didTransition` never comes), then for the
     /// rise-in. A resize after it starts still redraws statically (UIUX §6).
+    /// Behind the rotate screen it waits, with no fallback, until the screen
+    /// goes (`rotateScreenChanged`).
     private func scheduleReplay() {
         replayWaiting = true
         replayToken += 1
+        guard !rotateScreen.isShown else { return }
         guard isTransitioning else {
             startWaitingReplay()
             return
@@ -531,12 +555,13 @@ final class GameViewController: UIViewController {
     }
 
     /// The transition is over (or given up on): play a waiting replay once
-    /// the rise-in has settled. Voids the fallback timer.
+    /// the rise-in has settled. Voids the fallback timer. Not behind the
+    /// rotate screen: its going away starts the replay instead.
     private func startWaitingReplay() {
-        guard replayWaiting else { return }
+        guard replayWaiting, !rotateScreen.isShown else { return }
         replayToken += 1
         let token = replayToken
-        let delay = max(0, riseInSettles - CACurrentMediaTime())
+        let delay = max(0, replayNotBefore - CACurrentMediaTime())
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.replayToken == token else { return }
             self.replayWaiting = false
@@ -578,10 +603,11 @@ final class GameViewController: UIViewController {
         chimeCount += 1
         let token = chimeCount
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            // Silent if the user already acted, a newer move re-rendered, or
-            // the game was left or dismissed before the beat.
+            // Silent if the user already acted, a newer move re-rendered,
+            // the game was left or dismissed before the beat, or the rotate
+            // screen covers the board.
             guard let self, self.chimeCount == token, self.mode == .live, self.isMyTurn,
-                  self.view.window != nil else { return }
+                  self.view.window != nil, !self.rotateScreen.isShown else { return }
             SoundPlayer.shared.play(.yourTurnOpen)
         }
     }
@@ -623,6 +649,8 @@ final class GameViewController: UIViewController {
             // Not into a closing extension, as for the chime and `lose`.
             guard let self, self.view.window != nil else { return }
             ConfettiView.burst(in: self.view, over: self.skView.frame)
+            // A win that lands behind the rotate screen stays behind it.
+            self.view.bringSubviewToFront(self.rotateScreen)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             SoundPlayer.shared.play(.win)
         }
@@ -856,6 +884,32 @@ final class GameViewController: UIViewController {
         guard case .previewing = mode else { return }
         pending = nil
         showBoardWithoutPreview()
+    }
+
+    /// The rotate screen came or went. Coming, it drops what's disposable
+    /// (UIUX §6): a preview, even chess's (Undo is out of reach), and a
+    /// selection or a Sea Battle arming, which needs a redraw to go. A board
+    /// still before its replay holds neither, and must keep showing the
+    /// state before it. A send in flight and the sent board carry on.
+    /// Going, it lets a waiting replay play once the fade is over.
+    private func rotateScreenChanged(_ shown: Bool) {
+        guard shown else {
+            replayNotBefore = max(replayNotBefore, CACurrentMediaTime() + rotateScreen.revealDelay)
+            if replayWaiting { scheduleReplay() }
+            return
+        }
+        // Voids a timer about to play the waiting replay; it keeps waiting.
+        if replayWaiting { replayToken += 1 }
+        switch mode {
+        case .previewing:
+            revertToLive()
+        case .live, .chaining:
+            guard hasPlayedEntrance, !replayWaiting, !chainEntrancePending else { return }
+            scene?.clearSelection()
+            scene?.render(moves: boardMoves)
+        case .sending, .sent:
+            return
+        }
     }
 
     // MARK: - Actions

@@ -13,7 +13,9 @@
 //  power-ups, loadout rows under the tray pick two minis and two bigs
 //  (Phase 11 Parts D2 and E). Everything above the buttons scrolls when it
 //  can't fit, as in the iPad's card, which is about an iPhone's size: the
-//  grid shrinks to fit first, but never below `minGridSide`.
+//  grid shrinks to fit first, but never below `minGridSide`. In the wrong
+//  orientation the rotate screen covers it all and cancels a drag; the
+//  placement so far stays (Phase 11 Part G).
 //
 
 import UIKit
@@ -57,6 +59,9 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     /// The grid's smallest side, in points, before the screen scrolls
     /// instead: about 30 pt cells on 10×10, still easy to drag onto.
     private static let minGridSide: CGFloat = 300
+
+    /// Covers the screen in the wrong orientation; above everything else.
+    private let rotateScreen = RotateScreenView()
 
     /// `rules` is the game's fleet and grid, from its config.
     init(rules: SeaBattleEngine.Rules, onDone: @escaping (String) -> Void) {
@@ -228,6 +233,13 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         scrollView.panGestureRecognizer.require(toFail: dragRecognizer)
         scrollView.panGestureRecognizer.require(toFail: liftRecognizer)
 
+        // Last, so it covers the buttons too. A drag is disposable (UIUX §6).
+        // The tray's selection stays: Core can't clear it without placing a
+        // ship, and Part G allows no Core change, so after turning back the
+        // next empty cell tapped still places the selected ship.
+        rotateScreen.onChange = { [weak self] shown in if shown { self?.cancelDrag() } }
+        rotateScreen.install(in: view)
+
         render()
     }
 
@@ -235,6 +247,8 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         super.viewWillTransition(to: size, with: coordinator)
         // Drags are disposable (UIUX §6): a resize drops one where it started.
         cancelDrag()
+        // The window scene reports the new orientation by the end.
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.rotateScreen.recheck() }
     }
 
     // MARK: - Input
@@ -288,9 +302,11 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     // MARK: - Dragging
 
     /// Starts only on a ship: a placed one on the grid, or any in the tray.
+    /// Never behind the rotate screen: these recognizers sit on `view`, so
+    /// they see touches on it too.
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard recognizer === dragRecognizer || recognizer === liftRecognizer else { return true }
-        return pickUp(recognizer) != nil
+        return !rotateScreen.isShown && pickUp(recognizer) != nil
     }
 
     /// The ship where the finger touched down, held there: the grabbed cell

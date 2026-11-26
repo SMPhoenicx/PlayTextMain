@@ -1039,18 +1039,49 @@ final class HomeMenuViewController: UIHostingController<HomeMenuView> {
 
 /// A joiner's intro (Phase 10): the invite's setup card, read-only, on the
 /// felt. Start hands back to the owner, which shows the board or placement.
-final class GameIntroViewController: UIHostingController<GameIntroView> {
+///
+/// The card is in a hosting child, with the rotate screen (Phase 11 Part G)
+/// beside it rather than inside it: SwiftUI's gesture recognizers sit on
+/// the hosting view, so they could still take a tap on an overlay within.
+final class GameIntroViewController: UIViewController {
     /// The invite it introduces, so a re-route on it keeps this screen.
     let selection: URL?
+    private let hosting: UIHostingController<GameIntroView>
+    private let rotateScreen = RotateScreenView()
 
     init(gameType: GameType, config: GameConfig, selection: URL?, onStart: @escaping () -> Void) {
         self.selection = selection
-        super.init(rootView: GameIntroView(game: gameType, config: config, onStart: onStart))
+        hosting = UIHostingController(rootView: GameIntroView(game: gameType, config: config, onStart: onStart))
+        super.init(nibName: nil, bundle: nil)
     }
 
     @available(*, unavailable)
-    required dynamic init?(coder aDecoder: NSCoder) {
+    required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(hosting)
+        // The card draws its own felt.
+        hosting.view.backgroundColor = .clear
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hosting.view)
+        NSLayoutConstraint.activate([
+            hosting.view.topAnchor.constraint(equalTo: view.topAnchor),
+            hosting.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            hosting.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            hosting.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        hosting.didMove(toParent: self)
+        // Nothing to drop or hold: the intro has no state of its own.
+        rotateScreen.install(in: view)
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // The window scene reports the new orientation by the end.
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.rotateScreen.recheck() }
     }
 }
 
