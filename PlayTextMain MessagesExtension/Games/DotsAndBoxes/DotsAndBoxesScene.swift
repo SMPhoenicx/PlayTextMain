@@ -159,7 +159,7 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
 
     /// The square spanned by the dots. Inset more than the other boards' 5%
     /// because the outer edges' tap targets extend half their thickness
-    /// (up to 12 pt) past the dots.
+    /// (up to 16 pt) past the dots.
     private var gridRect: CGRect {
         let side = min(size.width, size.height) * 0.85
         return CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2,
@@ -264,12 +264,13 @@ final class DotsAndBoxesScene: SKScene, GameSceneProtocol {
     }
 
     /// Tap targets: at most this thick (pt), thinner on a dense board so
-    /// parallel edges don't overlap, and this fraction of the spacing long
-    /// so they stay clear of the dots. On a 6×6 board on a 375 pt phone the
-    /// spacing is about 53 pt, so a target is 24 × 42 pt.
-    private static let hitMaxThickness: CGFloat = 24
-    private static let hitThicknessScale: CGFloat = 0.5
-    private static let hitLengthScale: CGFloat = 0.8
+    /// parallel edges never overlap, and this fraction of the spacing long.
+    /// Near a dot, perpendicular targets overlap and the nearest edge wins
+    /// (`move(atScenePoint:)`). Raised after Part D's phone check: on a 375 pt
+    /// phone a target is now 32 × 72 pt on 4×4 and 32 × 48 pt on 6×6.
+    private static let hitMaxThickness: CGFloat = 32
+    private static let hitThicknessScale: CGFloat = 0.6
+    private static let hitLengthScale: CGFloat = 0.9
 
     // MARK: - Animation
 
