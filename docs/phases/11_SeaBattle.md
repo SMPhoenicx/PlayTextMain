@@ -1,6 +1,6 @@
 # Phase 11 — Sea Battle cleanup
 
-**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → D2 → E → F → G, then Parts still to spec. Power-ups come first so they can be playtested (Suman, 2026-11-26); Part F then fixes every game's entrance replay, and Part G adds the rotate screen (every game). One Part per session, one commit per Part.
+**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → D2 → E → F → G → H → I → J. Power-ups come first so they can be playtested (Suman, 2026-11-26); Part F then fixes every game's entrance replay, and Part G adds the rotate screen (every game). Then H shows one grid at a time, I adds the fleet list beside it, and J writes down the fleet-trust tradeoff (Suman, 2026-11-26). One Part per session, one commit per Part.
 
 Started 2026-11-26. Phase 10 closed with Fleets (its Part F); Armada (its Part G) moved here so all Sea Battle work is one phase.
 
@@ -233,7 +233,86 @@ Suman (2026-11-26): boards look off in iPhone landscape, and in iPad portrait Me
 
 ---
 
-## To spec (after Part E)
-- **A fleet list:** each player's ships, sunk and still afloat, shown beside the grids (Suman, 2026-11-26).
-- One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
-- Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
+## Part H — One grid at a time
+
+Suman (2026-11-26): there's no purpose in seeing both grids at once. One grid fills the board, with a switch to flip between them, which leaves room for the fleet list (Part I) and the power tray. It replaces the large-and-small layout, and with it the iPad clipped-strip bug.
+
+- **One grid,** as large as fits. The scene is, top to bottom: the switch, the grid, the fleet list's band (Part I; until then, nothing), then the power tray where there is one.
+- **Which grid shows on its own** is today's rule for the large grid (`fleetDrawnLarge`):
+  - their waters on my turn and once the game is over
+  - my fleet while the opponent is to move (their replay and the sent state)
+  - my fleet while Mine is armed
+- **The switch:** a two-label pill drawn in the scene, centered above the grid: "Their waters" and "Your fleet".
+  - It's styled like the setup card's option chips (UIUX §4): a `surfaceSunken` track on a `line` ledge, and the shown side `surfaceActive` with a 2 pt ring in Sea Battle's tint.
+  - Text and size come from board metrics (named fractions, like the strip's).
+  - Tapping the side not shown flips to it. That's a peek: presentation-only, like arming.
+- **The peek:**
+  - **What drops it:** a render of a different history, `clearSelection`, or any auto flip. It survives a relayout, as arming does.
+  - **Arming:** Mine flips to my fleet, and disarming it flips back to their waters. Arming any other power flips to their waters, since that's where it aims.
+  - **Previews:** flipping drops a preview, as an arming change does (GVC `armingChanged()`), so Fire never fires at a grid that isn't showing.
+- **Taps** propose only on their waters, on my turn, while nothing animates. On my fleet only an armed Mine proposes. Anywhere else a board tap does nothing, as today while my fleet is large.
+- **Flip animation:** the grid squashes to zero width and back, with the other grid's content swapped in at the midpoint. `flipDuration` 0.3 s, a named constant. Reduce Motion swaps instantly.
+  - Today's swaps become this flip: after my miss my fleet comes up, and after their turn their waters come back. Both still wait `swapHold` first.
+  - A replayed move lands on the grid it marks. If that grid isn't showing, it flips first. For example, a restored chain that begins with my own Mine flips to my fleet for it, then back for the shots.
+- **Spectators:** the same single grid and switch, labelled "Player 1's waters" / "Player 2's waters" to match the header's spectator pills. On its own it shows the grid the newest shot landed on (the bubble's rule), and player 1's waters before any shot.
+- **The bubble** is unchanged: it already draws one grid.
+- **Accessibility:** the board stays one element. The summary is unchanged.
+
+### Allowed changes
+`SeaBattleScene.swift`, `GameViewController.swift` (only to treat a flip like an arming change, if the existing callback can't carry it), `UIUX.md` (§6's Sea Battle paragraph: which grid shows and the flip, replacing "which grid is large" and the swap; §11's switch), this doc, `ROADMAP.md`. No Core change. It gets the reviewer, because it changes what a tap proposes and drops previews.
+
+### Phone checks
+1. **iPhone, my turn:** one large grid of their waters. "Your fleet" flips to my ships, and a tap there does nothing. "Their waters" flips back, and a shot previews as before.
+2. **Opponent's turn:** opening their bubble shows my fleet, and their shots replay on it. A peek at their waters works, and taps there do nothing.
+3. **My miss on Fire:** after the hold, the grid flips to my fleet.
+4. **Mine:** arming it flips to my fleet; disarming it flips back. Arming Bomb while peeking at my fleet flips to their waters. A preview is dropped by any flip.
+5. **Spectator:** one grid with player labels, and no ships.
+6. **iPad sideways and iPhone upright:** the grid, switch and tray fit with nothing clipped.
+
+## Part I — Fleet list
+
+Suman (2026-11-26): each player's ships, sunk and still afloat. Suman's calls: the list follows the grid that's showing, and the opponent's list says only afloat or sunk.
+
+- **Where:** one band under the grid, above the power tray. It shows the shown grid's fleet: their ships under their waters, and mine under my fleet. It flips with the grid.
+- **What:**
+  - **Art:** every ship in fleet order (`rules.fleet`), lying across, as `PieceArt` ships at one cell size. Armada's T and L appear in the rotation the placement tray shows them.
+  - **Rows:** one row if it fits the width at no less than `minListCell` (about 12 pt), otherwise two rows, split as the placement tray splits them.
+  - **Sizing:** named fractions for the gaps and the band's height.
+- **States:**
+  - **Afloat:** `markCream`, as on the grid.
+  - **Sunk:** `markDark` at the strip's `dimmedAlpha`, with an `ink` line struck through its length, so color isn't the only signal (UIUX §12). Once a fleet is down, its ships are `win`, as on the grid.
+  - **My own ships** also carry a small hit peg on each hit cell while afloat. That's my information.
+  - **Their ships** never show hits: that would say which ship a hit belongs to.
+- **Which slot is sunk:** the engine's sunk ships are matched to fleet slots by shape. Among ships of the same shape, sunk ones fill from the left. A Classic sinking of one of three 2s greys the first 2.
+- **Spectators:** the shown grid's fleet, afloat or sunk only, like the opponent's list.
+- **Replay:** a ship greys in the list as its sinking shows on the grid (the same delay as the outline), with a 0.2 s fade. Reduce Motion makes it instant.
+- **Accessibility:** `GameType.accessibilityNote(payload:)` for Sea Battle, in Core, returns "Ships afloat: Player 1 4 of 5, Player 2 3 of 5." once both fleets are in. It's neutral because the note has no viewpoint. It returns nil before both fleets are in.
+- **The bubble** is unchanged.
+
+### Allowed changes
+`SeaBattleScene.swift`, `GameType.swift` (Sea Battle's `accessibilityNote` only), Core tests, `UIUX.md` (§11's fleet list, §12 if needed), this doc, `ROADMAP.md`. If drawing a ship at list size needs a `PieceArt` helper, it goes in `PieceArt.swift` with a `PlayTextUI` test. Reviewer: no, unless it ends up touching more than the scene and the note.
+
+### Tests
+- `accessibilityNote` for Sea Battle:
+  - before both fleets are in: nil
+  - after a sinking: the counts
+  - Armada: shaped ships count
+  - a finished game: one side at 0
+
+### Phone checks
+1. **My turn:** their fleet under their waters, all cream; sinking one greys the right slot as its outline shows.
+2. **"Your fleet":** my list, with hit pegs on hit ships, and sunk ships struck through.
+3. **Classic:** ten ships fit on one or two rows. **Armada:** the T and L read clearly.
+4. **With power-ups:** the grid, list and tray all fit on iPhone upright and iPad sideways.
+5. **VoiceOver:** reads the afloat counts.
+
+## Part J — The fleet-trust line (docs only)
+
+Each seat's fleet (and loadout) travels in `su` as plain text, because the shooter's device must resolve a shot at once: that's what lets a hit fire again within one turn, and Fire reveal instantly. The screen and the bubble never show it, but anyone who decodes a message link can read it. GamePigeon has the same property.
+
+The alternative is a commitment: send a hash of the fleet, and have the defender answer each shot. It would cost a message round trip per shot, ending hit-and-go-again and the instant Fire. Not worth it for a game among friends.
+
+The tradeoff can't be abused in other ways. Replay checks every shot against both fleets, so a hit can't be faked, and a fleet is set once, so ships can't move.
+
+- **The change:** add a line to `PAYLOAD_POLICY.md`: "Sea Battle trusts both players: fleets and loadouts are readable by anyone who decodes the payload. The UI and the bubble never show them; replay still rejects any illegal shot or changed fleet."
+- **Allowed changes:** `PAYLOAD_POLICY.md`, this doc, `ROADMAP.md`. There are no phone checks.
