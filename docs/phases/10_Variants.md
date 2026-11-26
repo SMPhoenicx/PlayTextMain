@@ -174,8 +174,17 @@ Groundwork: everything under "Shared rules". Misère is the first real variant, 
 - **The bubble:** the same drawing at ≤300 pt, from P1's view.
 - Named constants for every gap and weight.
 
+**Zoom (added 2026-11-26, after the phone check; Suman's idea):** small cells are too small to tap comfortably, so on the mover's turn the scene zooms in a little.
+- **Who:** only the player to move. Spectators, the waiting player and a finished game always see all nine boards. Zoom is view state, like a selection: every render resets it from the engine.
+- **Sent to one board:** the view zooms into it, so that board fills about 60% of the view's short side with its neighbors peeking in. An opened bubble first shows all nine while the opponent's move lands, then zooms.
+- **A free choice:** the view shows all nine. A tap on a playable board zooms into it; a tap anywhere else does nothing.
+- **Zoomed in:** a tap on the zoomed board plays its cell. With a free choice, a tap on another playable board zooms straight there. Any other tap, or the in-scene **Back** pill at the bottom, zooms out. With a forced board, zoomed out, you can only tap back into the highlighted board.
+- Taps wait while the zoom moves. In the moment before an opened board's entrance (the board before the opponent's move), a tap maps straight to a cell, as it did before the zoom.
+- **The preview zooms out,** so the boards it sends the opponent to are visible. A tap on a playable board zooms back in to pick another cell (a two-tap exception to "a tap on another move replaces the preview").
+- Zoom animates over 0.25 s and snaps under Reduce Motion, and after Send or a resize. Small marks rasterize at the zoomed size so they stay sharp.
+
 ### Allowed changes
-`TicTacToeEngine.swift` and its tests, `GameType.swift` (the Ultimate option and `rules` lines), `TicTacToeScene.swift`, the Tic-Tac-Toe renderer and its tests, `PAYLOAD_POLICY.md` (the `ttt` row).
+`TicTacToeEngine.swift` and its tests, `GameType.swift` (the Ultimate option and `rules` lines), `TicTacToeScene.swift`, the Tic-Tac-Toe renderer and its tests, `PAYLOAD_POLICY.md` (the `ttt` row), `UIUX.md` §6 (the zoom).
 
 ### Tests
 - **Legal and illegal:** the first move anywhere; then only on the sent-to board; a move off it is illegal; sent to a closed board → anywhere open; a move into a closed board is illegal.
@@ -188,6 +197,9 @@ Groundwork: everything under "Shared rules". Misère is the first real variant, 
 2. Send them to a won board: they may play anywhere open.
 3. Win a small board: a big mark covers it. Win three in a line: gold line and confetti.
 4. The bubble is legible at both sizes.
+5. Sent to one board, the view zooms into it after the opponent's move lands. Back, or a tap off the board, zooms out, and a tap on the highlighted board zooms back in.
+6. With a free choice, all nine show; tapping a playable board zooms into it.
+7. A preview zooms out and outlines where it sends the opponent; tapping a playable board zooms back in to change the move.
 
 ---
 

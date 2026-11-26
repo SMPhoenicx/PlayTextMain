@@ -92,6 +92,78 @@ struct BoardRendererTests {
         #expect(M.mirrored(M.mirrored(top, in: Self.lattice), in: Self.lattice) == top)
     }
 
+    @Test("Zooming centers the board in the viewport at the zoom fill", arguments: 0..<9)
+    func zoomCentersBoard(board: Int) {
+        let viewport = CGRect(x: 0, y: 60, width: 390, height: 420)
+        let focus = M.boardRect(board, lattice: Self.lattice)
+
+        let (scale, offset) = M.zoom(focusing: focus, in: viewport)
+
+        #expect(abs(offset.x + scale * focus.midX - viewport.midX) < 0.001)
+        #expect(abs(offset.y + scale * focus.midY - viewport.midY) < 0.001)
+        #expect(abs(scale * focus.width - M.zoomFill * 390) < 0.001)
+    }
+
+    @Test("Zooming fits a wide, short viewport by its height")
+    func zoomFitsCompactViewport() {
+        let viewport = CGRect(x: 0, y: 40, width: 390, height: 200)
+        let focus = M.boardRect(4, lattice: Self.lattice)
+
+        let (scale, _) = M.zoom(focusing: focus, in: viewport)
+
+        #expect(abs(scale * focus.width - M.zoomFill * 200) < 0.001)
+    }
+
+    // The scene converts taps back through the zoom (`boardLayer.convert`):
+    // undoing `offset + scale × p` must land on the cell that was drawn there.
+    @Test("A zoomed cell's center converts back to that cell", arguments: [0, 40, 80, 9, 71])
+    func zoomedTapRoundTrips(move: Int) {
+        let viewport = CGRect(x: 0, y: 60, width: 390, height: 420)
+        let (scale, offset) = M.zoom(focusing: M.boardRect(move / 9, lattice: Self.lattice), in: viewport)
+        let cell = M.cellRect(move, lattice: Self.lattice)
+        let onScreen = CGPoint(x: offset.x + scale * cell.midX, y: offset.y + scale * cell.midY)
+
+        let back = CGPoint(x: (onScreen.x - offset.x) / scale, y: (onScreen.y - offset.y) / scale)
+
+        #expect(M.move(at: back, lattice: Self.lattice) == move)
+    }
+
+    @Test("Zooming on an empty rect is the identity")
+    func zoomEmptyFocus() {
+        let (scale, offset) = M.zoom(focusing: .zero, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+
+        #expect(scale == 1)
+        #expect(offset == .zero)
+    }
+
+    // MARK: Zoom taps
+
+    @Test("Zoom taps follow the rules", arguments: [
+        // (move under the tap, on the board, zoomed board, playable boards, expected)
+        (40, true, 4, [4], UltimateBoardMetrics.ZoomTap.play(40)),               // forced board, its cell
+        (0, true, 4, [4], .zoom(nil)),                                           // forced, a tap on another board
+        (40, false, 4, [4], .zoom(nil)),                                         // forced, off the board
+        (40, true, nil, [4], .zoom(4)),                                          // zoomed out, back into the forced board
+        (0, true, nil, [4], .ignore),                                            // zoomed out, a board that isn't playable
+        (10, true, nil, [0, 1, 2], .zoom(1)),                                    // free choice, zoom into one
+        (10, false, nil, [0, 1, 2], .ignore),                                    // free choice, off the board
+        (10, true, 0, [0, 1, 2], .zoom(1)),                                      // free choice, straight to another
+        (40, true, 0, [0, 1, 2], .zoom(nil)),                                    // free choice, a board that isn't playable
+        (2, true, 0, [0, 1, 2], .play(2)),                                       // free choice, the zoomed board's cell
+    ] as [(Int, Bool, Int?, [Int], UltimateBoardMetrics.ZoomTap)])
+    func zoomTap(move: Int, onBoard: Bool, zoomed: Int?, playable: [Int], expected: UltimateBoardMetrics.ZoomTap) {
+        #expect(M.zoomTap(move: move, onBoard: onBoard, zoomed: zoomed, playable: playable) == expected)
+    }
+
+    @Test("Zooming never shrinks a board that already fills the viewport")
+    func zoomNeverShrinks() {
+        let viewport = CGRect(x: 0, y: 0, width: 100, height: 100)
+
+        let (scale, _) = M.zoom(focusing: CGRect(x: 0, y: 0, width: 90, height: 90), in: viewport)
+
+        #expect(scale == 1)
+    }
+
     @Test("Board alpha: won boards fade, closed or unplayable ones dim, the rest are full", arguments: [
         (true, true, false, true, UltimateBoardMetrics.wonBoardCellAlpha),
         (true, true, false, false, UltimateBoardMetrics.wonBoardCellAlpha),

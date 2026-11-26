@@ -217,6 +217,9 @@ public enum UltimateBoardMetrics {
     public static let highlightCornerFraction: CGFloat = 0.18
     /// The previewed move's outline around the board(s) it sends the opponent to.
     public static let previewOutlineWidth: CGFloat = 2.5
+    /// The scene zooms a board to this share of its viewport's short side
+    /// (the view above the Back pill), so its neighbors still peek in.
+    public static let zoomFill: CGFloat = 0.6
 
     /// The 3×3 lattice of boards inside the bone slab.
     public static func lattice(inSlab slab: CGRect) -> CGRect {
@@ -290,6 +293,41 @@ public enum UltimateBoardMetrics {
     /// `point` mirrored about the lattice's middle, as `mirrored(_:in:)`.
     public static func mirrored(_ point: CGPoint, in lattice: CGRect) -> CGPoint {
         CGPoint(x: point.x, y: lattice.minY + lattice.maxY - point.y)
+    }
+
+    /// The zoom that centers `focus` in `viewport` at `zoomFill` of the
+    /// viewport's short side: a point `p` lands at `offset + scale × p`.
+    /// Never below 1, so a board already that big isn't shrunk.
+    public static func zoom(focusing focus: CGRect, in viewport: CGRect) -> (scale: CGFloat, offset: CGPoint) {
+        guard focus.width > 0 else { return (1, .zero) }
+        let scale = max(1, zoomFill * min(viewport.width, viewport.height) / focus.width)
+        return (scale, CGPoint(x: viewport.midX - scale * focus.midX, y: viewport.midY - scale * focus.midY))
+    }
+
+    /// What a tap does while the scene can zoom (the viewer's turn).
+    public enum ZoomTap: Equatable, Sendable {
+        /// Play this move.
+        case play(Int)
+        /// Zoom into this board, or out to all nine (nil).
+        case zoom(Int?)
+        /// Nothing: a deliberate no-op.
+        case ignore
+    }
+
+    /// The zoom's tap rules, given the cell under the tap (`move`, already
+    /// clamped to the nearest), whether the tap is on the board at all,
+    /// the zoomed board, and the boards the mover may play:
+    /// - zoomed in, a tap on the zoomed board plays its cell; one on another
+    ///   playable board (a free choice) zooms straight there; any other
+    ///   tap zooms out.
+    /// - zoomed out, a tap on a playable board zooms into it; any other
+    ///   tap does nothing.
+    public static func zoomTap(move: Int, onBoard: Bool, zoomed: Int?, playable: [Int]) -> ZoomTap {
+        let board = move / 9
+        let canZoomIn = onBoard && playable.contains(board)
+        guard let zoomed else { return canZoomIn ? .zoom(board) : .ignore }
+        if onBoard, board == zoomed { return .play(move) }
+        return .zoom(canZoomIn ? board : nil)
     }
 
     /// The move under top-down `point`: the nearest board, then the nearest

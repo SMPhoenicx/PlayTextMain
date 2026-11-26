@@ -11,7 +11,11 @@
 //  static state `relayout()` would draw, so interruptions are harmless.
 //
 //  Ultimate (Phase 10 Part B) lays out from `UltimateBoardMetrics`, shared
-//  with the bubble, mirrored into SpriteKit's y-up space.
+//  with the bubble, mirrored into SpriteKit's y-up space. On the mover's
+//  turn the view zooms into the one board they must play; with a choice it
+//  shows all nine, and a tap on a playable board zooms into it. Back, or a
+//  tap off the zoomed board, zooms out. Zoom scales `boardLayer`, so the
+//  layout stays in unzoomed coordinates and taps convert through it.
 //
 
 import SpriteKit
@@ -44,31 +48,59 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     /// wins a board can dim it. Rebuilt by every redraw.
     private var boardNodes: [Int: SKNode] = [:]
     private var isUltimate: Bool { engine.rules.mode == .ultimate }
+    /// The board the view is zoomed into, or nil for all nine. View state
+    /// only, like a selection: every render resets it from the engine.
+    private var zoomedBoard: Int?
+    /// Over the board and never scaled: the Back button while zoomed in.
+    private let hudLayer = SKNode()
+    private var backButtonRect: CGRect?
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
         scaleMode = .resizeFill
         addChild(boardLayer)
+        hudLayer.zPosition = 10
+        addChild(hudLayer)
         redraw()
     }
 
     // MARK: - GameSceneProtocol
 
+    /// An opened board shows all nine while the opponent's move lands, then
+    /// zooms into the board it sent the mover to. An animated move that ends
+    /// the zoom (the winning tap) zooms out alongside it; a static render
+    /// (after Send, a resize) snaps.
     func render(moves: [String], animatingLastMove: Bool) {
         load(moves)
+        removeAction(forKey: Self.entranceZoomKey)
+        let target = defaultZoom
+        let zoomsAfterEntrance = animatingLastMove && target != nil
+        zoomedBoard = zoomsAfterEntrance ? nil : target
         redraw(animatingLastMark: animatingLastMove)
+        applyZoom(animated: animatingLastMove && !zoomsAfterEntrance)
+        if zoomsAfterEntrance, let target {
+            run(.sequence([.wait(forDuration: Self.entranceZoomDelay),
+                           .run { [weak self] in self?.setZoom(target) }]),
+                withKey: Self.entranceZoomKey)
+        }
     }
 
     /// Draw the real state, then the previewed mark translucent + pulsing so
     /// "unconfirmed" reads visually (spec Part A/C).
+    /// Ultimate zooms out for a preview, so the boards it sends the
+    /// opponent to show; a tap on a playable board zooms back in to change it.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         load(realMoves)
         redraw()
+        removeAction(forKey: Self.entranceZoomKey)
+        zoomedBoard = nil
+        applyZoom(animated: animated)
         guard let cell = TicTacToeEngine.decodeMove(previewMove),
               engine.isLegal(cell), let player = engine.currentPlayerNumber else { return }
 
         let node = isUltimate
-            ? markNode(for: player, in: ultimateRect(UltimateBoardMetrics.markRect(cell, lattice: ultimateLattice)))
+            ? markNode(for: player, in: ultimateRect(UltimateBoardMetrics.markRect(cell, lattice: ultimateLattice)),
+                       sharpWhenZoomed: true)
             : markNode(for: player, in: classicMarkRect(cell))
         boardLayer.addChild(node)
         if isUltimate { showUltimateConsequences(of: cell, by: player, animated: animated) }
@@ -125,9 +157,18 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// Re-lay-out for the current scene size, keeping the same engine.
+    /// Re-lay-out for the current scene size, keeping the same engine and zoom.
     func relayout() {
         redraw()
+        applyZoom(animated: false)
+    }
+
+    /// A zoom the player chose is disposable, like a selection: back to the
+    /// board they must play, or all nine.
+    func clearSelection() {
+        removeAction(forKey: Self.entranceZoomKey)
+        zoomedBoard = defaultZoom
+        applyZoom(animated: false)
     }
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
@@ -221,12 +262,7 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     /// Ultimate maps by geometry, so a tap in the gap between boards lands
     /// on the nearest cell.
     func move(atScenePoint point: CGPoint) -> String? {
-        if isUltimate {
-            guard frameRect.contains(point) else { return nil }
-            let lattice = ultimateLattice
-            let topDown = UltimateBoardMetrics.mirrored(point, in: lattice)
-            return TicTacToeEngine.encodeMove(UltimateBoardMetrics.move(at: topDown, lattice: lattice))
-        }
+        if isUltimate { return ultimateMove(atScenePoint: point) }
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
@@ -234,6 +270,141 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
             }
         }
         return nil
+    }
+
+    /// Ultimate's tap, through the zoom (`UltimateBoardMetrics.zoomTap`),
+    /// with Back zooming out. Taps wait while the zoom moves, so a quick
+    /// second tap can't land on a board still sliding into place. Without
+    /// zoom (not the viewer's turn, or the game is over), a tap on the board
+    /// maps straight to its cell, as before the zoom.
+    private func ultimateMove(atScenePoint point: CGPoint) -> String? {
+        typealias M = UltimateBoardMetrics
+        let local = boardLayer.convert(point, from: self)
+        let lattice = ultimateLattice
+        let move = M.move(at: M.mirrored(local, in: lattice), lattice: lattice)
+        let onBoard = frameRect.contains(local)
+        guard zoomAvailable else { return onBoard ? TicTacToeEngine.encodeMove(move) : nil }
+        guard boardLayer.action(forKey: Self.zoomKey) == nil else { return nil }
+
+        if let back = backButtonRect,
+           back.insetBy(dx: -backButtonHeight * Self.backButtonSlop, dy: -backButtonHeight * Self.backButtonSlop)
+            .contains(point) {
+            setZoom(nil)
+            return nil
+        }
+        switch M.zoomTap(move: move, onBoard: onBoard, zoomed: zoomedBoard, playable: engine.playableBoards) {
+        case .play(let cell):  return TicTacToeEngine.encodeMove(cell)
+        case .zoom(let board): setZoom(board)
+        case .ignore:          break
+        }
+        return nil
+    }
+
+    // MARK: - Ultimate zoom
+
+    private static let zoomKey = "zoom"
+    private static let entranceZoomKey = "entranceZoom"
+    /// The zoom's move in and out (UIUX §7's move token).
+    private static let zoomDuration: TimeInterval = 0.25
+    /// How long an opened board shows all nine before zooming in: past the
+    /// opponent's mark landing and any board it won taking its large mark.
+    private static let entranceZoomDelay: TimeInterval = BoardNodes.winRevealDelay + 0.15
+    /// The Back button: its height as a share of the view's short side, its
+    /// width as a multiple of that height, its gap above the bottom edge,
+    /// and its extra tap area on every side, as shares of its height. The
+    /// slop keeps the tap area near 44 pt in the compact tray.
+    private static let backButtonHeightFraction: CGFloat = 0.12
+    private static let backButtonAspect: CGFloat = 2.6
+    private static let backButtonMarginFraction: CGFloat = 0.35
+    private static let backButtonSlop: CGFloat = 0.45
+
+    /// Zoom is for the player to move. Spectators, the waiting player and a
+    /// finished game see all nine boards.
+    private var zoomAvailable: Bool {
+        isUltimate && isPlayer && engine.currentPlayerNumber == viewpoint
+    }
+
+    /// Where a fresh render zooms: into the one board the mover must play.
+    private var defaultZoom: Int? {
+        let playable = engine.playableBoards
+        return zoomAvailable && playable.count == 1 ? playable[0] : nil
+    }
+
+    private var backButtonHeight: CGFloat { min(size.width, size.height) * Self.backButtonHeightFraction }
+
+    /// What a zoomed board centers in: the view above the Back button.
+    private var zoomViewport: CGRect {
+        let strip = backButtonHeight * (1 + 2 * Self.backButtonMarginFraction)
+        return CGRect(x: 0, y: strip, width: size.width, height: max(size.height - strip, 0))
+    }
+
+    private func zoomTransform(for board: Int?) -> (scale: CGFloat, offset: CGPoint) {
+        guard let board else { return (1, .zero) }
+        let focus = ultimateRect(UltimateBoardMetrics.boardRect(board, lattice: ultimateLattice))
+        return UltimateBoardMetrics.zoom(focusing: focus, in: zoomViewport)
+    }
+
+    /// How much a zoomed board is magnified, so a small mark rasterizes sharp
+    /// at it. 1 when the viewer can't zoom, so the all-nine view of a
+    /// spectator, the waiting player or a finished game isn't downsampled.
+    private var zoomScale: CGFloat { zoomAvailable ? zoomTransform(for: 0).scale : 1 }
+
+    /// Zoom into `board`, or out to all nine, cancelling a pending entrance zoom.
+    private func setZoom(_ board: Int?) {
+        removeAction(forKey: Self.entranceZoomKey)
+        zoomedBoard = board
+        applyZoom(animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    /// Moves the board layer to `zoomedBoard`'s transform and shows Back
+    /// while zoomed in. Animated, it ends at exactly the static transform.
+    private func applyZoom(animated: Bool) {
+        let (scale, offset) = zoomTransform(for: zoomedBoard)
+        boardLayer.removeAction(forKey: Self.zoomKey)
+        if animated, boardLayer.xScale != scale || boardLayer.position != offset {
+            let grow = SKAction.scale(to: scale, duration: Self.zoomDuration)
+            let slide = SKAction.move(to: offset, duration: Self.zoomDuration)
+            grow.timingMode = .easeInEaseOut
+            slide.timingMode = .easeInEaseOut
+            boardLayer.run(.group([grow, slide]), withKey: Self.zoomKey)
+        } else {
+            boardLayer.setScale(scale)
+            boardLayer.position = offset
+        }
+        drawBackButton(animated: animated)
+    }
+
+    /// The secondary pill (UIUX §5's `surfaceSunken`, made opaque so the
+    /// zoomed board doesn't show through), centered at the bottom.
+    private func drawBackButton(animated: Bool) {
+        hudLayer.removeAllChildren()
+        backButtonRect = nil
+        guard zoomedBoard != nil, size.width > 0 else { return }
+        let theme = Theme.current
+        let height = backButtonHeight
+        let width = height * Self.backButtonAspect
+        let rect = CGRect(x: (size.width - width) / 2, y: height * Self.backButtonMarginFraction,
+                          width: width, height: height)
+
+        let button = SKNode()
+        let pill = SKShapeNode(rect: rect, cornerRadius: height / 2)
+        pill.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
+        pill.strokeColor = .clear
+        button.addChild(pill)
+        // Attributed text: the theme's fallback system font has a private
+        // name that SpriteKit's `fontName` would resolve to Times.
+        let label = SKLabelNode()
+        label.attributedText = NSAttributedString(string: "Back", attributes: [
+            .font: Theme.sceneFont(.button, size: max(height * 0.42, 1)),
+            .foregroundColor: theme.ink.resolvedColor(with: traits),
+        ])
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        label.position = CGPoint(x: rect.midX, y: rect.midY)
+        button.addChild(label)
+        hudLayer.addChild(button)
+        backButtonRect = rect
+        if animated { BoardNodes.reveal(button, after: 0) }
     }
 
     // MARK: - Drawing
@@ -390,7 +561,8 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
 
             for move in board * 9 ..< board * 9 + 9 {
                 guard let player = engine.board[move] else { continue }
-                let mark = markNode(for: player, in: ultimateRect(M.markRect(move, lattice: lattice)))
+                let mark = markNode(for: player, in: ultimateRect(M.markRect(move, lattice: lattice)),
+                                    sharpWhenZoomed: true)
                 container.addChild(mark)
                 marks[move] = mark
             }
@@ -488,10 +660,17 @@ final class TicTacToeScene: SKScene, GameSceneProtocol {
     /// The X or O for `player`, filling `rect` and centered in it so scale
     /// animations pivot on the mark itself. Every mark, Ultimate's large ones
     /// included, comes from here.
-    private func markNode(for player: Int, in rect: CGRect) -> SKNode {
-        BoardNodes.piece(game.markKind(for: player),
-                         color: player == 1 ? game.marks.p1 : game.marks.p2,
-                         diameter: rect.width, at: CGPoint(x: rect.midX, y: rect.midY),
-                         traits: traits)
+    /// With `sharpWhenZoomed`, Ultimate's small marks rasterize at the zoomed
+    /// size, so they stay sharp when the board layer scales up. A won
+    /// board's large mark never needs it: closed boards are never zoomed into.
+    private func markNode(for player: Int, in rect: CGRect, sharpWhenZoomed: Bool = false) -> SKNode {
+        let rasterScale = sharpWhenZoomed ? zoomScale : 1
+        let node = SKSpriteNode(texture: PieceArt.texture(game.markKind(for: player),
+                                                          color: player == 1 ? game.marks.p1 : game.marks.p2,
+                                                          pointSize: rect.width * rasterScale, traits: traits))
+        // The texture is pixel-snapped; the sprite keeps the exact size.
+        node.size = rect.size
+        node.position = CGPoint(x: rect.midX, y: rect.midY)
+        return node
     }
 }
