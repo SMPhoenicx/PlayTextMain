@@ -151,4 +151,18 @@ struct ThemeTests {
         #expect(lightness(theme.wells(on: style).shadow) < lightness(theme.wells(on: style).well))
         #expect(lightness(theme.slabLedge(style)) < lightness(theme.slab(style)))
     }
+
+    // MARK: - Solid faces
+
+    @Test("An opaque face over the felt has full alpha and keeps an opaque color as is")
+    func opaqueFace() {
+        let theme = Theme.current
+        let traits = UITraitCollection(userInterfaceStyle: .dark)
+
+        var alpha: CGFloat = 0
+        theme.opaque(theme.surfaceSunken).resolvedColor(with: traits).getRed(nil, green: nil, blue: nil, alpha: &alpha)
+
+        #expect(alpha == 1)
+        #expect(theme.opaque(theme.brand).resolvedColor(with: traits) == theme.brand.resolvedColor(with: traits))
+    }
 }

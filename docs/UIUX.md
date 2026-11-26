@@ -84,6 +84,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - Never two filled buttons (`.primary` or `.highlight`) at once.
   - `.icon(symbol:label:)`: the safe escape (Undo, Cancel), icon-only, 54×54, `surfaceSunken` fill, `line` ledge, SF Symbol in `ink`. It always has an `accessibilityLabel`, enforced by a precondition.
 - **Symbol vocabulary:**
+  - **Faces are opaque:** the chrome surfaces are translucent whites, so a face is drawn as its color over the felt (`Theme.opaque`) and the ledge never shows through its top. The same for the SwiftUI twins (the gear, the `xmark`, the setup card's chips).
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
   - `rotate.right`: rotate (Sea Battle placement)

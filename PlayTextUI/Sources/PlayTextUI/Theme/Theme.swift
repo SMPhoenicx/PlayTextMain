@@ -114,6 +114,27 @@ public struct Theme: Sendable {
     let fontSpec: @Sendable (FontRamp) -> FontSpec
 }
 
+// MARK: - Solid faces
+
+extension Theme {
+    /// `color` laid over the felt `background` as one opaque color. The
+    /// chrome surfaces are translucent whites, so a button face in one
+    /// would let its ledge show through; this keeps the top solid (UIUX §5).
+    /// Already-opaque colors come back unchanged.
+    public func opaque(_ color: UIColor) -> UIColor {
+        let base = background
+        return UIColor { traits in
+            let top = color.resolvedColor(with: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard top.getRed(&r, green: &g, blue: &b, alpha: &a), a < 1 else { return top }
+            var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+            guard base.resolvedColor(with: traits).getRed(&br, green: &bg, blue: &bb, alpha: &ba) else { return top }
+            return UIColor(red: r * a + br * (1 - a), green: g * a + bg * (1 - a), blue: b * a + bb * (1 - a),
+                           alpha: 1)
+        }
+    }
+}
+
 // MARK: - Per-game accents
 
 extension Theme {

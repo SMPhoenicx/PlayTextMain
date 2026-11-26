@@ -4,7 +4,8 @@
 //
 //  `PressableButton`'s look for SwiftUI screens (UIUX §5): a flat face on a
 //  4 pt ledge that the face sinks onto when pressed. The label sets its own
-//  size, font and color.
+//  size, font and color. The face is made opaque (`Theme.opaque`): the
+//  chrome surfaces are translucent, and the ledge showed through them.
 //
 
 import SwiftUI
@@ -30,7 +31,7 @@ struct LedgeButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         return configuration.label
-            .background(shape.fill(Color(uiColor: face)))
+            .background(shape.fill(Color(uiColor: Theme.current.opaque(face))))
             .offset(y: pressed ? depth : 0)
             // Behind the face at its resting place, so the ledge stays put
             // while the face moves down over it.

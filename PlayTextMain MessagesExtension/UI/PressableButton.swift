@@ -51,7 +51,8 @@ final class PressableButton: UIButton {
             precondition(!label.isEmpty, "An icon button needs an accessibilityLabel")
             config.image = UIImage(systemName: symbol)
             config.baseForegroundColor = theme.ink
-            config.background.backgroundColor = theme.surfaceSunken
+            // Opaque, or the ledge drawn under the face would show through it.
+            config.background.backgroundColor = theme.opaque(theme.surfaceSunken)
             accessibilityLabel = label
             // Below required, so a hidden icon button can collapse in a stack.
             let width = widthAnchor.constraint(equalToConstant: theme.metrics.buttonHeight)
