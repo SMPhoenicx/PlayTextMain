@@ -494,6 +494,17 @@ extension GameType {
         return .passesTurn
     }
 
+    /// The player number who played the newest move: whoever was to move
+    /// before it, so a move that keeps the turn keeps its mover. nil with no
+    /// moves, or when the history doesn't replay. An opened board replays
+    /// its newest turn only when someone else played it.
+    public func lastMover(payload: GamePayload) -> Int? {
+        guard !payload.m.isEmpty, snapshot(payload: payload) != nil else { return nil }
+        var before = payload
+        before.m.removeLast()
+        return snapshot(payload: before)?.currentPlayer
+    }
+
     /// `moves` if they still hold as `token`'s chain on `payload`: each one
     /// legal for `token`'s seat (the open seat a joiner would claim, as
     /// `turnPayload` builds the turn) and each keeping the turn. nil for a

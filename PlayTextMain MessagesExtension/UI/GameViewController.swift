@@ -38,8 +38,9 @@
 //  GamePigeon; D&B, Mancala and Sea Battle replay the opponent's whole turn). Until then
 //  the scene shows the board from before, so the pieces are only ever seen
 //  arriving. Animations never carry state — a re-render at any moment
-//  produces the correct static board. A restored chain (`restoreChain`)
-//  skips the entrance and shows statically.
+//  produces the correct static board. Who moved last decides what replays
+//  (Phase 9 Part B): my own sent turn shows statically (`replaysEntrance`
+//  false), and a restored chain (`restoreChain`) replays only its last move.
 //
 
 import UIKit
@@ -80,6 +81,11 @@ final class GameViewController: UIViewController {
     var seed: UInt64? {
         didSet { configureScene() }
     }
+    /// Whether opening this history replays its newest turn. False when I
+    /// played it: I watched it go out, so it shows statically, without its
+    /// celebration or `lose` sound. Set by the owner before presentation
+    /// and before each `update`.
+    var replaysEntrance = true
 
     /// Tap on a cell/column → owner validates → owner calls `commitLocally`,
     /// `showPreview`, `playSendingMove` or `playWinningMove`, by what the move
@@ -353,8 +359,12 @@ final class GameViewController: UIViewController {
         skView.presentScene(scene)
         // Show the PRE-move board (pre-turn, for multi-move turns) until the
         // entrance animation fires (first stable layout), so the newest
-        // pieces are only ever seen arriving.
-        scene.renderBeforeEntrance(moves: moves)
+        // pieces are only ever seen arriving. My own turn has no entrance.
+        if replaysEntrance {
+            scene.renderBeforeEntrance(moves: moves)
+        } else {
+            scene.render(moves: moves)
+        }
     }
 
     private func makeScene(size: CGSize) -> GameSceneProtocol {
@@ -442,22 +452,30 @@ final class GameViewController: UIViewController {
 
     /// Replay the newest move (the newest turn, for D&B and Mancala) with an
     /// entrance animation once the expand transition has (roughly) settled.
-    /// If the user already started a preview, a chain or a winning send, the
-    /// board is current — skip straight to the celebration check.
+    /// A restored chain replays only its last saved move, which
+    /// `restoreChain` left off the board. If the user already started a
+    /// preview, a chain or a winning send, the board is current — skip
+    /// straight to the celebration check. My own sent turn has no entrance
+    /// at all: `setupScene` drew it statically.
     /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
-        guard !moves.isEmpty else { return }
+        guard !boardMoves.isEmpty, replaysEntrance else { return }
         if reduceMotion {
-            scene?.render(moves: moves)
+            scene?.render(moves: boardMoves)
             chimeIfMyTurn(animated: false)
             concludeIfNeeded()
             return
         }
+        let restored = chain
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self else { return }
             if self.mode == .live {
                 self.scene?.render(moves: self.moves, animatingLastMove: true)
                 self.chimeIfMyTurn(animated: true)
+            } else if self.mode == .chaining, !restored.isEmpty, self.chain == restored {
+                // The scene shows the board without the last saved move, so
+                // only that one animates (`firstAnimatedMove`).
+                self.scene?.render(moves: self.boardMoves, animatingLastMove: true)
             }
             self.concludeIfNeeded()
         }
@@ -546,13 +564,16 @@ final class GameViewController: UIViewController {
         pending = nil
         links = []
         scene?.clearSelection()
-        scene?.render(moves: moves,
-                      animatingLastMove: movesChanged && !moves.isEmpty && !reduceMotion)
+        let replays = movesChanged && !moves.isEmpty && replaysEntrance
+        scene?.render(moves: moves, animatingLastMove: replays && !reduceMotion)
         refreshChrome()
-        if movesChanged && !moves.isEmpty {
+        if replays {
             chimeIfMyTurn(animated: !reduceMotion)
         }
-        concludeIfNeeded()
+        // My own turn's result isn't news (`replaysEntrance`).
+        if replaysEntrance {
+            concludeIfNeeded()
+        }
     }
 
     /// Commit a validated move that keeps my turn (a box, a store landing)
@@ -573,18 +594,22 @@ final class GameViewController: UIViewController {
 
     /// Put back a saved chain the owner validated against `moves`, each
     /// link with the scores after it. Called right after `update` or a
-    /// fresh setup. The board shows it statically, with no entrance: the
-    /// entrance would render `moves` without the chain (Phase 9 Part B
-    /// replays the last saved move instead). A send in flight keeps its
-    /// board and guard, as in `update`.
+    /// fresh setup. On a fresh board the entrance replays only the last
+    /// saved move, so the board shows the rest until then; a board that
+    /// already played its entrance (a re-route), or Reduce Motion, shows
+    /// the whole chain statically. A send in flight keeps its board and
+    /// guard, as in `update`.
     func restoreChain(_ restored: [(move: String, scores: Scores?)]) {
         guard mode != .sending, !restored.isEmpty else { return }
         links = restored
         mode = .chaining
         pending = nil
-        hasPlayedEntrance = true
         scene?.clearSelection()
-        scene?.render(moves: boardMoves)
+        if hasPlayedEntrance || reduceMotion {
+            scene?.render(moves: boardMoves)
+        } else {
+            scene?.render(moves: Array(boardMoves.dropLast()))
+        }
         refreshChrome()
     }
 

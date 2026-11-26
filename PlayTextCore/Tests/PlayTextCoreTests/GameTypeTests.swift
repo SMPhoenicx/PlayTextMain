@@ -436,6 +436,29 @@ struct GameTypeTests {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
     }
 
+    // MARK: - lastMover(payload:)
+
+    @Test("The newest move's mover follows engine turn order", arguments: [
+        (GameType.ticTacToe, ["4"], 1),
+        (.ticTacToe, ["4", "0"], 2),
+        // bob's edge 21 closes a box: still bob's, then bob's again.
+        (.dotsAndBoxes, ["0", "4", "20", "21"], 2),
+        (.mancala, ["2"], 1),                       // a store landing
+        (.seaBattle, ["00", "10"], 1),              // two hits
+        (.seaBattle, ["55"], 1),                    // a miss
+    ])
+    func lastMover(gameType: GameType, moves: [String], mover: Int) {
+        #expect(gameType.lastMover(payload: payload(gameType, moves: moves)) == mover)
+    }
+
+    @Test("No moves, or a history that doesn't replay, has no last mover", arguments: [
+        [String](),
+        ["0", "0"],
+    ])
+    func noLastMover(moves: [String]) {
+        #expect(GameType.ticTacToe.lastMover(payload: payload(.ticTacToe, moves: moves)) == nil)
+    }
+
     // MARK: - restorableChain(payload:token:moves:)
 
     // Seats are `[nil, "bob"]`, or `["alice", "bob"]` in Sea Battle: alice

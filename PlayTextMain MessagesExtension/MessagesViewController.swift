@@ -619,6 +619,9 @@ class MessagesViewController: MSMessagesAppViewController {
                           display: GameDisplay = .opened, base: String?) {
         let gameVC: GameViewController
         let scores = gameType.scores(payload: payload)
+        // My own sent turn isn't news: it shows statically (Phase 9 Part B).
+        // Spectators and join candidates never moved, so theirs replays.
+        let replaysEntrance = gameType.lastMover(payload: payload) != role.playerNumber
         // Reuse only if the SAME game is already on screen (avoids a flash);
         // a different game id needs a fresh VC for the right scene.
         if let existing = currentChild as? GameViewController, existing.gameType == gameType {
@@ -626,6 +629,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.setup = payload.su
             gameVC.seatCount = payload.p.count
             gameVC.seed = payload.s
+            gameVC.replaysEntrance = replaysEntrance
             if display == .opened {
                 gameVC.update(moves: payload.m, role: role,
                               currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
@@ -639,6 +643,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.seatCount = payload.p.count
             gameVC.seed = payload.s
             gameVC.role = role
+            gameVC.replaysEntrance = replaysEntrance
             gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
                               scores: scores)
             setChild(gameVC)
