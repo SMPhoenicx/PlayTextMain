@@ -34,8 +34,11 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 17+ | Content: more games in existing families | |
 
 ### 9 — Game setup flow
+- **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Storage is decided in the Part A spec: local (App Group, cleared on Send, which narrows invariant 1) or one message per final move.
+- **Part B — Replay by who moved last.** The opponent's sent turn replays whole; my saved, unsent moves replay only my last one; my sent turn shows statically as sent, including a win; a spectator sees the whole last sent turn.
+- **Part C — Half-tray scrolling test.** GamePigeon scrolls vertically in the half tray, so first try a list moved by a custom drag gesture instead of a standard scroll view, on one phone and time-boxed. If it works, keep the vertical grid; if not, use the horizontal row below.
 - **Full screen is the main menu.** Opening PlayText from the app drawer asks for expanded. The vertical grid can't scroll in the small tray: Messages' own resize drag wins over a scroll view at its top since iOS 17, and Apple's forums have no fix.
-- **The small tray** shows the games as one horizontal row. Sideways drags don't compete with the resize drag; confirm that on a phone first.
+- **The small tray** shows the games as one horizontal row if Part C fails. Sideways drags don't compete with the resize drag; confirm that on a phone.
 - **Tapping a game** opens a setup card (a pop-up in the small tray, a screen at full height) with Send. Editing settings expands to full screen. Send calls `conversation.send` and then `dismiss()`, so the invite goes straight into the chat. If `send` fails, it falls back to `insert`, as moves do. Until Phase 10 the card has no options; it stays so that one mis-tap can't post to the chat.
 - **Rematch is unchanged:** it stages the same game again and closes the extension.
 - Replaces today's compact menu, the expanded menu's collapse after staging (`50fce5d`) and the "invites are staged" rule.
