@@ -366,7 +366,7 @@ extension GameType {
             guard let engine = ChessEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .checkers:
-            guard let engine = CheckersEngine.replay(payload.m) else { return nil }
+            guard let engine = checkersEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .seaBattle:
             let setup = payload.su ?? [String?](repeating: nil, count: payload.p.count)
@@ -424,6 +424,13 @@ extension GameType {
     private func dotsAndBoxesEngine(_ payload: GamePayload) -> DotsAndBoxesEngine? {
         guard let config = GameConfig(payload.c, for: .dotsAndBoxes) else { return nil }
         return DotsAndBoxesEngine.replay(payload.m, setup: .init(config: config))
+    }
+
+    /// Checkers' replay under the payload's house rules. nil for a `c` that
+    /// isn't valid, like a tampered move.
+    private func checkersEngine(_ payload: GamePayload) -> CheckersEngine? {
+        guard let config = GameConfig(payload.c, for: .checkers) else { return nil }
+        return CheckersEngine.replay(payload.m, setup: .init(config: config))
     }
 
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
@@ -504,7 +511,7 @@ extension GameType {
             return engine.isLegal(decoded)
         case .checkers:
             guard let decoded = CheckersEngine.decodeMove(move),
-                  let engine = CheckersEngine.replay(payload.m) else { return false }
+                  let engine = checkersEngine(payload) else { return false }
             return engine.isLegal(decoded)
         case .seaBattle:
             guard let decoded = SeaBattleEngine.decodeMove(move),

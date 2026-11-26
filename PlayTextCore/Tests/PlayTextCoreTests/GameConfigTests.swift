@@ -62,8 +62,21 @@ struct GameConfigTests {
         #expect(options.first?.choices.map(\.label) == ["4×4", "6×6"])
     }
 
+    @Test("Checkers' house rules are must capture, flying kings, then men capture backward, each on/off")
+    func checkersOptions() {
+        let options = GameType.checkers.options
+
+        #expect(options.map(\.key) == ["f", "k", "b"])
+        #expect(options.map { $0.choices.map(\.value) } == [["1", "0"], ["0", "1"], ["0", "1"]])
+        #expect(options.map { $0.choices.map(\.label) } == [
+            ["Must capture", "Optional captures"],
+            ["Short kings", "Flying kings"],
+            ["Men capture forward", "Men capture backward"],
+        ])
+    }
+
     @Test("Games without variants have no options",
-          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala, .dotsAndBoxes].contains($0) })
+          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala, .dotsAndBoxes, .checkers].contains($0) })
     func noOptions(gameType: GameType) {
         #expect(gameType.options.isEmpty)
     }
@@ -174,11 +187,27 @@ struct GameConfigTests {
         #expect(GameConfig(defaultsFor: .ticTacToe).variantName == nil)
         #expect(GameConfig(defaultsFor: .ticTacToe).setting("m", to: "mis").variantName == "Misère")
         #expect(GameConfig(defaultsFor: .connectFour).variantName == nil)
+        #expect(GameConfig(defaultsFor: .checkers).setting("k", to: "1").setting("b", to: "1").variantName
+                == "Flying kings, Men capture backward")
     }
 
-    // MARK: - Two keys (an option table no game has yet)
+    @Test("Checkers' keys parse only in option order with defaults left out", arguments: [
+        ("f=0;k=1;b=1", ConfigParse.valid(GameConfig(defaultsFor: .checkers)
+            .setting("f", to: "0").setting("k", to: "1").setting("b", to: "1"))),
+        ("k=1;b=1", .valid(GameConfig(defaultsFor: .checkers).setting("k", to: "1").setting("b", to: "1"))),
+        ("b=1;k=1", .malformed),     // out of order
+        ("f=1;k=1", .malformed),     // a default written out
+        ("k=0", .malformed),         // a default written out
+        ("k=2", .unknown),
+        ("f=0;q=1", .unknown),
+    ])
+    func checkersParse(c: String, expected: ConfigParse) {
+        #expect(GameConfig.parse(c, for: .checkers) == expected)
+    }
 
-    /// Checkers' shape (Part E): two on/off keys, `f` before `k`.
+    // MARK: - Two keys (a hand-made table)
+
+    /// Two on/off keys, `f` before `k`, read straight through `values(parsing:)`.
     private static let twoKeys = [
         GameOption(key: "f", title: "Must capture", choices: [
             .init(value: "1", label: "On", summary: "s"), .init(value: "0", label: "Off", summary: "s"),

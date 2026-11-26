@@ -38,6 +38,15 @@ final class CheckersScene: SKScene, GameSceneProtocol {
     private let game = GameType.checkers
     /// The seat the board is drawn for: 2 puts P2 at the bottom.
     var viewpoint = 1
+    /// The payload's `c`. A config that doesn't parse can't reach a scene
+    /// (`GameLoad` refuses it), so it falls back to the default game.
+    var config: String? {
+        didSet {
+            gameConfig = GameConfig(config, for: game) ?? GameConfig(defaultsFor: game)
+        }
+    }
+    private var gameConfig = GameConfig(defaultsFor: .checkers)
+    private var rules: CheckersEngine.Rules { .init(config: gameConfig) }
     private var engine = CheckersEngine()
     /// The newest move, for the last-move squares. nil before the first move.
     private var lastMove: CheckersEngine.Move?
@@ -62,12 +71,12 @@ final class CheckersScene: SKScene, GameSceneProtocol {
         load(moves)
         path = []
         guard animatingLastMove, let move = lastMove,
-              let before = CheckersEngine.replay(Array(moves.dropLast())),
+              let before = CheckersEngine.replay(Array(moves.dropLast()), setup: rules),
               let mover = before.pieceAt(square: move.from) else {
             redraw()
             return
         }
-        let captured = CheckersEngine.capturedSquares(of: move).compactMap { square in
+        let captured = before.capturedSquares(of: move).compactMap { square in
             before.pieceAt(square: square).map { (square: square, piece: $0) }
         }
         redraw(entrance: Entrance(move: move, mover: mover, captured: captured))
@@ -89,7 +98,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
         guard let piece = after.pieceAt(square: move.to) else { return }
 
         pieceNodes.removeValue(forKey: move.from)?.removeFromParent()
-        for (index, square) in CheckersEngine.capturedSquares(of: move).enumerated() {
+        for (index, square) in engine.capturedSquares(of: move).enumerated() {
             guard let node = pieceNodes[square] else { continue }
             dim(node, after: animated ? 0.18 + Self.stepDelay * Double(index) : nil)
         }
@@ -125,7 +134,8 @@ final class CheckersScene: SKScene, GameSceneProtocol {
         if !path.isEmpty {
             let candidates = engine.legalMoves().filter { $0.path.starts(with: path) }
             // No legal move is a prefix of another (every chain runs to its
-            // end), so a finished path is never also a step further.
+            // end, and a step and a jump never share a first segment), so a
+            // finished path is never also a step further.
             if let move = candidates.first(where: { $0.path == path + [square] }) {
                 clearSelection()
                 return CheckersEngine.encodeMove(move)
@@ -154,11 +164,11 @@ final class CheckersScene: SKScene, GameSceneProtocol {
 
     /// Only a history that replays has a trustworthy last move.
     private func load(_ moves: [String]) {
-        if let replayed = CheckersEngine.replay(moves) {
+        if let replayed = CheckersEngine.replay(moves, setup: rules) {
             engine = replayed
             lastMove = moves.last.flatMap(CheckersEngine.decodeMove)
         } else {
-            engine = CheckersEngine()
+            engine = CheckersEngine(rules: rules)
             lastMove = nil
         }
     }
@@ -287,7 +297,7 @@ final class CheckersScene: SKScene, GameSceneProtocol {
         } else {
             node.position = center(of: current)
         }
-        let jumped = CheckersEngine.capturedSquares(of: candidate).prefix(path.count - 1)
+        let jumped = engine.capturedSquares(of: candidate).prefix(path.count - 1)
         for (index, square) in jumped.enumerated() {
             guard let victim = pieceNodes[square] else { continue }
             // Only the newest jump animates; earlier ones are already dim.

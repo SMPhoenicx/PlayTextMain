@@ -361,6 +361,26 @@ struct BoardImageTests {
         #expect(onSixDot.rgb != onFourSlab.rgb, "a dot sits at the 6×6 grid's second column")
     }
 
+    /// Ends with a king's step from 24 to 3, legal only with flying kings,
+    /// so a bubble that replayed under the default rules would draw the
+    /// starting position instead.
+    @Test("A flying-kings bubble replays under its house rules")
+    func flyingKingsBubbleReplays() throws {
+        let light = traits(.light, scale: 1)
+        var flying = Self.payload(.checkers, [
+            "20-16", "9-13", "16:9", "6:13", "21-17", "1-6", "23-19", "10-14", "17:10:1", "11-15",
+            "19:10", "7:14", "24-21", "8-12", "1:8:17:10", "12-16", "21:12", "3-7", "10:3", "2-7",
+            "3:24", "4-8", "12:5", "0:9", "24-3",
+        ])
+        flying.c = "k=1"
+
+        let played = try #require(BoardImage.make(gameType: .checkers, payload: flying, traits: light).pngData())
+        let fresh = try #require(BoardImage.make(gameType: .checkers, payload: Self.payload(.checkers, []),
+                                                 traits: light).pngData())
+
+        #expect(played != fresh)
+    }
+
     @Test("An Avalanche bubble draws the Avalanche slab")
     func avalancheBubbleSlab() throws {
         let light = traits(.light, scale: 1)

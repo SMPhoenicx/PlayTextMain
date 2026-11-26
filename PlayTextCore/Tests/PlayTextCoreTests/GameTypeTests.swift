@@ -853,6 +853,37 @@ struct GameTypeTests {
         #expect(GameType.dotsAndBoxes.caption(for: .inProgress, payload: payload) == "Dots & Boxes · 6×6")
     }
 
+    private func checkers(_ moves: [String], c: String) -> GamePayload {
+        GamePayload(g: "chk", p: [nil, "bob"], m: moves, c: c)
+    }
+
+    @Test("Checkers replays under the payload's house rules")
+    func checkersHouseRules() {
+        let opening = CheckersEngineTests.forcedCaptureOpening
+        let flying = CheckersEngineTests.flyingKingsGame
+
+        #expect(GameType.checkers.isLegal(payload: checkers(opening, c: "f=0"), move: "22-18"))
+        #expect(!GameType.checkers.isLegal(payload: payload(.checkers, moves: opening), move: "22-18"))
+        #expect(GameType.checkers.snapshot(payload: checkers(flying, c: "k=1"))?.outcome == .won(by: 1))
+        #expect(GameType.checkers.snapshot(payload: payload(.checkers, moves: flying)) == nil)
+    }
+
+    @Test("A Checkers caption lists the changed rules")
+    func checkersCaption() {
+        let payload = checkers(["22-18"], c: "k=1;b=1")
+
+        #expect(GameType.checkers.caption(for: .inProgress, payload: payload)
+                == "Checkers · Flying kings, Men capture backward")
+    }
+
+    @Test("A bad Checkers config fails replay", arguments: ["f=1", "k=0;b=1", "b=1;k=1", "k=2", "f="])
+    func badCheckersConfigFailsSnapshot(c: String) {
+        let payload = checkers(["22-18"], c: c)
+
+        #expect(GameType.checkers.snapshot(payload: payload) == nil)
+        #expect(!GameType.checkers.isLegal(payload: payload, move: "9-13"))
+    }
+
     @Test("A bad config fails replay like a tampered move", arguments: ["m=cls", "m=zzz", "", "M=mis"])
     func badConfigFailsSnapshot(c: String) {
         let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"], c: c)

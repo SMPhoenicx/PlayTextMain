@@ -7,10 +7,11 @@
 //  the top; P1 starts on 20-31 and moves up. The scripted histories below were
 //  found by seeded random play in a reference model (which matches the
 //  published English-draughts perft) and are frozen here with what each one
-//  demonstrates.
+//  demonstrates. The house rules (Phase 10 Part E) are tested on hand-drawn
+//  positions, plus one frozen random game per rule set.
 //
 
-import PlayTextCore
+@testable import PlayTextCore
 import Testing
 
 @Suite("CheckersEngine")
@@ -207,10 +208,11 @@ struct CheckersEngineTests {
     @Test("A double jump captures both pieces")
     func doubleJumpCaptures() throws {
         let jump = try #require(CheckersEngine.decodeMove("9:16:25"))
+        let before = try replayed(Array(Self.doubleJumpGame.dropLast()))
 
         let after = try replayed(Self.doubleJumpGame)
 
-        #expect(CheckersEngine.capturedSquares(of: jump) == [13, 21])
+        #expect(before.capturedSquares(of: jump) == [13, 21])
         #expect(after.pieceAt(square: 13) == nil)
         #expect(after.pieceAt(square: 21) == nil)
         #expect(after.pieceAt(square: 25) == Self.man2)
@@ -238,10 +240,11 @@ struct CheckersEngineTests {
     @Test("A triple jump captures all three pieces")
     func tripleJumpCaptures() throws {
         let jump = try #require(CheckersEngine.decodeMove("6:13:22:29"))
+        let before = try replayed(Array(Self.tripleJumpGame.dropLast()))
 
         let after = try replayed(Self.tripleJumpGame)
 
-        #expect(CheckersEngine.capturedSquares(of: jump) == [9, 17, 25])
+        #expect(before.capturedSquares(of: jump) == [9, 17, 25])
         for square in [9, 17, 25] { #expect(after.pieceAt(square: square) == nil) }
         #expect(after.pieceAt(square: 29) == Self.king2)
     }
@@ -250,7 +253,7 @@ struct CheckersEngineTests {
     func simpleMoveCapturesNothing() throws {
         let move = try #require(CheckersEngine.decodeMove("22-18"))
 
-        #expect(CheckersEngine.capturedSquares(of: move) == [])
+        #expect(CheckersEngine().capturedSquares(of: move) == [])
     }
 
     // MARK: - Crowning and kings
@@ -416,14 +419,15 @@ struct CheckersEngineTests {
               CheckersEngineTests.kingCaptureGame,
           ])
     func replayMatchesIncremental(moves: [String]) throws {
-        try assertReplayMatchesIncremental(CheckersEngine.self, moves: moves)
+        try assertReplayMatchesIncremental(CheckersEngine.self, setup: CheckersEngine.Rules(), moves: moves)
     }
 
     // MARK: - Move codec
 
     @Test("Moves round-trip through the codec",
           arguments: [("22-18", false), ("0-4", false), ("31-27", false),
-                      ("16:9", true), ("9:16:25", true), ("6:13:22:29", true)])
+                      ("16:9", true), ("9:16:25", true), ("6:13:22:29", true),
+                      ("24-3", false), ("1:10:3:17:8", true)])   // a flying king's step and chain
     func codecRoundTrip(string: String, isJump: Bool) throws {
         let move = try #require(CheckersEngine.decodeMove(string))
 
@@ -448,6 +452,302 @@ struct CheckersEngineTests {
         #expect(CheckersEngine.decodeMove(string) == nil)
     }
 
+    // MARK: - House rules (Phase 10 Part E)
+
+    static let optionalCaptures = CheckersEngine.Rules(mustCapture: false)
+    static let flyingKings = CheckersEngine.Rules(flyingKings: true)
+    static let backwardMen = CheckersEngine.Rules(menCaptureBackward: true)
+    static let allHouseRules = CheckersEngine.Rules(mustCapture: false, flyingKings: true,
+                                                            menCaptureBackward: true)
+
+    /// A hand-drawn position with P1 to move. Squares not listed are empty.
+    private func position(_ pieces: [Int: CheckersEngine.Piece],
+                          rules: CheckersEngine.Rules) -> CheckersEngine {
+        CheckersEngine(testBoard: (0..<CheckersEngine.squareCount).map { pieces[$0] }, toMove: 1, rules: rules)
+    }
+
+    private func legal(_ engine: CheckersEngine, _ string: String) throws -> Bool {
+        try engine.isLegal(#require(CheckersEngine.decodeMove(string)))
+    }
+
+    /// Seed 88, optional captures, won by P2. Ply 3 is P2's 6-10 with the
+    /// jump 15:22 open; more steps past open jumps follow.
+    static let optionalCapturesGame = [
+        "22-18", "10-15", "20-16", "6-10", "24-20", "8-12", "23-19", "2-6", "27-23", "5-8",
+        "21-17", "8-13", "25-22", "10-14", "31-27", "6-10", "29-24", "1-5", "30-25", "5-8",
+        "25-21", "0-5",
+    ]
+
+    /// Seed 614, flying kings, won by P1. Ply 20 is the king on 3 jumping
+    /// the man on 7 to 24, the farthest of five landings (28 is P1's own);
+    /// ply 24 steps the king 24-3 across the board; ply 26, 3:21, jumps
+    /// P2's last piece at a distance.
+    static let flyingKingsGame = [
+        "20-16", "9-13", "16:9", "6:13", "21-17", "1-6", "23-19", "10-14", "17:10:1", "11-15",
+        "19:10", "7:14", "24-21", "8-12", "1:8:17:10", "12-16", "21:12", "3-7", "10:3", "2-7",
+        "3:24", "4-8", "12:5", "0:9", "24-3", "9-14", "3:21",
+    ]
+
+    /// Seed 1310, men capture backward, won by P2. Ply 7 is P2's man
+    /// jumping forward over 23, then backward over 22 (19:26:17); ply 19 is
+    /// a single backward jump, 27:18.
+    static let backwardMenGame = [
+        "20-16", "8-13", "23-18", "13:20", "18-15", "10:19", "26-23", "19:26:17", "21:14", "9:18",
+        "27-23", "18:27", "30-26", "6-10", "24-21", "10-14", "21-17", "14:21:30", "26-23", "27:18",
+        "29-24", "20:29", "28-24", "29:20", "31-26", "30:23",
+    ]
+
+    /// Seed 1103, all three house rules, won by P1. Ply 2 steps past an open
+    /// jump, ply 4 is a man's forward-then-backward chain (16:9:18), ply 24
+    /// a long king step, and ply 32 the king's four-capture chain
+    /// 1:10:3:17:8, one of 11 chains open to it.
+    static let allHouseRulesGame = [
+        "20-16", "9-13", "23-19", "10-14", "16:9:18", "8-13", "19-15", "5-9", "18-14", "13-16",
+        "27-23", "1-5", "21-17", "16-21", "15-10", "9:18:27", "17-13", "11-15", "25:16", "15-18",
+        "10:1", "18:25", "1:12", "2-6", "12-5", "7-10", "13-8", "3-7", "24-20", "10-14",
+        "5-1", "4:13", "1:10:3:17:8", "0-4", "26-22", "4:13", "30:21", "13-17", "21:14",
+    ]
+
+    @Test("The default rules are today's: forced captures, short kings, men forward")
+    func defaultRules() {
+        #expect(CheckersEngine().rules == CheckersEngine.Rules(mustCapture: true, flyingKings: false,
+                                                               menCaptureBackward: false))
+    }
+
+    @Test("Every config maps to its rules", arguments: [
+        (nil, CheckersEngine.Rules()),
+        ("f=0", CheckersEngine.Rules(mustCapture: false)),
+        ("k=1", CheckersEngine.Rules(flyingKings: true)),
+        ("b=1", CheckersEngine.Rules(menCaptureBackward: true)),
+        ("f=0;k=1;b=1", CheckersEngine.Rules(mustCapture: false, flyingKings: true, menCaptureBackward: true)),
+    ])
+    func rulesFromConfig(c: String?, rules: CheckersEngine.Rules) throws {
+        let config = try #require(GameConfig(c, for: .checkers))
+
+        #expect(CheckersEngine.Rules(config: config) == rules)
+    }
+
+    // Optional captures
+
+    @Test("With captures optional, a step is legal while a jump is open")
+    func optionalCaptureStep() throws {
+        let engine = try #require(CheckersEngine.replay(Self.forcedCaptureOpening, setup: Self.optionalCaptures))
+
+        #expect(try legal(engine, "22-18"))
+        #expect(try legal(engine, "16:9"))
+        #expect(CheckersEngine.replay(Self.forcedCaptureOpening + ["22-18"], setup: Self.optionalCaptures) != nil)
+    }
+
+    @Test("With captures optional, a started chain must still be completed")
+    func optionalCaptureCompletesChain() throws {
+        let engine = try #require(CheckersEngine.replay(Array(Self.doubleJumpGame.dropLast()),
+                                                        setup: Self.optionalCaptures))
+
+        #expect(try !legal(engine, "9:16"))
+        #expect(try legal(engine, "9:16:25"))
+    }
+
+    // Flying kings
+
+    @Test("A flying king steps any distance along an empty diagonal")
+    func flyingKingLongStep() {
+        let pieces = [28: Self.king1, 0: Self.man2]
+
+        let flying = position(pieces, rules: Self.flyingKings)
+        let short = position(pieces, rules: CheckersEngine.Rules())
+
+        #expect(flying.legalDestinations(from: 28) == [3, 7, 10, 14, 17, 21, 24])
+        #expect(short.legalDestinations(from: 28) == [24])
+    }
+
+    @Test("A flying king jumps a piece at a distance and may land on any empty square beyond")
+    func flyingKingJumpAtDistance() throws {
+        let pieces = [28: Self.king1, 14: Self.man2, 0: Self.man2]
+        let engine = position(pieces, rules: Self.flyingKings)
+        let jump = try #require(CheckersEngine.decodeMove("28:7"))
+
+        var after = engine
+        after.apply(jump)
+
+        #expect(encodedLegalMoves(engine) == ["28:10", "28:3", "28:7"])
+        #expect(engine.capturedSquares(of: jump) == [14])
+        #expect(after.pieceAt(square: 14) == nil)
+        #expect(after.pieceAt(square: 28) == nil)
+        #expect(after.pieceAt(square: 7) == Self.king1)
+        #expect(after.currentPlayerNumber == 2)
+        // A short king can't reach the man, so it just steps.
+        #expect(encodedLegalMoves(position(pieces, rules: CheckersEngine.Rules())) == ["28-24"])
+    }
+
+    @Test("A flying king's chain goes on from a landing beyond a long jump")
+    func flyingKingChain() throws {
+        let engine = position([28: Self.king1, 17: Self.man2, 23: Self.man2, 0: Self.man2], rules: Self.flyingKings)
+
+        // Only the landing on 14 lines up the man on 23, so that chain must go on.
+        #expect(encodedLegalMoves(engine) == ["28:10", "28:14:27", "28:3", "28:7"])
+        #expect(try !legal(engine, "28:14"))
+        #expect(try engine.capturedSquares(of: #require(CheckersEngine.decodeMove("28:14:27"))) == [17, 23])
+    }
+
+    @Test("Two pieces in a row block a flying king's jump")
+    func flyingKingBlockedByTwo() {
+        let engine = position([28: Self.king1, 17: Self.man2, 14: Self.man2], rules: Self.flyingKings)
+
+        #expect(encodedLegalMoves(engine) == ["28-21", "28-24"])
+    }
+
+    @Test("A flying king stops at its own piece")
+    func flyingKingBlockedByOwnPiece() {
+        let engine = position([28: Self.king1, 21: Self.man1, 14: Self.man2], rules: Self.flyingKings)
+
+        #expect(engine.legalDestinations(from: 28) == [24])
+    }
+
+    @Test("With flying kings, men still move and jump one square")
+    func menDontFly() {
+        let engine = position([28: Self.man1, 14: Self.man2], rules: Self.flyingKings)
+
+        #expect(encodedLegalMoves(engine) == ["28-24"])
+    }
+
+    // Men capture backward
+
+    @Test("When men capture backward, a man jumps backward")
+    func manBackwardJump() throws {
+        let pieces = [14: Self.man1, 18: Self.man2]
+        let engine = position(pieces, rules: Self.backwardMen)
+
+        var after = engine
+        try after.apply(#require(CheckersEngine.decodeMove("14:23")))
+
+        #expect(encodedLegalMoves(engine) == ["14:23"])
+        #expect(after.pieceAt(square: 18) == nil)
+        #expect(after.pieceAt(square: 23) == Self.man1)
+        #expect(encodedLegalMoves(position(pieces, rules: CheckersEngine.Rules())) == ["14-10", "14-9"])
+    }
+
+    @Test("When men capture backward, a man still can't step backward")
+    func manBackwardStepStaysIllegal() throws {
+        let engine = position([14: Self.man1, 0: Self.man2], rules: Self.backwardMen)
+
+        #expect(encodedLegalMoves(engine) == ["14-10", "14-9"])
+        #expect(try !legal(engine, "14-18"))
+    }
+
+    @Test("A man's chain goes on with a backward jump and doesn't crown on its own back row")
+    func manBackwardChain() throws {
+        let engine = position([14: Self.man1, 18: Self.man2, 26: Self.man2], rules: Self.backwardMen)
+        let chain = try #require(CheckersEngine.decodeMove("14:23:30"))
+
+        var after = engine
+        after.apply(chain)
+
+        #expect(encodedLegalMoves(engine) == ["14:23:30"])
+        #expect(engine.capturedSquares(of: chain) == [18, 26])
+        #expect(after.pieceAt(square: 30) == Self.man1)
+    }
+
+    @Test("When men capture backward, crowning still ends the chain")
+    func backwardMenCrowningEndsChain() {
+        // As a king on 2 it could jump 7 to 11, but the man's move is over.
+        let engine = position([9: Self.man1, 6: Self.man2, 7: Self.man2], rules: Self.backwardMen)
+
+        #expect(encodedLegalMoves(engine) == ["9:2"])
+    }
+
+    @Test("A flying king's chain may cross its own start square")
+    func flyingKingCrossesItsStart() throws {
+        let engine = position([21: Self.king1, 16: Self.man2, 25: Self.man2], rules: Self.flyingKings)
+
+        #expect(encodedLegalMoves(engine) == ["21:12:30", "21:30:12"])
+        #expect(try engine.capturedSquares(of: #require(CheckersEngine.decodeMove("21:12:30"))) == [16, 25])
+    }
+
+    // All three
+
+    @Test("With every house rule, steps, long king jumps and backward chains are all open")
+    func allHouseRulesPosition() {
+        let engine = position([28: Self.king1, 17: Self.man2, 4: Self.man1, 8: Self.man2], rules: Self.allHouseRules)
+
+        #expect(encodedLegalMoves(engine) == ["28-21", "28-24", "28:10", "28:14", "28:3", "28:7", "4-0", "4:13:22"])
+    }
+
+    @Test("A long flying-king chain captures each piece it passes, in order")
+    func allHouseRulesLongChain() throws {
+        let before = try #require(CheckersEngine.replay(Array(Self.allHouseRulesGame.prefix(32)),
+                                                        setup: Self.allHouseRules))
+        let chain = try #require(CheckersEngine.decodeMove("1:10:3:17:8"))
+
+        #expect(before.legalMoves().filter { $0.from == 1 && $0.isJump }.count == 11)
+        #expect(before.capturedSquares(of: chain) == [6, 7, 14, 13])
+    }
+
+    // Histories
+
+    static let houseRuleGames: [([String], CheckersEngine.Rules)] = [
+        (optionalCapturesGame, optionalCaptures),
+        (flyingKingsGame, flyingKings),
+        (backwardMenGame, backwardMen),
+        (allHouseRulesGame, allHouseRules),
+    ]
+
+    @Test("Under each house rule, replay matches incremental application",
+          arguments: CheckersEngineTests.houseRuleGames)
+    func houseRulesReplayMatchesIncremental(moves: [String], rules: CheckersEngine.Rules) throws {
+        try assertReplayMatchesIncremental(CheckersEngine.self, setup: rules, moves: moves)
+    }
+
+    /// The scene's tap flow relies on both: a finished path is never also a
+    /// step further, and a path's jumps capture one piece per segment.
+    @Test("No legal move is a prefix of another, and each jump captures once per segment",
+          arguments: CheckersEngineTests.houseRuleGames)
+    func houseRuleMovesSuitTheScene(moves: [String], rules: CheckersEngine.Rules) throws {
+        for count in 0..<moves.count {
+            let engine = try #require(CheckersEngine.replay(Array(moves.prefix(count)), setup: rules))
+            let legal = engine.legalMoves()
+
+            for move in legal {
+                #expect(!legal.contains { $0 != move && $0.path.count > move.path.count
+                                             && $0.path.starts(with: move.path) },
+                        "ply \(count): \(CheckersEngine.encodeMove(move)) is a prefix")
+                #expect(engine.capturedSquares(of: move).count == (move.isJump ? move.path.count - 1 : 0),
+                        "ply \(count): \(CheckersEngine.encodeMove(move))")
+            }
+        }
+    }
+
+    @Test("Each house-rule game plays to its win",
+          arguments: zip(CheckersEngineTests.houseRuleGames, [2, 1, 2, 1]))
+    func houseRuleGamesFinish(game: ([String], CheckersEngine.Rules), winner: Int) {
+        #expect(CheckersEngine.replay(game.0, setup: game.1)?.outcome == .won(by: winner))
+    }
+
+    @Test("A house-rule game doesn't replay under the default rules",
+          arguments: CheckersEngineTests.houseRuleGames)
+    func houseRuleGamesFailUnderDefaults(moves: [String], rules: CheckersEngine.Rules) {
+        #expect(CheckersEngine.replay(moves) == nil)
+    }
+
+    @Test("Replay rejects tampered house-rule histories", arguments: [
+        // A step written as a jump.
+        (Array(CheckersEngineTests.flyingKingsGame.prefix(24)) + ["24:3"], CheckersEngineTests.flyingKings),
+        // Lands on its own man.
+        (Array(CheckersEngineTests.flyingKingsGame.prefix(20)) + ["3:28"], CheckersEngineTests.flyingKings),
+        // Steps while a jump is forced.
+        (Array(CheckersEngineTests.flyingKingsGame.prefix(20)) + ["12-8"], CheckersEngineTests.flyingKings),
+        // A partial chain.
+        (Array(CheckersEngineTests.allHouseRulesGame.prefix(32)) + ["1:10:3:17"], CheckersEngineTests.allHouseRules),
+        // Steps through a piece.
+        (Array(CheckersEngineTests.allHouseRulesGame.prefix(32)) + ["1-15"], CheckersEngineTests.allHouseRules),
+        // Stops a backward chain halfway.
+        (Array(CheckersEngineTests.backwardMenGame.prefix(7)) + ["19:26"], CheckersEngineTests.backwardMen),
+        // A move after the end.
+        (CheckersEngineTests.optionalCapturesGame + ["5-9"], CheckersEngineTests.optionalCaptures),
+    ])
+    func houseRulesRejectTampered(moves: [String], rules: CheckersEngine.Rules) {
+        #expect(CheckersEngine.replay(moves, setup: rules) == nil)
+    }
+
     // MARK: - Payload size
 
     /// Real seat tokens are 36-character UUIDs.
@@ -465,6 +765,19 @@ struct CheckersEngineTests {
         let chain = Array(repeating: "31", count: 24).joined(separator: ":")
         let moves = Array(repeating: "31-27", count: 299) + [chain]
         let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves)
+
+        let url = payload.encodeToURL()
+
+        #expect(url != nil)
+    }
+
+    /// A flying king's chain is still one capture per landing, so the bound
+    /// above holds under every house rule; only `c` adds to it.
+    @Test("A 300-ply game with every house rule fits in the URL budget")
+    func worstCasePayloadFitsWithHouseRules() {
+        let chain = Array(repeating: "31", count: 24).joined(separator: ":")
+        let moves = Array(repeating: "31-27", count: 299) + [chain]
+        let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves, c: "f=0;k=1;b=1")
 
         let url = payload.encodeToURL()
 

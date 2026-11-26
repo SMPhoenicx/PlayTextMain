@@ -62,8 +62,13 @@ public enum BoardImage {
             let engine = ChessEngine.replay(moves) ?? ChessEngine()
             return ChessRenderer.image(for: engine, size: size, traits: traits)
         case .checkers:
-            let (engine, last) = replayed(CheckersEngine.self, moves)
-            return CheckersRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = CheckersEngine.Rules(config: config)
+            // As `replayed`: a history that doesn't replay has no trustworthy last move.
+            let engine = CheckersEngine.replay(moves, setup: rules)
+            return CheckersRenderer.image(for: engine ?? CheckersEngine(rules: rules),
+                                          lastMove: engine == nil ? nil : moves.last.flatMap(CheckersEngine.decodeMove),
+                                          size: size, traits: traits)
         case .seaBattle:
             // The newest shooter's tracking grid (P1's before the first
             // shot), so every turn shows in its bubble. Until both fleets

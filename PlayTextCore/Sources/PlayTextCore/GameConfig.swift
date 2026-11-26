@@ -61,7 +61,28 @@ extension GameType {
                 .init(value: "4", label: "4×4", summary: "16 boxes: a quick game."),
                 .init(value: "6", label: "6×6", summary: "36 boxes: a longer game."),
             ])]
-        case .connectFour, .gomoku, .reversi, .chess, .checkers, .seaBattle, .crazy8:
+        case .checkers:
+            // On/off rules as chip pairs. Each label reads on its own, since
+            // the caption lists the changed ones ("Flying kings, Men capture
+            // backward").
+            return [
+                GameOption(key: "f", title: "Captures", choices: [
+                    .init(value: "1", label: "Must capture", summary: "When a capture is open, you must take one."),
+                    .init(value: "0", label: "Optional captures",
+                          summary: "You may step even when a capture is open."),
+                ]),
+                GameOption(key: "k", title: "Kings", choices: [
+                    .init(value: "0", label: "Short kings", summary: "Kings move one square at a time."),
+                    .init(value: "1", label: "Flying kings",
+                          summary: "Kings move and jump any distance along a diagonal."),
+                ]),
+                GameOption(key: "b", title: "Men", choices: [
+                    .init(value: "0", label: "Men capture forward", summary: "Men move and jump forward only."),
+                    .init(value: "1", label: "Men capture backward",
+                          summary: "Men may also jump backward, but step forward only."),
+                ]),
+            ]
+        case .connectFour, .gomoku, .reversi, .chess, .seaBattle, .crazy8:
             return []
         }
     }
