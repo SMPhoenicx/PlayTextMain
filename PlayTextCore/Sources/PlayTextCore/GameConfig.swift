@@ -82,7 +82,13 @@ extension GameType {
                           summary: "Men may also jump backward, but step forward only."),
                 ]),
             ]
-        case .connectFour, .gomoku, .reversi, .chess, .seaBattle, .crazy8:
+        case .seaBattle:
+            return [GameOption(key: "f", title: "Fleet", choices: [
+                .init(value: "cls", label: "Classic", summary: "Ten ships on 10×10. Ships can't touch."),
+                .init(value: "std", label: "Standard", summary: "Five ships on 10×10. Ships may touch."),
+                .init(value: "sk", label: "Skirmish", summary: "Four ships on 8×8. Ships may touch."),
+            ])]
+        case .connectFour, .gomoku, .reversi, .chess, .crazy8:
             return []
         }
     }

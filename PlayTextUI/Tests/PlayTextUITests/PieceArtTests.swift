@@ -252,7 +252,7 @@ struct PieceArtTests {
     // the bottom. Deck details stay within 0.26 of the beam of its
     // axis, so a point 0.15 of the beam in from the face's side is bare deck.
     @Test("A ship paints inside its rect with its corners clear, deck over hull, each length both ways",
-          arguments: [1, 2, 3, 4], [false, true])
+          arguments: [1, 2, 3, 4, 5], [false, true])
     func shipPaintsInsideRect(length: Int, vertical: Bool) throws {
         let long = CGFloat(length) * 30 - 7, beam: CGFloat = 23
         let size = vertical ? CGSize(width: beam, height: long) : CGSize(width: long, height: beam)

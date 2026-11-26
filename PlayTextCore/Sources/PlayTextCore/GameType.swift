@@ -377,15 +377,19 @@ extension GameType {
             guard !setup.isEmpty, setup.count == payload.p.count, setup.dropFirst(settled).allSatisfy({ $0 == nil }),
                   payload.p[setup.count - 1] != nil, (payload.p[0] == nil) == (setup[0] == nil),
                   zip(payload.p, setup).allSatisfy({ $1 == nil || $0 != nil }) else { return nil }
+            guard let rules = seaBattleRules(payload) else { return nil }
             guard settled == setup.count else {
                 // Setting up: the seat placing next is "to move", and
                 // nothing is fired before both fleets are in.
                 guard payload.m.isEmpty,
-                      setup[..<settled].allSatisfy({ $0.flatMap(SeaBattleEngine.decodePlacement) != nil })
+                      setup[..<settled].allSatisfy({
+                          $0.flatMap { SeaBattleEngine.decodePlacement($0, rules: rules) } != nil
+                      })
                 else { return nil }
                 return Snapshot(currentPlayer: settled + 1, outcome: .inProgress)
             }
-            guard let engine = SeaBattleEngine.replay(payload.m, setup: setup) else { return nil }
+            guard let engine = SeaBattleEngine.replay(payload.m, setup: .init(rules: rules, placements: setup))
+            else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .crazy8:
             // A room fits `seatCount`, has no open seats (it grows by Join
@@ -431,6 +435,12 @@ extension GameType {
     private func checkersEngine(_ payload: GamePayload) -> CheckersEngine? {
         guard let config = GameConfig(payload.c, for: .checkers) else { return nil }
         return CheckersEngine.replay(payload.m, setup: .init(config: config))
+    }
+
+    /// Sea Battle's fleet and grid. nil for a `c` that isn't valid, like a
+    /// tampered move.
+    private func seaBattleRules(_ payload: GamePayload) -> SeaBattleEngine.Rules? {
+        GameConfig(payload.c, for: .seaBattle).map(SeaBattleEngine.Rules.init(config:))
     }
 
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
@@ -514,8 +524,9 @@ extension GameType {
                   let engine = checkersEngine(payload) else { return false }
             return engine.isLegal(decoded)
         case .seaBattle:
-            guard let decoded = SeaBattleEngine.decodeMove(move),
-                  let engine = SeaBattleEngine.replay(payload.m, setup: payload.su) else { return false }
+            guard let decoded = SeaBattleEngine.decodeMove(move), let rules = seaBattleRules(payload),
+                  let engine = SeaBattleEngine.replay(payload.m, setup: .init(rules: rules, placements: payload.su))
+            else { return false }
             return engine.isLegal(decoded)
         case .crazy8:
             guard let decoded = Crazy8Engine.decodeMove(move),

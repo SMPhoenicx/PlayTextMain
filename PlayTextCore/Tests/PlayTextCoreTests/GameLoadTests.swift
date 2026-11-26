@@ -98,6 +98,13 @@ struct GameLoadTests {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 
+    @Test("A Sea Battle config with the Classic default written out can't be loaded")
+    func seaBattleDefaultWrittenOutIsCorrupt() throws {
+        let payload = GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "f=cls")
+
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
+    }
+
     @Test("A tampered Sea Battle setup or shot can't be loaded", arguments: [
         // Two ships touching: the 4 at 00 and a 3 right below it.
         GamePayload(g: "sea", p: ["alice", "bob"], m: [],
@@ -180,6 +187,7 @@ struct GameLoadTests {
         GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"),
         GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "q=1"),
         GamePayload(g: "c4", p: [nil, "bob"], m: [], c: "m=mis"),
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "f=arm"),    // a fleet from a newer app
     ])
     func unknownConfigNeedsUpdate(payload: GamePayload) throws {
         #expect(GameLoad.load(url: try url(payload)) == .needsUpdate)

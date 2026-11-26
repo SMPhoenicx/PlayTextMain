@@ -4,7 +4,7 @@
 //
 //  The placement screen's editing model: selecting from the tray, placing by
 //  anchor, rejections with the cells to flash, picking up, rotating,
-//  randomizing and the finished string. Slots follow `SeaBattleEngine.fleet`:
+//  randomizing and the finished string. Slots follow `SeaBattleEngine.Rules.classic.fleet`:
 //  0 is the 4, 1-2 the 3s, 3-5 the 2s, 6-9 the 1s.
 //
 
@@ -20,7 +20,7 @@ struct SeaBattlePlacementTests {
 
     /// A placement with `slot` selected and placed at `anchor`, horizontal.
     private static func placing(_ slot: Int, at anchor: Int,
-                                into placement: SeaBattlePlacement = SeaBattlePlacement()) -> SeaBattlePlacement {
+                                into placement: SeaBattlePlacement = SeaBattlePlacement(rules: .classic)) -> SeaBattlePlacement {
         var placement = placement
         placement.select(slot)
         placement.tap(cell: anchor)
@@ -31,7 +31,7 @@ struct SeaBattlePlacementTests {
 
     @Test("A new placement has every ship in the tray, horizontal, with nothing selected")
     func startsEmpty() {
-        let placement = SeaBattlePlacement()
+        let placement = SeaBattlePlacement(rules: .classic)
 
         #expect(placement.ships == Array(repeating: nil, count: 10))
         #expect(placement.isVertical == Array(repeating: false, count: 10))
@@ -44,7 +44,7 @@ struct SeaBattlePlacementTests {
 
     @Test("Tapping a cell with a ship selected places it there and keeps it selected")
     func placesSelectedShip() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         placement.select(0)
 
         let change = placement.tap(cell: 22)
@@ -58,12 +58,12 @@ struct SeaBattlePlacementTests {
 
     @Test("Tapping an empty cell with nothing selected does nothing")
     func tapWithoutSelection() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
 
         let change = placement.tap(cell: 22)
 
         #expect(change == .ignored)
-        #expect(placement == SeaBattlePlacement())
+        #expect(placement == SeaBattlePlacement(rules: .classic))
     }
 
     @Test("Tapping a new cell with a placed ship selected moves it")
@@ -89,7 +89,7 @@ struct SeaBattlePlacementTests {
 
     @Test("A ship may move onto some of its own old cells")
     func moveOverlapsOwnOldCells() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         placement.select(1)
         placement.rotate()
         placement.tap(cell: 30)
@@ -125,7 +125,7 @@ struct SeaBattlePlacementTests {
 
     @Test("A position off the grid is rejected, flashing only its cells on the grid")
     func rejectsOffGrid() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         placement.select(0)
 
         let horizontal = placement.tap(cell: 8)
@@ -141,7 +141,7 @@ struct SeaBattlePlacementTests {
 
     @Test("Tapping a placed ship picks it up into the tray, selected, keeping its orientation")
     func picksUpShip() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         placement.select(1)
         placement.rotate()
         placement.tap(cell: 30)
@@ -159,7 +159,7 @@ struct SeaBattlePlacementTests {
 
     @Test("Rotating a tray ship flips the orientation it will be placed with")
     func rotatesTrayShip() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         placement.select(0)
 
         let change = placement.rotate()
@@ -198,7 +198,7 @@ struct SeaBattlePlacementTests {
 
     @Test("Nothing rotates with no selection or a 1-cell ship selected")
     func rotateIgnored() {
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         #expect(!placement.canRotate)
         #expect(placement.rotate() == .ignored)
 
@@ -219,8 +219,8 @@ struct SeaBattlePlacementTests {
         placement.randomize(using: &generator)
 
         let ships = placement.ships.compactMap { $0 }
-        #expect(ships.map(\.length) == SeaBattleEngine.fleet)
-        #expect(SeaBattleEngine.validatePlacement(ships))
+        #expect(ships.map(\.length) == SeaBattleEngine.Rules.classic.fleet)
+        #expect(SeaBattleEngine.validatePlacement(ships, rules: .classic))
         #expect(placement.isVertical == ships.map(\.isVertical))
         #expect(placement.selected == nil)
         #expect(placement.isComplete)
@@ -229,7 +229,7 @@ struct SeaBattlePlacementTests {
     @Test("The finished string appears only once every ship is placed, and decodes back")
     func encodedWhenComplete() throws {
         let anchors = [0, 5, 20, 24, 27, 40, 43, 45, 47, 49]
-        var placement = SeaBattlePlacement()
+        var placement = SeaBattlePlacement(rules: .classic)
         for (slot, anchor) in anchors.dropLast().enumerated() {
             placement = Self.placing(slot, at: anchor, into: placement)
         }
@@ -240,7 +240,61 @@ struct SeaBattlePlacementTests {
 
         let encoded = try #require(placement.encoded)
         #expect(encoded == "00h05h20h24h27h40h43h45h47h49h")
-        let decoded = try #require(SeaBattleEngine.decodePlacement(encoded))
+        let decoded = try #require(SeaBattleEngine.decodePlacement(encoded, rules: .classic))
         #expect(Set(decoded) == Set(placement.ships.compactMap { $0 }))
+    }
+
+    // MARK: - Fleets (Phase 10 Part F)
+
+    @Test("A placement's slots follow its fleet")
+    func slotsFollowFleet() {
+        let placement = SeaBattlePlacement(rules: .skirmish)
+
+        #expect(placement.ships.count == 4)
+        #expect(placement.isVertical.count == 4)
+    }
+
+    @Test("Standard and Skirmish let a ship go down touching another", arguments: [
+        SeaBattleEngine.Rules.standard, .skirmish,
+    ])
+    func touchingAllowed(rules: SeaBattleEngine.Rules) {
+        // Slot 0 is the 5 in both fleets; slot 1 (a 4 or a 3) goes right below it.
+        var placement = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: rules))
+        placement.select(1)
+
+        let change = placement.tap(cell: 10)
+
+        #expect(change == .applied)
+        #expect(placement.ships[1]?.anchor == 10)
+    }
+
+    @Test("Classic still rejects a ship touching another")
+    func touchingRejectedInClassic() {
+        var placement = Self.placing(0, at: 0)
+        placement.select(1)
+
+        #expect(placement.tap(cell: 10) == .rejected(cells: [10, 11, 12]))
+    }
+
+    @Test("A Skirmish ship running off the 8×8 grid flashes only its on-grid cells")
+    func skirmishFlashesOnGridCells() {
+        var placement = SeaBattlePlacement(rules: .skirmish)
+        placement.select(0)
+
+        #expect(placement.tap(cell: 5) == .rejected(cells: [5, 6, 7]))
+        placement.rotate()
+        #expect(placement.tap(cell: 50) == .rejected(cells: [50, 60, 70]))
+    }
+
+    @Test("Randomize places a valid Skirmish fleet")
+    func randomizesSkirmish() throws {
+        var placement = SeaBattlePlacement(rules: .skirmish)
+        var generator = SplitMix64(seed: 4)
+
+        placement.randomize(using: &generator)
+
+        let encoded = try #require(placement.encoded)
+        #expect(encoded.count == 12)
+        #expect(SeaBattleEngine.decodePlacement(encoded, rules: .skirmish) != nil)
     }
 }

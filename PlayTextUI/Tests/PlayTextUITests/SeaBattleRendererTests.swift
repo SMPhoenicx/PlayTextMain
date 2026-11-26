@@ -30,7 +30,7 @@ struct SeaBattleRendererTests {
     ]
 
     private static func map(_ moves: [String]) throws -> SeaBattleEngine.ShotMap {
-        try #require(SeaBattleEngine.replay(moves, setup: setup)).shotMap(player: 2)
+        try #require(SeaBattleEngine.replay(moves, placements: setup)).shotMap(player: 2)
     }
 
     @Test("Every grid renders within 300×300 pt", arguments: histories)
@@ -147,5 +147,36 @@ struct SeaBattleRendererTests {
         color.resolvedColor(with: light).getRed(&r, green: &g, blue: &b, alpha: &a)
         base.resolvedColor(with: light).getRed(&br, green: &bg, blue: &bb, alpha: &ba)
         return UIColor(red: r * a + br * (1 - a), green: g * a + bg * (1 - a), blue: b * a + bb * (1 - a), alpha: 1)
+    }
+
+    // MARK: - Skirmish (Phase 10 Part F)
+
+    /// The engine tests' Skirmish fleets (8×8). B's 2 sits across 74-75.
+    static let skirmish = SeaBattleEngine.Setup(rules: .skirmish, placements: ["00h10h20h22h", "07v70h06v74h"])
+
+    private static func skirmishBitmap(_ moves: [String]) throws -> Bitmap {
+        let map = try #require(SeaBattleEngine.replay(moves, setup: skirmish)).shotMap(player: 2)
+        return try #require(Bitmap(SeaBattleRenderer.image(for: map, traits: light)))
+    }
+
+    /// An 8×8 grid's cells span the same 248.4 pt as a 10×10's: 31.05 pt each.
+    private static func skirmishCenter(_ cell: Int) -> (x: Int, y: Int) {
+        (Int(25.8 + 31.05 * (Double(cell % 10) + 0.5)), Int(25.8 + 31.05 * (Double(cell / 10) + 0.5)))
+    }
+
+    @Test("A Skirmish bubble draws 8×8 cells: a hit on 75 lands in row 7, column 5")
+    func skirmishHitLandsInItsCell() throws {
+        let bitmap = try Self.skirmishBitmap(["75"])
+        let hit = Self.skirmishCenter(75)
+
+        #expect(Self.near(bitmap.pixel(x: hit.x, y: hit.y), Theme.current.markP2))
+    }
+
+    @Test("A Skirmish sinking dots no cells around it: ships there may touch")
+    func skirmishSinkingClearsNothing() throws {
+        let bitmap = try Self.skirmishBitmap(["74", "75"])
+        let beside = Self.skirmishCenter(73)
+
+        #expect(Self.near(bitmap.pixel(x: beside.x, y: beside.y), Self.slab))
     }
 }

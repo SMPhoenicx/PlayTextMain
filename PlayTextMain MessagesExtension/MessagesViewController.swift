@@ -333,7 +333,10 @@ class MessagesViewController: MSMessagesAppViewController {
 
         // It's this seat's turn to set up: the placement screen, not the board.
         if let seat = gameType.seatNeedingSetup(payload: payload, role: role) {
-            let screen = PlacementViewController { [weak self] placement in
+            // Only Sea Battle sets up. `GameLoad` let this payload through, so its config parses.
+            let config = GameConfig(payload.c, for: .seaBattle) ?? GameConfig(defaultsFor: .seaBattle)
+            let rules = SeaBattleEngine.Rules(config: config)
+            let screen = PlacementViewController(rules: rules) { [weak self] placement in
                 self?.finishPlacement(placement, conversation: conversation)
             }
             placing = Placing(gameType: gameType, payload: payload, seat: seat, session: selected.session,

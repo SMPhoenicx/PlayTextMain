@@ -199,7 +199,7 @@ struct BoardImageTests {
     ])
     func seaBattleShowsNewestShootersGrid(moves: [String], grid: Int) throws {
         let light = traits(.light, scale: 2)
-        let engine = try #require(SeaBattleEngine.replay(moves, setup: SeaBattleRendererTests.setup))
+        let engine = try #require(SeaBattleEngine.replay(moves, placements: SeaBattleRendererTests.setup))
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: Self.payload(.seaBattle, moves),
                                                   traits: light).pngData())
@@ -215,8 +215,27 @@ struct BoardImageTests {
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 
-        let empty = try #require(SeaBattleRenderer.image(for: SeaBattleEngine.ShotMap(), traits: light).pngData())
+        let empty = try #require(SeaBattleRenderer.image(for: SeaBattleEngine.ShotMap(rules: .classic),
+                                                          traits: light).pngData())
         #expect(bubble == empty)
+    }
+
+    // The bubble reads the fleet from `c`; drawing Skirmish's invite on a 10×10
+    // grid would mean `BoardImage` dropped the config.
+    @Test("A Skirmish invite draws the empty 8×8 grid")
+    func skirmishInviteDrawsEightByEight() throws {
+        let light = traits(.light, scale: 2)
+        let config = GameConfig(defaultsFor: .seaBattle).setting("f", to: "sk")
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, config: config)
+
+        let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
+
+        let skirmish = try #require(SeaBattleRenderer.image(for: SeaBattleEngine.ShotMap(rules: .skirmish),
+                                                             traits: light).pngData())
+        let classic = try #require(SeaBattleRenderer.image(for: SeaBattleEngine.ShotMap(rules: .classic),
+                                                            traits: light).pngData())
+        #expect(bubble == skirmish)
+        #expect(bubble != classic)
     }
 
     // Guards the range and win-exclusion checks: a wrong one would silently

@@ -907,6 +907,44 @@ struct GameTypeTests {
         #expect(GameType.ticTacToe.variantName(payload: misere([])) == "Misère")
         #expect(GameType.ticTacToe.variantName(payload: GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"))
                 == nil)
+        #expect(GameType.seaBattle.variantName(payload: Self.skirmish([])) == "Skirmish")
+    }
+
+    // MARK: - Sea Battle fleets (Phase 10 Part F)
+
+    /// A Skirmish game with both fleets in.
+    private static func skirmish(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "sea", p: ["alice", "bob"], m: moves,
+                    su: [SeaBattleEngineTests.skirmishA, SeaBattleEngineTests.skirmishB], c: "f=sk")
+    }
+
+    @Test("A Skirmish game replays under Skirmish rules")
+    func skirmishSnapshot() throws {
+        let snapshot = try #require(GameType.seaBattle.snapshot(payload: Self.skirmish(["07"])))
+
+        #expect(snapshot.currentPlayer == 1)    // a hit on B's 5 fires again
+    }
+
+    @Test("A fleet placed for another fleet's rules has no snapshot", arguments: [
+        // Classic placements in a Skirmish game, during setup and after.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil], c: "f=sk"),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: SeaBattleEngineTests.setup, c: "f=sk"),
+        // Skirmish placements in a Classic game.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.skirmishA, nil]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], c: "f=zzz"),
+    ])
+    func fleetMismatchHasNoSnapshot(payload: GamePayload) {
+        #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
+    }
+
+    @Test("A Skirmish shot off the 8×8 grid is illegal", arguments: ["08", "09", "80", "99"])
+    func skirmishShotOffGrid(move: String) {
+        #expect(!GameType.seaBattle.isLegal(payload: Self.skirmish([]), move: move))
+    }
+
+    @Test("A Skirmish shot on the grid is legal")
+    func skirmishShotOnGrid() {
+        #expect(GameType.seaBattle.isLegal(payload: Self.skirmish([]), move: "77"))
     }
 
     @Test("Captions name the variant and never whose turn it is", arguments: [

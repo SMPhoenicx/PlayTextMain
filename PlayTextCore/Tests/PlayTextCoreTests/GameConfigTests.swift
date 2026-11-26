@@ -75,8 +75,19 @@ struct GameConfigTests {
         ])
     }
 
+    @Test("Sea Battle's fleet is Classic, Standard or Skirmish")
+    func seaBattleOptions() {
+        let options = GameType.seaBattle.options
+
+        #expect(options.map(\.key) == ["f"])
+        #expect(options.first?.choices.map(\.value) == ["cls", "std", "sk"])
+        #expect(options.first?.choices.map(\.label) == ["Classic", "Standard", "Skirmish"])
+    }
+
     @Test("Games without variants have no options",
-          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala, .dotsAndBoxes, .checkers].contains($0) })
+          arguments: GameType.allCases.filter {
+              ![.ticTacToe, .mancala, .dotsAndBoxes, .checkers, .seaBattle].contains($0)
+          })
     func noOptions(gameType: GameType) {
         #expect(gameType.options.isEmpty)
     }

@@ -32,7 +32,9 @@ enum SeaBattleRenderer {
     static func image(for map: SeaBattleEngine.ShotMap, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
-        let lines = SeaBattleEngine.gridSize
+        // The map's grid (8 or 10 across); cells are still row × rowStride + col.
+        let lines = map.rules.gridSize
+        let stride = SeaBattleEngine.rowStride
         let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
 
@@ -50,8 +52,8 @@ enum SeaBattleRenderer {
             let side = cells.width / CGFloat(lines)
 
             func cellRect(_ index: Int) -> CGRect {
-                CGRect(x: cells.minX + CGFloat(index % lines) * side,
-                       y: cells.minY + CGFloat(index / lines) * side,
+                CGRect(x: cells.minX + CGFloat(index % stride) * side,
+                       y: cells.minY + CGFloat(index / stride) * side,
                        width: side, height: side)
             }
             func centered(_ index: Int, _ fraction: CGFloat) -> CGRect {

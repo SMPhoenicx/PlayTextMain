@@ -365,14 +365,17 @@ public enum PieceArt {
     // MARK: - Ships
 
     /// A ship's deck details along its length, from the stern (0) to the
-    /// bow tip (1): a turret dot or a bridge block. Lengths outside 1-4 use
+    /// bow tip (1): a turret dot or a bridge block. Lengths outside 1-5 use
     /// the nearest. The bow ones sit short of the tip, where the hull narrows.
+    /// The 5 (Standard and Skirmish's carrier) pairs its turrets either side
+    /// of a central bridge.
     private enum DeckPart { case turret, bridge }
     private static let decks: [[(DeckPart, CGFloat)]] = [
         [(.turret, 0.42)],
         [(.bridge, 0.3), (.turret, 0.72)],
         [(.turret, 0.17), (.bridge, 0.47), (.turret, 0.77)],
-        [(.turret, 0.13), (.bridge, 0.38), (.turret, 0.62), (.turret, 0.8)]
+        [(.turret, 0.13), (.bridge, 0.38), (.turret, 0.62), (.turret, 0.8)],
+        [(.turret, 0.1), (.turret, 0.24), (.bridge, 0.45), (.turret, 0.66), (.turret, 0.81)]
     ]
 
     /// Maps a ship drawn in its own frame (length along +x from the stern at

@@ -3,8 +3,8 @@
 //  PlayTextCore
 //
 //  The placement screen's editing state, kept out of the view controller so
-//  it can be tested here. Slot i holds the fleet's i-th ship
-//  (`SeaBattleEngine.fleet` order). A tapped cell is the selected ship's
+//  it can be tested here. Slot i holds the rules' i-th ship
+//  (`Rules.fleet` order). A tapped cell is the selected ship's
 //  anchor; tapping a placed ship picks it up again. Every position is checked
 //  with `SeaBattleEngine.canAdd`, so the screen and replay share one rule.
 //
@@ -22,14 +22,19 @@ public struct SeaBattlePlacement: Equatable, Sendable {
         case ignored
     }
 
+    public let rules: SeaBattleEngine.Rules
     /// Each slot's ship once placed; nil while it's in the tray.
-    public private(set) var ships: [Ship?] = Array(repeating: nil, count: SeaBattleEngine.fleet.count)
+    public private(set) var ships: [Ship?]
     /// Each slot's orientation. Kept while the ship is in the tray, so a
     /// picked-up ship goes back down the way it was.
-    public private(set) var isVertical: [Bool] = Array(repeating: false, count: SeaBattleEngine.fleet.count)
+    public private(set) var isVertical: [Bool]
     public private(set) var selected: Int?
 
-    public init() {}
+    public init(rules: SeaBattleEngine.Rules) {
+        self.rules = rules
+        ships = Array(repeating: nil, count: rules.fleet.count)
+        isVertical = Array(repeating: false, count: rules.fleet.count)
+    }
 
     public var isComplete: Bool { ships.allSatisfy { $0 != nil } }
 
@@ -40,7 +45,7 @@ public struct SeaBattlePlacement: Equatable, Sendable {
 
     /// A 1-cell ship looks the same either way, so it doesn't rotate.
     public var canRotate: Bool {
-        selected.map { SeaBattleEngine.fleet[$0] > 1 } ?? false
+        selected.map { rules.fleet[$0] > 1 } ?? false
     }
 
     /// The slot whose placed ship covers `cell`.
@@ -58,14 +63,14 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     /// selected ship there, moving it if it was already placed.
     @discardableResult
     public mutating func tap(cell: Int) -> Change {
-        precondition((0..<SeaBattleEngine.cellCount).contains(cell), "No cell \(cell)")
+        precondition(rules.contains(cell), "No cell \(cell)")
         if let covering = slot(at: cell) {
             ships[covering] = nil
             selected = covering
             return .applied
         }
         guard let selected else { return .ignored }
-        let ship = Ship(length: SeaBattleEngine.fleet[selected], anchor: cell, isVertical: isVertical[selected])
+        let ship = Ship(length: rules.fleet[selected], anchor: cell, isVertical: isVertical[selected])
         return place(ship, in: selected)
     }
 
@@ -85,7 +90,7 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     /// Replaces the layout with a random valid one, nothing selected.
     public mutating func randomize(using generator: inout some RandomNumberGenerator) {
         // randomPlacement returns fleet order, which is slot order.
-        let layout = SeaBattleEngine.randomPlacement(using: &generator)
+        let layout = SeaBattleEngine.randomPlacement(rules: rules, using: &generator)
         ships = layout
         isVertical = layout.map(\.isVertical)
         selected = nil
@@ -93,20 +98,21 @@ public struct SeaBattlePlacement: Equatable, Sendable {
 
     private mutating func place(_ ship: Ship, in slot: Int) -> Change {
         let others = ships.indices.filter { $0 != slot }.compactMap { ships[$0] }
-        guard SeaBattleEngine.canAdd(ship, to: others) else {
-            return .rejected(cells: Self.cellsOnGrid(of: ship))
+        guard SeaBattleEngine.canAdd(ship, to: others, rules: rules) else {
+            return .rejected(cells: cellsOnGrid(of: ship))
         }
         ships[slot] = ship
         isVertical[slot] = ship.isVertical
         return .applied
     }
 
-    /// The ship's cells that are on the grid, without `Ship.cells`' wrap into
-    /// the next row for a ship that runs off the right edge.
-    private static func cellsOnGrid(of ship: Ship) -> [Int] {
-        let size = SeaBattleEngine.gridSize
-        let start = ship.isVertical ? ship.anchor / size : ship.anchor % size
-        let fitting = max(0, min(ship.length, size - start))
-        return Array(ship.cells.prefix(fitting)).filter { (0..<SeaBattleEngine.cellCount).contains($0) }
+    /// The ship's cells that are on the grid, without `Ship.cells`' run
+    /// past the right edge (into the next row, or into columns a small grid
+    /// doesn't have).
+    private func cellsOnGrid(of ship: Ship) -> [Int] {
+        let stride = SeaBattleEngine.rowStride
+        let start = ship.isVertical ? ship.anchor / stride : ship.anchor % stride
+        let fitting = max(0, min(ship.length, rules.gridSize - start))
+        return Array(ship.cells.prefix(fitting)).filter(rules.contains)
     }
 }

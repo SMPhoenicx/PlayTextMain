@@ -73,9 +73,11 @@ public enum BoardImage {
             // The newest shooter's tracking grid (P1's before the first
             // shot), so every turn shows in its bubble. Until both fleets
             // are in, the game doesn't replay and draws the empty grid.
-            let map = SeaBattleEngine.replay(moves, setup: payload.su).map { engine in
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = SeaBattleEngine.Rules(config: config)
+            let map = SeaBattleEngine.replay(moves, setup: .init(rules: rules, placements: payload.su)).map { engine in
                 engine.shotMap(player: engine.lastShooter == 2 ? 1 : 2)
-            } ?? SeaBattleEngine.ShotMap()
+            } ?? SeaBattleEngine.ShotMap(rules: rules)
             return SeaBattleRenderer.image(for: map, size: size, traits: traits)
         case .crazy8:
             // Before the deal there are no cards, only who's in and ready.

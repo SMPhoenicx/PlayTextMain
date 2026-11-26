@@ -2,7 +2,8 @@
 //  SeaBattleScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Sea Battle's two 10×10 grids. On their turn a
+//  SpriteKit rendering of Sea Battle's two grids, 10×10 or Skirmish's 8×8
+//  (the config's `Rules`), each filling the same space. On their turn a
 //  player sees the tracking grid (the opponent's waters, where they shoot)
 //  large, and their own fleet small beside it; while the opponent is to
 //  move, the two trade places (`fleetIsLarge`). A spectator (`hideAllShips`) sees both
@@ -32,7 +33,19 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     var isPlayer = false
     /// The payload's `su`. Set by the owner before rendering, like `viewpoint`:
     /// unlike every other game, the moves alone don't replay.
-    var setup: SeaBattleEngine.Setup = nil
+    var setup: [String?]? = nil
+    /// The payload's `c`. A config that doesn't parse can't reach a scene
+    /// (`GameLoad` refuses it), so it falls back to the default game.
+    var config: String? {
+        didSet {
+            rules = SeaBattleEngine.Rules(config: GameConfig(config, for: Self.game)
+                                              ?? GameConfig(defaultsFor: Self.game))
+        }
+    }
+    /// The fleet and grid size `config` chose.
+    private var rules = SeaBattleEngine.Rules.classic
+    /// What every replay starts from: the rules and both placements.
+    private var engineSetup: SeaBattleEngine.Setup { .init(rules: rules, placements: setup) }
     /// For spectators: both tracking grids, and no ship that isn't sunk.
     var hideAllShips = false
     private(set) var lastAnimationDuration: TimeInterval = 0
@@ -79,8 +92,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private static let swapHold: TimeInterval = 0.35
     private static let swapDuration: TimeInterval = 0.35
 
-    private static let side = SeaBattleEngine.gridSize
     private static let game = GameType.seaBattle
+    /// Cells are row × rowStride + col on every grid; `rules.gridSize` is how
+    /// many rows and columns are drawn.
+    private static let rowStride = SeaBattleEngine.rowStride
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -92,7 +107,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        engine = SeaBattleEngine.replay(moves, setup: setup)
+        engine = SeaBattleEngine.replay(moves, setup: engineSetup)
         let shown = shownMoves
         shownMoves = moves
         lastAnimationDuration = 0
@@ -100,9 +115,9 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             redraw()
             return
         }
-        let start = firstAnimatedMove(moves, shown: shown, setup: setup, engine: SeaBattleEngine.self)
+        let start = firstAnimatedMove(moves, shown: shown, setup: engineSetup, engine: SeaBattleEngine.self)
         guard start < moves.count,
-              var state = SeaBattleEngine.replay(Array(moves[..<start]), setup: setup) else {
+              var state = SeaBattleEngine.replay(Array(moves[..<start]), setup: engineSetup) else {
             redraw()
             return
         }
@@ -167,14 +182,14 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// it's their move here, so my fleet is already large and their shots
     /// replay on it with no swap first.
     func renderBeforeEntrance(moves: [String]) {
-        let start = turnStart(of: moves, setup: setup, engine: SeaBattleEngine.self)
+        let start = turnStart(of: moves, setup: engineSetup, engine: SeaBattleEngine.self)
         render(moves: Array(moves.prefix(start)))
     }
 
     /// Draw the real state, then a pulsing crosshair on the target cell.
     /// Never the shot's result: that only shows once Fire reveals it.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = SeaBattleEngine.replay(realMoves, setup: setup)
+        engine = SeaBattleEngine.replay(realMoves, setup: engineSetup)
         shownMoves = realMoves
         lastAnimationDuration = 0
         redraw()
@@ -242,7 +257,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     private func shotMap(of player: Int) -> SeaBattleEngine.ShotMap {
-        engine?.shotMap(player: player) ?? SeaBattleEngine.ShotMap()
+        engine?.shotMap(player: player) ?? SeaBattleEngine.ShotMap(rules: rules)
     }
 
     /// The player's ships, also before the game replays: a player waiting
@@ -251,7 +266,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         if let engine { return engine.ships(player: player) }
         guard let setup, setup.indices.contains(player - 1),
               let placement = setup[player - 1] else { return [] }
-        return SeaBattleEngine.decodePlacement(placement) ?? []
+        return SeaBattleEngine.decodePlacement(placement, rules: rules) ?? []
     }
 
     // MARK: - Geometry
@@ -295,15 +310,15 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     private func inset(of grid: Grid) -> CGFloat { grid.rect.width * 0.04 }
 
     private func cellSide(in grid: Grid) -> CGFloat {
-        (grid.rect.width - 2 * inset(of: grid)) / CGFloat(Self.side)
+        (grid.rect.width - 2 * inset(of: grid)) / CGFloat(rules.gridSize)
     }
 
     /// Cell `index` of `grid`. Row 0 is the TOP; SpriteKit's y grows up, so
     /// rows count down from `maxY`.
     private func cellRect(_ index: Int, in grid: Grid) -> CGRect {
         let side = cellSide(in: grid), inset = inset(of: grid)
-        return CGRect(x: grid.rect.minX + inset + CGFloat(index % Self.side) * side,
-                      y: grid.rect.maxY - inset - CGFloat(index / Self.side + 1) * side,
+        return CGRect(x: grid.rect.minX + inset + CGFloat(index % Self.rowStride) * side,
+                      y: grid.rect.maxY - inset - CGFloat(index / Self.rowStride + 1) * side,
                       width: side, height: side)
     }
 
@@ -338,7 +353,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let side = cellSide(in: grid), inset = inset(of: grid)
         let cells = grid.rect.insetBy(dx: inset, dy: inset)
         let path = CGMutablePath()
-        for i in 0...Self.side {
+        for i in 0...rules.gridSize {
             let at = CGFloat(i) * side
             path.move(to: CGPoint(x: cells.minX + at, y: cells.minY))
             path.addLine(to: CGPoint(x: cells.minX + at, y: cells.maxY))
@@ -410,7 +425,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                                                                                                 : theme.markDark))
             let cleared = SKNode()
             cleared.alpha = Self.clearedAlpha
-            for cell in SeaBattleEngine.surroundingCells(of: ship) where map.cleared.contains(cell) {
+            for cell in SeaBattleEngine.surroundingCells(of: ship, rules: rules) where map.cleared.contains(cell) {
                 guard clearedShown.insert(cell).inserted else { continue }
                 cleared.addChild(clearedNode(in: centered(cell, Self.clearedDot, in: grid)))
             }
@@ -457,7 +472,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
         // Clear sprites, not shape nodes: up to 100 of them batch into one draw call.
         guard grid.isTarget else { return }
-        for cell in 0..<SeaBattleEngine.cellCount where map.isOpen(cell) {
+        for cell in rules.cells where map.isOpen(cell) {
             let rect = cellRect(cell, in: grid)
             let hit = SKSpriteNode(color: .clear, size: rect.size)
             hit.position = CGPoint(x: rect.midX, y: rect.midY)

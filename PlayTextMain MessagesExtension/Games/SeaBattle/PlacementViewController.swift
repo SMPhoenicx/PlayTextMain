@@ -3,10 +3,11 @@
 //  PlayTextMain MessagesExtension
 //
 //  Sea Battle's placement screen (Phase 7 Part D), a secondary screen in
-//  plain UIKit (UIUX §4): the 10×10 grid, the tray of unplaced ships, and
-//  Rotate, Randomize and Done. All editing goes through `SeaBattlePlacement`,
-//  so the rules live in Core; this file renders it and forwards taps. Done
-//  hands back the canonical placement string; routing decides what follows.
+//  plain UIKit (UIUX §4): the grid (10×10, or Skirmish's 8×8 in the same
+//  space), the tray of the fleet's ships, and Rotate, Randomize and Done.
+//  All editing goes through `SeaBattlePlacement`, so the rules live in Core;
+//  this file renders it and forwards taps. Done hands back the canonical
+//  placement string; routing decides what follows.
 //
 
 import UIKit
@@ -16,16 +17,20 @@ import PlayTextUI
 final class PlacementViewController: UIViewController {
 
     private let onDone: (String) -> Void
-    private var placement = SeaBattlePlacement()
+    private var placement: SeaBattlePlacement
 
-    private let grid = PlacementGridView()
-    private let tray = PlacementTrayView()
+    private let grid: PlacementGridView
+    private let tray: PlacementTrayView
     private let rotateButton = PressableButton(.icon(symbol: "rotate.right", label: "Rotate"))
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
 
-    init(onDone: @escaping (String) -> Void) {
+    /// `rules` is the game's fleet and grid, from its config.
+    init(rules: SeaBattleEngine.Rules, onDone: @escaping (String) -> Void) {
         self.onDone = onDone
+        placement = SeaBattlePlacement(rules: rules)
+        grid = PlacementGridView(rules: rules)
+        tray = PlacementTrayView(fleet: rules.fleet)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -209,9 +214,9 @@ private func shipImage(length: Int, vertical: Bool, size: CGSize, isSelected: Bo
 
 // MARK: - Grid
 
-/// The 10×10 board, drawn like the scene's: a colored slab on its ledge with
-/// flat grid lines (no wells, Part H), a ship image layer per ship slot, and
-/// a `danger` layer that flashes a rejected position.
+/// The board (`rules.gridSize` across), drawn like the scene's: a colored
+/// slab on its ledge with flat grid lines (no wells, Part H), a ship image
+/// layer per ship slot, and a `danger` layer that flashes a rejected position.
 private final class PlacementGridView: UIView {
 
     var onTapCell: ((Int) -> Void)?
@@ -220,15 +225,20 @@ private final class PlacementGridView: UIView {
     private let slabLayer = CAShapeLayer()
     /// The flat water's lines, around and between the cells.
     private let gridLayer = CAShapeLayer()
-    private let shipLayers = SeaBattleEngine.fleet.map { _ in CALayer() }
+    private let shipLayers: [CALayer]
     private let flashLayer = CAShapeLayer()
 
     private var ships: [SeaBattleEngine.Ship?] = []
     private var selected: Int?
 
-    private static let size = SeaBattleEngine.gridSize
+    /// Rows and columns drawn.
+    private let size: Int
+    /// Cells are row × rowStride + col on every grid.
+    private static let rowStride = SeaBattleEngine.rowStride
 
-    init() {
+    init(rules: SeaBattleEngine.Rules) {
+        size = rules.gridSize
+        shipLayers = rules.fleet.map { _ in CALayer() }
         super.init(frame: .zero)
         layer.addSublayer(ledgeLayer)
         layer.addSublayer(slabLayer)
@@ -255,11 +265,11 @@ private final class PlacementGridView: UIView {
 
     /// The cells sit inside the slab's rounded edge.
     private var inset: CGFloat { bounds.width * 0.04 }
-    private var cellSize: CGFloat { (bounds.width - 2 * inset) / CGFloat(Self.size) }
+    private var cellSize: CGFloat { (bounds.width - 2 * inset) / CGFloat(size) }
 
     private func cellRect(_ cell: Int) -> CGRect {
-        CGRect(x: inset + CGFloat(cell % Self.size) * cellSize,
-               y: inset + CGFloat(cell / Self.size) * cellSize,
+        CGRect(x: inset + CGFloat(cell % Self.rowStride) * cellSize,
+               y: inset + CGFloat(cell / Self.rowStride) * cellSize,
                width: cellSize, height: cellSize)
     }
 
@@ -329,7 +339,7 @@ private final class PlacementGridView: UIView {
         let lines = CGMutablePath()
         if bounds.width > 0 {
             let cells = bounds.insetBy(dx: inset, dy: inset)
-            for i in 0...Self.size {
+            for i in 0...size {
                 let at = CGFloat(i) * cellSize
                 lines.move(to: CGPoint(x: cells.minX + at, y: cells.minY))
                 lines.addLine(to: CGPoint(x: cells.minX + at, y: cells.maxY))
@@ -383,30 +393,34 @@ private final class PlacementGridView: UIView {
         guard cellSize > 0 else { return }
         let point = recognizer.location(in: self)
         // A tap on the slab's rim counts for the nearest cell.
-        let col = min(max(Int((point.x - inset) / cellSize), 0), Self.size - 1)
-        let row = min(max(Int((point.y - inset) / cellSize), 0), Self.size - 1)
-        onTapCell?(row * Self.size + col)
+        let col = min(max(Int((point.x - inset) / cellSize), 0), size - 1)
+        let row = min(max(Int((point.y - inset) / cellSize), 0), size - 1)
+        onTapCell?(row * Self.rowStride + col)
     }
 }
 
 // MARK: - Tray
 
-/// The fleet in two rows (4 3 3 / 2 2 2 1 1 1 1), one button per slot. A
-/// placed ship stays in the tray, dimmed, so the fleet keeps its shape.
+/// The fleet in two rows, one button per slot: Classic's 4 3 3 / 2 2 2 1 1 1
+/// 1, Standard's 5 4 / 3 3 2, Skirmish's 5 3 / 2 2. A placed ship stays in
+/// the tray, dimmed, so the fleet keeps its shape.
 private final class PlacementTrayView: UIView {
 
     var onSelect: ((Int) -> Void)?
 
+    private let fleet: [Int]
     private let items: [TrayShipButton]
     /// Slots per row, in fleet order.
-    private static let rows = [0..<3, 3..<SeaBattleEngine.fleet.count]
+    private let rows: [Range<Int>]
     static let gap: CGFloat = 12
     private static let rowHeight: CGFloat = 44
     private static let maxUnit: CGFloat = 24
 
-    override init(frame: CGRect) {
-        items = SeaBattleEngine.fleet.map(TrayShipButton.init(length:))
-        super.init(frame: frame)
+    init(fleet: [Int]) {
+        self.fleet = fleet
+        items = fleet.map(TrayShipButton.init(length:))
+        rows = Self.splitRows(fleet)
+        super.init(frame: .zero)
         for (slot, item) in items.enumerated() {
             item.addAction(UIAction { [weak self] _ in self?.onSelect?(slot) }, for: .touchUpInside)
             addSubview(item)
@@ -415,8 +429,22 @@ private final class PlacementTrayView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// The first row takes ships, longest first, until it holds at least
+    /// half the fleet's cells; the second row takes the rest. Always two
+    /// rows, so the tray, and so the grid above it, is the same height for
+    /// every fleet.
+    private static func splitRows(_ fleet: [Int]) -> [Range<Int>] {
+        let total = fleet.reduce(0, +)
+        var cells = 0
+        let split = fleet.firstIndex { length in
+            cells += length
+            return 2 * cells >= total
+        }.map { $0 + 1 } ?? fleet.count
+        return [0..<split, split..<fleet.count]
+    }
+
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(Self.rows.count) * Self.rowHeight)
+        CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(rows.count) * Self.rowHeight)
     }
 
     func render(placed: [Bool], selected: Int?) {
@@ -429,13 +457,12 @@ private final class PlacementTrayView: UIView {
     /// gaps) sets it, so the tray shrinks evenly on a narrow phone.
     override func layoutSubviews() {
         super.layoutSubviews()
-        let fleet = SeaBattleEngine.fleet
-        let unit = Self.rows.map { row in
+        let unit = rows.map { row in
             let cells = CGFloat(row.map { fleet[$0] }.reduce(0, +))
             return (bounds.width - CGFloat(row.count - 1) * Self.gap) / cells
         }.reduce(Self.maxUnit) { min($0, $1) }
 
-        for (index, row) in Self.rows.enumerated() {
+        for (index, row) in rows.enumerated() {
             let widths = row.map { CGFloat(fleet[$0]) * unit }
             let rowWidth = widths.reduce(0, +) + CGFloat(row.count - 1) * Self.gap
             var x = (bounds.width - rowWidth) / 2
