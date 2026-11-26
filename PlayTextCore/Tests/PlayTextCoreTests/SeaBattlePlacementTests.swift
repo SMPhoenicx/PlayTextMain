@@ -201,6 +201,17 @@ struct SeaBattlePlacementTests {
         #expect(placement.selected == nil)
     }
 
+    @Test("A rejected drop returns its on-grid cells to flash", arguments: [
+        (0, 1, [1, 2, 3]),    // onto the 4
+        (0, 8, [8, 9]),       // hanging off the right
+        (-3, 0, [Int]()),     // wholly off the top: nothing to flash
+    ])
+    func rejectedDropCells(row: Int, col: Int, cells: [Int]) {
+        var placement = Self.placing(0, at: 0)
+
+        #expect(placement.drop(slot: 1, row: row, col: col) == .rejected(cells: cells))
+    }
+
     @Test("A rejected drop leaves every ship where it was", arguments: [
         (0, 1),    // onto the 4
         (-1, 5),   // off the top

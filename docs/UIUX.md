@@ -111,7 +111,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
 - **Only four input modes exist:**
   - single tap
   - two-tap select → destination (selection highlight plus legal-destination dots; any invalid tap clears)
-  - tap-compose (card fan, letter tiles, placement). Sea Battle placement also drags (Phase 11 Part C): a ship follows the finger snapped to cells, shows `danger` red under cells it may not land on, lands on release or goes back; a tap on a placed ship turns it.
+  - tap-compose (card fan, letter tiles, placement). Sea Battle placement also drags (Phase 11 Part C): a drag, or a long press that lifts it in place, moves a ship snapped to cells, with `danger` red under cells it may not land on; it lands on release, or goes back with those cells flashing; a tap on a placed ship turns it.
   - drag-release aim (pull back for power, guide line while dragging)
 - **Dead taps are never silent:** either a toast ("It's not your turn.") or a deliberate no-op, such as tapping a full column. Each spec says which.
 - Selections, previews and drags are disposable. Any re-route, resize or `update()` may clear them.

@@ -79,7 +79,8 @@ Suman (2026-11-26): "ships may touch" is an option for every fleet, and **can't 
 Suman (2026-11-26): ships are dragged into place, and tapping a placed ship turns it. The Rotate button goes. This comes before the phone check of A–B. Placement is local editing only: no engine or wire-format change.
 
 **Placement screen:**
-- **Drag a placed ship** to move it. It follows the finger, snapping to cells, holding the cell you grabbed, and draws in `brand` with its outline. Where it would break a rule (off the grid, overlap, touching without `t=1`), the cells under it also show `danger` red. Release on a valid spot and it lands (`.light` + `move`). Release on an invalid spot, or off the grid, and it goes back where it was.
+- **Drag a placed ship** to move it. It follows the finger, snapping to cells, holding the cell you grabbed, and draws in `brand` with its outline. Where it would break a rule (off the grid, overlap, touching without `t=1`), the cells under it also show `danger` red. Release on a valid spot and it lands (`.light` + `move`). Release on an invalid spot and it goes back where it was while the squares it couldn't take flash red, as a blocked turn does (Suman, 2026-11-26). Released wholly off the grid, it just goes back.
+- **Long press lifts a ship** (Suman: "it feels more natural"): hold a placed or tray ship for `liftDelay` (0.2 s) and it lifts in place, then follows the finger as in a drag. A quick drag still moves it straight away; whichever gesture begins first wins.
 - **Drag a tray ship** onto the grid the same way, held by its middle. An invalid release leaves it in the tray. A placed ship can't be dragged back to the tray; you just move it.
 - **Tap a placed ship** to turn it a quarter clockwise about its anchor (a straight ship flips across ↔ down; a T or L goes four ways). If it doesn't fit, its turned cells flash red and it stays. Tapping a 1-cell ship is a deliberate no-op.
 - **Tap-to-place stays** as the path without dragging: tap a tray ship, then a cell, which takes the top-left of its bounding box. Placing clears the selection, and an empty-cell tap with nothing selected is a deliberate no-op.
@@ -90,7 +91,7 @@ Suman (2026-11-26): ships are dragged into place, and tapping a placed ship turn
 
 **Core:** `SeaBattlePlacement` loses `rotate()` and `canRotate`. `tap(cell:)` on a placed ship turns it. New `spot(slot:row:col:)` (cells on the grid and whether the ship may land, for the ghost; `row`/`col` may be off the grid) and `drop(slot:row:col:)`. Every check is still `SeaBattleEngine.canAdd`.
 
-**UI:** one `UIPanGestureRecognizer` on the placement screen, covering the grid and the tray. Its delegate starts it only on a ship. The placement screen is a UIKit screen, not a scene, so the scenes' one-tap-recognizer rule doesn't apply.
+**UI:** a `UIPanGestureRecognizer` and a `UILongPressGestureRecognizer` on the placement screen, covering the grid and the tray, sharing one handler. Their delegate starts them only on a ship. The placement screen is a UIKit screen, not a scene, so the scenes' one-tap-recognizer rule doesn't apply.
 
 ### Allowed changes
 `SeaBattlePlacement.swift` and `SeaBattlePlacementTests.swift`, `PlacementViewController.swift`, `UIUX.md` §5 (symbols) and §6 (input modes), this doc, `ROADMAP.md`.
@@ -102,7 +103,7 @@ Suman (2026-11-26): ships are dragged into place, and tapping a placed ship turn
 - **Drop:** it moves a ship in its own rotation, also onto its old cells; it places a tray ship; a rejected drop changes nothing.
 
 ### Phone checks
-1. Drag tray ships onto the grid and placed ships around: they snap, show red on bad spots, and go back on a bad release.
+1. Drag tray ships onto the grid and placed ships around: they snap, show red on bad spots, and go back on a bad release with its squares flashing. A long press lifts a ship, which then moves the same way, and a quick tap still turns it.
 2. Tapping a ship turns it (T and L four ways), with a red flash where it doesn't fit.
 3. No Rotate button, and the hint reads clearly. A downward drag on the grid moves the ship and doesn't collapse Messages.
 4. Randomize, then drag, still works, and Done enables once every ship is placed.

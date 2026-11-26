@@ -25,7 +25,13 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     private let tray: PlacementTrayView
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
+    /// A ship moves by a drag straight away, or by a long press that lifts
+    /// it in place first. Whichever begins first wins; the other fails.
     private let dragRecognizer = UIPanGestureRecognizer()
+    private let liftRecognizer = UILongPressGestureRecognizer()
+    /// How long a press takes to lift a ship. Shorter than the system's 0.5 s
+    /// so it doesn't feel like a wait.
+    private static let liftDelay: TimeInterval = 0.2
 
     /// A ship being dragged: its slot, and which cell of its bounding box
     /// the finger holds, so it doesn't jump on pickup.
@@ -143,12 +149,17 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         ])
 
         // On the whole screen, so a drag can start in the tray and end on
-        // the grid. The delegate starts it only on a ship; once it begins it
-        // cancels the tray button's touch, so a drag never also selects.
+        // the grid. The delegate starts either only on a ship; once one
+        // begins it cancels the tray button's touch and the grid's tap, so a
+        // drag never also selects or turns.
         dragRecognizer.addTarget(self, action: #selector(dragged(_:)))
         dragRecognizer.delegate = self
         dragRecognizer.maximumNumberOfTouches = 1
         view.addGestureRecognizer(dragRecognizer)
+        liftRecognizer.addTarget(self, action: #selector(dragged(_:)))
+        liftRecognizer.delegate = self
+        liftRecognizer.minimumPressDuration = Self.liftDelay
+        view.addGestureRecognizer(liftRecognizer)
 
         render()
     }
@@ -206,17 +217,21 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
 
     /// Starts only on a ship: a placed one on the grid, or any in the tray.
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard recognizer === dragRecognizer else { return true }
-        return pickUp(dragRecognizer) != nil
+        guard recognizer === dragRecognizer || recognizer === liftRecognizer else { return true }
+        return pickUp(recognizer) != nil
     }
 
-    /// The ship where the drag touched down (the pan begins only after the
-    /// finger has moved a little), held there: the grabbed cell of a placed
-    /// ship, or a tray ship's middle.
-    private func pickUp(_ recognizer: UIPanGestureRecognizer) -> Drag? {
-        let moved = recognizer.translation(in: view)
-        let current = recognizer.location(in: view)
-        let start = CGPoint(x: current.x - moved.x, y: current.y - moved.y)
+    /// The ship where the finger touched down, held there: the grabbed cell
+    /// of a placed ship, or a tray ship's middle. A pan begins only after
+    /// the finger has moved a little, so its start is behind it; a long
+    /// press begins where it was held.
+    private func pickUp(_ recognizer: UIGestureRecognizer) -> Drag? {
+        var start = recognizer.location(in: view)
+        if let pan = recognizer as? UIPanGestureRecognizer {
+            let moved = pan.translation(in: view)
+            start.x -= moved.x
+            start.y -= moved.y
+        }
         let inGrid = view.convert(start, to: grid)
         if grid.bounds.contains(inGrid) {
             let finger = grid.coordinates(at: inGrid)
@@ -236,7 +251,10 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         return Drag(slot: slot, grabRow: box.rows / 2, grabCol: box.cols / 2)
     }
 
-    @objc private func dragged(_ recognizer: UIPanGestureRecognizer) {
+    /// Both the drag and the lift: the ship shows at its spot from the
+    /// start (a lifted ship where it lies), follows the finger, and lands or
+    /// goes back on release.
+    @objc private func dragged(_ recognizer: UIGestureRecognizer) {
         switch recognizer.state {
         case .began:
             drag = pickUp(recognizer)
@@ -250,12 +268,19 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
             guard let drag else { return }
             let anchor = dropAnchor(of: drag, at: recognizer)
             self.drag = nil
-            // A bad spot already showed red while held, so it just goes back.
-            if placement.drop(slot: drag.slot, row: anchor.row, col: anchor.col) == .applied {
-                playSelectionFeedback()
-            }
+            let change = placement.drop(slot: drag.slot, row: anchor.row, col: anchor.col)
             grid.hideGhost()
             render()
+            switch change {
+            case .applied:
+                playSelectionFeedback()
+            case .rejected(let cells):
+                // It goes back, and the spot it couldn't take flashes, as a
+                // blocked turn does. Released off the grid, nothing flashes.
+                grid.flash(cells: cells)
+            case .ignored:
+                break
+            }
         case .cancelled, .failed:
             drag = nil
             grid.hideGhost()
@@ -292,11 +317,13 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
                        invalidCells: spot.isValid ? [] : spot.cells)
     }
 
-    /// Ends a drag in progress as cancelled: the ship stays where it was.
+    /// Ends a drag or lift in progress as cancelled: the ship stays where it was.
     private func cancelDrag() {
         guard drag != nil else { return }
-        dragRecognizer.isEnabled = false
-        dragRecognizer.isEnabled = true
+        for recognizer in [dragRecognizer, liftRecognizer] as [UIGestureRecognizer] {
+            recognizer.isEnabled = false
+            recognizer.isEnabled = true
+        }
     }
 
     /// UIUX §8's selection feedback, for every edit that lands.
