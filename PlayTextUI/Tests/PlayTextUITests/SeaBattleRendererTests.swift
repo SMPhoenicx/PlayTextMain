@@ -181,4 +181,26 @@ struct SeaBattleRendererTests {
 
         #expect(Self.near(bitmap.pixel(x: beside.x, y: beside.y), Self.slab))
     }
+
+    // MARK: - Armada (Phase 11 Part B)
+
+    /// The engine tests' Armada fleets. B's T faces east from 00: the bar
+    /// down column 2 (cells 2, 12, 22), the stem across row 1 (10, 11).
+    static let armada = SeaBattleEngine.Setup(rules: .armada,
+                                              placements: ["00n05n40h48v80h85h", "00e06s50v55h39v92h"])
+
+    @Test("A sunk Armada T is a dark wreck on its cells, and its box's empty corner stays water")
+    func armadaSunkTee() throws {
+        let map = try #require(SeaBattleEngine.replay(["02", "10", "11", "12", "22"], setup: Self.armada))
+            .shotMap(player: 2)
+        let bitmap = try #require(Bitmap(SeaBattleRenderer.image(for: map, traits: Self.light)))
+        let dark = Theme.current.markDark
+
+        // The bar's rect is x 78.5-97.3: bare deck left of its axis, between the pegs on 2 and 12.
+        #expect(Self.near(bitmap.pixel(x: 81, y: 50), dark), "the bar")
+        // The stem's rect is y 53.6-72.5: bare deck above its axis, between the pegs on 10 and 11.
+        #expect(Self.near(bitmap.pixel(x: 50, y: 56), dark), "the stem")
+        // Cell 0, the box's empty top-left, away from its cleared dot.
+        #expect(Self.near(bitmap.pixel(x: 29, y: 29), Self.slab), "the empty corner")
+    }
 }

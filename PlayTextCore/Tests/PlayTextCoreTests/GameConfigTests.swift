@@ -75,14 +75,14 @@ struct GameConfigTests {
         ])
     }
 
-    @Test("Sea Battle's fleet is Classic, Standard or Skirmish, then ships can't or may touch")
+    @Test("Sea Battle's fleet is Classic, Standard, Skirmish or Armada, then ships can't or may touch")
     func seaBattleOptions() {
         let options = GameType.seaBattle.options
 
         #expect(options.map(\.key) == ["f", "t"])
-        #expect(options.map { $0.choices.map(\.value) } == [["cls", "std", "sk"], ["0", "1"]])
+        #expect(options.map { $0.choices.map(\.value) } == [["cls", "std", "sk", "arm"], ["0", "1"]])
         #expect(options.map { $0.choices.map(\.label) } == [
-            ["Classic", "Standard", "Skirmish"],
+            ["Classic", "Standard", "Skirmish", "Armada"],
             ["Ships can't touch", "Ships may touch"],
         ])
     }
@@ -91,6 +91,8 @@ struct GameConfigTests {
         ("f=sk;t=1", ConfigParse.valid(GameConfig(defaultsFor: .seaBattle)
             .setting("f", to: "sk").setting("t", to: "1"))),
         ("t=1", .valid(GameConfig(defaultsFor: .seaBattle).setting("t", to: "1"))),
+        ("f=arm", .valid(GameConfig(defaultsFor: .seaBattle).setting("f", to: "arm"))),
+        ("f=arm;t=1", .valid(GameConfig(defaultsFor: .seaBattle).setting("f", to: "arm").setting("t", to: "1"))),
         ("t=0", .malformed),        // the default written out
         ("f=sk;t=0", .malformed),
         ("t=1;f=sk", .malformed),   // out of order

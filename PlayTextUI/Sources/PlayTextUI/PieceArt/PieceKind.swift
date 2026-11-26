@@ -28,6 +28,27 @@ public enum PieceKind: Hashable, Sendable {
     /// when `vertical`. Its deck details change with `length` (1-4). Fills
     /// any rect, so scenes take it through the `size:` texture.
     case ship(length: Int, vertical: Bool)
+    /// A Sea Battle T or L (Armada, Phase 11), filling its bounding box
+    /// inset like a straight ship (`PieceArt.shipRect`): straight hull
+    /// segments joined by a gangway, turned `rotation` clockwise from the
+    /// base drawing (`SeaBattleEngine.Shape`). Scenes take it through the
+    /// `size:` texture.
+    case shapedShip(ShipForm, rotation: SeaBattleEngine.Rotation)
+
+    /// The piece a Sea Battle ship draws as: the one mapping the scene, the
+    /// bubble and the placement screen share.
+    public init(ship: SeaBattleEngine.Ship) {
+        switch ship.shape {
+        case .straight(let length): self = .ship(length: length, vertical: ship.isVertical)
+        case .tee:                  self = .shapedShip(.tee, rotation: ship.rotation)
+        case .ell:                  self = .shapedShip(.ell, rotation: ship.rotation)
+        }
+    }
+}
+
+/// A shaped Sea Battle ship's outline; its color is the ship's state.
+public enum ShipForm: Hashable, Sendable {
+    case tee, ell
 }
 
 /// A chess piece's shape; its color is the player's mark.

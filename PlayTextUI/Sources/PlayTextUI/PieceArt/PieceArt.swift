@@ -101,7 +101,9 @@ public enum PieceArt {
             drawText(suit.glyph, font: Theme.sceneFont(.body, size: rect.height),
                      color: suitColor(suit).resolvedColor(with: traits), in: rect, leading: false, ctx: ctx)
         case .ship(let length, let vertical):
-            drawShip(length: length, vertical: vertical, in: rect, base: base, ctx: ctx, traits: traits)
+            drawShip(length: length, bow: vertical ? .up : .right, in: rect, base: base, ctx: ctx, traits: traits)
+        case .shapedShip(let form, let rotation):
+            drawShapedShip(form, rotation: rotation, in: rect, base: base, ctx: ctx, traits: traits)
         }
     }
 
@@ -378,17 +380,37 @@ public enum PieceArt {
         [(.turret, 0.1), (.turret, 0.24), (.bridge, 0.45), (.turret, 0.66), (.turret, 0.81)]
     ]
 
-    /// Maps a ship drawn in its own frame (length along +x from the stern at
-    /// 0, beam along +y) into `box`: as is for a horizontal ship (bow right),
-    /// turned a quarter counterclockwise for a vertical one (bow up). Returns
-    /// the frame's length and beam too.
-    private static func shipFrame(in box: CGRect, vertical: Bool)
-        -> (transform: CGAffineTransform, length: CGFloat, beam: CGFloat) {
-        guard vertical else {
-            return (CGAffineTransform(translationX: box.minX, y: box.minY), box.width, box.height)
+    /// Which way a hull's bow points on screen, in clockwise order.
+    private enum Bow: Int {
+        case right, down, left, up
+
+        /// This direction turned `rotation` further clockwise.
+        func turned(_ rotation: SeaBattleEngine.Rotation) -> Bow {
+            Bow(rawValue: (rawValue + rotation.rawValue) % 4) ?? self
         }
-        // (u, v) → (minX + v, maxY − u): the stern at the bottom, the bow at the top.
-        return (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: box.minX, ty: box.maxY), box.height, box.width)
+
+        var isVertical: Bool { self == .up || self == .down }
+    }
+
+    /// Maps a ship drawn in its own frame (length along +x from the stern at
+    /// 0, beam along +y) into `box` with its bow pointing `bow`. The hull is
+    /// symmetric across its beam, so left and down are mirror images of
+    /// right and up. Returns the frame's length and beam too.
+    private static func shipFrame(in box: CGRect, bow: Bow)
+        -> (transform: CGAffineTransform, length: CGFloat, beam: CGFloat) {
+        switch bow {
+        case .right:
+            return (CGAffineTransform(translationX: box.minX, y: box.minY), box.width, box.height)
+        case .left:
+            // (u, v) → (maxX − u, minY + v)
+            return (CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: box.maxX, ty: box.minY), box.width, box.height)
+        case .up:
+            // (u, v) → (minX + v, maxY − u): the stern at the bottom, the bow at the top.
+            return (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: box.minX, ty: box.maxY), box.height, box.width)
+        case .down:
+            // (u, v) → (minX + v, minY + u)
+            return (CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: box.minX, ty: box.minY), box.height, box.width)
+        }
     }
 
     /// The hull in its own frame: a stern with rounded corners, straight
@@ -415,8 +437,43 @@ public enum PieceArt {
     /// is taller than wide. The placement screen strokes it around a
     /// selected ship.
     public static func shipPath(in rect: CGRect) -> CGPath {
-        let frame = shipFrame(in: rect, vertical: rect.height > rect.width)
+        let frame = shipFrame(in: rect, bow: rect.height > rect.width ? .up : .right)
         return hullPath(length: frame.length, beam: frame.beam, transform: frame.transform)
+    }
+
+    /// The outline of `kind`, a straight or shaped ship, filling `rect`: the
+    /// placement screen strokes it around a selected ship. nil for any
+    /// other piece.
+    public static func shipOutline(_ kind: PieceKind, in rect: CGRect) -> CGPath? {
+        switch kind {
+        case .ship:
+            return shipPath(in: rect)
+        case .shapedShip(let form, let rotation):
+            let layout = ShapedLayout(form, rotation: rotation, in: rect)
+            var outline = CGPath(rect: layout.gangway, transform: nil)
+            for segment in layout.segments {
+                let frame = shipFrame(in: segment.rect, bow: segment.bow)
+                outline = outline.union(hullPath(length: frame.length, beam: frame.beam, transform: frame.transform))
+            }
+            return outline
+        case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit:
+            return nil
+        }
+    }
+
+    /// Ships fill their cells inset this much of a cell all round, in the
+    /// scene, the bubble and on the placement screen.
+    public static let shipInset: CGFloat = 0.12
+
+    /// The rect a ship's piece fills: its bounding box's cells, inset
+    /// `shipInset` of a cell. `cellRect` is the caller's cell geometry (the
+    /// scene's runs bottom-up), so any square-celled grid works.
+    public static func shipRect(_ ship: SeaBattleEngine.Ship, cellRect: (Int) -> CGRect) -> CGRect {
+        let box = ship.box
+        let first = cellRect(ship.anchor)
+        let last = cellRect(ship.anchor + (box.rows - 1) * SeaBattleEngine.rowStride + box.cols - 1)
+        let inset = first.width * shipInset
+        return first.union(last).insetBy(dx: inset, dy: inset)
     }
 
     /// A ship as a slab (UIUX §11 rules 2 and 4, Part H): a contact shadow,
@@ -424,10 +481,9 @@ public enum PieceArt {
     /// flat deck details in the edge color. Like a chip, the lift and the
     /// shadow fit inside `rect`, and the lift is always up the screen, so a
     /// vertical ship isn't the horizontal one turned.
-    private static func drawShip(length: Int, vertical: Bool, in rect: CGRect, base: UIColor,
+    private static func drawShip(length: Int, bow: Bow, in rect: CGRect, base: UIColor,
                                  ctx: CGContext, traits: UITraitCollection) {
-        let beam = vertical ? rect.width : rect.height
-        let e = max(minChipLift, chipLift * beam / 2)
+        let e = shipLift(beam: bow.isVertical ? rect.width : rect.height)
         let stack = 1 - chipFaceInset + chipShadowDrop
         // The edge hull, with room for the face's lift above and the shadow below.
         let hull = CGRect(x: rect.minX, y: rect.minY + (1 - chipFaceInset) * e,
@@ -441,13 +497,13 @@ public enum PieceArt {
             ctx.setFillColor(color.cgColor)
             ctx.fillPath()
         }
-        let hullFrame = shipFrame(in: hull, vertical: vertical)
+        let hullFrame = shipFrame(in: hull, bow: bow)
         let edgePath = hullPath(length: hullFrame.length, beam: hullFrame.beam, transform: hullFrame.transform)
         var drop = CGAffineTransform(translationX: 0, y: chipShadowDrop * e)
         fill(edgePath.copy(using: &drop) ?? edgePath, Theme.current.contactShadow.resolvedColor(with: traits))
         fill(edgePath, edge)
 
-        let faceFrame = shipFrame(in: face, vertical: vertical)
+        let faceFrame = shipFrame(in: face, bow: bow)
         fill(hullPath(length: faceFrame.length, beam: faceFrame.beam, transform: faceFrame.transform), base)
 
         let deck = CGMutablePath()
@@ -469,6 +525,100 @@ public enum PieceArt {
             }
         }
         fill(deck, edge)
+    }
+
+    /// A ship's lift `e`: a chip's, from half its beam.
+    private static func shipLift(beam: CGFloat) -> CGFloat {
+        max(minChipLift, chipLift * beam / 2)
+    }
+
+    /// The gangway joining a shaped ship's segments, as a fraction of a
+    /// cell across. Narrower than a hull, so the two hulls read as two.
+    private static let gangwayWidth: CGFloat = 0.3
+
+    /// A shaped ship's straight segments and gangway, laid out in the rect
+    /// it fills.
+    private struct ShapedLayout {
+        struct Segment {
+            let rect: CGRect
+            let length: Int
+            let bow: Bow
+        }
+
+        let segments: [Segment]
+        /// From one segment's junction cell center to the other's.
+        let gangway: CGRect
+        /// One cell's side in this rect.
+        let side: CGFloat
+
+        /// The base drawings (`SeaBattleEngine.Shape`), as inclusive runs of
+        /// (row, col) cells with their bows pointing away from the joint,
+        /// and the two cells the gangway joins. T: the bar across (bow right)
+        /// and the stem down from its middle (bow down). L: the run down (bow
+        /// up) and the foot right of its bottom (bow right). These cover
+        /// exactly `Shape.baseCells`; `shapedShipPaintsItsCells` checks it.
+        private typealias Cell = (row: Int, col: Int)
+        private static func base(_ form: ShipForm)
+            -> (runs: [(from: Cell, to: Cell, bow: Bow)], joint: (Cell, Cell)) {
+            switch form {
+            case .tee: return ([((0, 0), (0, 2), .right), ((1, 1), (2, 1), .down)], ((0, 1), (1, 1)))
+            case .ell: return ([((0, 0), (2, 0), .up), ((2, 1), (2, 1), .right)], ((2, 0), (2, 1)))
+            }
+        }
+
+        init(_ form: ShipForm, rotation: SeaBattleEngine.Rotation, in rect: CGRect) {
+            let shape: SeaBattleEngine.Shape = form == .tee ? .tee : .ell
+            let baseBox = shape.baseBox
+            let box = rotation.turnedBox(baseBox)
+            // `rect` is the box's cells inset `shipInset` of a cell each side.
+            let side = rect.width / (CGFloat(box.cols) - 2 * shipInset)
+            let origin = CGPoint(x: rect.minX - shipInset * side, y: rect.minY - shipInset * side)
+            func turned(_ cell: Cell) -> Cell { rotation.turn(cell, in: baseBox) }
+            func center(_ cell: Cell) -> CGPoint {
+                CGPoint(x: origin.x + (CGFloat(cell.col) + 0.5) * side, y: origin.y + (CGFloat(cell.row) + 0.5) * side)
+            }
+
+            let drawing = Self.base(form)
+            segments = drawing.runs.map { run in
+                let (a, b) = (turned(run.from), turned(run.to))
+                let cells = CGRect(x: origin.x + CGFloat(min(a.col, b.col)) * side,
+                                   y: origin.y + CGFloat(min(a.row, b.row)) * side,
+                                   width: CGFloat(abs(a.col - b.col) + 1) * side,
+                                   height: CGFloat(abs(a.row - b.row) + 1) * side)
+                return Segment(rect: cells.insetBy(dx: shipInset * side, dy: shipInset * side),
+                               length: max(abs(a.col - b.col), abs(a.row - b.row)) + 1,
+                               bow: run.bow.turned(rotation))
+            }
+            let (p, q) = (center(turned(drawing.joint.0)), center(turned(drawing.joint.1)))
+            let half = gangwayWidth * side / 2
+            gangway = CGRect(x: min(p.x, q.x) - half, y: min(p.y, q.y) - half,
+                             width: abs(p.x - q.x) + 2 * half, height: abs(p.y - q.y) + 2 * half)
+            self.side = side
+        }
+    }
+
+    /// A T or L (UIUX §11 rule 7): a gangway plank, then each straight
+    /// segment as a full ship slab over it, so the hulls cover its ends. The
+    /// plank sits at deck height (raised `e`, like the faces) in the edge
+    /// color, over its own contact shadow.
+    private static func drawShapedShip(_ form: ShipForm, rotation: SeaBattleEngine.Rotation, in rect: CGRect,
+                                       base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let layout = ShapedLayout(form, rotation: rotation, in: rect)
+        guard layout.side > 0 else { return }
+        let e = shipLift(beam: layout.side * (1 - 2 * shipInset))
+        let plank = layout.gangway.offsetBy(dx: 0, dy: -e)
+        let corner = min(plank.width, plank.height) / 2
+        ctx.addPath(CGPath(roundedRect: plank.offsetBy(dx: 0, dy: (1 + chipShadowDrop) * e),
+                           cornerWidth: corner, cornerHeight: corner, transform: nil))
+        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
+        ctx.addPath(CGPath(roundedRect: plank, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        ctx.setFillColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
+        ctx.fillPath()
+
+        for segment in layout.segments {
+            drawShip(length: segment.length, bow: segment.bow, in: segment.rect, base: base, ctx: ctx, traits: traits)
+        }
     }
 
     // MARK: - Scene textures

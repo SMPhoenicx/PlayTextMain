@@ -277,6 +277,88 @@ struct PieceArtTests {
         #expect(brightness(deck) > brightness(edge), "deck over hull")
     }
 
+    // A T or L on 30 pt cells, filling its box inset 12% (3.6 pt) each side.
+    private static func shapedShipBitmap(_ ship: SeaBattleEngine.Ship) throws -> Bitmap {
+        let box = ship.box
+        let size = CGSize(width: CGFloat(box.cols) * 30 - 7.2, height: CGFloat(box.rows) * 30 - 7.2)
+        let light = traits(.light, scale: 1)
+        let image = UIGraphicsImageRenderer(size: size, format: UIGraphicsImageRendererFormat(for: light))
+            .image { context in
+                PieceArt.draw(PieceKind(ship: ship), color: Theme.current.markP1,
+                              in: CGRect(origin: .zero, size: size), ctx: context.cgContext, traits: light)
+            }
+        return try #require(Bitmap(image))
+    }
+
+    /// The center of the box's cell (row, col) in the bitmap above.
+    private static func cellCenter(_ row: Int, _ col: Int) -> (x: Int, y: Int) {
+        (Int((Double(col) + 0.5) * 30 - 3.6), Int((Double(row) + 0.5) * 30 - 3.6))
+    }
+
+    @Test("A T or L paints its cells and leaves its box's empty cells and corners clear",
+          arguments: [SeaBattleEngine.Shape.tee, .ell], SeaBattleEngine.Rotation.allCases)
+    func shapedShipPaintsItsCells(shape: SeaBattleEngine.Shape, rotation: SeaBattleEngine.Rotation) throws {
+        let ship = SeaBattleEngine.Ship(shape: shape, anchor: 0, rotation: rotation)
+        let bitmap = try Self.shapedShipBitmap(ship)
+        let covered = Set(ship.cells)
+
+        for row in 0..<ship.box.rows {
+            for col in 0..<ship.box.cols {
+                let (x, y) = Self.cellCenter(row, col)
+                let painted = bitmap.pixel(x: x, y: y).a > 0
+                #expect(painted == covered.contains(row * 10 + col), "cell (\(row), \(col))")
+            }
+        }
+        for (x, y) in [(0, 0), (bitmap.width - 1, 0), (0, bitmap.height - 1),
+                       (bitmap.width - 1, bitmap.height - 1)] {
+            #expect(bitmap.pixel(x: x, y: y).a == 0, "corner (\(x), \(y))")
+        }
+    }
+
+    @Test("A shaped ship's outline holds its cells and not its box's empty ones",
+          arguments: [SeaBattleEngine.Shape.tee, .ell], SeaBattleEngine.Rotation.allCases)
+    func shapedShipOutline(shape: SeaBattleEngine.Shape, rotation: SeaBattleEngine.Rotation) throws {
+        let ship = SeaBattleEngine.Ship(shape: shape, anchor: 0, rotation: rotation)
+        let box = ship.box
+        let rect = CGRect(x: 0, y: 0, width: CGFloat(box.cols) * 30 - 7.2, height: CGFloat(box.rows) * 30 - 7.2)
+        let outline = try #require(PieceArt.shipOutline(PieceKind(ship: ship), in: rect))
+        let covered = Set(ship.cells)
+
+        for row in 0..<box.rows {
+            for col in 0..<box.cols {
+                let (x, y) = Self.cellCenter(row, col)
+                #expect(outline.contains(CGPoint(x: x, y: y)) == covered.contains(row * 10 + col),
+                        "cell (\(row), \(col))")
+            }
+        }
+    }
+
+    @Test("Ships map to their pieces, and only ships have an outline")
+    func shipPieces() {
+        let down = SeaBattleEngine.Ship(length: 3, anchor: 12, isVertical: true)
+        let tee = SeaBattleEngine.Ship(shape: .tee, anchor: 0, rotation: .east)
+
+        #expect(PieceKind(ship: down) == .ship(length: 3, vertical: true))
+        #expect(PieceKind(ship: tee) == .shapedShip(.tee, rotation: .east))
+        #expect(PieceArt.shipOutline(.ship(length: 2, vertical: false), in: CGRect(x: 0, y: 0, width: 50, height: 20)) != nil)
+        #expect(PieceArt.shipOutline(.stone, in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
+    }
+
+    @Test("A ship's rect is its bounding box inset 12% of a cell")
+    func shipRect() {
+        let tee = SeaBattleEngine.Ship(shape: .tee, anchor: 23, rotation: .east)
+        func cell(_ index: Int) -> CGRect {
+            CGRect(x: CGFloat(index % 10) * 30, y: CGFloat(index / 10) * 30, width: 30, height: 30)
+        }
+
+
+        let rect = PieceArt.shipRect(tee, cellRect: cell)
+
+        // Rows 2-4 and columns 3-5, 3.6 pt in from each edge.
+        #expect(abs(rect.minX - 93.6) < 0.001 && abs(rect.minY - 63.6) < 0.001)
+        #expect(abs(rect.width - 82.8) < 0.001 && abs(rect.height - 82.8) < 0.001)
+    }
+
     @Test("A stone has its ring at 0.62 r; a disc has none")
     func stoneRing() throws {
         let stone = try #require(Bitmap(render(.stone, color: theme.markP1)))

@@ -6,7 +6,8 @@
 //  at the top, on every grid. The fleet, the grid and whether ships may touch
 //  are the game's `Rules` (Phase 10), chosen at creation in the payload's
 //  `c`. Classic, the default: one 4, two 3s, three 2s and four 1s on 10×10.
-//  Ships never touch, not even diagonally, unless `t=1` lets them (Phase 11).
+//  Armada (Phase 11) adds two shaped ships, a T and an L, beside straight
+//  ones. Ships never touch, not even diagonally, unless `t=1` lets them.
 //  Skirmish plays on 8×8, where a cell with an 8 or 9 in it is off the
 //  grid. Player 1 (seat 0) shoots first. A hit shoots again, a miss passes
 //  the turn, and hitting every opposing ship cell wins.
@@ -22,9 +23,10 @@ import Foundation
 public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// A fleet and its waters, from the game's config (`c`).
     public struct Rules: Equatable, Sendable {
-        /// Ship lengths in canonical order (longest first), which is also the
+        /// The ships' shapes in canonical order (`Shape.precedes`: the T and
+        /// L first, then straight ships longest first), which is also the
         /// placement string's order.
-        public let fleet: [Int]
+        public let fleet: [Shape]
         /// Rows and columns, each 0 ..< gridSize. At most `rowStride`.
         public let gridSize: Int
         /// Ships may share an edge or a corner, never a cell. Then a sunk
@@ -33,11 +35,17 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
 
         // The fleets, each with the default touching rule (`t` absent): ships
         // can't touch. `touching(_:)` turns it on.
-        public static let classic = Rules(fleet: [4, 3, 3, 2, 2, 2, 1, 1, 1, 1], gridSize: 10, shipsMayTouch: false)
-        public static let standard = Rules(fleet: [5, 4, 3, 3, 2], gridSize: 10, shipsMayTouch: false)
-        public static let skirmish = Rules(fleet: [5, 3, 2, 2], gridSize: 8, shipsMayTouch: false)
+        public static let classic = Rules(straight: [4, 3, 3, 2, 2, 2, 1, 1, 1, 1], gridSize: 10)
+        public static let standard = Rules(straight: [5, 4, 3, 3, 2], gridSize: 10)
+        public static let skirmish = Rules(straight: [5, 3, 2, 2], gridSize: 8)
+        public static let armada = Rules(fleet: [.tee, .ell, .straight(3), .straight(3), .straight(2), .straight(2)],
+                                         gridSize: 10, shipsMayTouch: false)
 
-        private init(fleet: [Int], gridSize: Int, shipsMayTouch: Bool) {
+        private init(straight lengths: [Int], gridSize: Int) {
+            self.init(fleet: lengths.map(Shape.straight), gridSize: gridSize, shipsMayTouch: false)
+        }
+
+        private init(fleet: [Shape], gridSize: Int, shipsMayTouch: Bool) {
             self.fleet = fleet
             self.gridSize = gridSize
             self.shipsMayTouch = shipsMayTouch
@@ -52,6 +60,7 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             case "cls": fleet = .classic
             case "std": fleet = .standard
             case "sk":  fleet = .skirmish
+            case "arm": fleet = .armada
             default:    preconditionFailure("no fleet for \(config.value(for: "f"))")
             }
             switch config.value(for: "t") {
@@ -67,7 +76,7 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         }
 
         /// Hits that sink the whole fleet.
-        public var fleetCellCount: Int { fleet.reduce(0, +) }
+        public var fleetCellCount: Int { fleet.map(\.cellCount).reduce(0, +) }
 
         /// Whether `cell` is on this grid: a cell code whose row and column
         /// are both under `gridSize`.
@@ -100,22 +109,143 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// The cell codes, 0-99. A smaller grid uses only some of them.
     public static let cellCount = 100
 
-    public struct Ship: Hashable, Sendable {
-        public let length: Int
-        /// The top-left cell: a horizontal ship runs right from it, a vertical one down.
-        public let anchor: Int
-        public let isVertical: Bool
+    /// A ship's outline, in its base drawing (rotation north):
+    ///
+    ///     straight(4)   tee     ell
+    ///     X X X X       X X X   X .
+    ///                   . X .   X .
+    ///                   . X .   X X
+    public enum Shape: Hashable, Sendable {
+        /// A run of cells, across in its base drawing.
+        case straight(Int)
+        /// Five cells: a bar of 3 and a stem of 2 down from its middle.
+        case tee
+        /// Four cells: a run of 3 down and a foot of 1 right of its bottom.
+        case ell
 
-        public init(length: Int, anchor: Int, isVertical: Bool) {
-            self.length = length
-            self.anchor = anchor
-            self.isVertical = isVertical
+        public var cellCount: Int {
+            switch self {
+            case .straight(let length): return length
+            case .tee:                  return 5
+            case .ell:                  return 4
+            }
         }
 
-        /// Off-grid cells wrap or overflow for a ship that doesn't fit;
+        /// The T and L, which rotate four ways and encode as `n`/`e`/`s`/`w`.
+        public var isShaped: Bool {
+            switch self {
+            case .straight:   return false
+            case .tee, .ell:  return true
+            }
+        }
+
+        /// The base drawing's cells as (row, col) in its bounding box.
+        public var baseCells: [(row: Int, col: Int)] {
+            switch self {
+            case .straight(let length): return (0..<length).map { (0, $0) }
+            case .tee:                  return [(0, 0), (0, 1), (0, 2), (1, 1), (2, 1)]
+            case .ell:                  return [(0, 0), (1, 0), (2, 0), (2, 1)]
+            }
+        }
+
+        /// The base drawing's bounding box.
+        public var baseBox: (rows: Int, cols: Int) {
+            switch self {
+            case .straight(let length): return (1, length)
+            case .tee:                  return (3, 3)
+            case .ell:                  return (3, 2)
+            }
+        }
+
+        /// Canonical order, the fleet's and the placement string's: the T,
+        /// then the L, then straight ships longest first.
+        public func precedes(_ other: Shape) -> Bool { rank < other.rank }
+
+        private var rank: Int {
+            switch self {
+            case .tee:                  return 0
+            case .ell:                  return 1
+            // Any straight ship after both shapes, longer ones first.
+            case .straight(let length): return 1_000 - length
+            }
+        }
+    }
+
+    /// Quarter turns clockwise from a shape's base drawing. No mirroring:
+    /// an L never becomes a J, so one Rotate button reaches every layout.
+    public enum Rotation: Int, CaseIterable, Sendable {
+        case north, east, south, west
+
+        /// A quarter turn further clockwise.
+        public var next: Rotation { Rotation.allCases[(rawValue + 1) % 4] }
+
+        /// `cell` of a base drawing whose box is `box`, turned by this
+        /// rotation, in the turned box (`turnedBox(box)`). The one rotation
+        /// rule, for the engine's cells and the ship art alike.
+        public func turn(_ cell: (row: Int, col: Int), in box: (rows: Int, cols: Int)) -> (row: Int, col: Int) {
+            var (row, col) = cell
+            var rows = box.rows, cols = box.cols
+            for _ in 0..<rawValue {
+                // A quarter turn clockwise: the left column becomes the top row.
+                (row, col) = (col, rows - 1 - row)
+                swap(&rows, &cols)
+            }
+            return (row, col)
+        }
+
+        /// `box` turned by this rotation: east and west swap its sides.
+        public func turnedBox(_ box: (rows: Int, cols: Int)) -> (rows: Int, cols: Int) {
+            rawValue % 2 == 0 ? box : (box.cols, box.rows)
+        }
+    }
+
+    public struct Ship: Hashable, Sendable {
+        public let shape: Shape
+        /// The top-left cell of the ship's bounding box: a straight ship's
+        /// first cell, from which it runs right or down. A T's or L's anchor
+        /// may be a cell the ship doesn't cover.
+        public let anchor: Int
+        /// A straight ship is only ever north (across) or east (down), and a
+        /// 1-cell ship north, so each layout is one value and one encoding.
+        public let rotation: Rotation
+
+        public init(shape: Shape, anchor: Int, rotation: Rotation) {
+            self.shape = shape
+            self.anchor = anchor
+            switch shape {
+            case .straight(let length):
+                // A run turned half round is the same run.
+                self.rotation = length > 1 && rotation.rawValue % 2 == 1 ? .east : .north
+            case .tee, .ell:
+                self.rotation = rotation
+            }
+        }
+
+        public init(length: Int, anchor: Int, isVertical: Bool) {
+            self.init(shape: .straight(length), anchor: anchor, rotation: isVertical ? .east : .north)
+        }
+
+        public var length: Int { shape.cellCount }
+
+        /// A straight ship that runs down. False for the T and L.
+        public var isVertical: Bool { !shape.isShaped && rotation == .east }
+
+        /// The same ship a quarter turn clockwise about its anchor.
+        public var turned: Ship { Ship(shape: shape, anchor: anchor, rotation: rotation.next) }
+
+        /// The rotated bounding box, from the anchor.
+        public var box: (rows: Int, cols: Int) { rotation.turnedBox(shape.baseBox) }
+
+        /// The ship's cells as (row, col) from the anchor.
+        public var offsets: [(row: Int, col: Int)] {
+            shape.baseCells.map { rotation.turn($0, in: shape.baseBox) }
+        }
+
+        /// Ascending, so the first is always a cell the ship covers. Off-grid
+        /// cells wrap or overflow for a ship that doesn't fit;
         /// `validatePlacement` rejects those ships.
         public var cells: [Int] {
-            (0..<length).map { anchor + $0 * (isVertical ? SeaBattleEngine.rowStride : 1) }
+            offsets.map { anchor + $0.row * SeaBattleEngine.rowStride + $0.col }.sorted()
         }
     }
 
@@ -157,25 +287,22 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
 
     // MARK: - Placement
 
-    /// Strict: one group of a two-digit anchor plus "h" or "v" per ship, in
-    /// `rules.fleet` order. Same-length ships go in ascending anchor order and
-    /// a 1-cell ship is always "h", so each layout has exactly one encoding.
-    /// nil for anything else, including a layout `validatePlacement` rejects.
+    /// Strict: one group of a two-digit anchor plus a letter per ship, in
+    /// `rules.fleet` order. A straight ship's letter is "h" (across) or "v"
+    /// (down), a T's or L's "n", "e", "s" or "w" (its rotation). Same-shape
+    /// ships go in ascending anchor order and a 1-cell ship is always "h",
+    /// so each layout has exactly one encoding. nil for anything else,
+    /// including a layout `validatePlacement` rejects.
     public static func decodePlacement(_ s: String, rules: Rules) -> [Ship]? {
         let bytes = Array(s.utf8)
         guard bytes.count == rules.fleet.count * 3 else { return nil }
         var ships: [Ship] = []
-        for (index, length) in rules.fleet.enumerated() {
+        for (index, shape) in rules.fleet.enumerated() {
             let start = index * 3
-            guard let anchor = twoDigitCell(bytes[start..<start + 2]) else { return nil }
-            let isVertical: Bool
-            switch bytes[start + 2] {
-            case UInt8(ascii: "h"):                  isVertical = false
-            case UInt8(ascii: "v") where length > 1: isVertical = true
-            default:                                 return nil
-            }
-            if let previous = ships.last, previous.length == length, previous.anchor >= anchor { return nil }
-            ships.append(Ship(length: length, anchor: anchor, isVertical: isVertical))
+            guard let anchor = twoDigitCell(bytes[start..<start + 2]),
+                  let rotation = rotation(letter: bytes[start + 2], shape: shape) else { return nil }
+            if let previous = ships.last, previous.shape == shape, previous.anchor >= anchor { return nil }
+            ships.append(Ship(shape: shape, anchor: anchor, rotation: rotation))
         }
         return validatePlacement(ships, rules: rules) ? ships : nil
     }
@@ -183,8 +310,8 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// The canonical placement string. Expects ships `validatePlacement` accepts.
     public static func encodePlacement(_ ships: [Ship]) -> String {
         ships
-            .sorted { $0.length != $1.length ? $0.length > $1.length : $0.anchor < $1.anchor }
-            .map { encodeMove($0.anchor) + ($0.isVertical && $0.length > 1 ? "v" : "h") }
+            .sorted { $0.shape != $1.shape ? $0.shape.precedes($1.shape) : $0.anchor < $1.anchor }
+            .map { encodeMove($0.anchor) + letter(for: $0) }
             .joined()
     }
 
@@ -193,7 +320,7 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     /// included) unless the rules allow it. The one rule check for both
     /// replay and the placement screen.
     public static func validatePlacement(_ ships: [Ship], rules: Rules) -> Bool {
-        guard ships.map(\.length).sorted(by: >) == rules.fleet else { return false }
+        guard ships.map(\.shape).sorted(by: { $0.precedes($1) }) == rules.fleet else { return false }
         return ships.indices.allSatisfy { canAdd(ships[$0], to: ships[..<$0], rules: rules) }
     }
 
@@ -211,7 +338,7 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         return !ships.contains { touches(ship, $0) }
     }
 
-    /// A uniformly random valid layout, in fleet order (same-length ships
+    /// A uniformly random valid layout, in fleet order (same-shape ships
     /// aren't sorted by anchor; `encodePlacement` sorts them). Each ship takes a
     /// uniform position that fits the grid, and the whole layout is redrawn
     /// until it breaks no rule (about 1 in 4,000 Classic draws pass; far more
@@ -220,8 +347,8 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     public static func randomPlacement(rules: Rules, using generator: inout some RandomNumberGenerator) -> [Ship] {
         while true {
             var ships: [Ship] = []
-            for length in rules.fleet {
-                let ship = randomShip(length: length, gridSize: rules.gridSize, using: &generator)
+            for shape in rules.fleet {
+                let ship = randomShip(shape, gridSize: rules.gridSize, using: &generator)
                 guard canAdd(ship, to: ships, rules: rules) else { break }
                 ships.append(ship)
             }
@@ -373,38 +500,82 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         return Int(bytes[bytes.startIndex] - zero) * 10 + Int(bytes[bytes.startIndex + 1] - zero)
     }
 
-    /// A ship of `length` at a uniform position among those that fit. Both
-    /// orientations have the same number of fits, so a coin flip keeps the
-    /// position uniform; a 1-cell ship is always horizontal, as encoded.
-    private static func randomShip(length: Int, gridSize: Int,
+    /// A ship's rotation from its placement letter, or nil for a letter
+    /// its shape doesn't use.
+    private static func rotation(letter: UInt8, shape: Shape) -> Rotation? {
+        switch (shape, letter) {
+        case (.straight, UInt8(ascii: "h")):                              return .north
+        case (.straight(let length), UInt8(ascii: "v")) where length > 1: return .east
+        case (.tee, UInt8(ascii: "n")), (.ell, UInt8(ascii: "n")):        return .north
+        case (.tee, UInt8(ascii: "e")), (.ell, UInt8(ascii: "e")):        return .east
+        case (.tee, UInt8(ascii: "s")), (.ell, UInt8(ascii: "s")):        return .south
+        case (.tee, UInt8(ascii: "w")), (.ell, UInt8(ascii: "w")):        return .west
+        default:                                                          return nil
+        }
+    }
+
+    private static func letter(for ship: Ship) -> String {
+        guard ship.shape.isShaped else { return ship.isVertical ? "v" : "h" }
+        switch ship.rotation {
+        case .north: return "n"
+        case .east:  return "e"
+        case .south: return "s"
+        case .west:  return "w"
+        }
+    }
+
+    /// A ship of `shape` at a uniform position among those that fit. Both
+    /// orientations of a straight ship, and all four of a T or L, have the
+    /// same number of fits on a square grid, so a uniform rotation keeps the
+    /// position uniform. A 1-cell ship is always horizontal, as encoded.
+    /// Straight ships draw exactly as before shaped ships existed, so a
+    /// Classic layout from a given generator hasn't changed.
+    private static func randomShip(_ shape: Shape, gridSize: Int,
                                    using generator: inout some RandomNumberGenerator) -> Ship {
-        let isVertical = length > 1 && Bool.random(using: &generator)
-        let along = Int.random(in: 0...(gridSize - length), using: &generator)
-        let across = Int.random(in: 0..<gridSize, using: &generator)
-        let (row, col) = isVertical ? (along, across) : (across, along)
-        return Ship(length: length, anchor: row * rowStride + col, isVertical: isVertical)
+        switch shape {
+        case .straight(let length):
+            let isVertical = length > 1 && Bool.random(using: &generator)
+            let along = Int.random(in: 0...(gridSize - length), using: &generator)
+            let across = Int.random(in: 0..<gridSize, using: &generator)
+            let (row, col) = isVertical ? (along, across) : (across, along)
+            return Ship(length: length, anchor: row * rowStride + col, isVertical: isVertical)
+        case .tee, .ell:
+            let rotation = Rotation.allCases[Int.random(in: 0..<Rotation.allCases.count, using: &generator)]
+            let box = rotation.turnedBox(shape.baseBox)
+            let row = Int.random(in: 0...(gridSize - box.rows), using: &generator)
+            let col = Int.random(in: 0...(gridSize - box.cols), using: &generator)
+            return Ship(shape: shape, anchor: row * rowStride + col, rotation: rotation)
+        }
     }
 
     private static func isOnGrid(_ ship: Ship, rules: Rules) -> Bool {
         guard rules.contains(ship.anchor), ship.length >= 1 else { return false }
-        let start = ship.isVertical ? ship.anchor / rowStride : ship.anchor % rowStride
-        return start + ship.length <= rules.gridSize
+        let (row, col) = (ship.anchor / rowStride, ship.anchor % rowStride)
+        let box = ship.box
+        return row + box.rows <= rules.gridSize && col + box.cols <= rules.gridSize
     }
 
     /// Whether any cells of the two ships are equal or adjacent, diagonals
-    /// included. A ship is a straight run of cells, so that's exactly when
-    /// their row and column spans each come within one cell. Expects ships
-    /// on the grid, so spans don't wrap.
+    /// included. Ships whose bounding boxes don't come within a cell can't
+    /// touch; a straight ship fills its box, so for two of them that's the
+    /// whole answer, and a T or L needs the cell-by-cell check. Expects
+    /// ships on the grid, so cells don't wrap.
     private static func touches(_ a: Ship, _ b: Ship) -> Bool {
         let (aRows, aCols) = spans(of: a)
         let (bRows, bCols) = spans(of: b)
-        return aRows.lowerBound <= bRows.upperBound + 1 && bRows.lowerBound <= aRows.upperBound + 1
-            && aCols.lowerBound <= bCols.upperBound + 1 && bCols.lowerBound <= aCols.upperBound + 1
+        guard aRows.lowerBound <= bRows.upperBound + 1 && bRows.lowerBound <= aRows.upperBound + 1
+            && aCols.lowerBound <= bCols.upperBound + 1 && bCols.lowerBound <= aCols.upperBound + 1 else { return false }
+        guard a.shape.isShaped || b.shape.isShaped else { return true }
+        let bCells = b.cells
+        return a.cells.contains { x in
+            bCells.contains { y in abs(x / rowStride - y / rowStride) <= 1 && abs(x % rowStride - y % rowStride) <= 1 }
+        }
     }
 
+    /// The rows and columns of the ship's bounding box.
     private static func spans(of ship: Ship) -> (rows: ClosedRange<Int>, cols: ClosedRange<Int>) {
         let (row, col) = (ship.anchor / rowStride, ship.anchor % rowStride)
-        let end = ship.length - 1
-        return ship.isVertical ? (row...row + end, col...col) : (row...row, col...col + end)
+        let box = ship.box
+        return (row...row + box.rows - 1, col...col + box.cols - 1)
     }
 }

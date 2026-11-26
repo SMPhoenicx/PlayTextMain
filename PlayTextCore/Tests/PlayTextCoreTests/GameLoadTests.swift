@@ -187,7 +187,7 @@ struct GameLoadTests {
         GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"),
         GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "q=1"),
         GamePayload(g: "c4", p: [nil, "bob"], m: [], c: "m=mis"),
-        GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "f=arm"),    // a fleet from a newer app
+        GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "f=zzz"),    // a fleet from a newer app
         GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "t=9"),      // a touching rule from a newer app
     ])
     func unknownConfigNeedsUpdate(payload: GamePayload) throws {

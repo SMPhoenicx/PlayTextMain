@@ -34,7 +34,7 @@ struct SeaBattlePlacementTests {
         let placement = SeaBattlePlacement(rules: .classic)
 
         #expect(placement.ships == Array(repeating: nil, count: 10))
-        #expect(placement.isVertical == Array(repeating: false, count: 10))
+        #expect(placement.rotation == Array(repeating: .north, count: 10))
         #expect(placement.selected == nil)
         #expect(!placement.isComplete)
         #expect(placement.encoded == nil)
@@ -152,7 +152,7 @@ struct SeaBattlePlacementTests {
         #expect(change == .applied)
         #expect(placement.ships[1] == nil)
         #expect(placement.selected == 1)
-        #expect(placement.isVertical[1])
+        #expect(placement.rotation[1] == .east)
     }
 
     // MARK: - Rotating
@@ -177,7 +177,7 @@ struct SeaBattlePlacementTests {
 
         #expect(change == .applied)
         #expect(placement.ships[0] == Self.ship(4, 0, vertical: true))
-        #expect(placement.isVertical[0])
+        #expect(placement.rotation[0] == .east)
     }
 
     @Test("A rotation into another ship or off the grid is rejected and leaves the ship")
@@ -193,7 +193,7 @@ struct SeaBattlePlacementTests {
         #expect(blocked == .rejected(cells: [0, 10, 20, 30]))
         #expect(offGrid == .rejected(cells: [76, 86, 96]))
         #expect(placement.ships[0] == Self.ship(4, 76))
-        #expect(!placement.isVertical[0])
+        #expect(placement.rotation[0] == .north)
     }
 
     @Test("Nothing rotates with no selection or a 1-cell ship selected")
@@ -206,7 +206,7 @@ struct SeaBattlePlacementTests {
 
         #expect(!placement.canRotate)
         #expect(placement.rotate() == .ignored)
-        #expect(!placement.isVertical[9])
+        #expect(placement.rotation[9] == .north)
     }
 
     // MARK: - Randomize and finish
@@ -219,9 +219,9 @@ struct SeaBattlePlacementTests {
         placement.randomize(using: &generator)
 
         let ships = placement.ships.compactMap { $0 }
-        #expect(ships.map(\.length) == SeaBattleEngine.Rules.classic.fleet)
+        #expect(ships.map(\.shape) == SeaBattleEngine.Rules.classic.fleet)
         #expect(SeaBattleEngine.validatePlacement(ships, rules: .classic))
-        #expect(placement.isVertical == ships.map(\.isVertical))
+        #expect(placement.rotation == ships.map(\.rotation))
         #expect(placement.selected == nil)
         #expect(placement.isComplete)
     }
@@ -251,7 +251,7 @@ struct SeaBattlePlacementTests {
         let placement = SeaBattlePlacement(rules: .skirmish)
 
         #expect(placement.ships.count == 4)
-        #expect(placement.isVertical.count == 4)
+        #expect(placement.rotation.count == 4)
     }
 
     @Test("With touching on, a ship may go down touching another in every fleet", arguments: [
@@ -307,5 +307,83 @@ struct SeaBattlePlacementTests {
         let encoded = try #require(placement.encoded)
         #expect(encoded.count == 12)
         #expect(SeaBattleEngine.decodePlacement(encoded, rules: .skirmish) != nil)
+    }
+
+    // MARK: - Armada (Phase 11 Part B): slot 0 is the T, 1 the L
+
+    @Test("Rotate turns a tray T through all four rotations and back")
+    func rotatesTrayTee() {
+        var placement = SeaBattlePlacement(rules: .armada)
+        placement.select(0)
+        var seen: [SeaBattleEngine.Rotation] = []
+
+        for _ in 0..<4 {
+            #expect(placement.rotate() == .applied)
+            seen.append(placement.rotation[0])
+        }
+
+        #expect(seen == [.east, .south, .west, .north])
+    }
+
+    @Test("A straight ship still has two rotations")
+    func rotatesStraightTwoWays() {
+        var placement = SeaBattlePlacement(rules: .classic)
+        placement.select(0)
+
+        placement.rotate()
+        let first = placement.rotation[0]
+        placement.rotate()
+
+        #expect(first == .east)
+        #expect(placement.rotation[0] == .north)
+    }
+
+    @Test("A placed L turns about its anchor in every rotation")
+    func rotatesPlacedEll() throws {
+        var placement = Self.placing(1, at: 44, into: SeaBattlePlacement(rules: .armada))
+        var cells: [[Int]] = []
+
+        for _ in 0..<4 {
+            #expect(placement.rotate() == .applied)
+            cells.append(try #require(placement.ships[1]).cells)
+        }
+
+        #expect(cells == [[44, 45, 46, 54], [44, 45, 55, 65], [46, 54, 55, 56], [44, 54, 64, 65]])
+    }
+
+    @Test("A T running off the grid flashes only its on-grid cells")
+    func teeFlashesOnGridCells() {
+        var placement = SeaBattlePlacement(rules: .armada)
+        placement.select(0)
+
+        #expect(placement.tap(cell: 88) == .rejected(cells: [88, 89, 99]))
+    }
+
+    @Test("A ship in a T's empty box corner, beside its stem, is rejected; two columns over is fine")
+    func teeTouchRejected() {
+        var placement = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: .armada))   // 0-2, 11, 21
+        placement.select(4)
+        placement.rotate()
+
+        // 20 and 30, down column 0: no overlap, but 20 is beside the stem's 21.
+        let beside = placement.tap(cell: 20)
+        let apart = placement.tap(cell: 33)
+
+        #expect(beside == .rejected(cells: [20, 30]))
+        #expect(apart == .applied)
+        #expect(placement.ships[4] == Self.ship(2, 33, vertical: true))
+    }
+
+    @Test("Randomize places a valid Armada fleet with its rotations")
+    func randomizesArmada() throws {
+        var placement = SeaBattlePlacement(rules: .armada)
+        var generator = SplitMix64(seed: 3)
+
+        placement.randomize(using: &generator)
+
+        let encoded = try #require(placement.encoded)
+        #expect(encoded.count == 18)
+        #expect(SeaBattleEngine.decodePlacement(encoded, rules: .armada) != nil)
+        #expect(placement.rotation == placement.ships.compactMap { $0?.rotation })
     }
 }

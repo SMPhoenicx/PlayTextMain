@@ -75,11 +75,8 @@ enum SeaBattleRenderer {
 
             let wreck = map.isFleetSunk ? theme.win : theme.markDark
             for ship in map.sunk {
-                let shipCells = ship.cells
-                let rect = cellRect(shipCells[0]).union(cellRect(shipCells[shipCells.count - 1]))
-                    .insetBy(dx: side * 0.12, dy: side * 0.12)
-                PieceArt.draw(.ship(length: ship.length, vertical: ship.isVertical), color: wreck,
-                              in: rect, ctx: cg, traits: traits)
+                PieceArt.draw(PieceKind(ship: ship), color: wreck,
+                              in: PieceArt.shipRect(ship, cellRect: cellRect), ctx: cg, traits: traits)
             }
 
             // `ink` dots at 75%, as one layer so each dot's shadow stays under its face.

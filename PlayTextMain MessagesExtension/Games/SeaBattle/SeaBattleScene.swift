@@ -74,7 +74,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     }
 
     /// A shot or a sinking on one player's grid; a sinking is keyed by its
-    /// ship's anchor, unique within a fleet.
+    /// ship's first cell, unique within a fleet. Not its anchor: a T's or
+    /// L's may be an empty cell another ship covers.
     private struct Mark: Hashable {
         let owner: Int
         let cell: Int
@@ -143,7 +144,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             // The landing, then the last-shot ring's fade.
             end = time + BoardNodes.landingDuration + Self.sinkReveal
             for ship in state.sunkShips(player: target) where !sunkBefore.contains(ship) {
-                sinkDelays[Mark(owner: target, cell: ship.anchor)] = time + BoardNodes.landingDuration
+                sinkDelays[Mark(owner: target, cell: ship.cells[0])] = time + BoardNodes.landingDuration
                 // The next shot waits for the sinking to show.
                 time += Self.sinkReveal
             }
@@ -322,12 +323,9 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
                       width: side, height: side)
     }
 
-    /// The rect a ship fills: its cells, inset 12% of a cell all round.
+    /// The rect a ship fills: its bounding box, inset as `PieceArt` expects.
     private func shipRect(_ ship: Ship, in grid: Grid) -> CGRect {
-        let cells = ship.cells
-        let inset = cellSide(in: grid) * 0.12
-        return cellRect(cells[0], in: grid).union(cellRect(cells[cells.count - 1], in: grid))
-            .insetBy(dx: inset, dy: inset)
+        PieceArt.shipRect(ship) { cellRect($0, in: grid) }
     }
 
     /// A square `fraction` of a cell, centered in it: a peg, a dot, or the
@@ -409,7 +407,7 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
         // Sinkings in the order they appear, so a cell beside two sunk ships
         // shows with the first.
-        let sunk = map.sunk.map { ($0, sinkDelays[Mark(owner: grid.owner, cell: $0.anchor)]) }
+        let sunk = map.sunk.map { ($0, sinkDelays[Mark(owner: grid.owner, cell: $0.cells[0])]) }
             .sorted { ($0.1 ?? -1) < ($1.1 ?? -1) }
         // A fleet that's all down turns `win` with its last sinking, so a
         // replayed streak doesn't show the result before it lands. It's my
@@ -567,11 +565,11 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     // MARK: - Pieces
 
-    /// The one ship factory: `PieceArt`'s ship of this length and
-    /// orientation filling `rect`, in `color`: `markCream` afloat,
-    /// `markDark` sunk, `win` once the whole fleet is down.
+    /// The one ship factory: `PieceArt`'s piece for this ship (straight, T
+    /// or L) filling `rect`, in `color`: `markCream` afloat, `markDark`
+    /// sunk, `win` once the whole fleet is down.
     private func shipNode(_ ship: Ship, in rect: CGRect, color: UIColor) -> SKSpriteNode {
-        let node = SKSpriteNode(texture: PieceArt.texture(.ship(length: ship.length, vertical: ship.isVertical),
+        let node = SKSpriteNode(texture: PieceArt.texture(PieceKind(ship: ship),
                                                           color: color, size: rect.size, traits: traits))
         // The texture is pixel-snapped; the sprite keeps the exact size.
         node.size = rect.size

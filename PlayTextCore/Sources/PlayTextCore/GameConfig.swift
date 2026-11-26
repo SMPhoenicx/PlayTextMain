@@ -88,6 +88,7 @@ extension GameType {
                     .init(value: "cls", label: "Classic", summary: "Ten ships, sizes 1 to 4, on 10×10."),
                     .init(value: "std", label: "Standard", summary: "Five ships, sizes 2 to 5, on 10×10."),
                     .init(value: "sk", label: "Skirmish", summary: "Four ships, sizes 2 to 5, on 8×8."),
+                    .init(value: "arm", label: "Armada", summary: "Six ships, with a T and an L, on 10×10."),
                 ]),
                 GameOption(key: "t", title: "Touching", choices: [
                     .init(value: "0", label: "Ships can't touch", summary: "Not even at a corner."),

@@ -508,6 +508,8 @@ struct SeaBattleEngineTests {
         ("t=1", .classic.touching(true)),
         ("f=std;t=1", .standardTouching),
         ("f=sk;t=1", .skirmishTouching),
+        ("f=arm", .armada),
+        ("f=arm;t=1", .armada.touching(true)),
     ] as [(String?, SeaBattleEngine.Rules)])
     func rulesFromConfig(c: String?, rules: SeaBattleEngine.Rules) throws {
         let config = try #require(GameConfig(c, for: .seaBattle))
@@ -535,13 +537,16 @@ struct SeaBattleEngineTests {
 
     @Test("Each fleet has its grid and its ships, and ships can't touch by default")
     func fleetTable() {
-        #expect(SeaBattleEngine.Rules.classic.fleet == [4, 3, 3, 2, 2, 2, 1, 1, 1, 1])
-        #expect(SeaBattleEngine.Rules.standard.fleet == [5, 4, 3, 3, 2])
-        #expect(SeaBattleEngine.Rules.skirmish.fleet == [5, 3, 2, 2])
+        #expect(SeaBattleEngine.Rules.classic.fleet == [4, 3, 3, 2, 2, 2, 1, 1, 1, 1].map(SeaBattleEngine.Shape.straight))
+        #expect(SeaBattleEngine.Rules.standard.fleet == [5, 4, 3, 3, 2].map(SeaBattleEngine.Shape.straight))
+        #expect(SeaBattleEngine.Rules.skirmish.fleet == [5, 3, 2, 2].map(SeaBattleEngine.Shape.straight))
+        #expect(SeaBattleEngine.Rules.armada.fleet == [.tee, .ell, .straight(3), .straight(3), .straight(2), .straight(2)])
+        #expect(SeaBattleEngine.Rules.armada.fleetCellCount == 19)
+        #expect(SeaBattleEngine.Rules.armada.gridSize == 10)
         #expect(SeaBattleEngine.Rules.standard.fleetCellCount == 17)
         #expect(SeaBattleEngine.Rules.skirmish.fleetCellCount == 12)
         #expect(SeaBattleEngine.Rules.skirmish.gridSize == 8)
-        let presets = [SeaBattleEngine.Rules.classic, .standard, .skirmish]
+        let presets = [SeaBattleEngine.Rules.classic, .standard, .skirmish, .armada]
         #expect(presets.allSatisfy { !$0.shipsMayTouch })
         #expect(SeaBattleEngine.Rules.skirmish.touching(true).shipsMayTouch)
         #expect(SeaBattleEngine.Rules.skirmish.touching(true).fleet == SeaBattleEngine.Rules.skirmish.fleet)
@@ -566,7 +571,7 @@ struct SeaBattleEngineTests {
         let ships = try #require(SeaBattleEngine.decodePlacement(layout, rules: rules))
 
         #expect(layout.count == length)
-        #expect(ships.map(\.length) == rules.fleet)
+        #expect(ships.map(\.shape) == rules.fleet)
         #expect(SeaBattleEngine.encodePlacement(ships.reversed()) == layout)
     }
 
@@ -687,7 +692,7 @@ struct SeaBattleEngineTests {
 
         for _ in 0..<200 {
             let ships = SeaBattleEngine.randomPlacement(rules: rules, using: &generator)
-            #expect(ships.map(\.length) == rules.fleet)
+            #expect(ships.map(\.shape) == rules.fleet)
             #expect(SeaBattleEngine.decodePlacement(SeaBattleEngine.encodePlacement(ships), rules: rules) != nil)
             #expect(ships.flatMap(\.cells).allSatisfy(rules.contains))
         }
@@ -807,6 +812,227 @@ struct SeaBattleEngineTests {
     func touchingLayoutNeedsTheToggle() {
         #expect(SeaBattleEngine.replay([], setup: .init(rules: .skirmish, placements: [Self.skirmishA, Self.skirmishB])) == nil)
         #expect(SeaBattleEngine.replay([], setup: Self.skirmishSetup) != nil)
+    }
+
+    // MARK: - Armada (Phase 11 Part B)
+
+    /// Armada, P1: everything in its base drawing or across. The T at 00
+    /// (0-2, 11, 21), the L at 05 (5, 15, 25, 26), 3s across at 40 and down at
+    /// 48, 2s across at 80 and 85. No two touch.
+    static let armadaA = "00n05n40h48v80h85h"
+    static let armadaCellsA = [0, 1, 2, 11, 21, 5, 15, 25, 26, 40, 41, 42, 48, 58, 68, 80, 81, 85, 86]
+    /// Armada, P2: the T facing east at 00 (2, 10-12, 22), the L turned south
+    /// at 06 (6, 7, 17, 27), 3s down at 50 and across at 55, 2s down at 39 and
+    /// across at 92. No two touch.
+    static let armadaB = "00e06s50v55h39v92h"
+    static let armadaCellsB = [2, 10, 11, 12, 22, 6, 7, 17, 27, 50, 60, 70, 55, 56, 57, 39, 49, 92, 93]
+
+    private static let armadaSetup = fleetSetup(.armada, armadaA, armadaB)
+
+    /// The cells a drawing covers with its top-left at `anchor`: one string
+    /// per row, "X" for a ship cell.
+    private static func drawn(_ rows: [String], at anchor: Int) -> [Int] {
+        rows.enumerated().flatMap { row, line in
+            line.enumerated().compactMap { col, mark in mark == "X" ? anchor + row * 10 + col : nil }
+        }.sorted()
+    }
+
+    @Test("A T and an L cover their drawn cells in every rotation", arguments: [
+        (SeaBattleEngine.Shape.tee, SeaBattleEngine.Rotation.north, ["XXX", ".X.", ".X."]),
+        (.tee, .east,  ["..X", "XXX", "..X"]),
+        (.tee, .south, [".X.", ".X.", "XXX"]),
+        (.tee, .west,  ["X..", "XXX", "X.."]),
+        (.ell, .north, ["X.", "X.", "XX"]),
+        (.ell, .east,  ["XXX", "X.."]),
+        (.ell, .south, ["XX", ".X", ".X"]),
+        (.ell, .west,  ["..X", "XXX"]),
+    ])
+    func shapedCells(shape: SeaBattleEngine.Shape, rotation: SeaBattleEngine.Rotation, rows: [String]) {
+        let ship = SeaBattleEngine.Ship(shape: shape, anchor: 34, rotation: rotation)
+
+        #expect(ship.cells == Self.drawn(rows, at: 34))
+        #expect(ship.box.rows == rows.count && ship.box.cols == rows[0].count)
+        #expect(ship.length == shape.cellCount)
+        #expect(!ship.isVertical)
+    }
+
+    @Test("Rotation steps clockwise and wraps, and a straight ship has only two")
+    func rotationSteps() {
+        let straight = Self.ship(3, 12)
+
+        #expect(SeaBattleEngine.Rotation.allCases.map(\.next) == [.east, .south, .west, .north])
+        #expect(straight.turned == Self.ship(3, 12, vertical: true))
+        #expect(straight.turned.turned == straight)
+        #expect(SeaBattleEngine.Ship(shape: .straight(3), anchor: 12, rotation: .west) == straight.turned)
+        #expect(SeaBattleEngine.Ship(shape: .straight(1), anchor: 12, rotation: .east) == Self.ship(1, 12))
+    }
+
+    @Test("Armada layouts decode, cover their cells and round-trip at 18 characters",
+          arguments: [(armadaA, armadaCellsA), (armadaB, armadaCellsB)])
+    func armadaRoundTrip(layout: String, cells: [Int]) throws {
+        let ships = try #require(SeaBattleEngine.decodePlacement(layout, rules: .armada))
+
+        #expect(layout.count == 18)
+        #expect(ships.map(\.shape) == SeaBattleEngine.Rules.armada.fleet)
+        #expect(Set(ships.flatMap(\.cells)) == Set(cells))
+        #expect(cells.count == SeaBattleEngine.Rules.armada.fleetCellCount)
+        #expect(SeaBattleEngine.encodePlacement(ships.reversed()) == layout)
+    }
+
+    @Test("Armada placements with the wrong letters, order or geometry are rejected", arguments: [
+        "00v05n40h48v80h85h",   // v on the T
+        "00h05n40h48v80h85h",   // h on the T
+        "00n05h40h48v80h85h",   // h on the L
+        "00n05n40n48v80h85h",   // n on a straight 3
+        "00n05n40h48v80h85e",   // e on a straight 2
+        "00N05n40h48v80h85h",   // uppercase
+        "00n05n48v40h80h85h",   // the 3s out of anchor order
+        "88n05n40h48v80h85h",   // the T runs off the bottom
+        "00n09e40h48v80h85h",   // the L runs off the right
+        "00n02n40h48v80h85h",   // the L overlaps the T
+        "00n05n30h48v80h85h",   // a 3 touches the T's stem at a corner
+        "00n05n40h48v80h",      // a ship short
+        "00e06s50v55h39v92h00h", // a ship too many
+    ])
+    func armadaRejected(layout: String) {
+        #expect(SeaBattleEngine.decodePlacement(layout, rules: .armada) == nil)
+    }
+
+    @Test("Armada placements fail under another fleet, and others' under Armada")
+    func armadaNeedsItsRules() {
+        #expect(SeaBattleEngine.decodePlacement(Self.armadaA, rules: .standard) == nil)
+        #expect(SeaBattleEngine.decodePlacement(Self.armadaA, rules: .classic) == nil)
+        #expect(SeaBattleEngine.decodePlacement(Self.standardA, rules: .armada) == nil)
+        #expect(SeaBattleEngine.decodePlacement(Self.layoutA, rules: .armada) == nil)
+    }
+
+    @Test("A T touches only through its cells, not its empty box corners")
+    func shapedTouching() {
+        let tee = SeaBattleEngine.Ship(shape: .tee, anchor: 0, rotation: .north)   // 0-2, 11, 21
+
+        // Inside the T's grown box, but two columns from the stem.
+        #expect(SeaBattleEngine.canAdd(Self.ship(2, 33, vertical: true), to: [tee], rules: .armada))
+        // Diagonal to the stem's foot.
+        #expect(!SeaBattleEngine.canAdd(Self.ship(2, 30), to: [tee], rules: .armada))
+        // Beside the stem, in the box's empty corner.
+        #expect(!SeaBattleEngine.canAdd(Self.ship(2, 20, vertical: true), to: [tee], rules: .armada))
+        #expect(SeaBattleEngine.canAdd(Self.ship(2, 20, vertical: true), to: [tee], rules: .armada.touching(true)))
+    }
+
+    @Test("Overlap with a T or L is rejected even where ships may touch")
+    func shapedOverlap() {
+        let tee = SeaBattleEngine.Ship(shape: .tee, anchor: 0, rotation: .north)
+        let ell = SeaBattleEngine.Ship(shape: .ell, anchor: 21, rotation: .east)   // 21-23, 31: on the stem
+
+        #expect(!SeaBattleEngine.canAdd(Self.ship(2, 11, vertical: true), to: [tee], rules: .armada.touching(true)))
+        #expect(!SeaBattleEngine.canAdd(ell, to: [tee], rules: .armada.touching(true)))
+    }
+
+    @Test("A ship in a T's empty box corner shares its anchor, not its first cell")
+    func shapedAnchorNotACell() throws {
+        // The T faces east from 00, so 00 is empty; a 2 lies across it.
+        let tee = SeaBattleEngine.Ship(shape: .tee, anchor: 0, rotation: .east)
+        let two = Self.ship(2, 0)
+        #expect(SeaBattleEngine.canAdd(two, to: [tee], rules: .armada.touching(true)))
+
+        #expect(tee.anchor == two.anchor)
+        #expect(tee.cells[0] != two.cells[0])
+        #expect(!tee.cells.contains(tee.anchor))
+    }
+
+    @Test("randomPlacement makes valid Armada fleets in every rotation, touching or not, over many seeds",
+          arguments: [SeaBattleEngine.Rules.armada, .armada.touching(true)], [1, 9, 42, 1_234, 99_999] as [UInt64])
+    func armadaRandomPlacement(rules: SeaBattleEngine.Rules, seed: UInt64) {
+        var generator = SplitMix64(seed: seed)
+        var rotations: [SeaBattleEngine.Shape: Set<SeaBattleEngine.Rotation>] = [:]
+
+        for _ in 0..<200 {
+            let ships = SeaBattleEngine.randomPlacement(rules: rules, using: &generator)
+            #expect(ships.map(\.shape) == rules.fleet)
+            #expect(SeaBattleEngine.decodePlacement(SeaBattleEngine.encodePlacement(ships), rules: rules) != nil)
+            for ship in ships where ship.shape.isShaped {
+                rotations[ship.shape, default: []].insert(ship.rotation)
+            }
+        }
+
+        #expect(rotations[.tee] == Set(SeaBattleEngine.Rotation.allCases))
+        #expect(rotations[.ell] == Set(SeaBattleEngine.Rotation.allCases))
+    }
+
+    // Golden: recorded from the code before shaped ships (4a16d9d). A change
+    // here means straight ships draw differently, so Classic layouts moved.
+    @Test("Straight fleets draw exactly the layouts they did before shaped ships", arguments: [
+        (7, ["40h00v46v23h38v73h05h61h97h99h", "28v42v54v56v24v", "73h07v35v50h"]),
+        (21, ["69v51v93h01h35v57v07h21h73h91h", "42h20v74v90h12h", "23v47v17v50v"]),
+    ] as [(UInt64, [String])])
+    func straightDrawsUnchanged(seed: UInt64, expected: [String]) {
+        var generator = SplitMix64(seed: seed)
+
+        let drawn = [SeaBattleEngine.Rules.classic, .standard, .skirmish].map {
+            SeaBattleEngine.encodePlacement(SeaBattleEngine.randomPlacement(rules: $0, using: &generator))
+        }
+
+        #expect(drawn == expected)
+    }
+
+    @Test("Every fleet lists its ships in canonical order",
+          arguments: [SeaBattleEngine.Rules.classic, .standard, .skirmish, .armada])
+    func fleetsAreCanonical(rules: SeaBattleEngine.Rules) {
+        #expect(rules.fleet.sorted { $0.precedes($1) } == rules.fleet)
+    }
+
+    @Test("Sinking a T marks the cells around it empty")
+    func sinkingTee() throws {
+        // P1 hits every cell of P2's east-facing T; hits keep the turn.
+        let engine = try #require(SeaBattleEngine.replay(["02", "10", "11", "12", "22"], setup: Self.armadaSetup))
+
+        let map = engine.shotMap(player: 2)
+
+        #expect(map.sunk == [SeaBattleEngine.Ship(shape: .tee, anchor: 0, rotation: .east)])
+        #expect(map.cleared == [0, 1, 3, 13, 20, 21, 23, 31, 32, 33])
+    }
+
+    @Test("Where Armada ships may touch, sinking an L marks nothing")
+    func sinkingEllTouching() throws {
+        let setup = Self.fleetSetup(.armada.touching(true), Self.armadaA, Self.armadaB)
+
+        let engine = try #require(SeaBattleEngine.replay(["06", "07", "17", "27"], setup: setup))
+
+        #expect(engine.shotMap(player: 2).sunk == [SeaBattleEngine.Ship(shape: .ell, anchor: 6, rotation: .south)])
+        #expect(engine.shotMap(player: 2).cleared.isEmpty)
+    }
+
+    @Test("Armada replay matches incremental application")
+    func armadaReplayMatchesIncremental() throws {
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.armadaSetup,
+                                           moves: ["02", "10", "33", "05", "99", "11"])
+        try assertReplayMatchesIncremental(
+            SeaBattleEngine.self, setup: Self.armadaSetup,
+            moves: Self.longestFleetGame(.armada, cellsA: Self.armadaCellsA, cellsB: Self.armadaCellsB))
+    }
+
+    @Test("Tampered Armada histories don't replay", arguments: [
+        ["02", "02"],                                   // a repeat after a hit
+        armadaCellsB.map(cell) + ["99"],                // a shot after the win
+        ["100"],
+        ["2"],
+    ])
+    func armadaTampered(moves: [String]) {
+        #expect(SeaBattleEngine.replay(moves, setup: Self.armadaSetup) == nil)
+    }
+
+    @Test("Armada's longest game fits in the URL budget with touching on")
+    func armadaWorstCaseSize() throws {
+        let setup = Self.fleetSetup(.armada.touching(true), Self.armadaA, Self.armadaB)
+        let moves = Self.longestFleetGame(.armada, cellsA: Self.armadaCellsA, cellsB: Self.armadaCellsB)
+        let engine = try #require(SeaBattleEngine.replay(moves, setup: setup))
+        #expect(engine.outcome == .won(by: 1))
+        #expect(engine.shotsFired(player: 1).count == 100)
+
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves, su: setup.placements, c: "f=arm;t=1")
+
+        let url = try #require(payload.encodeToURL())
+        #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }
 }
 

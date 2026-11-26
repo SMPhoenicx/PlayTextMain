@@ -173,7 +173,8 @@ final class PlacementViewController: UIViewController {
 
     private func render() {
         grid.render(ships: placement.ships, selected: placement.selected)
-        tray.render(placed: placement.ships.map { $0 != nil }, selected: placement.selected)
+        tray.render(placed: placement.ships.map { $0 != nil }, selected: placement.selected,
+                    rotations: placement.rotation)
         setEnabled(rotateButton, placement.canRotate)
         setEnabled(doneButton, placement.isComplete)
     }
@@ -187,11 +188,11 @@ final class PlacementViewController: UIViewController {
 
 // MARK: - Ship style
 
-/// A ship as the scene draws it (`PieceArt`'s ship), filling `size`: in
-/// `markCream`, or in `brand` with an `ink` hull outline while selected, so
-/// selection isn't shown by color alone (UIUX §12). Set as a layer's
-/// contents, so the ship and its ring redraw only on a change.
-private func shipImage(length: Int, vertical: Bool, size: CGSize, isSelected: Bool,
+/// A ship as the scene draws it (`PieceArt`'s straight or shaped ship),
+/// filling `size`: in `markCream`, or in `brand` with an `ink` hull outline
+/// while selected, so selection isn't shown by color alone (UIUX §12). Set
+/// as a layer's contents, so the ship and its ring redraw only on a change.
+private func shipImage(_ kind: PieceKind, size: CGSize, isSelected: Bool,
                        traits: UITraitCollection) -> CGImage? {
     guard size.width > 0, size.height > 0 else { return nil }
     let theme = Theme.current
@@ -202,10 +203,10 @@ private func shipImage(length: Int, vertical: Bool, size: CGSize, isSelected: Bo
     return UIGraphicsImageRenderer(size: size, format: format).image { context in
         let cg = context.cgContext
         // Room for the 2 pt outline inside the image.
-        PieceArt.draw(.ship(length: length, vertical: vertical), color: isSelected ? theme.brand : theme.markCream,
+        PieceArt.draw(kind, color: isSelected ? theme.brand : theme.markCream,
                       in: bounds.insetBy(dx: 1.5, dy: 1.5), ctx: cg, traits: traits)
-        guard isSelected else { return }
-        cg.addPath(PieceArt.shipPath(in: bounds.insetBy(dx: 1, dy: 1)))
+        guard isSelected, let outline = PieceArt.shipOutline(kind, in: bounds.insetBy(dx: 1, dy: 1)) else { return }
+        cg.addPath(outline)
         cg.setStrokeColor(theme.ink.resolvedColor(with: traits).cgColor)
         cg.setLineWidth(2)
         cg.strokePath()
@@ -352,8 +353,9 @@ private final class PlacementGridView: UIView {
         CATransaction.commit()
     }
 
-    /// Places each ship's layer over its cells, inset 12% as in the scene,
-    /// and redraws its image (size, orientation and selection may all change).
+    /// Places each ship's layer over its bounding box, inset as in the
+    /// scene, and redraws its image (size, rotation and selection may all
+    /// change).
     private func layoutShips() {
         guard bounds.width > 0 else { return }
         for (slot, shipLayer) in shipLayers.enumerated() {
@@ -361,13 +363,11 @@ private final class PlacementGridView: UIView {
                 shipLayer.isHidden = true
                 continue
             }
-            let cells = ship.cells
             // 1.5 pt more each side: the image keeps that margin for the selection outline.
-            let rect = cellRect(cells[0]).union(cellRect(cells[cells.count - 1]))
-                .insetBy(dx: cellSize * 0.12 - 1.5, dy: cellSize * 0.12 - 1.5)
+            let rect = PieceArt.shipRect(ship, cellRect: cellRect).insetBy(dx: -1.5, dy: -1.5)
             shipLayer.frame = rect
             shipLayer.contentsScale = traitCollection.displayScale
-            shipLayer.contents = shipImage(length: ship.length, vertical: ship.isVertical, size: rect.size,
+            shipLayer.contents = shipImage(PieceKind(ship: ship), size: rect.size,
                                            isSelected: slot == selected, traits: traitCollection)
             shipLayer.isHidden = false
         }
@@ -402,13 +402,13 @@ private final class PlacementGridView: UIView {
 // MARK: - Tray
 
 /// The fleet in two rows, one button per slot: Classic's 4 3 3 / 2 2 2 1 1 1
-/// 1, Standard's 5 4 / 3 3 2, Skirmish's 5 3 / 2 2. A placed ship stays in
-/// the tray, dimmed, so the fleet keeps its shape.
+/// 1, Standard's 5 4 / 3 3 2, Skirmish's 5 3 / 2 2, Armada's T L 3 / 3 2 2.
+/// A placed ship stays in the tray, dimmed, so the fleet keeps its shape.
 private final class PlacementTrayView: UIView {
 
     var onSelect: ((Int) -> Void)?
 
-    private let fleet: [Int]
+    private let fleet: [SeaBattleEngine.Shape]
     private let items: [TrayShipButton]
     /// Slots per row, in fleet order.
     private let rows: [Range<Int>]
@@ -416,9 +416,9 @@ private final class PlacementTrayView: UIView {
     private static let rowHeight: CGFloat = 44
     private static let maxUnit: CGFloat = 24
 
-    init(fleet: [Int]) {
+    init(fleet: [SeaBattleEngine.Shape]) {
         self.fleet = fleet
-        items = fleet.map(TrayShipButton.init(length:))
+        items = fleet.map(TrayShipButton.init(shape:))
         rows = Self.splitRows(fleet)
         super.init(frame: .zero)
         for (slot, item) in items.enumerated() {
@@ -433,11 +433,11 @@ private final class PlacementTrayView: UIView {
     /// half the fleet's cells; the second row takes the rest. Always two
     /// rows, so the tray, and so the grid above it, is the same height for
     /// every fleet.
-    private static func splitRows(_ fleet: [Int]) -> [Range<Int>] {
-        let total = fleet.reduce(0, +)
+    private static func splitRows(_ fleet: [SeaBattleEngine.Shape]) -> [Range<Int>] {
+        let total = fleet.map(\.cellCount).reduce(0, +)
         var cells = 0
-        let split = fleet.firstIndex { length in
-            cells += length
+        let split = fleet.firstIndex { shape in
+            cells += shape.cellCount
             return 2 * cells >= total
         }.map { $0 + 1 } ?? fleet.count
         return [0..<split, split..<fleet.count]
@@ -447,10 +447,16 @@ private final class PlacementTrayView: UIView {
         CGSize(width: UIView.noIntrinsicMetric, height: CGFloat(rows.count) * Self.rowHeight)
     }
 
-    func render(placed: [Bool], selected: Int?) {
+    func render(placed: [Bool], selected: Int?, rotations: [SeaBattleEngine.Rotation]) {
         for (slot, item) in items.enumerated() {
-            item.update(isPlaced: placed[slot], isSelected: slot == selected)
+            item.update(isPlaced: placed[slot], isSelected: slot == selected, rotation: rotations[slot])
         }
+    }
+
+    /// How many cells wide a ship's tray slot is: a straight ship's length,
+    /// or a T's or L's longer side, so the tray doesn't reflow as it turns.
+    private static func columns(_ shape: SeaBattleEngine.Shape) -> Int {
+        shape.isShaped ? max(shape.baseBox.rows, shape.baseBox.cols) : shape.cellCount
     }
 
     /// One cell's width, the same in both rows: the widest row (by cells and
@@ -458,12 +464,12 @@ private final class PlacementTrayView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let unit = rows.map { row in
-            let cells = CGFloat(row.map { fleet[$0] }.reduce(0, +))
+            let cells = CGFloat(row.map { Self.columns(fleet[$0]) }.reduce(0, +))
             return (bounds.width - CGFloat(row.count - 1) * Self.gap) / cells
         }.reduce(Self.maxUnit) { min($0, $1) }
 
         for (index, row) in rows.enumerated() {
-            let widths = row.map { CGFloat(fleet[$0]) * unit }
+            let widths = row.map { CGFloat(Self.columns(fleet[$0])) * unit }
             let rowWidth = widths.reduce(0, +) + CGFloat(row.count - 1) * Self.gap
             var x = (bounds.width - rowWidth) / 2
             for (slot, width) in zip(row, widths) {
@@ -475,21 +481,31 @@ private final class PlacementTrayView: UIView {
     }
 }
 
-/// A tray ship: the ship, bow right, centered in a 44 pt tall button, in
-/// `brand` while selected, dimmed once placed.
+/// A tray ship centered in a 44 pt tall button: a straight one always bow
+/// right, a T or L turned the way it will be placed, so Rotate shows on a
+/// ship still in the tray. In `brand` while selected, dimmed once placed.
 private final class TrayShipButton: UIControl {
 
-    private let length: Int
+    private let shape: SeaBattleEngine.Shape
     private let shipLayer = CALayer()
     private var isSelectedShip = false
+    private var rotation = SeaBattleEngine.Rotation.north
 
-    init(length: Int) {
-        self.length = length
+    /// A T or L stands taller than a straight ship's 22 pt, or its cells
+    /// would be a third of that: its box fits the button's height less this.
+    private static let shapedMargin: CGFloat = 4
+
+    init(shape: SeaBattleEngine.Shape) {
+        self.shape = shape
         super.init(frame: .zero)
         shipLayer.contentsGravity = .resize
         layer.addSublayer(shipLayer)
         isAccessibilityElement = true
-        accessibilityLabel = length == 1 ? "1-cell ship" : "\(length)-cell ship"
+        switch shape {
+        case .straight(let length): accessibilityLabel = length == 1 ? "1-cell ship" : "\(length)-cell ship"
+        case .tee:                  accessibilityLabel = "T-shaped ship, 5 cells"
+        case .ell:                  accessibilityLabel = "L-shaped ship, 4 cells"
+        }
         accessibilityTraits = .button
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
             (button: TrayShipButton, _: UITraitCollection) in
@@ -500,8 +516,9 @@ private final class TrayShipButton: UIControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(isPlaced: Bool, isSelected: Bool) {
+    func update(isPlaced: Bool, isSelected: Bool, rotation: SeaBattleEngine.Rotation) {
         isSelectedShip = isSelected
+        self.rotation = rotation
         alpha = isPlaced ? 0.3 : 1
         accessibilityTraits = isSelected ? [.button, .selected] : .button
         accessibilityValue = isPlaced ? "Placed" : nil
@@ -521,16 +538,33 @@ private final class TrayShipButton: UIControl {
 
     /// Redraws the ship image at the button's current size and selection.
     private func applyColor() {
-        // A little taller than the old capsule: the image keeps a margin for
-        // the outline and the ship's lift and shadow.
-        let height = min(bounds.height, bounds.width * 0.7, 22)
-        let rect = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+        let kind: PieceKind
+        let rect: CGRect
+        switch shape {
+        case .straight(let length):
+            kind = .ship(length: length, vertical: false)
+            // A little taller than the old capsule: the image keeps a margin
+            // for the outline and the ship's lift and shadow.
+            let height = min(bounds.height, bounds.width * 0.7, 22)
+            rect = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+        case .tee, .ell:
+            let ship = SeaBattleEngine.Ship(shape: shape, anchor: 0, rotation: rotation)
+            kind = PieceKind(ship: ship)
+            let box = ship.box
+            // Sized by the longer side, so an L keeps its cell size as it turns.
+            let side = max(0, min(bounds.width, bounds.height - Self.shapedMargin) / CGFloat(max(box.rows, box.cols)))
+            let size = CGSize(width: CGFloat(box.cols) * side, height: CGFloat(box.rows) * side)
+            let boxRect = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                                 width: size.width, height: size.height)
+            // Inset like a placed ship, less the image's 1.5 pt outline margin.
+            let inset = side * PieceArt.shipInset - 1.5
+            rect = boxRect.insetBy(dx: inset, dy: inset)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shipLayer.frame = rect
         shipLayer.contentsScale = traitCollection.displayScale
-        shipLayer.contents = shipImage(length: length, vertical: false, size: rect.size,
-                                       isSelected: isSelectedShip, traits: traitCollection)
+        shipLayer.contents = shipImage(kind, size: rect.size, isSelected: isSelectedShip, traits: traitCollection)
         CATransaction.commit()
     }
 }
