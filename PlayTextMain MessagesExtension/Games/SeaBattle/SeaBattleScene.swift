@@ -2,9 +2,10 @@
 //  SeaBattleScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Sea Battle's two 10×10 grids. A player sees the
-//  tracking grid (the opponent's waters, where they shoot) large, and their
-//  own fleet small beside it. A spectator (`hideAllShips`) sees both
+//  SpriteKit rendering of Sea Battle's two 10×10 grids. On their turn a
+//  player sees the tracking grid (the opponent's waters, where they shoot)
+//  large, and their own fleet small beside it; while the opponent is to
+//  move, the two trade places (`fleetIsLarge`). A spectator (`hideAllShips`) sees both
 //  tracking grids at the same size and never a ship. Cells are row × 10 +
 //  col, row 0 at the top. Input is a single tap through named `cell-N` hit
 //  nodes on the tracking grid's open cells. The scene only draws and
@@ -13,8 +14,9 @@
 //  Animations are presentation-only and settle into the static `redraw()`.
 //  An animated render lands the newest turn's shots one at a time, skipping
 //  any already on screen, so an opened bubble replays the opponent's streak.
-//  Shots landing on the viewer's own fleet replay with that grid enlarged in
-//  the tracking grid's place; then the two swap back.
+//  When the replayed turn passes the move, the grids then swap to the new
+//  turn's layout: after my miss my fleet grows, and after their turn on my
+//  fleet the tracking grid comes back.
 //
 
 import SpriteKit
@@ -44,9 +46,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// Each grid's nodes, by owner, so the replay can show a grid at the
     /// other's place and size.
     private var gridLayers: [Int: SKNode] = [:]
-    /// The board before an entrance that replays on my fleet, which a
-    /// relayout or theme change must redraw still swapped.
-    private var swapsBeforeEntrance = false
     /// The history last drawn (the real one under a preview), so an animated
     /// render can skip shots already on screen.
     private var shownMoves: [String] = []
@@ -74,8 +73,8 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// A sinking's outline and cleared cells, and the last-shot ring, fade
     /// in over this long (`BoardNodes.reveal`).
     private static let sinkReveal: TimeInterval = 0.2
-    /// After a replay on the enlarged fleet, the beat before the grids swap
-    /// back, and the swap itself.
+    /// After a replay that passes the turn, the beat before the grids swap,
+    /// and the swap itself.
     private static let swapHold: TimeInterval = 0.35
     private static let swapDuration: TimeInterval = 0.35
 
@@ -96,7 +95,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         let shown = shownMoves
         shownMoves = moves
         lastAnimationDuration = 0
-        swapsBeforeEntrance = false
         guard animatingLastMove, engine != nil else {
             redraw()
             return
@@ -107,6 +105,10 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             redraw()
             return
         }
+
+        // The shots land on the layout from before the turn; the grids swap
+        // after them if the turn passed.
+        let before = fleetIsLarge(state: state)
 
         // One shot after another, each on the grid it hit; a sinking's
         // outline and cleared cells follow its last hit.
@@ -131,17 +133,18 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
             }
             time += Self.shotStep
         }
-        let swapped = landsOnMyFleet(after: moves[..<start])
-        redraw(shotDelays: shotDelays, sinkDelays: sinkDelays, swapped: swapped)
+        let after = fleetIsLarge(state: engine)
+        redraw(shotDelays: shotDelays, sinkDelays: sinkDelays, swapped: before)
         lastAnimationDuration = end
-        guard swapped else { return }
-        // Each grid was drawn natively at the other's place, so the replay
-        // on my enlarged fleet is crisp (scaling the small grid up blurred
-        // it). Each layer then shrinks or grows to its own place, and a
-        // static redraw replaces the scaled layers with the exact board.
-        for grid in grids {
+        guard before != after else { return }
+        // Each grid was drawn natively at its place before the swap, so the
+        // replay is crisp (scaling a small grid up blurred it). Each layer
+        // then shrinks or grows to its new place, and a static redraw
+        // replaces the scaled layers with the exact board.
+        let places = drawnGrids(swapped: before)
+        for grid in drawnGrids(swapped: after) {
             guard let layer = gridLayers[grid.owner],
-                  let place = drawnGrids(swapped: true).first(where: { $0.owner == grid.owner })?.rect,
+                  let place = places.first(where: { $0.owner == grid.owner })?.rect,
                   place.width > 0 else { continue }
             let scale = grid.rect.width / place.width
             let target = CGPoint(x: grid.rect.minX - scale * place.minX, y: grid.rect.minY - scale * place.minY)
@@ -159,15 +162,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         lastAnimationDuration = end + Self.swapHold + Self.swapDuration
     }
 
-    /// The board before the newest turn, already swapped (and kept so
-    /// through relayouts) when that turn lands on my fleet, so the entrance
-    /// starts where this leaves off.
+    /// The board before the newest turn. When that turn is the opponent's,
+    /// it's their move here, so my fleet is already large and their shots
+    /// replay on it with no swap first.
     func renderBeforeEntrance(moves: [String]) {
         let start = turnStart(of: moves, setup: setup, engine: SeaBattleEngine.self)
         render(moves: Array(moves.prefix(start)))
-        guard start < moves.count, landsOnMyFleet(after: moves[..<start]) else { return }
-        swapsBeforeEntrance = true
-        redraw()
     }
 
     /// Draw the real state, then a pulsing crosshair on the target cell.
@@ -176,7 +176,6 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
         engine = SeaBattleEngine.replay(realMoves, setup: setup)
         shownMoves = realMoves
         lastAnimationDuration = 0
-        swapsBeforeEntrance = false
         redraw()
         guard let engine, let cell = SeaBattleEngine.decodeMove(previewMove), engine.isLegal(cell),
               let shooter = engine.currentPlayerNumber,
@@ -203,10 +202,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
-    /// No shot while the grids are swapped or swapping back: the tracking
-    /// grid isn't where the player expects it.
+    /// No shot while my fleet is large or the grids are swapping: the
+    /// tracking grid isn't where the player expects it. Before an entrance
+    /// the drawn state is a turn behind the real one, so a shot there would
+    /// be checked against the wrong turn.
     func move(atScenePoint point: CGPoint) -> String? {
-        guard !swapsBeforeEntrance, gridLayers.values.allSatisfy({ !$0.hasActions() }) else { return nil }
+        guard !fleetIsLarge(state: engine), gridLayers.values.allSatisfy({ !$0.hasActions() }) else { return nil }
         for node in nodes(at: point) {
             if let name = node.name, name.hasPrefix("cell-"),
                let index = Int(name.dropFirst("cell-".count)) {
@@ -220,13 +221,13 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
 
     private func opponent(of player: Int) -> Int { player == 1 ? 2 : 1 }
 
-    /// Whether the next shot after `history` lands on the viewer's own
-    /// fleet, which then replays enlarged. Never for spectators, whose grids
-    /// are the same size.
-    private func landsOnMyFleet(after history: ArraySlice<String>) -> Bool {
-        guard !hideAllShips, let state = SeaBattleEngine.replay(Array(history), setup: setup),
-              let shooter = state.currentPlayerNumber else { return false }
-        return opponent(of: shooter) == viewpoint
+    /// The one rule for which grid is large: my fleet, while the game is in
+    /// progress and it's the opponent's shot (it's their target, and I see
+    /// more of it while I wait). Otherwise the tracking grid, as always for
+    /// spectators, whose grids are the same size, and once the game is over.
+    private func fleetIsLarge(state: SeaBattleEngine?) -> Bool {
+        guard !hideAllShips, let shooter = state?.currentPlayerNumber else { return false }
+        return shooter != viewpoint
     }
 
     /// The grids as drawn: `grids`, or with each at the other's place and
@@ -355,12 +356,12 @@ final class SeaBattleScene: SKScene, GameSceneProtocol {
     /// and each sinking in `sinkDelays` reveals its outline and cleared
     /// cells after its own. The end state is identical.
     /// `swapped` draws each grid at the other's place; it defaults to the
-    /// pre-entrance swap, so a relayout keeps that but drops a replay's.
+    /// shown state's layout, so a relayout drops a replay's.
     private func redraw(shotDelays: [Mark: TimeInterval] = [:], sinkDelays: [Mark: TimeInterval] = [:],
                         swapped: Bool? = nil) {
         boardLayer.removeAllChildren()
         gridLayers = [:]
-        let grids = drawnGrids(swapped: swapped ?? swapsBeforeEntrance)
+        let grids = drawnGrids(swapped: swapped ?? fleetIsLarge(state: engine))
         guard let first = grids.first, first.rect.width > 0 else { return }
 
         // One ring, on the grid the newest shot landed on.

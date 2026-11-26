@@ -350,6 +350,8 @@ From Suman's phone review of H: after I send, my own board should be the large o
 
 **Allowed changes:** `SeaBattleScene` only: `grids`/`drawnGrids`, the swap animation's trigger, and the entrance code. No layout math changes (`layout(ratio:)` stays). Not the iPad one-grid-at-a-time idea (`ROADMAP.md` "Later"), which this may make unnecessary; re-check it on iPad after I.
 
+**Status (2026-11-25):** built, unbuilt in Xcode. `fleetIsLarge(state:)` is the rule; `swapsBeforeEntrance` and `landsOnMyFleet` are gone. A render that passes the turn swaps after its shots land, in either direction, and taps are ignored while my fleet is large.
+
 **Tests:** there are no scene tests (scenes run on a simulator). The acceptance is the two-phone check: send a miss and watch the swap; reopen while waiting; receive a streak that hits my fleet; receive a turn that only misses; win and lose.
 
 ---
