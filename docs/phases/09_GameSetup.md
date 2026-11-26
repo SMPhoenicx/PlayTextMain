@@ -14,7 +14,7 @@
 1. **Local storage, not one message per move.** Messages can't update a bubble without delivering it, so the alternative pinged the opponent for every box or hit and waited on delivery for each. Local storage narrows invariant 1 (below).
 2. **Cleared once sent.**
 3. **Saved turns expire after 30 days.** Past that, nobody remembers the turn and the game is lost in the conversation anyway.
-4. **No daily job.** An iMessage extension gets no background time (no timers or background tasks while it's closed), so a scheduled cleanup can't run. Expiry happens whenever the store is read or written instead, which is every time a game opens. A store nobody opens holds a few hundred bytes per abandoned turn, which doesn't matter.
+4. **Cleanup runs on open and on send, not on a schedule.** Each entry has a timestamp. When the extension opens (`didBecomeActive`) and after a successful send, a cleanup deletes only the entries more than 30 days old. Every newer saved turn stays, in every game. There's no daily job because an iMessage extension gets no background time while it's closed.
 5. **No size cap.** The entries are tiny, and they're cleared on Send and by expiry.
 
 ### Storage — `SavedTurns` (Core, tests first)
@@ -26,7 +26,7 @@
   - `save(moves:base:)`
   - `moves(base:) -> [String]?`
   - `clear(base:)`
-- Every read and write first drops entries whose `savedAt` is more than 30 days old (`expiry` is a named constant).
+- `removeExpired()` deletes the entries whose `savedAt` is more than 30 days old (`expiry` is a named constant) and keeps the rest. `MessagesViewController` calls it in `didBecomeActive` and after a successful send. Reads and writes don't expire anything themselves.
 - **Bad data reads as empty and is overwritten on the next save.** A blob that doesn't decode (from an older build, say) must never crash the extension or block a game. Log it; don't silently swallow it.
 
 ### Restore validation (Core, tests first)
@@ -47,13 +47,14 @@ Replay stays the gate. A saved turn is shown only if it still holds on the curre
   - **Board:** in Part A the board shows the restored state statically, with no entrance. The entrance would otherwise render `moves` without the chain. Part B replaces this with "replay my last saved move".
 - **Re-routes:** the chain survives `update()` re-routes (a resize, a transition), because the re-route restores it from the store.
 - **Clear:** on a successful send of that game (in `didSend`, for the `base` the turn was built on), and when restore validation fails.
+- **Cleanup:** `removeExpired()` in `didBecomeActive` and after each successful send.
 - **A failed send keeps the entry.**
   - If the user sends the staged message from the text field, the bubble moves on, so the old `base` never matches again and expires.
   - If they delete the staged message, the saved chain comes back on the next open, which is correct.
 
 ### Allowed changes
 - **New:** `SavedTurns.swift` and its tests in `PlayTextCoreTests`.
-- **Changed:** the restore helper on `GameType`; `GameViewController` (`onChainChanged`, `restoreChain`, skipping the entrance for a restored chain); `MessagesViewController` (thread `base`, save, restore, clear).
+- **Changed:** the restore helper on `GameType`; `GameViewController` (`onChainChanged`, `restoreChain`, skipping the entrance for a restored chain); `MessagesViewController` (thread `base`, save, restore, clear, cleanup on open and send).
 - **Docs:**
   - `CLAUDE.md` invariant 1: "No local storage of game state, except the mover's unsent final moves (Phase 9 Part A), kept until Send or 30 days."
   - `UIUX.md` §6: the chain is no longer disposable on a re-route. Replace "leaving mid-streak drops the unsent hits" with "unsent hits come back on reopen".
@@ -65,8 +66,8 @@ Nothing else. The payload doesn't change.
   - save then load round-trips
   - saving the same `base` replaces it
   - `clear` removes only that `base`
-  - an entry 30 days old minus a second survives, and one 30 days plus a second is dropped (injected clock)
-  - expiry runs on both reads and writes
+  - `removeExpired` keeps an entry 30 days old minus a second and drops one 30 days plus a second (injected clock), leaving the other entries
+  - a read or write alone doesn't drop an old entry
   - a corrupt blob reads as empty and the next save works
   - two `base`s are kept independently
 - **Restore validation:**
