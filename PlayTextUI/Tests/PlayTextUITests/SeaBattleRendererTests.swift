@@ -152,7 +152,9 @@ struct SeaBattleRendererTests {
     // MARK: - Skirmish (Phase 10 Part F)
 
     /// The engine tests' Skirmish fleets (8×8). B's 2 sits across 74-75.
-    static let skirmish = SeaBattleEngine.Setup(rules: .skirmish, placements: ["00h10h20h22h", "07v70h06v74h"])
+    // These fleets pack ships edge to edge, so touching is on.
+    static let skirmish = SeaBattleEngine.Setup(rules: .skirmish.touching(true),
+                                                placements: ["00h10h20h22h", "07v70h06v74h"])
 
     private static func skirmishBitmap(_ moves: [String]) throws -> Bitmap {
         let map = try #require(SeaBattleEngine.replay(moves, setup: skirmish)).shotMap(player: 2)

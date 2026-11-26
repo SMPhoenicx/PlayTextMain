@@ -83,11 +83,17 @@ extension GameType {
                 ]),
             ]
         case .seaBattle:
-            return [GameOption(key: "f", title: "Fleet", choices: [
-                .init(value: "cls", label: "Classic", summary: "Ten ships on 10×10. Ships can't touch."),
-                .init(value: "std", label: "Standard", summary: "Five ships on 10×10. Ships may touch."),
-                .init(value: "sk", label: "Skirmish", summary: "Four ships on 8×8. Ships may touch."),
-            ])]
+            return [
+                GameOption(key: "f", title: "Fleet", choices: [
+                    .init(value: "cls", label: "Classic", summary: "Ten ships, sizes 1 to 4, on 10×10."),
+                    .init(value: "std", label: "Standard", summary: "Five ships, sizes 2 to 5, on 10×10."),
+                    .init(value: "sk", label: "Skirmish", summary: "Four ships, sizes 2 to 5, on 8×8."),
+                ]),
+                GameOption(key: "t", title: "Touching", choices: [
+                    .init(value: "0", label: "Ships can't touch", summary: "Not even at a corner."),
+                    .init(value: "1", label: "Ships may touch", summary: "Side by side is fine; ships never overlap."),
+                ]),
+            ]
         case .connectFour, .gomoku, .reversi, .chess, .crazy8:
             return []
         }

@@ -254,11 +254,11 @@ struct SeaBattlePlacementTests {
         #expect(placement.isVertical.count == 4)
     }
 
-    @Test("Standard and Skirmish let a ship go down touching another", arguments: [
-        SeaBattleEngine.Rules.standard, .skirmish,
+    @Test("With touching on, a ship may go down touching another in every fleet", arguments: [
+        SeaBattleEngine.Rules.standardTouching, .skirmishTouching, .classic.touching(true),
     ])
     func touchingAllowed(rules: SeaBattleEngine.Rules) {
-        // Slot 0 is the 5 in both fleets; slot 1 (a 4 or a 3) goes right below it.
+        // Slot 0 is the longest ship; slot 1 goes right below it.
         var placement = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: rules))
         placement.select(1)
 
@@ -274,6 +274,17 @@ struct SeaBattlePlacementTests {
         placement.select(1)
 
         #expect(placement.tap(cell: 10) == .rejected(cells: [10, 11, 12]))
+    }
+
+    @Test("Standard and Skirmish reject a touching ship by default", arguments: [
+        (SeaBattleEngine.Rules.standard, [10, 11, 12, 13]),    // the 4 under the 5
+        (.skirmish, [10, 11, 12]),                              // the 3 under the 5
+    ])
+    func touchingRejectedByDefault(rules: SeaBattleEngine.Rules, cells: [Int]) {
+        var placement = Self.placing(0, at: 0, into: SeaBattlePlacement(rules: rules))
+        placement.select(1)
+
+        #expect(placement.tap(cell: 10) == .rejected(cells: cells))
     }
 
     @Test("A Skirmish ship running off the 8×8 grid flashes only its on-grid cells")

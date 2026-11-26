@@ -480,8 +480,8 @@ struct SeaBattleEngineTests {
         .init(rules: rules, placements: [a, b])
     }
 
-    private static let standardSetup = fleetSetup(.standard, standardA, standardB)
-    private static let skirmishSetup = fleetSetup(.skirmish, skirmishA, skirmishB)
+    private static let standardSetup = fleetSetup(.standardTouching, standardA, standardB)
+    private static let skirmishSetup = fleetSetup(.skirmishTouching, skirmishA, skirmishB)
 
     /// The longest game on `rules`' grid, built as `longestGame` is: P1
     /// misses once, P2 hits all but one of P1's cells and misses, the misses
@@ -501,10 +501,13 @@ struct SeaBattleEngineTests {
         return moves
     }
 
-    @Test("Each fleet's config maps to its rules", arguments: [
+    @Test("Each fleet and touching rule in the config maps to its rules", arguments: [
         (nil, SeaBattleEngine.Rules.classic),
         ("f=std", .standard),
         ("f=sk", .skirmish),
+        ("t=1", .classic.touching(true)),
+        ("f=std;t=1", .standardTouching),
+        ("f=sk;t=1", .skirmishTouching),
     ] as [(String?, SeaBattleEngine.Rules)])
     func rulesFromConfig(c: String?, rules: SeaBattleEngine.Rules) throws {
         let config = try #require(GameConfig(c, for: .seaBattle))
@@ -514,19 +517,23 @@ struct SeaBattleEngineTests {
 
     // `Rules(config:)` traps on a value it doesn't know, so a fleet added to the
     // option table without its rules must fail here, not crash a bubble.
-    @Test("Every fleet in the option table has its own rules")
+    @Test("Every fleet and touching choice in the option table has its own rules")
     func everyFleetHasRules() throws {
-        let option = try #require(GameType.seaBattle.options.first { $0.key == "f" })
+        let fleets = try #require(GameType.seaBattle.options.first { $0.key == "f" })
+        let touching = try #require(GameType.seaBattle.options.first { $0.key == "t" })
 
-        let rules = option.choices.map {
-            SeaBattleEngine.Rules(config: GameConfig(defaultsFor: .seaBattle).setting("f", to: $0.value))
+        let rules = fleets.choices.flatMap { fleet in
+            touching.choices.map {
+                SeaBattleEngine.Rules(config: GameConfig(defaultsFor: .seaBattle)
+                    .setting("f", to: fleet.value).setting("t", to: $0.value))
+            }
         }
 
-        #expect(rules.count == option.choices.count)
-        #expect(Set(rules.map(\.fleet)).count == rules.count)
+        #expect(Set(rules.map(\.fleet)).count == fleets.choices.count)
+        #expect(rules.filter(\.shipsMayTouch).count == fleets.choices.count)
     }
 
-    @Test("Each fleet has its grid, its ships and its touching rule")
+    @Test("Each fleet has its grid and its ships, and ships can't touch by default")
     func fleetTable() {
         #expect(SeaBattleEngine.Rules.classic.fleet == [4, 3, 3, 2, 2, 2, 1, 1, 1, 1])
         #expect(SeaBattleEngine.Rules.standard.fleet == [5, 4, 3, 3, 2])
@@ -534,13 +541,15 @@ struct SeaBattleEngineTests {
         #expect(SeaBattleEngine.Rules.standard.fleetCellCount == 17)
         #expect(SeaBattleEngine.Rules.skirmish.fleetCellCount == 12)
         #expect(SeaBattleEngine.Rules.skirmish.gridSize == 8)
-        #expect(!SeaBattleEngine.Rules.classic.shipsMayTouch)
-        #expect(SeaBattleEngine.Rules.standard.shipsMayTouch && SeaBattleEngine.Rules.skirmish.shipsMayTouch)
+        let presets = [SeaBattleEngine.Rules.classic, .standard, .skirmish]
+        #expect(presets.allSatisfy { !$0.shipsMayTouch })
+        #expect(SeaBattleEngine.Rules.skirmish.touching(true).shipsMayTouch)
+        #expect(SeaBattleEngine.Rules.skirmish.touching(true).fleet == SeaBattleEngine.Rules.skirmish.fleet)
     }
 
     @Test("A Skirmish grid is the cells with no 8 or 9 in them")
     func skirmishCells() {
-        let rules = SeaBattleEngine.Rules.skirmish
+        let rules = SeaBattleEngine.Rules.skirmishTouching
 
         #expect(rules.cells.count == 64)
         #expect(rules.cells.first == 0 && rules.cells.last == 77)
@@ -550,8 +559,8 @@ struct SeaBattleEngineTests {
     }
 
     @Test("A valid placement round-trips in every fleet, at its length", arguments: [
-        (SeaBattleEngine.Rules.standard, standardA, 15), (.standard, standardB, 15),
-        (.skirmish, skirmishA, 12), (.skirmish, skirmishB, 12),
+        (SeaBattleEngine.Rules.standardTouching, standardA, 15), (.standardTouching, standardB, 15),
+        (.skirmishTouching, skirmishA, 12), (.skirmishTouching, skirmishB, 12),
     ])
     func fleetPlacementRoundTrip(rules: SeaBattleEngine.Rules, layout: String, length: Int) throws {
         let ships = try #require(SeaBattleEngine.decodePlacement(layout, rules: rules))
@@ -563,10 +572,10 @@ struct SeaBattleEngineTests {
 
     @Test("Hand-placed fleets cover exactly their listed cells")
     func fleetFixtureCells() throws {
-        for (rules, layout, cells) in [(SeaBattleEngine.Rules.standard, Self.standardA, Self.standardCellsA),
-                                       (.standard, Self.standardB, Self.standardCellsB),
-                                       (.skirmish, Self.skirmishA, Self.skirmishCellsA),
-                                       (.skirmish, Self.skirmishB, Self.skirmishCellsB)] {
+        for (rules, layout, cells) in [(SeaBattleEngine.Rules.standardTouching, Self.standardA, Self.standardCellsA),
+                                       (.standardTouching, Self.standardB, Self.standardCellsB),
+                                       (.skirmishTouching, Self.skirmishA, Self.skirmishCellsA),
+                                       (.skirmishTouching, Self.skirmishB, Self.skirmishCellsB)] {
             let ships = try #require(SeaBattleEngine.decodePlacement(layout, rules: rules))
             #expect(Set(ships.flatMap(\.cells)) == Set(cells))
             #expect(cells.count == rules.fleetCellCount)
@@ -575,20 +584,20 @@ struct SeaBattleEngineTests {
 
     @Test("A placement for another fleet, or with the wrong ships, is rejected", arguments: [
         (SeaBattleEngine.Rules.classic, standardA),       // Standard's 15 characters
-        (.standard, layoutA),                             // Classic's 30
-        (.standard, skirmishA),                           // Skirmish's 12
-        (.skirmish, standardA),
-        (.skirmish, "00h10h20h22h30h"),                   // a ship too many
-        (.skirmish, "00h10h20h"),                         // a ship short
+        (.standardTouching, layoutA),                             // Classic's 30
+        (.standardTouching, skirmishA),                           // Skirmish's 12
+        (.skirmishTouching, standardA),
+        (.skirmishTouching, "00h10h20h22h30h"),                   // a ship too many
+        (.skirmishTouching, "00h10h20h"),                         // a ship short
     ])
     func wrongFleetRejected(rules: SeaBattleEngine.Rules, layout: String) {
         #expect(SeaBattleEngine.decodePlacement(layout, rules: rules) == nil)
     }
 
     @Test("A ship of the wrong length fails validation in every fleet",
-          arguments: [SeaBattleEngine.Rules.standard, .skirmish])
+          arguments: [SeaBattleEngine.Rules.standardTouching, .skirmishTouching])
     func wrongLengthRejected(rules: SeaBattleEngine.Rules) throws {
-        let layout = rules == .standard ? Self.standardA : Self.skirmishA
+        let layout = rules == .standardTouching ? Self.standardA : Self.skirmishA
         var ships = try #require(SeaBattleEngine.decodePlacement(layout, rules: rules))
 
         ships[ships.count - 1] = Self.ship(3, 60)
@@ -596,24 +605,24 @@ struct SeaBattleEngineTests {
         #expect(!SeaBattleEngine.validatePlacement(ships, rules: rules))
     }
 
-    @Test("Touching is rejected in Classic and allowed in Standard and Skirmish")
+    @Test("Touching is allowed in every fleet with t=1")
     func touchingPerFleet() {
         let placed = [Self.ship(5, 0)]
         let below = Self.ship(4, 10)          // shares the 5's whole bottom edge
         let corner = Self.ship(2, 15)         // diagonal to the 5's end
 
-        #expect(!SeaBattleEngine.canAdd(Self.ship(4, 10), to: [Self.ship(4, 0)], rules: .classic))
-        #expect(SeaBattleEngine.canAdd(below, to: placed, rules: .standard))
-        #expect(SeaBattleEngine.canAdd(corner, to: placed, rules: .standard))
-        #expect(SeaBattleEngine.canAdd(below, to: placed, rules: .skirmish))
-        #expect(SeaBattleEngine.canAdd(corner, to: placed, rules: .skirmish))
+        #expect(SeaBattleEngine.canAdd(Self.ship(4, 10), to: [Self.ship(4, 0)], rules: .classic.touching(true)))
+        #expect(SeaBattleEngine.canAdd(below, to: placed, rules: .standardTouching))
+        #expect(SeaBattleEngine.canAdd(corner, to: placed, rules: .standardTouching))
+        #expect(SeaBattleEngine.canAdd(below, to: placed, rules: .skirmishTouching))
+        #expect(SeaBattleEngine.canAdd(corner, to: placed, rules: .skirmishTouching))
     }
 
     @Test("Overlap is rejected in every fleet", arguments: [
-        (SeaBattleEngine.Rules.standard, "00h02h20h23h30h"),   // the 4 lies on the 5
-        (.standard, "00h10h20h21h30h"),                        // the 3s share cells
-        (.skirmish, "00h02v20h22h"),                           // the 3 crosses the 5
-        (.skirmish, "00h10h20h21h"),                           // the 2s share a cell
+        (SeaBattleEngine.Rules.standardTouching, "00h02h20h23h30h"),   // the 4 lies on the 5
+        (.standardTouching, "00h10h20h21h30h"),                        // the 3s share cells
+        (.skirmishTouching, "00h02v20h22h"),                           // the 3 crosses the 5
+        (.skirmishTouching, "00h10h20h21h"),                           // the 2s share a cell
     ])
     func overlapRejected(rules: SeaBattleEngine.Rules, layout: String) {
         #expect(SeaBattleEngine.decodePlacement(layout, rules: rules) == nil)
@@ -628,7 +637,7 @@ struct SeaBattleEngineTests {
         "00h16h20h22h",   // the 3 runs into col 8
     ])
     func skirmishOffGrid(layout: String) {
-        #expect(SeaBattleEngine.decodePlacement(layout, rules: .skirmish) == nil)
+        #expect(SeaBattleEngine.decodePlacement(layout, rules: .skirmishTouching) == nil)
     }
 
     @Test("A Skirmish shot with an 8 or 9 in it is illegal")
@@ -669,8 +678,10 @@ struct SeaBattleEngineTests {
         #expect(map.isOpen(80) && map.isOpen(92))
     }
 
-    @Test("randomPlacement is valid for every fleet over many seeds",
-          arguments: [SeaBattleEngine.Rules.classic, .standard, .skirmish])
+    @Test("randomPlacement is valid for every fleet, touching or not, over many seeds", arguments: [
+        SeaBattleEngine.Rules.classic, .standard, .skirmish,
+        .classic.touching(true), .standardTouching, .skirmishTouching,
+    ])
     func randomPlacementPerFleet(rules: SeaBattleEngine.Rules) {
         var generator = SplitMix64(seed: 5)
 
@@ -688,10 +699,10 @@ struct SeaBattleEngineTests {
                                            moves: ["00", "90", "91", "55", "09", "19"])
         try assertReplayMatchesIncremental(
             SeaBattleEngine.self, setup: Self.standardSetup,
-            moves: Self.longestFleetGame(.standard, cellsA: Self.standardCellsA, cellsB: Self.standardCellsB))
+            moves: Self.longestFleetGame(.standardTouching, cellsA: Self.standardCellsA, cellsB: Self.standardCellsB))
         try assertReplayMatchesIncremental(
             SeaBattleEngine.self, setup: Self.skirmishSetup,
-            moves: Self.longestFleetGame(.skirmish, cellsA: Self.skirmishCellsA, cellsB: Self.skirmishCellsB))
+            moves: Self.longestFleetGame(.skirmishTouching, cellsA: Self.skirmishCellsA, cellsB: Self.skirmishCellsB))
     }
 
     @Test("Tampered histories don't replay in any fleet", arguments: [
@@ -709,13 +720,13 @@ struct SeaBattleEngineTests {
     @Test("A fleet's placements fail under another fleet's rules")
     func placementsNeedTheirRules() {
         #expect(SeaBattleEngine(setup: Self.fleetSetup(.classic, Self.standardA, Self.standardB)) == nil)
-        #expect(SeaBattleEngine(setup: Self.fleetSetup(.skirmish, Self.standardA, Self.standardB)) == nil)
-        #expect(SeaBattleEngine(setup: .init(rules: .standard, placements: Self.setup)) == nil)
+        #expect(SeaBattleEngine(setup: Self.fleetSetup(.skirmishTouching, Self.standardA, Self.standardB)) == nil)
+        #expect(SeaBattleEngine(setup: .init(rules: .standardTouching, placements: Self.setup)) == nil)
     }
 
     @Test("Each fleet's longest game fits in the URL budget", arguments: [
-        ("f=std", standardSetup, longestFleetGame(.standard, cellsA: standardCellsA, cellsB: standardCellsB)),
-        ("f=sk", skirmishSetup, longestFleetGame(.skirmish, cellsA: skirmishCellsA, cellsB: skirmishCellsB)),
+        ("f=std;t=1", standardSetup, longestFleetGame(.standardTouching, cellsA: standardCellsA, cellsB: standardCellsB)),
+        ("f=sk;t=1", skirmishSetup, longestFleetGame(.skirmishTouching, cellsA: skirmishCellsA, cellsB: skirmishCellsB)),
     ])
     func fleetWorstCaseSize(c: String, setup: SeaBattleEngine.Setup, moves: [String]) throws {
         let engine = try #require(SeaBattleEngine.replay(moves, setup: setup))
@@ -727,4 +738,80 @@ struct SeaBattleEngineTests {
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }
+
+    // MARK: - Touching toggle (Phase 11 Part A)
+
+    @Test("Without t=1, touching ships are rejected in every fleet", arguments: [
+        (SeaBattleEngine.Rules.standard, standardA), (.standard, standardB),
+        (.skirmish, skirmishA), (.skirmish, skirmishB),
+    ])
+    func touchingRejectedByDefault(rules: SeaBattleEngine.Rules, layout: String) {
+        #expect(SeaBattleEngine.decodePlacement(layout, rules: rules) == nil)
+        #expect(SeaBattleEngine.decodePlacement(layout, rules: rules.touching(true)) != nil)
+    }
+
+    @Test("Without t=1, a corner touch is rejected and a one-cell gap is fine")
+    func cornerTouchRejectedByDefault() {
+        let placed = [Self.ship(5, 0)]
+
+        #expect(!SeaBattleEngine.canAdd(Self.ship(2, 15), to: placed, rules: .standard))   // diagonal to the 5's end
+        #expect(!SeaBattleEngine.canAdd(Self.ship(4, 10), to: placed, rules: .skirmish))   // under the 5
+        #expect(SeaBattleEngine.canAdd(Self.ship(4, 20), to: placed, rules: .skirmish))    // a row between
+    }
+
+    /// Skirmish with no touching, P1: the 5 at 00, the 3 at 20, 2s at 40 and 43.
+    static let skirmishApart = "00h20h40h43h"
+    /// P2: the 5 down col 7, the 3 down col 5, 2s across at 60 and 63.
+    static let skirmishApartB = "07v05v60h63h"
+
+    @Test("Without t=1, a Skirmish sinking marks the cells around the ship empty")
+    func skirmishSinkingClearsByDefault() throws {
+        let setup = SeaBattleEngine.Setup(rules: .skirmish, placements: [Self.skirmishApart, Self.skirmishApartB])
+
+        // P1 sinks P2's 2 at 60-61.
+        let engine = try #require(SeaBattleEngine.replay(["60", "61"], setup: setup))
+        let map = engine.shotMap(player: 2)
+
+        #expect(map.sunk == [Self.ship(2, 60)])
+        #expect(map.cleared == [50, 51, 52, 62, 70, 71, 72])
+    }
+
+    // The longest payload of all: Classic's 30-character fleets, every cell shot, plus a `c`.
+    @Test("Classic with touching on fits its longest game in the URL budget")
+    func classicTouchingWorstCaseSize() throws {
+        let setup = SeaBattleEngine.Setup(rules: .classic.touching(true), placements: Self.setup)
+        let engine = try #require(SeaBattleEngine.replay(Self.longestGame, setup: setup))
+        #expect(engine.outcome == .won(by: 1))
+
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: Self.longestGame, su: Self.setup, c: "t=1")
+
+        let url = try #require(payload.encodeToURL())
+        #expect(url.absoluteString.count <= GamePayload.maxURLLength)
+    }
+
+    @Test("Classic marks the cells around a sunk ship only while ships can't touch", arguments: [
+        (SeaBattleEngine.Rules.classic, Set([66, 67, 68, 76, 78, 86, 87, 88])),
+        (.classic.touching(true), Set<Int>()),
+    ])
+    func classicClearedFollowsTouching(rules: SeaBattleEngine.Rules, cleared: Set<Int>) throws {
+        // P1 sinks layout B's 1-cell ship at 77.
+        let engine = try #require(SeaBattleEngine.replay(["77"], setup: .init(rules: rules, placements: Self.setup)))
+
+        let map = engine.shotMap(player: 2)
+
+        #expect(map.sunk == [Self.ship(1, 77)])
+        #expect(map.cleared == cleared)
+    }
+
+    @Test("A touching layout fails replay when the config doesn't allow touching")
+    func touchingLayoutNeedsTheToggle() {
+        #expect(SeaBattleEngine.replay([], setup: .init(rules: .skirmish, placements: [Self.skirmishA, Self.skirmishB])) == nil)
+        #expect(SeaBattleEngine.replay([], setup: Self.skirmishSetup) != nil)
+    }
+}
+
+extension SeaBattleEngine.Rules {
+    /// The fixtures above pack ships edge to edge, so they need touching on.
+    static let standardTouching = standard.touching(true)
+    static let skirmishTouching = skirmish.touching(true)
 }

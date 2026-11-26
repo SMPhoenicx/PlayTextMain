@@ -75,13 +75,29 @@ struct GameConfigTests {
         ])
     }
 
-    @Test("Sea Battle's fleet is Classic, Standard or Skirmish")
+    @Test("Sea Battle's fleet is Classic, Standard or Skirmish, then ships can't or may touch")
     func seaBattleOptions() {
         let options = GameType.seaBattle.options
 
-        #expect(options.map(\.key) == ["f"])
-        #expect(options.first?.choices.map(\.value) == ["cls", "std", "sk"])
-        #expect(options.first?.choices.map(\.label) == ["Classic", "Standard", "Skirmish"])
+        #expect(options.map(\.key) == ["f", "t"])
+        #expect(options.map { $0.choices.map(\.value) } == [["cls", "std", "sk"], ["0", "1"]])
+        #expect(options.map { $0.choices.map(\.label) } == [
+            ["Classic", "Standard", "Skirmish"],
+            ["Ships can't touch", "Ships may touch"],
+        ])
+    }
+
+    @Test("Sea Battle's keys parse only in option order with defaults left out", arguments: [
+        ("f=sk;t=1", ConfigParse.valid(GameConfig(defaultsFor: .seaBattle)
+            .setting("f", to: "sk").setting("t", to: "1"))),
+        ("t=1", .valid(GameConfig(defaultsFor: .seaBattle).setting("t", to: "1"))),
+        ("t=0", .malformed),        // the default written out
+        ("f=sk;t=0", .malformed),
+        ("t=1;f=sk", .malformed),   // out of order
+        ("t=2", .unknown),
+    ])
+    func seaBattleParse(c: String, expected: ConfigParse) {
+        #expect(GameConfig.parse(c, for: .seaBattle) == expected)
     }
 
     @Test("Games without variants have no options",

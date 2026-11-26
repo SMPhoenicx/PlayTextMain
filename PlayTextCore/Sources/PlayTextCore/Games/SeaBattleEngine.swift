@@ -5,9 +5,9 @@
 //  Pure-logic Sea Battle on two square grids. Cells are row × 10 + col, row 0
 //  at the top, on every grid. The fleet, the grid and whether ships may touch
 //  are the game's `Rules` (Phase 10), chosen at creation in the payload's
-//  `c`. Classic, the default: one 4, two 3s, three 2s and four 1s on 10×10,
-//  never touching, not even diagonally. Standard and Skirmish let ships touch,
-//  and Skirmish plays on 8×8, where a cell with an 8 or 9 in it is off the
+//  `c`. Classic, the default: one 4, two 3s, three 2s and four 1s on 10×10.
+//  Ships never touch, not even diagonally, unless `t=1` lets them (Phase 11).
+//  Skirmish plays on 8×8, where a cell with an 8 or 9 in it is off the
 //  grid. Player 1 (seat 0) shoots first. A hit shoots again, a miss passes
 //  the turn, and hitting every opposing ship cell wins.
 //
@@ -31,9 +31,11 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         /// ship's neighbors aren't known empty, so none are marked.
         public let shipsMayTouch: Bool
 
+        // The fleets, each with the default touching rule (`t` absent): ships
+        // can't touch. `touching(_:)` turns it on.
         public static let classic = Rules(fleet: [4, 3, 3, 2, 2, 2, 1, 1, 1, 1], gridSize: 10, shipsMayTouch: false)
-        public static let standard = Rules(fleet: [5, 4, 3, 3, 2], gridSize: 10, shipsMayTouch: true)
-        public static let skirmish = Rules(fleet: [5, 3, 2, 2], gridSize: 8, shipsMayTouch: true)
+        public static let standard = Rules(fleet: [5, 4, 3, 3, 2], gridSize: 10, shipsMayTouch: false)
+        public static let skirmish = Rules(fleet: [5, 3, 2, 2], gridSize: 8, shipsMayTouch: false)
 
         private init(fleet: [Int], gridSize: Int, shipsMayTouch: Bool) {
             self.fleet = fleet
@@ -41,17 +43,27 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             self.shipsMayTouch = shipsMayTouch
         }
 
-        /// The fleet `config` chose.
+        /// The fleet and touching rule `config` chose.
         public init(config: GameConfig) {
             precondition(config.gameType == .seaBattle, "another game's config")
+            // `GameConfig` holds only listed choices: a new one must be added here.
+            let fleet: Rules
             switch config.value(for: "f") {
-            case "cls": self = .classic
-            case "std": self = .standard
-            case "sk":  self = .skirmish
-            default:
-                // `GameConfig` holds only listed choices: a new one must be added here.
-                preconditionFailure("no fleet for \(config.value(for: "f"))")
+            case "cls": fleet = .classic
+            case "std": fleet = .standard
+            case "sk":  fleet = .skirmish
+            default:    preconditionFailure("no fleet for \(config.value(for: "f"))")
             }
+            switch config.value(for: "t") {
+            case "0": self = fleet
+            case "1": self = fleet.touching(true)
+            default:  preconditionFailure("no touching rule for \(config.value(for: "t"))")
+            }
+        }
+
+        /// This fleet with ships allowed, or not, to touch.
+        public func touching(_ mayTouch: Bool) -> Rules {
+            Rules(fleet: fleet, gridSize: gridSize, shipsMayTouch: mayTouch)
         }
 
         /// Hits that sink the whole fleet.

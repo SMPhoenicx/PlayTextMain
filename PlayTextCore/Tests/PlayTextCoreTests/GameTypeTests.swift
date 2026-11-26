@@ -907,15 +907,18 @@ struct GameTypeTests {
         #expect(GameType.ticTacToe.variantName(payload: misere([])) == "Misère")
         #expect(GameType.ticTacToe.variantName(payload: GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=zzz"))
                 == nil)
-        #expect(GameType.seaBattle.variantName(payload: Self.skirmish([])) == "Skirmish")
+        #expect(GameType.seaBattle.variantName(payload: Self.skirmish([])) == "Skirmish, Ships may touch")
+        #expect(GameType.seaBattle.variantName(payload: GamePayload(g: "sea", p: [nil, "bob"], m: [], c: "t=1"))
+                == "Ships may touch")
     }
 
     // MARK: - Sea Battle fleets (Phase 10 Part F)
 
-    /// A Skirmish game with both fleets in.
+    /// A Skirmish game with both fleets in. The fixtures pack ships edge to
+    /// edge, so touching is on.
     private static func skirmish(_ moves: [String]) -> GamePayload {
         GamePayload(g: "sea", p: ["alice", "bob"], m: moves,
-                    su: [SeaBattleEngineTests.skirmishA, SeaBattleEngineTests.skirmishB], c: "f=sk")
+                    su: [SeaBattleEngineTests.skirmishA, SeaBattleEngineTests.skirmishB], c: "f=sk;t=1")
     }
 
     @Test("A Skirmish game replays under Skirmish rules")
@@ -932,6 +935,9 @@ struct GameTypeTests {
         // Skirmish placements in a Classic game.
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.skirmishA, nil]),
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], c: "f=zzz"),
+        // Touching Skirmish placements in a game where ships can't touch.
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [],
+                    su: [SeaBattleEngineTests.skirmishA, SeaBattleEngineTests.skirmishB], c: "f=sk"),
     ])
     func fleetMismatchHasNoSnapshot(payload: GamePayload) {
         #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
