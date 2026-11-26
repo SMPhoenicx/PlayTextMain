@@ -1,6 +1,6 @@
 # Phase 11 — Sea Battle cleanup
 
-**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → D2 → E → F, then Parts still to spec. Power-ups come first so they can be playtested (Suman, 2026-11-26); Part F then fixes every game's entrance replay. One Part per session, one commit per Part.
+**Ships:** a touching toggle for every fleet, the Armada fleet with shaped ships, dragging ships into place, power-ups, and the rest of the Sea Battle cleanup. Order: A → B → C → D → D2 → E → F → G, then Parts still to spec. Power-ups come first so they can be playtested (Suman, 2026-11-26); Part F then fixes every game's entrance replay, and Part G adds the rotate screen (every game). One Part per session, one commit per Part.
 
 Started 2026-11-26. Phase 10 closed with Fleets (its Part F); Armada (its Part G) moved here so all Sea Battle work is one phase.
 
@@ -207,8 +207,29 @@ Suman (2026-11-26): on iPhone, a move received while the game is open doesn't re
 
 ---
 
+## Part G — Rotate screen (every game)
+
+Suman (2026-11-26): boards look off in iPhone landscape, and in iPad portrait Messages opens a tapped bubble in a small card. Rather than fit every layout to both, game screens require one orientation, as GamePigeon does on iPhone: **iPhone upright (portrait), iPad sideways (landscape).** The menu (both heights, the setup card, settings) is exempt.
+
+- **Detection:** the interface orientation Messages is drawing (`view.window?.windowScene?.interfaceOrientation`), not the raw device orientation, so a phone lying flat doesn't flip it. Rechecked on every size change, rotation and trait change. Idiom from `traitCollection.userInterfaceIdiom` (iPad = `.pad`, everything else = phone rules).
+- **Screens covered:** the game board, the placement screen and the joiner's intro. Not the menu, the waiting-to-send state or the info cards.
+- **The screen:** covers everything below it on felt, centered: an SF Symbol (`rectangle.landscape.rotate` on iPad, `rectangle.portrait.rotate` on iPhone, `inkMuted`) and one line in `.title`, `ink`: "Turn your iPad sideways" / "Turn your iPhone upright". No buttons. VoiceOver reads the line. It fades in and out (0.2 s), or swaps instantly with Reduce Motion.
+- **Underneath:** the board keeps its state. A preview, selection or drag is dropped (disposable, UIUX §6). A send in flight carries on. Taps don't reach the board while the screen shows.
+- **Replays:** an entrance or update replay waits until the screen goes away, through Part F's gate, so a player never misses the opponent's turn behind it.
+- **One shared view** for all three screens, with its copy and symbols in one place. Named constants for the symbol size and spacing.
+
+### Allowed changes
+`GameViewController.swift`, `PlacementViewController.swift`, the intro screen (`GameIntroViewController`, in `HomeMenuView.swift`), `MessagesViewController.swift` (only if routing needs to know), one new shared view file under `UI/`, `UIUX.md` (the rotate screen's copy and symbols), this doc, `ROADMAP.md`. No Core change. It gets the reviewer (a new Xcode-only file, and it gates the move flow's replays).
+
+### Phone checks
+1. iPhone: open a game, then turn the phone sideways. The rotate screen covers the board; turn it back and the board is as it was. A pending preview is gone, and a waiting replay plays once you're upright.
+2. iPhone: the menu still works sideways, with no rotate screen.
+3. iPad: tap a bubble in portrait for the rotate screen; turn it sideways for the full-size board. Same for placement and the intro.
+4. A phone lying flat keeps whatever it last showed.
+
+---
+
 ## To spec (after Part E)
 - **A fleet list:** each player's ships, sunk and still afloat, shown beside the grids (Suman, 2026-11-26).
-- **The placement screen in the iPad's small window:** in portrait, Messages opens a tapped bubble in a small card (landscape opens full size; Messages decides, Suman 2026-11-26). There the title and hint get pushed off the top and the tray's second row draws over Done. The grid should shrink to fit. Later, not part of D2.
 - One grid at a time with a toggle (the iPad clipped-strip bug, and tight on iPhone). Re-check after 8.5 Part I, which may cover it.
 - Decide the open `PAYLOAD_POLICY.md` line: fleets travel in plain text, so "Sea Battle trusts both players".
