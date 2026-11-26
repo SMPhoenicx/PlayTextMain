@@ -44,7 +44,7 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 | `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` · `f=0` `k=1` `b=1`, in that key order (Part E) |
 | `sea` | `f` fleet | `cls` Classic · `std` · `sk` (Part F) · `arm` (Part G) |
 
-Only the `ttt` row (`cls`, `mis`, `ult`) exists in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
+Only the `ttt` (`cls`, `mis`, `ult`) and `man` (`cap`, `ava`) rows exist in code today; the rest land with their Parts. The default's value (`cls`, `cap`) never travels; it exists so that a default written out reads as malformed rather than unknown.
 
 ## Rules
 
@@ -73,7 +73,7 @@ Only the `ttt` row (`cls`, `mis`, `ult`) exists in code today; the rest land wit
 | `c4` | Connect Four | column index `"0"`–`"6"`, canonical decimal (no sign, spaces or leading zeros) | |
 | `gmk` | Gomoku | cell index `"0"`–`"224"` on 15×15, row-major, row 0 at the top; canonical decimal | |
 | `rev` | Reversi | cell index `"0"`–`"63"` on 8×8, row-major, row 0 at the top; canonical decimal. Passes are never moves (engine auto-pass) | |
-| `man` | Mancala | absolute pit index `"0"`–`"5"` (P1) or `"7"`–`"12"` (P2); stores 6 and 13 are never moves; canonical decimal | |
+| `man` | Mancala | absolute pit index `"0"`–`"5"` (P1) or `"7"`–`"12"` (P2); stores 6 and 13 are never moves; canonical decimal. Under Avalanche, a move still sowing after 1,000 drops is illegal | `c`: `m=ava` for Avalanche (a last stone in a pit with stones picks them up and sows on; no captures), absent for Capture |
 | `dab` | Dots & Boxes | edge index `"0"`–`"39"`: horizontal `row*4 + col` (0–19), vertical `20 + row*5 + col` (20–39); canonical decimal | |
 | `chk` | Checkers | dark square `0`–`31`, row-major from the top-left dark square (P1 starts on 20–31). A step is `"from-to"` (`"22-18"`); a jump lists every landing square, `"from:land[:land…]"` (`"9:16:25"`). The separator is part of the move: `"16-9"` is never a jump and `"22:18"` never a step. Each square is a canonical decimal | |
 | `chs` | Chess | UCI long algebraic on squares a1–h8 (a1 = 0 … h8 = 63 internally, rank-major): `"e2e4"`. A pawn reaching the last rank must add a lowercase `q`/`r`/`b`/`n` (`"e7e8q"`), and no other move may carry one. Castling is the king's two-square move (`"e1g1"`). Lowercase only; castling rights, en passant and the halfmove clock come from replay | |

@@ -117,7 +117,7 @@ struct ThemeTests {
     // MARK: - Board styles
 
     @Test("Slab, ledge and well colors per board style", arguments: [
-        BoardStyle.bone, .squares, .colored(hue: 150),
+        BoardStyle.bone, .squares, .colored(hue: 150), .colored(hue: 50, lift: 0.08),
     ])
     func boardStyleColors(style: BoardStyle) {
         let theme = Theme.play
@@ -125,9 +125,9 @@ struct ThemeTests {
         switch style {
         case .bone, .squares:
             expected = (theme.bone, theme.boneLedge, theme.well, theme.wellShadow)
-        case .colored(let hue):
-            expected = (theme.coloredSlab(hue: hue), theme.coloredLedge(hue: hue),
-                        theme.coloredWell(hue: hue), theme.coloredWellShadow(hue: hue))
+        case .colored(let hue, let lift):
+            expected = (theme.coloredSlab(hue: hue, lift: lift), theme.coloredLedge(hue: hue, lift: lift),
+                        theme.coloredWell(hue: hue, lift: lift), theme.coloredWellShadow(hue: hue, lift: lift))
         }
 
         #expect(resolve(theme.slab(style), .light) == resolve(expected.slab, .light))
@@ -139,7 +139,9 @@ struct ThemeTests {
     // C.1 rule 3: a hole is always darker than its slab, and its crescent
     // darker still.
     @Test("Wells are darker than their slab", arguments: [BoardStyle.bone, .colored(hue: 150), .colored(hue: 75),
-                                                          .colored(hue: 249)])
+                                                          .colored(hue: 249),
+                                                          .colored(hue: GameType.avalancheSlabHue,
+                                                                   lift: GameType.avalancheSlabLift)])
     func wellsAreSunken(style: BoardStyle) {
         let theme = Theme.play
         func lightness(_ color: UIColor) -> Double {
@@ -150,6 +152,23 @@ struct ThemeTests {
         #expect(lightness(theme.wells(on: style).well) < lightness(theme.slab(style)))
         #expect(lightness(theme.wells(on: style).shadow) < lightness(theme.wells(on: style).well))
         #expect(lightness(theme.slabLedge(style)) < lightness(theme.slab(style)))
+    }
+
+    @Test("A lift raises every shade of a colored slab by its amount")
+    func liftedSlabIsLighter() {
+        let theme = Theme.play
+        func lightness(_ color: UIColor) -> Double {
+            let rgb = resolve(color, .light)
+            return OKLCH.oklch(r: rgb.r, g: rgb.g, b: rgb.b).l
+        }
+        let flat = BoardStyle.colored(hue: 50), lifted = BoardStyle.colored(hue: 50, lift: 0.08)
+        let shades: [(BoardStyle) -> UIColor] = [theme.slab, theme.slabLedge, { theme.wells(on: $0).well },
+                                                 { theme.wells(on: $0).shadow }]
+
+        for shade in shades {
+            #expect(abs(lightness(shade(lifted)) - lightness(shade(flat)) - 0.08) < 0.01)
+        }
+        #expect(BoardStyle.colored(hue: 50) == .colored(hue: 50, lift: 0))
     }
 
     // MARK: - Solid faces

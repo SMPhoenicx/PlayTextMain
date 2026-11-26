@@ -800,6 +800,29 @@ struct GameTypeTests {
         #expect(step == .passesTurn)
     }
 
+    private func avalanche(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "man", p: [nil, "bob"], m: moves, c: "m=ava")
+    }
+
+    @Test("Mancala replays under the payload's mode")
+    func avalancheSnapshot() throws {
+        // Pit 5 lands in P1's store only after Avalanche's two pickups.
+        let underAvalanche = try #require(GameType.mancala.snapshot(payload: avalanche(["5"])))
+        let underCapture = try #require(GameType.mancala.snapshot(payload: payload(.mancala, moves: ["5"])))
+
+        #expect(underAvalanche.currentPlayer == 1)
+        #expect(underCapture.currentPlayer == 2)
+        #expect(GameType.mancala.scores(payload: avalanche(["5"])) == Scores(p1: "2", p2: "0"))
+        #expect(GameType.mancala.isLegal(payload: avalanche(["5"]), move: "0"))
+        #expect(!GameType.mancala.isLegal(payload: avalanche(["5"]), move: "1"))
+    }
+
+    @Test("Under Avalanche, a store landing after pickups keeps the turn")
+    func avalancheKeepsTurn() {
+        #expect(GameType.mancala.turnStep(payload: avalanche([]), move: "5", player: 1) == .keepsTurn)
+        #expect(GameType.mancala.turnStep(payload: avalanche(["5", "5"]), move: "0", player: 1) == .passesTurn)
+    }
+
     @Test("A bad config fails replay like a tampered move", arguments: ["m=cls", "m=zzz", "", "M=mis"])
     func badConfigFailsSnapshot(c: String) {
         let payload = GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"], c: c)

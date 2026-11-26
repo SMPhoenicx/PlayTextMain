@@ -56,6 +56,26 @@ public extension GameType {
         }
     }
 
+    /// Avalanche's slab: a lighter, warmer wood than Capture's walnut (75),
+    /// so the mode reads at a glance. Tuned from screenshots.
+    static let avalancheSlabHue: Double = 50
+    static let avalancheSlabLift: Double = 0.08
+
+    /// The board style for a game played with `config`: a variant may have
+    /// its own slab (UIUX §11). Scenes, renderers and the setup card's tile
+    /// use this; the home tiles and the menu keep `boardStyle`, the default's.
+    func boardStyle(config: GameConfig) -> BoardStyle {
+        switch self {
+        case .mancala:
+            switch MancalaEngine.Rules(config: config).mode {
+            case .capture:   return boardStyle
+            case .avalanche: return .colored(hue: Self.avalancheSlabHue, lift: Self.avalancheSlabLift)
+            }
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+            return boardStyle
+        }
+    }
+
     /// The accent's chroma where a game departs from the theme's (tiles,
     /// confetti, the square selection); nil keeps the theme's. Checkers is
     /// muted so its hue-60 tile reads as wood, not as Connect Four's orange.

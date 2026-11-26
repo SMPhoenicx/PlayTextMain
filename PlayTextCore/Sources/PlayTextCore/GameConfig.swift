@@ -50,7 +50,13 @@ extension GameType {
                 .init(value: "ult", label: "Ultimate",
                       summary: "Win three boards in a row. Your move picks their next board."),
             ])]
-        case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+        case .mancala:
+            return [GameOption(key: "m", title: "Mode", choices: [
+                .init(value: "cap", label: "Capture", summary: "Land in an empty pit on your side to capture."),
+                .init(value: "ava", label: "Avalanche",
+                      summary: "Land in a pit with stones to pick them up and keep sowing."),
+            ])]
+        case .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
             return []
         }
     }

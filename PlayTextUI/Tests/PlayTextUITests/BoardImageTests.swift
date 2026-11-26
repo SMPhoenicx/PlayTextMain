@@ -344,6 +344,22 @@ struct BoardImageTests {
         #expect(inkBelowWell, "the count sits below the well")
     }
 
+    @Test("An Avalanche bubble draws the Avalanche slab")
+    func avalancheBubbleSlab() throws {
+        let light = traits(.light, scale: 1)
+        var payload = Self.payload(.mancala, [])
+        payload.c = "m=ava"
+        let bitmap = try #require(Bitmap(BoardImage.make(gameType: .mancala, payload: payload, traits: light)))
+        let style = GameType.mancala.boardStyle(config: GameConfig(defaultsFor: .mancala).setting("m", to: "ava"))
+        let want = RGBA8(Theme.current.slab(style).resolvedColor(with: light))
+
+        // The same bare-slab point as the store test above.
+        let pixel = bitmap.pixel(x: 273, y: 16)
+
+        #expect(pixel.a == 255)
+        #expect(zip(pixel.rgb, [want.r, want.g, want.b]).allSatisfy { abs(Int($0) - Int($1)) <= 3 })
+    }
+
     @Test("A misère board's grid takes the variant's tint")
     func misereTint() throws {
         let light = traits(.light, scale: 2)

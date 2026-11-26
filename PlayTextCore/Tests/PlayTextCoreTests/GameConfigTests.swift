@@ -44,8 +44,17 @@ struct GameConfigTests {
         #expect(options.first?.choices.map(\.label) == ["Classic", "Misère", "Ultimate"])
     }
 
+    @Test("Mancala's mode is Capture, then Avalanche")
+    func mancalaOptions() {
+        let options = GameType.mancala.options
+
+        #expect(options.map(\.key) == ["m"])
+        #expect(options.first?.choices.map(\.value) == ["cap", "ava"])
+        #expect(options.first?.choices.map(\.label) == ["Capture", "Avalanche"])
+    }
+
     @Test("Games without variants have no options",
-          arguments: GameType.allCases.filter { $0 != .ticTacToe })
+          arguments: GameType.allCases.filter { ![.ticTacToe, .mancala].contains($0) })
     func noOptions(gameType: GameType) {
         #expect(gameType.options.isEmpty)
     }
@@ -73,6 +82,16 @@ struct GameConfigTests {
 
         #expect(config.encoded == "m=mis")
         #expect(config.value(for: "m") == "mis")
+    }
+
+    @Test("Avalanche encodes as m=ava, and Capture written out is malformed")
+    func avalancheEncoding() {
+        let config = GameConfig(defaultsFor: .mancala).setting("m", to: "ava")
+
+        #expect(config.encoded == "m=ava")
+        #expect(config.variantName == "Avalanche")
+        #expect(GameConfig.parse("m=cap", for: .mancala) == .malformed)
+        #expect(GameConfig.parse("m=zzz", for: .mancala) == .unknown)
     }
 
     // MARK: - Malformed

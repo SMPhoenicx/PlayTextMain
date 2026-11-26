@@ -47,8 +47,11 @@ public enum BoardImage {
             let (engine, last) = replayed(ReversiEngine.self, moves)
             return ReversiRenderer.image(for: engine, lastMove: last, size: size, traits: traits)
         case .mancala:
-            let engine = MancalaEngine.replay(moves) ?? MancalaEngine()
-            return MancalaRenderer.image(for: engine, size: size, traits: traits)
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = MancalaEngine.Rules(config: config)
+            let engine = MancalaEngine.replay(moves, setup: rules) ?? MancalaEngine(rules: rules)
+            return MancalaRenderer.image(for: engine, style: gameType.boardStyle(config: config), size: size,
+                                         traits: traits)
         case .dotsAndBoxes:
             let engine = DotsAndBoxesEngine.replay(moves) ?? DotsAndBoxesEngine()
             return DotsAndBoxesRenderer.image(for: engine, size: size, traits: traits)
@@ -203,11 +206,12 @@ public enum BoardDrawing {
     /// room. For `.squares`, `rect` is the 8×8 board: the bone slab reaches
     /// `squaresOutset` past it, and the light squares sit where row + col
     /// (row 0 at the top) is even, the corners clipped round.
-    /// `cornerRadius` nil = `radius.board`.
-    static func slab(_ rect: CGRect, game: GameType, cornerRadius: CGFloat? = nil, ctx: CGContext,
-                     traits: UITraitCollection) {
+    /// `cornerRadius` nil = `radius.board`. `style` nil = the game's default
+    /// `boardStyle`; a variant passes `boardStyle(config:)`.
+    static func slab(_ rect: CGRect, game: GameType, style: BoardStyle? = nil, cornerRadius: CGFloat? = nil,
+                     ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
-        let style = game.boardStyle
+        let style = style ?? game.boardStyle
         let face: CGRect
         switch style {
         case .bone, .colored: face = rect

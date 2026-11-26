@@ -21,7 +21,9 @@ public enum BoardStyle: Sendable, Equatable {
     /// A bone slab: sunken wells or `marking`-colored lines.
     case bone
     /// A slab in a game color. Its own hue, not the tile's `accentHue`.
-    case colored(hue: Double)
+    /// `lift` is OKLCH lightness added to every shade (slab, ledge, well,
+    /// well shadow), so a lighter slab keeps its wells darker than itself.
+    case colored(hue: Double, lift: Double = 0)
     /// A bone slab holding an 8×8 board of `boneSquare` and `marking` squares.
     case squares
 }
@@ -146,9 +148,9 @@ extension Theme {
         let c: Double
 
         /// `chroma` replaces the shade's, for a game off the default
-        /// (`GameType.accentChroma`).
-        func color(hue: Double, chroma: Double? = nil) -> UIColor {
-            UIColor(oklchL: l, c: chroma ?? c, h: hue)
+        /// (`GameType.accentChroma`). `lift` raises the lightness.
+        func color(hue: Double, chroma: Double? = nil, lift: Double = 0) -> UIColor {
+            UIColor(oklchL: l + lift, c: chroma ?? c, h: hue)
         }
     }
 
@@ -178,13 +180,21 @@ extension Theme {
     /// lines, the dark squares of a `.squares` board.
     public func marking(hue: Double) -> UIColor { accents.marking.color(hue: hue) }
 
-    /// A `.colored` slab and its ledge.
-    public func coloredSlab(hue: Double) -> UIColor { accents.coloredSlab.color(hue: hue) }
-    public func coloredLedge(hue: Double) -> UIColor { accents.coloredLedge.color(hue: hue) }
+    /// A `.colored` slab and its ledge, raised by the style's `lift`.
+    public func coloredSlab(hue: Double, lift: Double = 0) -> UIColor {
+        accents.coloredSlab.color(hue: hue, lift: lift)
+    }
+    public func coloredLedge(hue: Double, lift: Double = 0) -> UIColor {
+        accents.coloredLedge.color(hue: hue, lift: lift)
+    }
 
     /// A hole on a `.colored` slab, and the dark crescent along its top.
-    public func coloredWell(hue: Double) -> UIColor { accents.coloredWell.color(hue: hue) }
-    public func coloredWellShadow(hue: Double) -> UIColor { accents.coloredWellShadow.color(hue: hue) }
+    public func coloredWell(hue: Double, lift: Double = 0) -> UIColor {
+        accents.coloredWell.color(hue: hue, lift: lift)
+    }
+    public func coloredWellShadow(hue: Double, lift: Double = 0) -> UIColor {
+        accents.coloredWellShadow.color(hue: hue, lift: lift)
+    }
 
     /// A selected square on a `.squares` board. `chroma` nil keeps the theme's.
     public func squareSelection(hue: Double, chroma: Double? = nil) -> UIColor {
@@ -199,24 +209,26 @@ extension Theme {
     /// A slab's face. A `.squares` slab is bone around its 8×8 squares.
     public func slab(_ style: BoardStyle) -> UIColor {
         switch style {
-        case .bone, .squares:     return bone
-        case .colored(let hue):   return coloredSlab(hue: hue)
+        case .bone, .squares:             return bone
+        case .colored(let hue, let lift): return coloredSlab(hue: hue, lift: lift)
         }
     }
 
     /// The ledge under a slab.
     public func slabLedge(_ style: BoardStyle) -> UIColor {
         switch style {
-        case .bone, .squares:     return boneLedge
-        case .colored(let hue):   return coloredLedge(hue: hue)
+        case .bone, .squares:             return boneLedge
+        case .colored(let hue, let lift): return coloredLedge(hue: hue, lift: lift)
         }
     }
 
     /// A hole on the slab and the dark crescent along its top.
     public func wells(on style: BoardStyle) -> (well: UIColor, shadow: UIColor) {
         switch style {
-        case .bone, .squares:     return (well, wellShadow)
-        case .colored(let hue):   return (coloredWell(hue: hue), coloredWellShadow(hue: hue))
+        case .bone, .squares:
+            return (well, wellShadow)
+        case .colored(let hue, let lift):
+            return (coloredWell(hue: hue, lift: lift), coloredWellShadow(hue: hue, lift: lift))
         }
     }
 }

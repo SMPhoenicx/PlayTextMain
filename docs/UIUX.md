@@ -125,7 +125,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   |---|---|
   | Micro (fades, selection) | 0.12–0.2 s |
   | Move, slide, pop | 0.16–0.25 s |
-  | Sequence steps | about 0.12 s per item (Mancala sowing: 0.2 s, one stone flying pit to pit) |
+  | Sequence steps | about 0.12 s per item (Mancala sowing: 0.2 s, one stone flying pit to pit; past 12 stones in one move each step shortens to keep the path near 2.4 s, down to a 0.08 s floor; an Avalanche pickup lands its stone, then lifts the pit over 0.15 s and sowing carries on) |
   | Entrance replay | starts 0.45 s after stable layout |
   | Win-line reveal | 0.4 s after the mark lands |
   | Confetti | about 1 s emit, cleaned up after 4 s |

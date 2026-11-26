@@ -27,8 +27,9 @@ enum MancalaRenderer {
     private static let storeHeight: CGFloat = 0.7
     private static let storeWidth: CGFloat = 0.76
 
-    static func image(for engine: MancalaEngine, size: CGFloat = 300,
-                      traits: UITraitCollection) -> UIImage {
+    /// `style` is the slab for the game's mode (`boardStyle(config:)`).
+    static func image(for engine: MancalaEngine, style: BoardStyle,
+                      size: CGFloat = 300, traits: UITraitCollection) -> UIImage {
         let game = GameType.mancala
         let theme = Theme.current
         let ledge = theme.metrics.boardLedge
@@ -66,10 +67,11 @@ enum MancalaRenderer {
 
             cg.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             cg.fill(CGRect(origin: .zero, size: canvas))
-            BoardDrawing.slab(board, game: game, cornerRadius: theme.radius.bowlBoard, ctx: cg, traits: traits)
+            BoardDrawing.slab(board, game: game, style: style, cornerRadius: theme.radius.bowlBoard, ctx: cg,
+                              traits: traits)
 
             let stoneDiameter = column * 0.2
-            let wells = theme.wells(on: game.boardStyle)
+            let wells = theme.wells(on: style)
             for index in 0..<14 {
                 let isStore = index == MancalaEngine.storeIndex(for: 1)
                     || index == MancalaEngine.storeIndex(for: 2)

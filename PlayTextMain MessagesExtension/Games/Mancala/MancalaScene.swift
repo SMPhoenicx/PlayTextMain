@@ -23,9 +23,11 @@
 //  state.
 //
 //  Animations are presentation-only: the sowing replay ends in a static
-//  `redraw()`, which is also where captures and the end-of-game sweep appear. An animated render replays the newest turn's
-//  sowings in order (a store landing sows again), skipping moves already on
-//  screen.
+//  `redraw()`, which is also where captures and the end-of-game sweep appear.
+//  An animated render replays the newest turn's sowings in order (a store
+//  landing sows again), skipping moves already on screen. Under Avalanche a
+//  sowing runs through its pickups: the stone lands, the pit's stones lift,
+//  and sowing carries on from there. Long sowings speed up.
 //  A preview's sowing ends on the same counts its non-animated render draws.
 //
 
@@ -39,6 +41,15 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     private let game = GameType.mancala
     var viewpoint = 1
     var isPlayer = false
+    /// The payload's `c`. A config that doesn't parse can't reach a scene
+    /// (`GameLoad` refuses it), so it falls back to the default game.
+    var config: String? {
+        didSet {
+            gameConfig = GameConfig(config, for: game) ?? GameConfig(defaultsFor: game)
+        }
+    }
+    private var gameConfig = GameConfig(defaultsFor: .mancala)
+    private var rules: MancalaEngine.Rules { .init(config: gameConfig) }
     private var engine = MancalaEngine()
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
@@ -67,8 +78,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     // MARK: - GameSceneProtocol
 
     func render(moves: [String], animatingLastMove: Bool) {
-        let replayed = MancalaEngine.replay(moves)
-        engine = replayed ?? MancalaEngine()
+        let replayed = MancalaEngine.replay(moves, setup: rules)
+        engine = replayed ?? MancalaEngine(rules: rules)
         let shown = shownMoves
         shownMoves = moves
         lastAnimationDuration = 0
@@ -76,8 +87,8 @@ final class MancalaScene: SKScene, GameSceneProtocol {
             redraw()
             return
         }
-        let start = firstAnimatedMove(moves, shown: shown, engine: MancalaEngine.self)
-        guard start < moves.count, let prior = MancalaEngine.replay(Array(moves[..<start])) else {
+        let start = firstAnimatedMove(moves, shown: shown, setup: rules, engine: MancalaEngine.self)
+        guard start < moves.count, let prior = MancalaEngine.replay(Array(moves[..<start]), setup: rules) else {
             redraw()
             return
         }
@@ -86,16 +97,17 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     }
 
     func renderBeforeEntrance(moves: [String]) {
-        render(moves: Array(moves.prefix(turnStart(of: moves, engine: MancalaEngine.self))))
+        render(moves: Array(moves.prefix(turnStart(of: moves, setup: rules, engine: MancalaEngine.self))))
     }
 
     /// Draw a translucent, pulsing highlight over the chosen pit in the
     /// mover's color. The pit shows 0 at once; its stones then sow around the
-    /// board, and a capture or end-of-game sweep lands in the stores in one
+    /// board (through any pickups), and a capture or end-of-game sweep lands
+    /// in the stores in one
     /// final step, with the win ring if the move ends the game. The counts hold
     /// at the would-be board.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
-        engine = MancalaEngine.replay(realMoves) ?? MancalaEngine()
+        engine = MancalaEngine.replay(realMoves, setup: rules) ?? MancalaEngine(rules: rules)
         shownMoves = realMoves
         guard let pit = MancalaEngine.decodeMove(previewMove),
               engine.isLegal(pit), let player = engine.currentPlayerNumber,
@@ -134,10 +146,15 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         ring?.alpha = 0
 
         var steps: [SKAction] = [.wait(forDuration: 0.15)]
-        for sown in preview.lastSowingPath {
+        let pickups = Set(preview.lastPickups)
+        for (step, sown) in preview.lastSowingPath.enumerated() {
             counts[sown] += 1
             steps.append(.wait(forDuration: 0.12))
             steps.append(tick(sown, to: counts[sown]))
+            if pickups.contains(step) {
+                counts[sown] = 0
+                steps.append(contentsOf: pickUp(sown))
+            }
         }
         // Captures and the sweep: every count that still differs moves at
         // once, and the win ring shows with them.
@@ -307,13 +324,14 @@ final class MancalaScene: SKScene, GameSceneProtocol {
         boardLayer.zRotation = isVertical ? -.pi / 2 : 0
         boardLayer.position = isVertical ? CGPoint(x: 0, y: size.height) : .zero
         let theme = Theme.current
-        slabLayer.addChild(BoardNodes.slab(sceneRect(boardRect), game: game,
+        let style = game.boardStyle(config: gameConfig)
+        slabLayer.addChild(BoardNodes.slab(sceneRect(boardRect), game: game, style: style,
                                            cornerRadius: theme.radius.bowlBoard, traits: traits))
         // Pits and stores are round wells (a store's is a capsule). On the
         // unturned slab layer, so a vertical board's crescents still sit at
         // the top of each bowl.
         slabLayer.addChild(BoardNodes.wells((0..<14).map { sceneRect(bowlRect($0)) }, shape: .round,
-                                            colors: theme.wells(on: game.boardStyle), traits: traits))
+                                            colors: theme.wells(on: style), traits: traits))
 
         var winner: Int?
         if counts == nil, case .won(let player) = engine.outcome { winner = player }
@@ -353,9 +371,10 @@ final class MancalaScene: SKScene, GameSceneProtocol {
 
     /// Start from the counts before the first move with its origin pit
     /// emptied, then for each move add one stone per step along its
-    /// `lastSowingPath`, emptying the next origin between moves. Every move
-    /// but the last landed in the mover's store (that's what kept the turn),
-    /// so only the last can capture or sweep: the static board settles that in. The
+    /// `lastSowingPath`, lifting each of its `lastPickups` pits as the stone
+    /// lands, and emptying the next origin between moves. Every move but the
+    /// last landed in the mover's store (that's what kept the turn), so only
+    /// the last can capture or sweep: the static board settles that in. The
     /// steps run on a child of `boardLayer`, so any redraw cancels them.
     private func animateSowing(_ origins: [Int], from prior: MancalaEngine) {
         guard let first = origins.first else {
@@ -379,19 +398,25 @@ final class MancalaScene: SKScene, GameSceneProtocol {
                 from = stoneArea(origin).center
             }
             state.apply(origin)
-            for pit in state.lastSowingPath {
+            let pace = Self.stepDuration(forPathLength: state.lastSowingPath.count)
+            let pickups = Set(state.lastPickups)
+            for (index, pit) in state.lastSowingPath.enumerated() {
                 counts[pit] += 1
                 let to = stoneArea(pit).center
-                steps.append(flyStone(from: from, to: to))
-                steps.append(.wait(forDuration: Self.sowStep))
+                steps.append(flyStone(from: from, to: to, duration: pace))
+                steps.append(.wait(forDuration: pace))
                 steps.append(tick(pit, to: counts[pit]))
                 from = to
+                if pickups.contains(index) {
+                    counts[pit] = 0
+                    steps.append(contentsOf: pickUp(pit))
+                }
             }
         }
         // A beat on the last stone before captures snap in. Skipped on a
-        // game-ending move: a winning tap sends about 1.5 s later and then
-        // shows the sent board statically, so the sweep and win ring should
-        // land before that.
+        // game-ending move: a winning tap sends about 1.5 s later, so the
+        // sweep and win ring should land as soon as they can. A long
+        // avalanche can still outlast that; the board settles all the same.
         if engine.outcome == .inProgress {
             steps.append(.wait(forDuration: 0.3))
         }
@@ -407,16 +432,40 @@ final class MancalaScene: SKScene, GameSceneProtocol {
     }
 
     /// How long one sown stone takes to travel to the next pit, and the beat
-    /// on the emptied pit before the first leaves. Slower than UIUX §7's
-    /// 0.12 s sequence step: at that pace phones showed the counts jumping
-    /// with no visible sowing.
+    /// on the emptied pit before the first leaves (and on a picked-up pit
+    /// before sowing carries on). Slower than UIUX §7's 0.12 s sequence step:
+    /// at that pace phones showed the counts jumping with no visible sowing.
     private static let sowStep: TimeInterval = 0.2
     private static let pickUpBeat: TimeInterval = 0.15
+    /// Past this many stones in one move's path, each step shortens so the
+    /// path still takes about `fastPathLength × sowStep`, down to
+    /// `sowStepFloor` per stone. Avalanche moves can run to 100+ stones.
+    private static let fastPathLength = 12
+    private static let sowStepFloor: TimeInterval = 0.08
 
-    /// A stone hopping from `start` to `end` over one `sowStep`, then gone:
-    /// the pit's own stones (and the pop) take over as it lands. It's on
+    /// The per-stone time for a move sowing `count` stones.
+    private static func stepDuration(forPathLength count: Int) -> TimeInterval {
+        guard count > fastPathLength else { return sowStep }
+        return max(sowStepFloor, sowStep * Double(fastPathLength) / Double(count))
+    }
+
+    /// An Avalanche pickup, after the stone has landed: a beat, then the pit's
+    /// stones lift (fade out) and its count drops to 0. Reduce Motion skips
+    /// the fade. Runs on a child of `boardLayer`, like the ticks.
+    private func pickUp(_ index: Int) -> [SKAction] {
+        let lift = SKAction.run { [weak self] in
+            guard let self, !UIAccessibility.isReduceMotionEnabled, let layer = self.stoneLayers[index] else { return }
+            for stone in layer.children {
+                stone.run(.fadeOut(withDuration: Self.pickUpBeat))
+            }
+        }
+        return [lift, .wait(forDuration: Self.pickUpBeat), tick(index, to: 0)]
+    }
+
+    /// A stone hopping from `start` to `end` over `duration`, then gone: the
+    /// pit's own stones (and the pop) take over as it lands. It's on
     /// `boardLayer`, so a redraw clears it with everything else.
-    private func flyStone(from start: CGPoint, to end: CGPoint) -> SKAction {
+    private func flyStone(from start: CGPoint, to end: CGPoint, duration: TimeInterval) -> SKAction {
         .run { [weak self] in
             guard let self else { return }
             let stone = BoardNodes.piece(.mancalaStone, color: Theme.current.pebbles[0],
@@ -424,7 +473,7 @@ final class MancalaScene: SKScene, GameSceneProtocol {
             // Above the count labels (z 1).
             stone.zPosition = 2
             self.boardLayer.addChild(stone)
-            let move = SKAction.move(to: end, duration: Self.sowStep)
+            let move = SKAction.move(to: end, duration: duration)
             move.timingMode = .easeInEaseOut
             stone.run(.sequence([BoardNodes.carried(move), .removeFromParent()]))
         }

@@ -3,9 +3,10 @@
 //  PlayTextCoreTests
 //
 //  Sowing/extra-turn/capture/sweep/outcome/codec/replay/size coverage for the
-//  Mancala (Kalah) engine. Pits 0-5 are P1's, 6 is P1's store, 7-12 are P2's,
-//  13 is P2's store. The longer scripted sequences were found with a reference
-//  model and are frozen here with what each one demonstrates.
+//  Mancala (Kalah) engine, in Capture mode and Avalanche (Phase 10 Part C).
+//  Pits 0-5 are P1's, 6 is P1's store, 7-12 are P2's, 13 is P2's store. The
+//  longer scripted sequences were found with a reference model and are frozen
+//  here with what each one demonstrates.
 //
 
 import PlayTextCore
@@ -217,7 +218,7 @@ struct MancalaEngineTests {
               [2, 0],   // extra turn, then a normal move
           ])
     func replayMatchesIncremental(moves: [Int]) throws {
-        try assertReplayMatchesIncremental(MancalaEngine.self, moves: encoded(moves))
+        try assertReplayMatchesIncremental(MancalaEngine.self, setup: MancalaEngine.Rules(), moves: encoded(moves))
     }
 
     // MARK: - Move codec
@@ -249,6 +250,179 @@ struct MancalaEngineTests {
     func worstCasePayloadFits() {
         let payload = GamePayload(g: "man", p: Self.fullSeats,
                                   m: Array(repeating: "12", count: 400))
+
+        let url = payload.encodeToURL()
+
+        #expect(url != nil)
+    }
+    // MARK: - Avalanche
+
+    private static let avalanche = MancalaEngine.Rules(mode: .avalanche)
+
+    private func playAvalanche(_ moves: [Int]) -> MancalaEngine {
+        var engine = MancalaEngine(rules: Self.avalanche)
+        for move in moves { engine.apply(move) }
+        return engine
+    }
+
+    /// Hand-worked from the start. P1 sows pit 5's 4 stones into 6, 7, 8, 9;
+    /// pit 9 already had 4, so P1 picks up its 5 and sows 10, 11, 12 (skipping
+    /// P2's store), 0, 1. Pit 1 had 4: pick up its 5 and sow 2, 3, 4, 5, 6.
+    /// The last stone lands in P1's store, so P1 goes again.
+    static let twoPickups = [5]
+
+    /// After `twoPickups`: P1 sows pit 5's single stone into the store (again),
+    /// then pit 0's 5 into 1-5. Pit 5 was empty, so the turn ends, and nothing
+    /// is captured although pit 7 opposite holds 5.
+    static let endsInEmptyPit = [5, 5, 0]
+
+    /// Ends 44-4 for P1 after 10 moves. Before the last, pit 11 holds 1 and
+    /// pit 12 holds 3. P2 sows pit 11's stone into 12, picks up its 4 and sows
+    /// 13, 0, 1, 2, landing in an empty pit 2. P2's side is then empty, so P1
+    /// banks the 28 left on theirs: 16 + 28 = 44 against P2's 3 + 1 = 4.
+    static let avalancheGame = [1, 0, 5, 8, 4, 3, 8, 2, 9, 11]
+
+    @Test("Capture is the default mode")
+    func captureIsDefault() {
+        #expect(MancalaEngine().rules == MancalaEngine.Rules(mode: .capture))
+        #expect(MancalaEngine.Rules() == MancalaEngine.Rules(mode: .capture))
+    }
+
+    @Test("Every mode choice maps to its own mode")
+    func everyModeChoiceMaps() throws {
+        let option = try #require(GameType.mancala.options.first { $0.key == "m" })
+
+        let modes = option.choices.map {
+            MancalaEngine.Rules(config: GameConfig(defaultsFor: .mancala).setting("m", to: $0.value)).mode
+        }
+
+        #expect(modes == [.capture, .avalanche])
+    }
+
+    @Test("A last stone in a pit with stones picks them up and sows on; the store keeps the turn")
+    func pickupsThenStore() {
+        let engine = playAvalanche(Self.twoPickups)
+
+        #expect(engine.lastSowingPath == [6, 7, 8, 9, 10, 11, 12, 0, 1, 2, 3, 4, 5, 6])
+        #expect(engine.lastPickups == [3, 8])
+        #expect(engine.lastPickups.map { engine.lastSowingPath[$0] } == [9, 1])
+        #expect(allPits(engine) == [5, 0, 5, 5, 5, 1, 2, 5, 5, 0, 5, 5, 5, 0])
+        #expect(engine.currentPlayerNumber == 1)
+    }
+
+    @Test("Capture mode sows the same opening move once and passes the turn")
+    func captureModeSameMove() {
+        let engine = play(Self.twoPickups)
+
+        #expect(engine.lastSowingPath == [6, 7, 8, 9])
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("A last stone in an empty pit ends the turn, with no capture")
+    func emptyPitEndsTurnWithoutCapture() {
+        let engine = playAvalanche(Self.endsInEmptyPit)
+
+        // Capture mode would take pit 5's stone and pit 7's 5 into the store.
+        #expect(engine.lastSowingPath == [1, 2, 3, 4, 5])
+        #expect(engine.lastPickups.isEmpty)
+        #expect(allPits(engine) == [0, 1, 6, 6, 6, 1, 3, 5, 5, 0, 5, 5, 5, 0])
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("No move ever captures under Avalanche")
+    func noCaptures() {
+        var engine = MancalaEngine(rules: Self.avalanche)
+        for move in Self.avalancheGame {
+            let before = engine
+            guard let mover = engine.currentPlayerNumber else { break }
+            engine.apply(move)
+            guard engine.outcome == .inProgress else { continue }
+            // Without a capture or the end's banking, the mover's store gains
+            // exactly the stones sown into it.
+            let sownIntoStore = engine.lastSowingPath.filter { $0 == MancalaEngine.storeIndex(for: mover) }.count
+            #expect(engine.store(for: mover) == before.store(for: mover) + sownIntoStore)
+            let other = mover == 1 ? 2 : 1
+            #expect(engine.store(for: other) == before.store(for: other))
+        }
+    }
+
+    @Test("An Avalanche game ends and banks as in Capture mode")
+    func avalancheEnd() {
+        let before = playAvalanche(Array(Self.avalancheGame.dropLast()))
+
+        let after = playAvalanche(Self.avalancheGame)
+
+        #expect(before.outcome == .inProgress)
+        #expect(after.lastSowingPath == [12, 13, 0, 1, 2])
+        #expect(after.lastPickups == [0])
+        #expect(allPits(after) == [0, 0, 0, 0, 0, 0, 44, 0, 0, 0, 0, 0, 0, 4])
+        #expect(after.outcome == .won(by: 1))
+        #expect(after.currentPlayerNumber == nil)
+    }
+
+    @Test("500 seeded random Avalanche games never capture, never reach the drop limit, and stay under 400 moves")
+    func randomPlayStaysUnderLimit() {
+        var longestGame = 0
+        for seed in 0..<500 {
+            var rng = SplitMix64(seed: UInt64(seed))
+            var engine = MancalaEngine(rules: Self.avalanche)
+            var moves = 0
+            while let mover = engine.currentPlayerNumber {
+                let stocked = MancalaEngine.pitRange(for: mover).filter { engine.stones(inPit: $0) > 0 }
+                // Only the drop limit can make a stocked pit of the mover's illegal.
+                #expect(stocked.allSatisfy(engine.isLegal), "seed \(seed), move \(moves)")
+                let pick = stocked[Int(rng.next() % UInt64(stocked.count))]
+                let before = engine
+                engine.apply(pick)
+                #expect(engine.lastSowingPath.count <= MancalaEngine.avalancheDropLimit)
+                if engine.outcome == .inProgress {
+                    // No capture: each store gains only the stones sown into it.
+                    let store = MancalaEngine.storeIndex(for: mover)
+                    let sown = engine.lastSowingPath.filter { $0 == store }.count
+                    #expect(engine.store(for: mover) == before.store(for: mover) + sown)
+                    #expect(engine.store(for: mover == 1 ? 2 : 1) == before.store(for: mover == 1 ? 2 : 1))
+                }
+                moves += 1
+                if moves >= 400 { break }
+            }
+            #expect(engine.outcome != .inProgress, "seed \(seed) ran 400 moves")
+            longestGame = max(longestGame, moves)
+        }
+        #expect(longestGame < 400)
+    }
+
+    @Test("Under Avalanche, replay matches incremental application", arguments: [
+        MancalaEngineTests.twoPickups,
+        MancalaEngineTests.endsInEmptyPit,
+        MancalaEngineTests.avalancheGame,
+    ])
+    func avalancheReplayMatchesIncremental(moves: [Int]) throws {
+        try assertReplayMatchesIncremental(MancalaEngine.self, setup: Self.avalanche, moves: encoded(moves))
+    }
+
+    @Test("Under Avalanche, replay rejects tampered histories", arguments: [
+        ["7"],                       // P2's pit on P1's turn
+        ["5", "7"],                  // P1 kept the turn after the store landing
+        ["5", "1"],                  // pit 1 was picked up and is empty
+        ["6"],                       // a store
+        ["5", "x"],                  // undecodable
+        MancalaEngineTests.avalancheGame.map(String.init) + ["0"],   // move after the end
+    ])
+    func avalancheReplayRejectsTampered(moves: [String]) {
+        #expect(MancalaEngine.replay(moves, setup: Self.avalanche) == nil)
+    }
+
+    @Test("Avalanche histories differ from Capture's")
+    func avalancheHistoryNotCapture() {
+        // P1 keeps the turn only under Avalanche.
+        #expect(MancalaEngine.replay(["5", "5"], setup: Self.avalanche) != nil)
+        #expect(MancalaEngine.replay(["5", "5"]) == nil)
+    }
+
+    @Test("A 400-move Avalanche game of two-digit moves fits in the URL budget")
+    func avalancheWorstCasePayloadFits() {
+        let payload = GamePayload(g: "man", p: Self.fullSeats,
+                                  m: Array(repeating: "12", count: 400), c: "m=ava")
 
         let url = payload.encodeToURL()
 

@@ -357,7 +357,7 @@ extension GameType {
             guard let engine = ReversiEngine.replay(payload.m) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .mancala:
-            guard let engine = MancalaEngine.replay(payload.m) else { return nil }
+            guard let engine = mancalaEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .dotsAndBoxes:
             guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
@@ -412,6 +412,13 @@ extension GameType {
         return TicTacToeEngine.replay(payload.m, setup: .init(config: config))
     }
 
+    /// Mancala's replay under the payload's mode. nil for a `c` that isn't
+    /// valid, like a tampered move.
+    private func mancalaEngine(_ payload: GamePayload) -> MancalaEngine? {
+        guard let config = GameConfig(payload.c, for: .mancala) else { return nil }
+        return MancalaEngine.replay(payload.m, setup: .init(config: config))
+    }
+
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
     /// nil without a seed, or before the room has dealt.
     private func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine? {
@@ -430,7 +437,7 @@ extension GameType {
             guard let engine = ReversiEngine.replay(payload.m) else { return nil }
             return Scores(p1: "\(engine.discCount(for: 1))", p2: "\(engine.discCount(for: 2))")
         case .mancala:
-            guard let engine = MancalaEngine.replay(payload.m) else { return nil }
+            guard let engine = mancalaEngine(payload) else { return nil }
             return Scores(p1: "\(engine.store(for: 1))", p2: "\(engine.store(for: 2))")
         case .dotsAndBoxes:
             guard let engine = DotsAndBoxesEngine.replay(payload.m) else { return nil }
@@ -478,7 +485,7 @@ extension GameType {
             return engine.isLegal(decoded)
         case .mancala:
             guard let decoded = MancalaEngine.decodeMove(move),
-                  let engine = MancalaEngine.replay(payload.m) else { return false }
+                  let engine = mancalaEngine(payload) else { return false }
             return engine.isLegal(decoded)
         case .dotsAndBoxes:
             guard let decoded = DotsAndBoxesEngine.decodeMove(move),

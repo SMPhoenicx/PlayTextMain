@@ -173,6 +173,22 @@ struct GameTypeAppearanceTests {
         #expect(GameType.ultimateHue == 285)
     }
 
+    @Test("Avalanche lays Mancala on a lighter wood; Capture keeps the walnut")
+    func avalancheSlab() {
+        let capture = GameConfig(defaultsFor: .mancala)
+
+        #expect(GameType.mancala.boardStyle(config: capture) == GameType.mancala.boardStyle)
+        #expect(GameType.mancala.boardStyle(config: capture.setting("m", to: "ava"))
+                == .colored(hue: GameType.avalancheSlabHue, lift: GameType.avalancheSlabLift))
+        #expect(GameType.avalancheSlabHue == 50)
+        #expect(GameType.mancala.accentHue(config: capture.setting("m", to: "ava")) == GameType.mancala.accentHue)
+    }
+
+    @Test("A game's default config has its default board style", arguments: GameType.allCases)
+    func defaultConfigBoardStyle(game: GameType) {
+        #expect(game.boardStyle(config: GameConfig(defaultsFor: game)) == game.boardStyle)
+    }
+
     @Test("A game's default config has its default hue", arguments: GameType.allCases)
     func defaultConfigHue(game: GameType) {
         #expect(game.accentHue(config: GameConfig(defaultsFor: game)) == game.accentHue)

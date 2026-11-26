@@ -56,12 +56,13 @@ enum BoardNodes {
     /// so leave room. For `.squares`, `rect` is the 8×8 board: the bone slab
     /// reaches `squaresOutset` past it, and the light squares sit where
     /// row + col (row 0 at the top) is even, the corners clipped round.
-    /// `cornerRadius` nil = `radius.board`.
-    static func slab(_ rect: CGRect, game: GameType, cornerRadius: CGFloat? = nil,
+    /// `cornerRadius` nil = `radius.board`. `style` nil = the game's default
+    /// `boardStyle`; a variant passes `boardStyle(config:)`.
+    static func slab(_ rect: CGRect, game: GameType, style: BoardStyle? = nil, cornerRadius: CGFloat? = nil,
                      traits: UITraitCollection) -> SKNode {
         let theme = Theme.current
         let node = SKNode()
-        let style = game.boardStyle
+        let style = style ?? game.boardStyle
         let face: CGRect
         switch style {
         case .bone, .colored: face = rect

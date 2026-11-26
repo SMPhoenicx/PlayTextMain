@@ -332,6 +332,7 @@ private struct TileSlab: View {
         let theme = Theme.current
         let ledge = theme.metrics.ledge
         let hue = config.map(game.accentHue(config:)) ?? game.accentHue
+        let style = config.map(game.boardStyle(config:)) ?? game.boardStyle
         let shape = RoundedRectangle(cornerRadius: theme.radius.tile, style: .continuous)
         // The ledge stays while pressed, so the shadow doesn't blink: the
         // sunken face covers it exactly.
@@ -348,7 +349,7 @@ private struct TileSlab: View {
                                            .opacity(BoardDrawing.slabHighlightAlpha), lineWidth: 1)
                 }
                 .overlay {
-                    GameTileArt(game: game, hue: hue)
+                    GameTileArt(game: game, hue: hue, style: style)
                         .padding(Self.artInset)
                 }
                 .offset(y: pressed ? ledge : 0)
@@ -622,8 +623,9 @@ private struct GameSetupCard: View {
 /// through `PieceArt` and `BoardDrawing.well`, like the bubbles.
 private struct GameTileArt: View {
     let game: GameType
-    /// The markings' hue: the variant's on the setup card, else the game's.
+    /// The markings' hue and the slab: the variant's on the setup card, else the game's.
     let hue: Double
+    let style: BoardStyle
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -631,7 +633,7 @@ private struct GameTileArt: View {
         let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
         Canvas { context, size in
             context.withCGContext { cg in
-                TileMini.draw(game, hue: hue, in: CGRect(origin: .zero, size: size),
+                TileMini.draw(game, hue: hue, style: style, in: CGRect(origin: .zero, size: size),
                               pen: MiniPen(ctx: cg, traits: traits))
             }
         }
@@ -653,9 +655,9 @@ private enum TileMini {
     /// Crazy 8 keeps today's card mini, which sat 18 pt inside the tile.
     static let crazy8Inset: CGFloat = 6
 
-    /// `hue` is the accent the markings take: the game's, or its variant's.
-    static func draw(_ game: GameType, hue: Double, in box: CGRect, pen: MiniPen) {
-        let style = game.boardStyle
+    /// `hue` is the accent the markings take and `style` the slab: the
+    /// game's, or its variant's.
+    static func draw(_ game: GameType, hue: Double, style: BoardStyle, in box: CGRect, pen: MiniPen) {
         switch game {
         case .ticTacToe:    ticTacToe(pen.inset(in: box, style: style), pen, hue: hue)
         case .connectFour:  connectFour(pen.inset(in: box, style: style), pen, style: style)
