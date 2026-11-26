@@ -960,14 +960,14 @@ struct GameTypeTests {
     /// A power-up game with both fleets and their minis in.
     private static func poweredUp(_ moves: [String]) -> GamePayload {
         GamePayload(g: "sea", p: ["alice", "bob"], m: moves,
-                    su: [SeaBattleEngineTests.layoutA + "+ms", SeaBattleEngineTests.layoutB + "+sb"], c: "p=1")
+                    su: [SeaBattleEngineTests.layoutA + "+msta", SeaBattleEngineTests.layoutB + "+sbta"], c: "p=1")
     }
 
     @Test("A power-up fleet needs its loadout, during setup and after", arguments: [
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA, nil], c: "p=1"),
         GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: SeaBattleEngineTests.setup, c: "p=1"),
         // A loadout in a game without power-ups.
-        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA + "+ms", nil]),
+        GamePayload(g: "sea", p: ["alice", "bob"], m: [], su: [SeaBattleEngineTests.layoutA + "+msta", nil]),
     ])
     func powerUpFleetNeedsLoadout(payload: GamePayload) {
         #expect(GameType.seaBattle.snapshot(payload: payload) == nil)
@@ -976,7 +976,7 @@ struct GameTypeTests {
     @Test("A power-up fleet with its loadout sets up and plays")
     func powerUpFleetSetsUp() throws {
         let joiner = GamePayload(g: "sea", p: ["alice", "bob"], m: [],
-                                 su: [SeaBattleEngineTests.layoutA + "+ms", nil], c: "p=1")
+                                 su: [SeaBattleEngineTests.layoutA + "+msta", nil], c: "p=1")
         #expect(GameType.seaBattle.snapshot(payload: joiner)?.currentPlayer == 2)
 
         let snapshot = try #require(GameType.seaBattle.snapshot(payload: Self.poweredUp(["m11"])))
@@ -1006,6 +1006,16 @@ struct GameTypeTests {
         #expect(triggering == .passesTurn)
         #expect(firstMiss == .keepsTurn)
         #expect(secondMiss == .passesTurn)
+    }
+
+    @Test("A big power plays as a shot: a hit keeps the turn, all water passes it", arguments: [
+        ("tr1e", TurnStep.keepsTurn),   // B's 10
+        ("tc3s", .passesTurn),          // nothing in B's column 3
+    ])
+    func bigPowersAreShots(move: String, step: TurnStep) {
+        let twoRounds = ["33", "33", "34", "34"]
+
+        #expect(GameType.seaBattle.turnStep(payload: Self.poweredUp(twoRounds), move: move, player: 1) == step)
     }
 
     @Test("A power is legal only with power-ups, in the loadout and affordable")

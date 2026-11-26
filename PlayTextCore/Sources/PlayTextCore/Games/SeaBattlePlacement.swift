@@ -10,7 +10,8 @@
 //  placement string. Tapping a placed ship turns it (Phase 11 Part C).
 //  Every position is checked with `SeaBattleEngine.canAdd`, so the screen
 //  and replay share one rule. With power-ups, the loadout chips pick two
-//  minis, each tap picking or unpicking one (Phase 11 Part D2).
+//  minis and two bigs, each tap picking or unpicking one (Phase 11 Parts
+//  D2 and E).
 //
 
 import Foundation
@@ -45,21 +46,23 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     /// with (north until a layout is randomized).
     public private(set) var rotation: [SeaBattleEngine.Rotation]
     public private(set) var selected: Int?
-    /// The powers picked to go with the fleet, in canonical order: Sonar
-    /// and Bomb by default where the rules have power-ups, none otherwise.
-    /// It goes out only at exactly `SeaBattleEngine.loadoutSize`.
+    /// The powers picked to go with the fleet, in canonical order: Sonar,
+    /// Bomb, Torpedo and Airstrike by default where the rules have
+    /// power-ups, none otherwise. It goes out only with exactly
+    /// `SeaBattleEngine.powersPerKind` minis and as many bigs.
     public private(set) var loadout: [SeaBattleEngine.Power]
 
     public init(rules: SeaBattleEngine.Rules) {
         self.rules = rules
         ships = Array(repeating: nil, count: rules.fleet.count)
         rotation = Array(repeating: .north, count: rules.fleet.count)
-        loadout = rules.hasPowerUps ? [.sonar, .bomb] : []
+        loadout = rules.hasPowerUps ? [.sonar, .bomb, .torpedo, .airstrike] : []
     }
 
-    /// Every ship placed and, with power-ups, exactly two minis picked.
+    /// Every ship placed and, with power-ups, exactly two minis and two bigs picked.
     public var isComplete: Bool {
-        ships.allSatisfy { $0 != nil } && (!rules.hasPowerUps || loadout.count == SeaBattleEngine.loadoutSize)
+        ships.allSatisfy { $0 != nil }
+            && (!rules.hasPowerUps || [false, true].allSatisfy { picked(isBig: $0) == SeaBattleEngine.powersPerKind })
     }
 
     /// The seat's canonical `su` string once it's complete: the placement,
@@ -123,14 +126,21 @@ public struct SeaBattlePlacement: Equatable, Sendable {
     }
 
     /// Whether a chip tap on `power` does anything: always to unpick it,
-    /// and to pick it while fewer than two are picked. The screen greys out
-    /// the rest.
+    /// and to pick it while fewer than two of its kind (minis or bigs) are
+    /// picked. The screen greys out the rest.
     public func canPick(_ power: SeaBattleEngine.Power) -> Bool {
-        rules.hasPowerUps && (loadout.contains(power) || loadout.count < SeaBattleEngine.loadoutSize)
+        rules.hasPowerUps
+            && (loadout.contains(power) || picked(isBig: power.isBig) < SeaBattleEngine.powersPerKind)
+    }
+
+    /// How many bigs, or minis, are picked.
+    private func picked(isBig: Bool) -> Int {
+        loadout.filter { $0.isBig == isBig }.count
     }
 
     /// A chip tap: unpicks a picked power, or picks one while fewer than two
-    /// are. Anything else (a third pick, any pick without power-ups) is ignored.
+    /// of its kind are. Anything else (a third of a kind, any pick without
+    /// power-ups) is ignored.
     @discardableResult
     public mutating func toggle(_ power: SeaBattleEngine.Power) -> Change {
         guard canPick(power) else { return .ignored }

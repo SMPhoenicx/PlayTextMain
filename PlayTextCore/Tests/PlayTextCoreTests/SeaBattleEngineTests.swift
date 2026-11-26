@@ -1049,18 +1049,21 @@ struct SeaBattleEngineTests {
     static let poweredRules = SeaBattleEngine.Rules.classic.powerUps(true)
 
     /// layoutA and layoutB with each seat's two minis.
-    private static func powered(_ a: String = "ms", _ b: String = "ms") -> SeaBattleEngine.Setup {
+    private static func powered(_ a: String = "msta", _ b: String = "msta") -> SeaBattleEngine.Setup {
         .init(rules: poweredRules, placements: [layoutA + "+" + a, layoutB + "+" + b])
     }
 
-    private func poweredGame(_ moves: [String], _ a: String = "ms", _ b: String = "ms",
+    private func poweredGame(_ moves: [String], _ a: String = "msta", _ b: String = "msta",
                              sourceLocation: SourceLocation = #_sourceLocation) throws -> SeaBattleEngine {
         try #require(SeaBattleEngine.replay(moves, setup: Self.powered(a, b)), "replay rejected the history",
                      sourceLocation: sourceLocation)
     }
 
-    @Test("Power moves encode as a letter and two digits and decode back", arguments: [
+    @Test("Power moves encode and decode back", arguments: [
         (Move.mine(7), "m07"), (.sonar(34), "s34"), (.bomb(99), "b99"), (.shot(5), "05"),
+        (.torpedo(.row(3), reversed: false), "tr3e"), (.torpedo(.row(3), reversed: true), "tr3w"),
+        (.torpedo(.column(0), reversed: false), "tc0s"), (.torpedo(.column(9), reversed: true), "tc9n"),
+        (.airstrike(.row(5)), "ar5"), (.airstrike(.column(0)), "ac0"), (.precision(7), "x07"),
     ])
     func powerMoveRoundTrip(move: Move, string: String) {
         #expect(SeaBattleEngine.encodeMove(move) == string)
@@ -1068,13 +1071,17 @@ struct SeaBattleEngineTests {
     }
 
     @Test("Malformed power moves are rejected",
-          arguments: ["m7", "m100", "x07", "M07", "s-1", "b 5", "mm07", "07m", "s", "m٣٤", "m+7"])
+          arguments: ["m7", "m100", "z07", "M07", "s-1", "b 5", "mm07", "07m", "s", "m٣٤", "m+7",
+                      "x7", "x100", "X07", "xr3", "tr3s", "tc3e", "tr3", "tr10e", "t r3e", "tR3e", "trAe", "tz3e",
+                      "tr3ee", "tr٣e", "ar10", "ar", "a5", "acx", "ar5e", "az5", "aR5", "a05", "t03e"])
     func malformedPowerMoves(move: String) {
         #expect(SeaBattleEngine.decodeMove(move) == nil)
     }
 
-    @Test("With power-ups, a seat's string ends in its two minis and round-trips", arguments: [
-        ("ms", [SeaBattleEngine.Power.mine, .sonar]), ("mb", [.mine, .bomb]), ("sb", [.sonar, .bomb]),
+    @Test("With power-ups, a seat's string ends in its two minis and two bigs and round-trips", arguments: [
+        ("msta", [SeaBattleEngine.Power.mine, .sonar, .torpedo, .airstrike]),
+        ("mbtx", [.mine, .bomb, .torpedo, .precision]),
+        ("sbax", [.sonar, .bomb, .airstrike, .precision]),
     ])
     func loadoutRoundTrip(suffix: String, loadout: [SeaBattleEngine.Power]) throws {
         let string = Self.layoutA + "+" + suffix
@@ -1086,9 +1093,11 @@ struct SeaBattleEngineTests {
         #expect(SeaBattleEngine.encodeSeatSetup(ships: seat.ships, loadout: seat.loadout) == string)
     }
 
-    @Test("With power-ups, a missing, extra, unknown, repeated or out-of-order mini is rejected", arguments: [
-        layoutA, layoutA + "+", layoutA + "+s", layoutA + "+msb", layoutA + "+mx", layoutA + "+ss",
-        layoutA + "+sm", layoutA + "+bs", layoutA + "+SB", layoutA + "+sb+", layoutA + "+s+b", "junk+sb",
+    @Test("With power-ups, a missing, extra, unknown, repeated or out-of-order power is rejected", arguments: [
+        layoutA, layoutA + "+", layoutA + "+sb", layoutA + "+ta", layoutA + "+msbt", layoutA + "+mtax",
+        layoutA + "+msb", layoutA + "+mst", layoutA + "+mstax", layoutA + "+mszt", layoutA + "+mmta",
+        layoutA + "+mstt", layoutA + "+smta", layoutA + "+msat", layoutA + "+stma", layoutA + "+MSTA",
+        layoutA + "+msta+", layoutA + "+ms+ta", "junk+msta",
     ])
     func badLoadouts(string: String) {
         #expect(SeaBattleEngine.decodeSeatSetup(string, rules: Self.poweredRules) == nil)
@@ -1099,7 +1108,7 @@ struct SeaBattleEngineTests {
         let plain = try #require(SeaBattleEngine.decodeSeatSetup(Self.layoutA, rules: .classic))
 
         #expect(plain.loadout.isEmpty)
-        #expect(SeaBattleEngine.decodeSeatSetup(Self.layoutA + "+sb", rules: .classic) == nil)
+        #expect(SeaBattleEngine.decodeSeatSetup(Self.layoutA + "+sbta", rules: .classic) == nil)
         #expect(SeaBattleEngine.encodeSeatSetup(ships: plain.ships, loadout: []) == Self.layoutA)
     }
 
@@ -1107,18 +1116,18 @@ struct SeaBattleEngineTests {
     func replayNeedsLoadouts() {
         #expect(SeaBattleEngine(setup: .init(rules: Self.poweredRules, placements: Self.setup)) == nil)
         #expect(SeaBattleEngine(setup: .init(rules: Self.poweredRules,
-                                             placements: [Self.layoutA + "+ms", Self.layoutB])) == nil)
+                                             placements: [Self.layoutA + "+msta", Self.layoutB])) == nil)
         #expect(SeaBattleEngine(setup: .init(rules: .classic,
-                                             placements: [Self.layoutA + "+ms", Self.layoutB + "+ms"])) == nil)
+                                             placements: [Self.layoutA + "+msta", Self.layoutB + "+msta"])) == nil)
         #expect(SeaBattleEngine(setup: Self.powered()) != nil)
     }
 
     @Test("Each player keeps their own loadout")
     func loadoutAccessor() throws {
-        let engine = try poweredGame([], "mb", "sb")
+        let engine = try poweredGame([], "mbta", "sbax")
 
-        #expect(engine.loadout(player: 1) == [.mine, .bomb])
-        #expect(engine.loadout(player: 2) == [.sonar, .bomb])
+        #expect(engine.loadout(player: 1) == [.mine, .bomb, .torpedo, .airstrike])
+        #expect(engine.loadout(player: 2) == [.sonar, .bomb, .airstrike, .precision])
     }
 
     // MARK: Energy
@@ -1221,14 +1230,14 @@ struct SeaBattleEngineTests {
 
     @Test("A mine needs the loadout and the energy")
     func mineNeedsLoadoutAndEnergy() throws {
-        #expect(try !poweredGame([], "sb").isLegal(.mine(11)))
+        #expect(try !poweredGame([], "sbta").isLegal(.mine(11)))
         #expect(try !poweredGame(["m11"]).isLegal(.mine(66)))
     }
 
     @Test("A mine stays on the grid")
     func mineOnGrid() throws {
         let rules = SeaBattleEngine.Rules.skirmishTouching.powerUps(true)
-        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+ms", Self.skirmishB + "+ms"])
+        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+msta", Self.skirmishB + "+msta"])
 
         let engine = try #require(SeaBattleEngine(setup: setup))
 
@@ -1317,7 +1326,7 @@ struct SeaBattleEngineTests {
         let opening = ["33", "m98", "11", "34", "33"]
         let hits = Self.cellsB.filter { $0 != 97 && $0 != 99 }.map(Self.cell)
 
-        let engine = try poweredGame(opening + hits + ["b98"], "sb", "ms")
+        let engine = try poweredGame(opening + hits + ["b98"], "sbta", "msta")
 
         #expect(engine.outcome == .won(by: 1))
         #expect(engine.currentPlayerNumber == nil)
@@ -1380,7 +1389,7 @@ struct SeaBattleEngineTests {
     @Test("A Bomb's miss is a Sonar center")
     func sonarFromBombMiss() throws {
         // Three rounds of misses give P1 8; the Bomb hits B's 00 and 10 and keeps the turn.
-        let engine = try poweredGame(Self.twoRounds + ["35", "35", "b00", "s01"], "sb")
+        let engine = try poweredGame(Self.twoRounds + ["35", "35", "b00", "s01"], "sbta")
 
         // 01's 3×3 holds B's 00, 02, 10 and 12.
         #expect(engine.shotMap(player: 2).soundings == [1: 4])
@@ -1404,7 +1413,7 @@ struct SeaBattleEngineTests {
 
     @Test("A bomb shoots the 3×3, clipped at the edges, and any hit keeps the turn")
     func bombClipped() throws {
-        let engine = try poweredGame(Self.twoRounds + ["b00"], "sb")
+        let engine = try poweredGame(Self.twoRounds + ["b00"], "sbta")
 
         #expect(engine.shotsFired(player: 1) == [33, 34, 0, 1, 10, 11])
         #expect(engine.shotMap(player: 2).hits == [0, 10])
@@ -1418,7 +1427,7 @@ struct SeaBattleEngineTests {
         // P1 misses 11, then 01 (B's 0 and 2 flank it).
         let opening = ["11", "33", "01", "34"]
 
-        let engine = try poweredGame(opening + ["b00"], "sb")
+        let engine = try poweredGame(opening + ["b00"], "sbta")
 
         #expect(engine.shotsFired(player: 1) == [11, 1, 0, 10])
     }
@@ -1426,7 +1435,7 @@ struct SeaBattleEngineTests {
     @Test("A bomb needs a cell nobody has shot in its 3×3")
     func bombNeedsNewCell() throws {
         // P1 has shot 11 and 01, then hits 00 and 10: all of 00's clipped 3×3.
-        let engine = try poweredGame(["11", "33", "01", "34", "00", "10"], "sb")
+        let engine = try poweredGame(["11", "33", "01", "34", "00", "10"], "sbta")
 
         #expect(engine.energy(player: 1) == 6)
         #expect(!engine.isLegal(.bomb(0)))
@@ -1435,7 +1444,7 @@ struct SeaBattleEngineTests {
 
     @Test("A bomb with no hit passes the turn")
     func bombMissPasses() throws {
-        let engine = try poweredGame(Self.twoRounds + ["b56"], "sb")
+        let engine = try poweredGame(Self.twoRounds + ["b56"], "sbta")
 
         #expect(engine.shotMap(player: 2).hits.isEmpty)
         #expect(engine.currentPlayerNumber == 2)
@@ -1446,7 +1455,7 @@ struct SeaBattleEngineTests {
 
     @Test("A mine in a bomb's 3×3 goes off once the bomb resolves")
     func bombTriggersMine() throws {
-        let engine = try poweredGame(Self.bombOnMine, "sb", "ms")
+        let engine = try poweredGame(Self.bombOnMine, "sbta", "msta")
 
         #expect(engine.shotMap(player: 2).hits.count == 6)
         #expect(engine.shotMap(player: 2).spentMines == [11])
@@ -1454,26 +1463,287 @@ struct SeaBattleEngineTests {
         // 2, +6 for the hits, +2 for the turn.
         #expect(engine.energy(player: 2) == 10)
 
-        let after = try poweredGame(Self.bombOnMine + ["35"], "sb", "ms")
+        let after = try poweredGame(Self.bombOnMine + ["35"], "sbta", "msta")
 
         #expect(after.currentPlayerNumber == 2)
     }
 
     @Test("A bomb needs the loadout and the energy")
     func bombNeedsLoadoutAndEnergy() throws {
-        #expect(try !poweredGame(Self.twoRounds, "ms").isLegal(.bomb(0)))
-        #expect(try !poweredGame(["33", "33"], "sb").isLegal(.bomb(0)))
-        #expect(try poweredGame(Self.twoRounds, "sb").isLegal(.bomb(0)))
+        #expect(try !poweredGame(Self.twoRounds, "msta").isLegal(.bomb(0)))
+        #expect(try !poweredGame(["33", "33"], "sbta").isLegal(.bomb(0)))
+        #expect(try poweredGame(Self.twoRounds, "sbta").isLegal(.bomb(0)))
+    }
+
+    // MARK: Torpedo (Part E)
+
+    /// Three rounds of misses: P1 has 8 energy, P2 6.
+    private static let threeRounds = twoRounds + ["35", "35"]
+
+    /// P1 shoots all of B's row 0 over five turns, P2 missing in between: P1
+    /// is at the cap with the row all shot.
+    private static let rowZeroShot = ["00", "01", "33", "02", "03", "34", "04", "05", "35", "06", "07", "36",
+                                      "08", "09", "37"]
+
+    /// P2 mines its 13 (water in B's column 3); after three rounds P1 has 8.
+    private static let mineAt13 = ["33", "m13", "33", "34", "34", "35", "35"]
+
+    @Test("A torpedo runs from its edge and stops at the first ship cell, which it hits", arguments: [
+        ("tr1e", [10]),                         // from the west: B's 4 down column 0
+        ("tr1w", [19, 18]),                     // from the east: the 2 down column 8
+        ("tc7s", [7, 17, 27, 37, 47, 57, 67, 77]),  // from the top: the 1 at 77
+        ("tc7n", [97]),                         // from the bottom: the 1 at 97
+        ("tr9e", [90, 91, 92, 93, 94, 95]),     // the bottom row, from the west
+        ("tc1n", [91, 81, 71, 61, 51]),         // the 2 across at 50
+    ])
+    func torpedoStops(move: String, run: [Int]) throws {
+        let engine = try poweredGame(Self.twoRounds + [move])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34] + run)
+        #expect(engine.shotMap(player: 2).hits == [run.last!])
+        #expect(engine.currentPlayerNumber == 1, "a hit keeps the turn")
+        #expect(engine.energy(player: 1) == 0)
+        // 4, +1 for the hit.
+        #expect(engine.energy(player: 2) == 5)
+    }
+
+    @Test("A torpedo passes over cells already shot, a known hit included")
+    func torpedoPassesShotCells() throws {
+        // P1 hits 10 first, then torpedoes row 1 from the west: on to 12.
+        let engine = try poweredGame(Self.twoRounds + ["10", "tr1e"])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 10, 11, 12])
+        #expect(engine.shotMap(player: 2).hits == [10, 12])
+    }
+
+    @Test("A torpedo down a line with no ship left turns its unshot water into misses and passes the turn")
+    func torpedoAllWater() throws {
+        // B has nothing in column 3; P1 already shot 33 and 34.
+        let engine = try poweredGame(Self.twoRounds + ["tc3s"])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 3, 13, 23, 43, 53, 63, 73, 83, 93])
+        #expect(engine.shotMap(player: 2).hits.isEmpty)
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("A torpedo stops at a live mine, sets it off, and ends the turn")
+    func torpedoStopsAtMine() throws {
+        let engine = try poweredGame(Self.mineAt13 + ["tc3s"])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35, 3, 13])
+        #expect(engine.shotMap(player: 2).spentMines == [13])
+        #expect(engine.currentPlayerNumber == 2)
+        // The mine's owner moves twice: after their miss it's still theirs.
+        #expect(try poweredGame(Self.mineAt13 + ["tc3s", "36"]).currentPlayerNumber == 2)
+    }
+
+    @Test("A torpedo needs a line with an unshot cell, the loadout and the energy")
+    func torpedoLegality() throws {
+        let rowShot = try poweredGame(Self.rowZeroShot)
+        #expect(rowShot.energy(player: 1) == 10)
+        #expect(!rowShot.isLegal(.torpedo(.row(0), reversed: false)))
+        #expect(!rowShot.isLegal(.torpedo(.row(0), reversed: true)))
+        #expect(rowShot.isLegal(.torpedo(.row(1), reversed: false)))
+        #expect(rowShot.isLegal(.torpedo(.column(0), reversed: true)))
+
+        #expect(try !poweredGame(["33", "33"]).isLegal(.torpedo(.row(1), reversed: false)))
+        #expect(try !poweredGame(Self.twoRounds, "mbax").isLegal(.torpedo(.row(1), reversed: false)))
+        #expect(try !poweredGame(Self.twoRounds).isLegal(.torpedo(.row(10), reversed: false)))
+    }
+
+    // MARK: Airstrike (Part E)
+
+    @Test("An airstrike shoots every cell of its line, and any hit keeps the turn")
+    func airstrikeRow() throws {
+        let engine = try poweredGame(Self.threeRounds + ["ar1"])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35] + Array(10...19))
+        #expect(engine.shotMap(player: 2).hits == [10, 12, 14, 16, 18])
+        #expect(engine.currentPlayerNumber == 1)
+        #expect(engine.energy(player: 1) == 0)
+        // 6, +5 for the hits, past the cap.
+        #expect(engine.energy(player: 2) == 10)
+    }
+
+    @Test("An airstrike skips the cells already shot")
+    func airstrikeSkipsShotCells() throws {
+        let engine = try poweredGame(Self.threeRounds + ["ar3"])
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35, 30, 31, 32, 36, 37, 38, 39])
+        #expect(engine.shotMap(player: 2).hits == [30])
+    }
+
+    @Test("An airstrike with no hit passes the turn")
+    func airstrikeMissPasses() throws {
+        let engine = try poweredGame(Self.threeRounds + ["ac3"])
+
+        #expect(engine.shotMap(player: 2).hits.isEmpty)
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("A mine on an airstrike's line goes off once it resolves, keeping its hits")
+    func airstrikeTriggersMine() throws {
+        let engine = try poweredGame(Self.mineAt13 + ["ar1"])
+
+        #expect(engine.shotMap(player: 2).hits == [10, 12, 14, 16, 18])
+        #expect(engine.shotMap(player: 2).spentMines == [13])
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("An airstrike needs a line with an unshot cell, the loadout and the energy")
+    func airstrikeLegality() throws {
+        let rowShot = try poweredGame(Self.rowZeroShot, "mbax")
+        #expect(!rowShot.isLegal(.airstrike(.row(0))))
+        #expect(rowShot.isLegal(.airstrike(.column(1))))
+
+        #expect(try !poweredGame(Self.twoRounds).isLegal(.airstrike(.row(1))))
+        #expect(try !poweredGame(Self.threeRounds, "mstx").isLegal(.airstrike(.row(1))))
+        #expect(try !poweredGame(Self.threeRounds).isLegal(.airstrike(.column(10))))
+    }
+
+    @Test("An airstrike that sinks the last ship wins, though it sets off a mine too")
+    func airstrikeWinBeatsMine() throws {
+        // P2 mines its 55; P1 hits all of B but the 2 across at 50, then airstrikes row 5.
+        let opening = ["33", "m55", "33", "34", "34", "35", "35"]
+        let rest = Self.cellsB.filter { ![50, 51].contains($0) }.map(Self.cell)
+
+        let engine = try poweredGame(opening + rest + ["ar5"])
+
+        #expect(engine.outcome == .won(by: 1))
+        #expect(engine.shotMap(player: 2).spentMines == [55])
+    }
+
+    // MARK: Precision strike (Part E)
+
+    @Test("A precision strike that hits sinks the whole ship and keeps the turn")
+    func precisionSinksFreshShip() throws {
+        let engine = try poweredGame(Self.threeRounds + ["x12"], "mstx")
+
+        // The hit first, then the rest of the 3 down column 2.
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35, 12, 2, 22])
+        #expect(engine.sunkShips(player: 2) == [Self.ship(3, 2, vertical: true)])
+        #expect(engine.currentPlayerNumber == 1)
+        // 6, +1 for each of the three cells.
+        #expect(engine.energy(player: 2) == 9)
+    }
+
+    @Test("A precision strike sinks a ship already hit, granting only its new hits")
+    func precisionSinksDamagedShip() throws {
+        // P1 hits B's 00, then strikes 20 on the same 4: 10 and 30 go too.
+        let engine = try poweredGame(Self.threeRounds + ["00", "x20"], "mstx")
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35, 0, 20, 10, 30])
+        #expect(engine.sunkShips(player: 2) == [Self.ship(4, 0, vertical: true)])
+        // 6, +1 for 00, +3 for the strike.
+        #expect(engine.energy(player: 2) == 10)
+    }
+
+    @Test("A precision strike that misses passes the turn")
+    func precisionMissPasses() throws {
+        let engine = try poweredGame(Self.threeRounds + ["x11"], "mstx")
+
+        #expect(engine.shotsFired(player: 1) == [33, 34, 35, 11])
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("A precision strike on a mine sets it off")
+    func precisionTriggersMine() throws {
+        let engine = try poweredGame(Self.mineAt13 + ["x13"], "mstx")
+
+        #expect(engine.shotMap(player: 2).spentMines == [13])
+        #expect(engine.currentPlayerNumber == 2)
+    }
+
+    @Test("A precision strike needs an unshot cell, the loadout and the energy")
+    func precisionLegality() throws {
+        let engine = try poweredGame(Self.threeRounds, "mstx")
+        #expect(!engine.isLegal(.precision(33)))
+        #expect(engine.isLegal(.precision(36)))
+
+        #expect(try !poweredGame(Self.twoRounds, "mstx").isLegal(.precision(36)))
+        #expect(try !poweredGame(Self.threeRounds).isLegal(.precision(36)))
+    }
+
+    @Test("A precision strike can win the game")
+    func precisionWins() throws {
+        // P1 hits all of B but the 3 down column 2, then strikes it.
+        let rest = Self.cellsB.filter { ![2, 12, 22].contains($0) }.map(Self.cell)
+        let engine = try poweredGame(Self.threeRounds + rest + ["x22"], "mstx")
+
+        #expect(engine.outcome == .won(by: 1))
+    }
+
+    // MARK: Aiming (Part E)
+
+    @Test("A cell power aims at the tapped cell", arguments: [
+        (nil as SeaBattleEngine.Power?, Move.shot(34)), (.mine, .mine(34)), (.sonar, .sonar(34)),
+        (.bomb, .bomb(34)), (.precision, .precision(34)),
+    ])
+    func cellAims(power: SeaBattleEngine.Power?, move: Move) {
+        #expect(SeaBattleEngine.aims(power, at: 34, rules: .classic, previewed: nil) == [move])
+    }
+
+    @Test("An airstrike aims along the row first, then the column")
+    func airstrikeAims() {
+        let aims = SeaBattleEngine.aims(.airstrike, at: 34, rules: .classic, previewed: nil)
+
+        #expect(aims == [.airstrike(.row(3)), .airstrike(.column(4))])
+    }
+
+    @Test("A second tap anywhere on the previewed row turns a line power to the tapped cell's column", arguments: [
+        (SeaBattleEngine.Power.airstrike, Move.airstrike(.row(3)), [Move.airstrike(.column(8)), .airstrike(.row(3))]),
+        // Previewed from the west half; the east-half tap still turns it.
+        (.torpedo, .torpedo(.row(3), reversed: false),
+         [.torpedo(.column(8), reversed: false), .torpedo(.row(3), reversed: true)]),
+    ])
+    func secondTapTurns(power: SeaBattleEngine.Power, previewed: Move, expected: [Move]) {
+        #expect(SeaBattleEngine.aims(power, at: 38, rules: .classic, previewed: previewed) == expected)
+    }
+
+    @Test("Turned to the column, the next tap goes back to the row")
+    func thirdTapTurnsBack() {
+        let aims = SeaBattleEngine.aims(.airstrike, at: 34, rules: .classic, previewed: .airstrike(.column(4)))
+
+        #expect(aims.first == .airstrike(.row(3)))
+    }
+
+    @Test("Another power's preview on the row doesn't turn a line power")
+    func otherPreviewDoesntTurn() {
+        let aims = SeaBattleEngine.aims(.torpedo, at: 34, rules: .classic, previewed: .airstrike(.row(3)))
+
+        #expect(aims.first == .torpedo(.row(3), reversed: false))
+    }
+
+    @Test("A torpedo runs from the edge nearer the tapped cell", arguments: [
+        (0, Move.torpedo(.row(0), reversed: false), Move.torpedo(.column(0), reversed: false)),
+        (4, .torpedo(.row(0), reversed: false), .torpedo(.column(4), reversed: false)),
+        (5, .torpedo(.row(0), reversed: true), .torpedo(.column(5), reversed: false)),
+        (99, .torpedo(.row(9), reversed: true), .torpedo(.column(9), reversed: true)),
+        (50, .torpedo(.row(5), reversed: false), .torpedo(.column(0), reversed: true)),
+    ])
+    func torpedoNearerEdge(cell: Int, row: Move, column: Move) {
+        #expect(SeaBattleEngine.aims(.torpedo, at: cell, rules: .classic, previewed: nil) == [row, column])
+    }
+
+    @Test("On the 8×8 grid, a torpedo's halves split at 4")
+    func torpedoNearerEdgeSkirmish() {
+        let aims = SeaBattleEngine.aims(.torpedo, at: 34, rules: .skirmish, previewed: nil)
+
+        #expect(aims == [.torpedo(.row(3), reversed: true), .torpedo(.column(4), reversed: false)])
     }
 
     // MARK: Replay
 
     @Test("Power-up replay matches incremental application")
     func powerReplayMatchesIncremental() throws {
-        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered("sb", "ms"),
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered("sbta", "msta"),
                                            moves: Self.bombOnMine + ["35", "m66", "36", "s33"])
         try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered(),
                                            moves: ["11", "m21", "33", "s11", "21", "34", "35", "s11"])
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered(),
+                                           moves: Self.mineAt13 + ["tc3s", "36", "tc0s", "50", "55"])
+        try assertReplayMatchesIncremental(SeaBattleEngine.self, setup: Self.powered("mstx", "mstx"),
+                                           moves: Self.threeRounds + ["00", "x20", "11", "tr1w"])
     }
 
     @Test("Tampered power-up histories don't replay", arguments: [
@@ -1485,8 +1755,14 @@ struct SeaBattleEngineTests {
         ["m00"],                            // a mine on a ship
         ["m11", "m66"],                     // a second mine with no energy left
         ["11", "98", "m98"],                // a mine where the opponent shot
-        ["x11"],                            // an unknown power
+        ["z11"],                            // an unknown power
         ["m7"],                             // undecodable
+        ["tr1e"],                           // a torpedo, unaffordable at 2
+        twoRounds + ["ar1"],                // an airstrike, unaffordable at 6
+        threeRounds + ["x02"],              // a precision strike outside the loadout
+        rowZeroShot + ["tr0e"],             // a torpedo down a line all shot
+        rowZeroShot + ["tr0w"],
+        rowZeroShot + ["ar0"],              // an airstrike on a line all shot
     ])
     func powerTampered(moves: [String]) {
         #expect(SeaBattleEngine.replay(moves, setup: Self.powered()) == nil)
@@ -1496,15 +1772,17 @@ struct SeaBattleEngineTests {
     func bombOnShotAreaTampered() {
         let moves = ["11", "33", "01", "34", "00", "10", "b00"]
 
-        #expect(SeaBattleEngine.replay(moves, setup: Self.powered("sb")) == nil)
+        #expect(SeaBattleEngine.replay(moves, setup: Self.powered("sbta")) == nil)
     }
 
     @Test("A power centered off the 8×8 grid doesn't replay", arguments: [
         ["33", "33", "s88"], ["33", "33", "34", "34", "b08"], ["m80"],
+        ["33", "33", "34", "34", "tr8e"], ["33", "33", "34", "34", "tc9s"],
+        ["33", "33", "34", "34", "35", "35", "ar8"],
     ])
     func powerOffGridTampered(moves: [String]) {
         let rules = SeaBattleEngine.Rules.skirmishTouching.powerUps(true)
-        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+sb", Self.skirmishB + "+ms"])
+        let setup = SeaBattleEngine.Setup(rules: rules, placements: [Self.skirmishA + "+sbta", Self.skirmishB + "+msta"])
 
         #expect(SeaBattleEngine.replay(moves, setup: setup) == nil)
         #expect(SeaBattleEngine.replay(Array(moves.dropLast()), setup: setup) != nil)
@@ -1522,10 +1800,12 @@ struct SeaBattleEngineTests {
         #expect(moves.count > Self.longestGame.count)
     }
 
-    /// No Classic power-up game is longer than `bound` moves, none over 3
-    /// characters (Standard's 3 more water cells allow 2 more moves, which
-    /// its 15-character-shorter fleets more than pay for):
-    /// - Attacks: each shoots a new cell, and the loser fires at most 99: 199.
+    /// No Classic power-up game is longer than `bound` moves: attacks of at
+    /// most 4 characters (a Torpedo) and free actions of 3 (Standard's 3
+    /// more water cells allow 2 more moves, which its 15-character-shorter
+    /// fleets more than pay for):
+    /// - Attacks: each shoots a new cell (a Torpedo or Airstrike needs one on
+    ///   its line), and the loser fires at most 99: 199.
     /// - Turns: each one but a player's last ends on a new water cell (a miss,
     ///   or a mine going off), so at most 80 + 1 per player.
     /// - Free actions: income is at most 2 a turn plus 1 per own cell hit, so
@@ -1540,9 +1820,10 @@ struct SeaBattleEngineTests {
         #expect(bound == 381)
         #expect(try Self.longestSonarGame().count <= bound)
 
-        let moves = Array(repeating: "s00", count: bound)
+        let attacks = 2 * SeaBattleEngine.cellCount - 1
+        let moves = Array(repeating: "tr3e", count: attacks) + Array(repeating: "s00", count: bound - attacks)
         let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves,
-                                  su: [Self.layoutA + "+ms", Self.layoutB + "+sb"], c: "f=cls;t=1;p=1")
+                                  su: [Self.layoutA + "+msta", Self.layoutB + "+sbta"], c: "f=cls;t=1;p=1")
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)

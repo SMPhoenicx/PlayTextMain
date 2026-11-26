@@ -10,7 +10,8 @@
 //  places it. All editing goes through `SeaBattlePlacement`, so the rules
 //  live in Core; this file renders it and forwards input. Done hands back
 //  the canonical placement string; routing decides what follows. With
-//  power-ups, a loadout row under the tray picks two minis (Phase 11 Part D2).
+//  power-ups, loadout rows under the tray pick two minis and two bigs
+//  (Phase 11 Parts D2 and E).
 //
 
 import UIKit
@@ -26,7 +27,7 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
     private let tray: PlacementTrayView
     private let randomizeButton = PressableButton(.icon(symbol: "shuffle", label: "Randomize"))
     private let doneButton = PressableButton(.primary(title: "Done"))
-    /// One per mini, in canonical order; empty without power-ups.
+    /// One per power, minis then bigs in canonical order; empty without power-ups.
     private let loadoutChips: [LoadoutChip]
     /// A ship moves by a drag straight away, or by a long press that lifts
     /// it in place first. Whichever begins first wins; the other fails.
@@ -367,13 +368,13 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
         }
     }
 
-    /// "Pick two powers." over the three mini chips, added to the view; nil
-    /// without power-ups.
+    /// "Pick two of each." over a row of the three mini chips and a row of
+    /// the three bigs, added to the view; nil without power-ups.
     private func makeLoadoutRow() -> UIView? {
         guard !loadoutChips.isEmpty else { return nil }
         let theme = Theme.current
         let prompt = UILabel()
-        prompt.text = "Pick two powers."
+        prompt.text = "Pick two of each."
         prompt.font = Theme.font(.body)
         prompt.adjustsFontForContentSizeCategory = true
         prompt.textColor = theme.inkMuted
@@ -383,12 +384,15 @@ final class PlacementViewController: UIViewController, UIGestureRecognizerDelega
             chip.addAction(UIAction { [weak self, power = chip.power] _ in self?.picked(power) },
                            for: .touchUpInside)
         }
-        let chips = UIStackView(arrangedSubviews: loadoutChips)
-        chips.axis = .horizontal
-        chips.distribution = .fillEqually
-        chips.spacing = 8
+        let chipRows = [false, true].map { isBig -> UIView in
+            let chips = UIStackView(arrangedSubviews: loadoutChips.filter { $0.power.isBig == isBig })
+            chips.axis = .horizontal
+            chips.distribution = .fillEqually
+            chips.spacing = 8
+            return chips
+        }
 
-        let row = UIStackView(arrangedSubviews: [prompt, chips])
+        let row = UIStackView(arrangedSubviews: [prompt as UIView] + chipRows)
         row.axis = .vertical
         row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -853,10 +857,11 @@ private final class TrayShipButton: UIControl {
 
 // MARK: - Loadout
 
-/// One mini on the loadout row: "Sonar · 3", an opaque `surfaceSunken` pill
+/// One power on a loadout row: "Sonar · 3", an opaque `surfaceSunken` pill
 /// like the in-game power pills. Picked, it gets a 2 pt `ink` ring and `ink`
 /// text; unpicked, `inkMuted` text and no ring, so picked isn't shown by
-/// color alone (UIUX §12). With two picked, the third greys out and is disabled.
+/// color alone (UIUX §12). With two of its kind picked, the third greys out
+/// and is disabled.
 private final class LoadoutChip: UIControl {
 
     let power: SeaBattleEngine.Power
@@ -865,13 +870,13 @@ private final class LoadoutChip: UIControl {
 
     /// A picked chip's ring, in points.
     private static let ringWidth: CGFloat = 2
-    /// A chip greyed out because two others are picked.
+    /// A chip greyed out because two others of its kind are picked.
     private static let greyedAlpha: CGFloat = 0.4
 
     init(power: SeaBattleEngine.Power) {
         self.power = power
         super.init(frame: .zero)
-        label.text = "\(power.name) · \(power.cost)"
+        label.text = "\(power.shortName) · \(power.cost)"
         label.font = Theme.font(.pill)
         label.adjustsFontForContentSizeCategory = true
         label.adjustsFontSizeToFitWidth = true

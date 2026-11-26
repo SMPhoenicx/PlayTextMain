@@ -17,10 +17,12 @@
 //  target cell as two digits ("07", "34"). The payload carries both fleets in
 //  the clear: the UI hides the opponent's ships, the payload can't.
 //
-//  Power-ups (`p=1`, Phase 11 Part D): each player brings two of the minis
-//  (Mine, Sonar, Bomb), sent after their placement (`"…+sb"`), and spends
+//  Power-ups (`p=1`, Phase 11 Parts D and E): each player brings two of the
+//  minis (Mine, Sonar, Bomb) and two of the bigs (Torpedo, Airstrike,
+//  Precision strike), sent after their placement (`"…+sbta"`), and spends
 //  energy on them: +2 at the start of each turn and +1 for each own ship
-//  cell hit, up to 10. A power move is its letter and a cell ("m07").
+//  cell hit, up to 10. A power move is its letter and a cell ("m07"), or
+//  for a Torpedo or Airstrike a line ("tr3e", "ac5").
 //
 
 import Foundation
@@ -109,6 +111,21 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             (0..<gridSize).flatMap { row in (0..<gridSize).map { row * SeaBattleEngine.rowStride + $0 } }
         }
 
+        /// Whether `line` is one of this grid's rows or columns.
+        public func contains(_ line: Line) -> Bool {
+            (0..<gridSize).contains(line.index)
+        }
+
+        /// The line's cells, ascending: left to right, or top to bottom.
+        /// Expects a line on the grid.
+        public func cells(of line: Line) -> [Int] {
+            let stride = SeaBattleEngine.rowStride
+            switch line {
+            case .row(let row):       return (0..<gridSize).map { row * stride + $0 }
+            case .column(let column): return (0..<gridSize).map { $0 * stride + column }
+            }
+        }
+
         /// The 3×3 around `center`, clipped at the grid's edges, ascending:
         /// what a Sonar scans and a Bomb shoots. Expects a cell on the grid.
         public func area(around center: Int) -> [Int] {
@@ -123,34 +140,58 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         }
     }
 
-    /// A power a player may bring when the rules have power-ups. Mine and
-    /// Sonar are free actions; Bomb is a shot. Part E adds the bigs.
+    /// A power a player may bring when the rules have power-ups: three
+    /// minis (Mine and Sonar are free actions, Bomb is a shot) and three
+    /// bigs (Part E), all shots.
     public enum Power: Hashable, CaseIterable, Sendable {
-        case mine, sonar, bomb
+        case mine, sonar, bomb, torpedo, airstrike, precision
 
         /// Its energy cost.
         public var cost: Int {
             switch self {
-            case .mine:  return 2
-            case .sonar: return 3
-            case .bomb:  return 5
+            case .mine:      return 2
+            case .sonar:     return 3
+            case .bomb:      return 5
+            case .torpedo:   return 6
+            case .airstrike: return 8
+            case .precision: return 8
             }
         }
 
-        /// Its name on the loadout chips and the power strip.
+        /// Its full name, which VoiceOver reads.
         public var name: String {
             switch self {
-            case .mine:  return "Mine"
-            case .sonar: return "Sonar"
-            case .bomb:  return "Bomb"
+            case .precision: return "Precision strike"
+            case .mine, .sonar, .bomb, .torpedo, .airstrike: return shortName
+            }
+        }
+
+        /// Its name on the loadout chips and the power strip, where
+        /// "Precision strike · 8" doesn't fit beside three other pills.
+        public var shortName: String {
+            switch self {
+            case .mine:      return "Mine"
+            case .sonar:     return "Sonar"
+            case .bomb:      return "Bomb"
+            case .torpedo:   return "Torpedo"
+            case .airstrike: return "Airstrike"
+            case .precision: return "Precision"
             }
         }
 
         /// Not a shot: the mover keeps the turn and still fires.
         public var isFreeAction: Bool {
             switch self {
-            case .mine, .sonar: return true
-            case .bomb:         return false
+            case .mine, .sonar:                               return true
+            case .bomb, .torpedo, .airstrike, .precision:     return false
+            }
+        }
+
+        /// One of the bigs: a loadout has two of them beside two minis.
+        public var isBig: Bool {
+            switch self {
+            case .mine, .sonar, .bomb:                return false
+            case .torpedo, .airstrike, .precision:    return true
             }
         }
 
@@ -158,14 +199,30 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         /// loadout's canonical order.
         var letter: UInt8 {
             switch self {
-            case .mine:  return UInt8(ascii: "m")
-            case .sonar: return UInt8(ascii: "s")
-            case .bomb:  return UInt8(ascii: "b")
+            case .mine:      return UInt8(ascii: "m")
+            case .sonar:     return UInt8(ascii: "s")
+            case .bomb:      return UInt8(ascii: "b")
+            case .torpedo:   return UInt8(ascii: "t")
+            case .airstrike: return UInt8(ascii: "a")
+            case .precision: return UInt8(ascii: "x")
             }
         }
     }
 
-    /// A shot, or a power used at a cell.
+    /// A whole row or column of the opponent's grid: what a Torpedo runs
+    /// along and an Airstrike shoots.
+    public enum Line: Hashable, Sendable {
+        case row(Int)
+        case column(Int)
+
+        public var index: Int {
+            switch self {
+            case .row(let index), .column(let index): return index
+            }
+        }
+    }
+
+    /// A shot, or a power used at a cell or along a line.
     public enum Move: Hashable, Sendable {
         case shot(Int)
         /// Hides a mine on one of the mover's own water cells.
@@ -174,21 +231,44 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         case sonar(Int)
         /// Shoots the opponent's 3×3 around the cell.
         case bomb(Int)
+        /// Runs along the line from one edge, over cells already shot, and
+        /// stops at the first unshot ship cell or live mine. Not `reversed`,
+        /// it starts at the low end: the west edge along a row (`e`), the
+        /// top down a column (`s`); `reversed`, the east (`w`) or bottom (`n`).
+        case torpedo(Line, reversed: Bool)
+        /// Shoots every cell of the line.
+        case airstrike(Line)
+        /// One shot; a hit sinks the whole ship.
+        case precision(Int)
 
         /// The power it uses; nil for a shot.
         public var power: Power? {
             switch self {
-            case .shot:  return nil
-            case .mine:  return .mine
-            case .sonar: return .sonar
-            case .bomb:  return .bomb
+            case .shot:      return nil
+            case .mine:      return .mine
+            case .sonar:     return .sonar
+            case .bomb:      return .bomb
+            case .torpedo:   return .torpedo
+            case .airstrike: return .airstrike
+            case .precision: return .precision
             }
         }
 
-        /// The cell it targets or centers on.
-        public var cell: Int {
+        /// The cell it targets or centers on; nil for a line.
+        public var cell: Int? {
             switch self {
-            case .shot(let cell), .mine(let cell), .sonar(let cell), .bomb(let cell): return cell
+            case .shot(let cell), .mine(let cell), .sonar(let cell), .bomb(let cell), .precision(let cell):
+                return cell
+            case .torpedo, .airstrike:
+                return nil
+            }
+        }
+
+        /// The row or column it runs along; nil for a cell.
+        public var line: Line? {
+            switch self {
+            case .torpedo(let line, _), .airstrike(let line): return line
+            case .shot, .mine, .sonar, .bomb, .precision:     return nil
             }
         }
     }
@@ -205,8 +285,8 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     public static let energyPerTurn = 2
     /// Energy past this is lost.
     public static let energyCap = 10
-    /// Powers each player brings.
-    public static let loadoutSize = 2
+    /// Minis, and bigs, each player brings.
+    public static let powersPerKind = 2
 
     /// The game's rules beside the payload's `su`: each seat's placement
     /// string, seat 0 first.
@@ -371,8 +451,10 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     private let fleets: [[Ship]]
     /// Each player's powers, index player - 1; empty without power-ups.
     private let loadouts: [[Power]]
-    /// Each player's shots in firing order, index player - 1. A Bomb's new
-    /// cells go in ascending order.
+    /// Each player's shots in firing order, index player - 1. A Bomb's and
+    /// an Airstrike's new cells go in ascending order, a Torpedo's in the
+    /// order it runs, and a Precision strike's hit first, then the rest of
+    /// its ship ascending.
     private var shots: [[Int]] = [[], []]
     /// Whose turn it is, as stored state; a hit leaves it unchanged.
     private(set) var playerToMove = 1
@@ -440,19 +522,23 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     }
 
     /// A seat's whole `su` string: its placement (`decodePlacement`), then,
-    /// with power-ups and only then, `+` and exactly `loadoutSize` distinct
-    /// power letters in canonical order ("…+sb"). nil for anything else.
+    /// with power-ups and only then, `+` and distinct power letters in
+    /// canonical order, exactly `powersPerKind` minis and as many bigs
+    /// ("…+sbta"). nil for anything else.
     public static func decodeSeatSetup(_ s: String, rules: Rules) -> SeatSetup? {
         let parts = s.split(separator: "+", omittingEmptySubsequences: false)
         guard let ships = decodePlacement(String(parts[0]), rules: rules) else { return nil }
         guard rules.hasPowerUps else { return parts.count == 1 ? SeatSetup(ships: ships, loadout: []) : nil }
         guard parts.count == 2 else { return nil }
         let indices = parts[1].utf8.map { letter in Power.allCases.firstIndex { $0.letter == letter } }
-        guard indices.count == loadoutSize, !indices.contains(nil) else { return nil }
+        guard !indices.contains(nil) else { return nil }
         let ranks = indices.compactMap { $0 }
         // Strictly ascending: canonical order, no repeats.
         guard zip(ranks, ranks.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
-        return SeatSetup(ships: ships, loadout: ranks.map { Power.allCases[$0] })
+        let loadout = ranks.map { Power.allCases[$0] }
+        guard loadout.filter(\.isBig).count == powersPerKind,
+              loadout.filter({ !$0.isBig }).count == powersPerKind else { return nil }
+        return SeatSetup(ships: ships, loadout: loadout)
     }
 
     /// The canonical `su` string: the placement, then `+` and the loadout
@@ -534,30 +620,55 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
 
     // MARK: - Codec
 
-    /// Strict: a shot is exactly two ASCII digits, "00"-"99"; a power is
-    /// its lowercase letter and then those two digits ("m07").
+    /// Strict: a shot is exactly two ASCII digits, "00"-"99". A power is
+    /// its lowercase letter and then those two digits ("m07"), except a line
+    /// power: an Airstrike is `a`, `r` (row) or `c` (column) and one digit
+    /// ("ac5"), and a Torpedo is `t`, the line, and the way it runs, `e` or
+    /// `w` along a row, `s` or `n` down a column ("tr3e").
     public static func decodeMove(_ s: String) -> Move? {
         let bytes = Array(s.utf8)
-        switch bytes.count {
-        case 2:
-            return twoDigitCell(bytes[...]).map(Move.shot)
-        case 3:
-            guard let cell = twoDigitCell(bytes[1...]),
-                  let power = Power.allCases.first(where: { $0.letter == bytes[0] }) else { return nil }
+        guard let first = bytes.first else { return nil }
+        guard let power = Power.allCases.first(where: { $0.letter == first }) else {
+            return bytes.count == 2 ? twoDigitCell(bytes[...]).map(Move.shot) : nil
+        }
+        let rest = bytes[1...]
+        switch power {
+        case .mine, .sonar, .bomb, .precision:
+            guard let cell = twoDigitCell(rest) else { return nil }
             switch power {
-            case .mine:  return .mine(cell)
-            case .sonar: return .sonar(cell)
-            case .bomb:  return .bomb(cell)
+            case .mine:                return .mine(cell)
+            case .sonar:               return .sonar(cell)
+            case .bomb:                return .bomb(cell)
+            case .precision:           return .precision(cell)
+            case .torpedo, .airstrike: return nil
             }
-        default:
-            return nil
+        case .airstrike:
+            guard rest.count == 2 else { return nil }
+            return line(rest).map(Move.airstrike)
+        case .torpedo:
+            guard rest.count == 3, let line = line(rest.prefix(2)) else { return nil }
+            switch (line, rest.last) {
+            case (.row, UInt8(ascii: "e")), (.column, UInt8(ascii: "s")): return .torpedo(line, reversed: false)
+            case (.row, UInt8(ascii: "w")), (.column, UInt8(ascii: "n")): return .torpedo(line, reversed: true)
+            default:                                                      return nil
+            }
         }
     }
 
     public static func encodeMove(_ m: Move) -> String {
-        let cell = m.cell < 10 ? "0\(m.cell)" : "\(m.cell)"
-        guard let power = m.power else { return cell }
-        return String(Character(UnicodeScalar(power.letter))) + cell
+        let letter = m.power.map { String(Character(UnicodeScalar($0.letter))) } ?? ""
+        switch m {
+        case .shot(let cell), .mine(let cell), .sonar(let cell), .bomb(let cell), .precision(let cell):
+            return letter + (cell < 10 ? "0\(cell)" : "\(cell)")
+        case .airstrike(let line):
+            return letter + encodeLine(line)
+        case .torpedo(let line, let reversed):
+            let way = switch line {
+            case .row:    reversed ? "w" : "e"
+            case .column: reversed ? "n" : "s"
+            }
+            return letter + encodeLine(line) + way
+        }
     }
 
     /// A shot at `cell`: the shorthand for the plain game's only move.
@@ -565,26 +676,60 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
         encodeMove(.shot(cell))
     }
 
+    // MARK: - Aiming
+
+    /// What a board tap at `cell` may propose with `power` armed (nil: a
+    /// shot), best first; the scene proposes the first `isLegal` takes. An
+    /// Airstrike or Torpedo offers the cell's row, then its column, or the
+    /// column first while that row is `previewed`, so a second tap anywhere
+    /// on the row turns it. A Torpedo runs from the nearer edge: a cell in a
+    /// line's far half launches it from the far end.
+    public static func aims(_ power: Power?, at cell: Int, rules: Rules, previewed: Move?) -> [Move] {
+        let (row, col) = (cell / rowStride, cell % rowStride)
+        let half = rules.gridSize / 2
+        let lines: [Move]
+        switch power {
+        case nil:         return [.shot(cell)]
+        case .mine?:      return [.mine(cell)]
+        case .sonar?:     return [.sonar(cell)]
+        case .bomb?:      return [.bomb(cell)]
+        case .precision?: return [.precision(cell)]
+        case .airstrike?:
+            lines = [.airstrike(.row(row)), .airstrike(.column(col))]
+        case .torpedo?:
+            lines = [.torpedo(.row(row), reversed: col >= half), .torpedo(.column(col), reversed: row >= half)]
+        }
+        // The line alone: a Torpedo's direction follows the tapped cell.
+        let rowShown = previewed?.power == power && previewed?.line == lines[0].line
+        return rowShown ? lines.reversed() : lines
+    }
+
     // MARK: - Rules
 
-    /// Legal iff the game is live and the cell is on the rules' grid, and:
+    /// Legal iff the game is live and the cell or line is on the rules'
+    /// grid, and:
     /// - a shot: the shooter hasn't fired there. A cell beside a sunk ship
     ///   is still legal here; the scene doesn't offer it.
     /// - a power: the rules have power-ups, it's in the mover's loadout and
     ///   they can afford it. A Mine goes on the mover's own water where the
-    ///   opponent hasn't shot and no mine is; a Bomb's 3×3 needs a cell the
-    ///   mover hasn't shot. A Sonar centers on one of the mover's misses
-    ///   (not a mine they set off, which shows as a mine), again too.
+    ///   opponent hasn't shot and no mine is; a Bomb's 3×3, or a Torpedo's
+    ///   or Airstrike's line, needs a cell the mover hasn't shot, and a
+    ///   Precision strike's cell must be one. A Sonar centers on one of the
+    ///   mover's misses (not a mine they set off, which shows as a mine).
     public func isLegal(_ move: Move) -> Bool {
         let mover = playerToMove
-        guard outcome == .inProgress, rules.contains(move.cell) else { return false }
+        guard outcome == .inProgress else { return false }
+        if let cell = move.cell, !rules.contains(cell) { return false }
+        if let line = move.line, !rules.contains(line) { return false }
         if let power = move.power {
             guard rules.hasPowerUps, loadouts[mover - 1].contains(power),
                   energyLeft[mover - 1] >= power.cost else { return false }
         }
         switch move {
-        case .shot(let cell):
+        case .shot(let cell), .precision(let cell):
             return !shots[mover - 1].contains(cell)
+        case .torpedo(let line, _), .airstrike(let line):
+            return rules.cells(of: line).contains { !shots[mover - 1].contains($0) }
         case .mine(let cell):
             return !fleets[mover - 1].contains { $0.cells.contains(cell) }
                 && !shotsReceived(player: mover).contains(cell) && !mines[mover - 1].contains(cell)
@@ -606,6 +751,14 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             strike([cell])
         case .bomb(let center):
             strike(rules.area(around: center))
+        case .airstrike(let line):
+            strike(rules.cells(of: line))
+        case .torpedo(let line, let reversed):
+            strike(torpedoRun(along: line, reversed: reversed))
+        case .precision(let cell):
+            let opponent = Self.opponent(of: mover)
+            let ship = fleets[opponent - 1].first { $0.cells.contains(cell) }
+            strike([cell] + (ship?.cells.filter { $0 != cell } ?? []))
         case .mine(let cell):
             mines[mover - 1].insert(cell)
         case .sonar(let center):
@@ -613,6 +766,22 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
             let found = Set(fleets[opponent - 1].flatMap(\.cells)).union(mines[opponent - 1])
             soundings[mover - 1][center] = rules.area(around: center).filter(found.contains).count
         }
+    }
+
+    /// The cells a Torpedo shoots: from its edge, every cell the mover
+    /// hasn't shot, up to and including the first that's a ship cell or a
+    /// live mine (or the far edge). Cells already shot it passes over.
+    private func torpedoRun(along line: Line, reversed: Bool) -> [Int] {
+        let mover = playerToMove
+        let opponent = Self.opponent(of: mover)
+        let stops = Set(fleets[opponent - 1].flatMap(\.cells)).union(mines[opponent - 1])
+        var run: [Int] = []
+        let cells = rules.cells(of: line)
+        for cell in reversed ? cells.reversed() : cells where !shots[mover - 1].contains(cell) {
+            run.append(cell)
+            if stops.contains(cell) { break }
+        }
+        return run
     }
 
     /// Shoots `cells`, skipping those the mover already shot. Each new hit
@@ -768,6 +937,25 @@ public struct SeaBattleEngine: SetupGameEngine, Equatable {
     }
 
     // MARK: - Helpers
+
+    /// `r` or `c` and one ASCII digit as a line, 0-9.
+    private static func line(_ bytes: ArraySlice<UInt8>) -> Line? {
+        let zero = UInt8(ascii: "0"), nine = UInt8(ascii: "9")
+        guard bytes.count == 2, let digit = bytes.last, (zero...nine).contains(digit) else { return nil }
+        let index = Int(digit - zero)
+        switch bytes.first {
+        case UInt8(ascii: "r"): return .row(index)
+        case UInt8(ascii: "c"): return .column(index)
+        default:                return nil
+        }
+    }
+
+    private static func encodeLine(_ line: Line) -> String {
+        switch line {
+        case .row(let index):    return "r\(index)"
+        case .column(let index): return "c\(index)"
+        }
+    }
 
     /// Two ASCII digits as a cell, 0-99.
     private static func twoDigitCell(_ bytes: ArraySlice<UInt8>) -> Int? {

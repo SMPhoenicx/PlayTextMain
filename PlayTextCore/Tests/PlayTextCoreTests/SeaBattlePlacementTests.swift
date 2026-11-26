@@ -382,19 +382,19 @@ struct SeaBattlePlacementTests {
         #expect(placement.ships[4] == Self.ship(2, 33, vertical: true))
     }
 
-    @Test("With power-ups, the finished string carries the default minis, Sonar and Bomb")
+    @Test("With power-ups, the finished string carries the default picks: Sonar, Bomb, Torpedo and Airstrike")
     func encodedWithLoadout() throws {
         var placement = SeaBattlePlacement(rules: SeaBattleEngine.Rules.classic.powerUps(true))
         var generator = SplitMix64(seed: 3)
-        #expect(placement.loadout == [.sonar, .bomb])
+        #expect(placement.loadout == [.sonar, .bomb, .torpedo, .airstrike])
 
         placement.randomize(using: &generator)
 
         let encoded = try #require(placement.encoded)
-        #expect(encoded.hasSuffix("+sb"))
-        #expect(encoded.count == 33)
+        #expect(encoded.hasSuffix("+sbta"))
+        #expect(encoded.count == 35)
         let seat = try #require(SeaBattleEngine.decodeSeatSetup(encoded, rules: placement.rules))
-        #expect(seat.loadout == [.sonar, .bomb])
+        #expect(seat.loadout == [.sonar, .bomb, .torpedo, .airstrike])
     }
 
     @Test("Without power-ups, there's no loadout and the string is the fleet alone")
@@ -412,26 +412,36 @@ struct SeaBattlePlacementTests {
 
     private static let powered = SeaBattleEngine.Rules.classic.powerUps(true)
 
-    @Test("A chip tap picks or unpicks its mini; a third pick is ignored")
+    @Test("A chip tap picks or unpicks its mini; a third mini is ignored")
     func togglePicks() {
         var placement = SeaBattlePlacement(rules: Self.powered)
-        #expect(placement.loadout == [.sonar, .bomb], "Sonar and Bomb by default")
 
-        // Two are picked, so Mine is greyed out.
+        // Two minis are picked, so Mine is greyed out.
         #expect(placement.toggle(.mine) == .ignored)
-        #expect(placement.loadout == [.sonar, .bomb])
+        #expect(placement.loadout == [.sonar, .bomb, .torpedo, .airstrike])
 
         #expect(placement.toggle(.sonar) == .applied)
-        #expect(placement.loadout == [.bomb])
+        #expect(placement.loadout == [.bomb, .torpedo, .airstrike])
         #expect(placement.toggle(.bomb) == .applied)
-        #expect(placement.loadout.isEmpty)
+        #expect(placement.loadout == [.torpedo, .airstrike])
 
         #expect(placement.toggle(.mine) == .applied)
         #expect(placement.toggle(.sonar) == .applied)
-        #expect(placement.loadout == [.mine, .sonar], "canonical order, whatever the tap order")
+        #expect(placement.loadout == [.mine, .sonar, .torpedo, .airstrike], "canonical order, whatever the tap order")
     }
 
-    @Test("A mini can be picked only while fewer than two are", arguments: [0, 1, 2])
+    @Test("A chip tap picks or unpicks its big; a third big is ignored")
+    func toggleBigs() {
+        var placement = SeaBattlePlacement(rules: Self.powered)
+
+        #expect(placement.toggle(.precision) == .ignored)
+
+        #expect(placement.toggle(.torpedo) == .applied)
+        #expect(placement.toggle(.precision) == .applied)
+        #expect(placement.loadout == [.sonar, .bomb, .airstrike, .precision])
+    }
+
+    @Test("A power can be picked only while fewer than two of its kind are", arguments: [0, 1, 2])
     func canPick(unpicked: Int) {
         var placement = SeaBattlePlacement(rules: Self.powered)
         for power in [SeaBattleEngine.Power.sonar, .bomb].prefix(unpicked) {
@@ -441,43 +451,54 @@ struct SeaBattlePlacementTests {
         #expect(placement.canPick(.mine) == (unpicked > 0))
         // Bomb is either picked (so it can be unpicked) or there's room for it.
         #expect(placement.canPick(.bomb))
+        // Two bigs stay picked, whatever happens to the minis.
+        #expect(!placement.canPick(.precision))
+        #expect(placement.canPick(.torpedo))
     }
 
-    @Test("Done waits for exactly two minis")
-    func doneNeedsTwoMinis() {
+    @Test("Done waits for exactly two minis and two bigs", arguments: [
+        SeaBattleEngine.Power.sonar, .airstrike,
+    ])
+    func doneNeedsTwoOfEach(unpicked: SeaBattleEngine.Power) {
         var placement = SeaBattlePlacement(rules: Self.powered)
         var generator = SplitMix64(seed: 3)
         placement.randomize(using: &generator)
         #expect(placement.isComplete)
 
-        placement.toggle(.sonar)
+        placement.toggle(unpicked)
 
         #expect(!placement.isComplete)
         #expect(placement.encoded == nil)
-        placement.toggle(.mine)
+        placement.toggle(unpicked == .sonar ? .mine : .precision)
         #expect(placement.isComplete)
     }
 
-    @Test("The finished string carries the picked minis, and randomize keeps them")
+    @Test("The finished string carries the picked powers, and randomize keeps them")
     func encodedWithPicks() throws {
         var placement = SeaBattlePlacement(rules: Self.powered)
         var generator = SplitMix64(seed: 3)
         placement.toggle(.sonar)
         placement.toggle(.mine)
+        placement.toggle(.airstrike)
+        placement.toggle(.precision)
 
         placement.randomize(using: &generator)
 
-        #expect(placement.loadout == [.mine, .bomb])
+        #expect(placement.loadout == [.mine, .bomb, .torpedo, .precision])
         let encoded = try #require(placement.encoded)
-        #expect(encoded.hasSuffix("+mb"))
+        #expect(encoded.hasSuffix("+mbtx"))
         let seat = try #require(SeaBattleEngine.decodeSeatSetup(encoded, rules: placement.rules))
-        #expect(seat.loadout == [.mine, .bomb])
+        #expect(seat.loadout == [.mine, .bomb, .torpedo, .precision])
     }
 
     // The chips and the in-game pills spell them the same way.
-    @Test("Each mini has its screen name")
+    @Test("Each power has its screen name, and a short one for the pills and chips")
     func powerNames() {
-        #expect(SeaBattleEngine.Power.allCases.map(\.name) == ["Mine", "Sonar", "Bomb"])
+        let powers = SeaBattleEngine.Power.allCases
+
+        #expect(powers.map(\.name) == ["Mine", "Sonar", "Bomb", "Torpedo", "Airstrike", "Precision strike"])
+        #expect(powers.map(\.shortName) == ["Mine", "Sonar", "Bomb", "Torpedo", "Airstrike", "Precision"])
+        #expect(powers.filter(\.isBig) == [.torpedo, .airstrike, .precision])
     }
 
     @Test("Without power-ups, picking is ignored and there's still no loadout")

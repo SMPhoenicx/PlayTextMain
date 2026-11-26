@@ -206,9 +206,9 @@ struct SeaBattleRendererTests {
 
     // MARK: - Power-ups (Phase 11 Part D2)
 
-    /// The fixture fleets with loadouts: P1 brings Sonar and Bomb, P2 Mine and Bomb.
+    /// The fixture fleets with loadouts: P1 brings Sonar and Bomb, P2 Mine and Bomb, both Torpedo and Airstrike.
     static let powered = SeaBattleEngine.Setup(rules: .classic.powerUps(true),
-                                               placements: [setup![0]! + "+sb", setup![1]! + "+mb"])
+                                               placements: [setup![0]! + "+sbta", setup![1]! + "+mbta"])
 
     /// P1 misses 11; P2 hides a mine on its water at 21 and misses 33; P1
     /// scans from its miss on 11 (B's 00, 02, 10, 12, 20, 22 and the mine: 7)
