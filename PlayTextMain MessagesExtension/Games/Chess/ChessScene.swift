@@ -5,9 +5,10 @@
 //  SpriteKit rendering of the chess board, drawn from the local seat's side:
 //  White (P1) at the bottom, rotated 180° when `viewpoint` is 2. Input is two
 //  taps through one recognizer: a tap on a piece of the player to move that
-//  has a legal move selects it (highlight plus destination dots); a tap on one
-//  of its destinations returns the move, auto-queening a promotion. Any other
-//  tap clears, except another movable piece, which takes the selection.
+//  has a legal move selects it (highlight, the piece lifted, a dot on each
+//  quiet destination and a ring on each capture); a tap on one of its
+//  destinations returns the move, auto-queening a promotion. Any other tap
+//  clears, except another movable piece, which takes the selection.
 //  `MessagesViewController` still validates every move.
 //
 //  Animations are presentation-only: the entrance slide ends on exactly the
@@ -98,9 +99,9 @@ final class ChessScene: SKScene, GameSceneProtocol {
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
     func clearSelection() {
-        guard selected != nil else { return }
+        guard let dropped = selected else { return }
         selected = nil
-        redraw()
+        redraw(lowering: dropped)
     }
 
     func move(atScenePoint point: CGPoint) -> String? {
@@ -117,8 +118,9 @@ final class ChessScene: SKScene, GameSceneProtocol {
         }
         if square != selected, engine.pieceAt(square)?.player == mover,
            !engine.legalDestinations(from: square).isEmpty {
+            let previous = selected
             selected = square
-            redraw()
+            redraw(lifting: square, lowering: previous)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             SoundPlayer.shared.play(.move)
         } else {
@@ -170,10 +172,17 @@ final class ChessScene: SKScene, GameSceneProtocol {
     private static let fadeDuration: TimeInterval = 0.15
     /// How far a previewed capture dims.
     private static let dimmedAlpha: CGFloat = 0.35
+    /// The selected piece's scale, and how long it takes to lift or set down.
+    /// The cast shadow is in the texture, so it grows with the piece.
+    private static let selectedLift: CGFloat = 1.08
+    private static let liftDuration: TimeInterval = 0.12
 
     /// Full static redraw, with the selection. `entrance` slides the newest
     /// move in; `preview` draws an unconfirmed move over the real position.
-    private func redraw(entrance: Entrance? = nil, preview: Preview? = nil, animated: Bool = false) {
+    /// `lifting` (the selected square) rises to its lift and `lowering` (the
+    /// square just deselected) sets back down, instead of drawing in place.
+    private func redraw(entrance: Entrance? = nil, preview: Preview? = nil, animated: Bool = false,
+                        lifting: Int? = nil, lowering: Int? = nil) {
         boardLayer.removeAllChildren()
         guard cellSide > 0 else { return }
 
@@ -199,6 +208,10 @@ final class ChessScene: SKScene, GameSceneProtocol {
                 squareRect(selected),
                 color: theme.squareSelection(hue: game.accentHue, chroma: game.accentChroma),
                 board: board, traits: traits))
+            // Under the pieces, so the piece being taken stands inside its ring.
+            for square in engine.legalDestinations(from: selected) where isCapture(from: selected, to: square) {
+                boardLayer.addChild(BoardNodes.captureRing(in: squareRect(square), traits: traits))
+            }
         }
 
         // A captured piece goes down first, so the arriving piece covers it.
@@ -220,6 +233,10 @@ final class ChessScene: SKScene, GameSceneProtocol {
                 slide(node, from: rook.from, to: square, startingAs: piece, endingAs: piece)
             } else if square == preview?.captured {
                 dim(node, animated: animated)
+            } else if square == selected {
+                lift(node, animated: square == lifting)
+            } else if square == lowering {
+                setDown(node)
             }
         }
 
@@ -235,10 +252,16 @@ final class ChessScene: SKScene, GameSceneProtocol {
         }
 
         if let selected {
-            for square in engine.legalDestinations(from: selected) {
+            for square in engine.legalDestinations(from: selected) where !isCapture(from: selected, to: square) {
                 boardLayer.addChild(BoardNodes.destinationDot(in: squareRect(square), traits: traits))
             }
         }
+    }
+
+    /// Whether moving `from` → `to` takes a piece. En passant counts: its ring
+    /// goes on the empty landing square.
+    private func isCapture(from: Int, to: Int) -> Bool {
+        engine.capturedSquare(of: ChessEngine.Move(from: from, to: to)) != nil
     }
 
     // MARK: - Animation
@@ -258,6 +281,29 @@ final class ChessScene: SKScene, GameSceneProtocol {
                             .setTexture(finalTexture),
                             .run { [weak node] in node?.zPosition = 0 },
                             BoardNodes.setDown]))
+    }
+
+    /// The selected piece, raised over its neighbours at `selectedLift`;
+    /// `animated` rises to it from the board.
+    private func lift(_ node: SKSpriteNode, animated: Bool) {
+        node.zPosition = 1
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            node.setScale(Self.selectedLift)
+            return
+        }
+        let rise = SKAction.scale(to: Self.selectedLift, duration: Self.liftDuration)
+        rise.timingMode = .easeOut
+        node.run(rise)
+    }
+
+    /// A deselected piece lowered from its lift. Ends at scale 1: the static render.
+    private func setDown(_ node: SKSpriteNode) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        node.setScale(Self.selectedLift)
+        node.zPosition = 1
+        let lower = SKAction.scale(to: 1, duration: Self.liftDuration)
+        lower.timingMode = .easeIn
+        node.run(.sequence([lower, .run { [weak node] in node?.zPosition = 0 }]))
     }
 
     /// The preview's piece: translucent and pulsing (UIUX §6).

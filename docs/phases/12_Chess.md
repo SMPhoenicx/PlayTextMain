@@ -45,6 +45,7 @@ Today a selected square gets a `squareSelection` fill and every destination a `m
 - **Capture destination:** a ring hugging the square's inner edge in the same `markDark` at 35%, stroke `captureRing` of a square (about 0.09), so it shows around the piece. En passant rings the destination square, where the pawn lands.
 - **Taps stay as today:** a destination plays the move, another movable piece takes the selection, anything else clears. Tapping the selected piece again clears it.
 - **The last move and check tints** sit under the selection, as today.
+- **Built (2026-11-26):** the ring's stroke constant is `BoardNodes.captureRingWidth` (the spec's `captureRing` is the helper's name), and the 35% both hints share is `BoardNodes.destinationAlpha`. Rings draw under the pieces, dots over them as before.
 
 ### Allowed changes
 `ChessScene.swift`, `BoardNodes.swift` (a capture-ring helper next to `destinationDot`), `UIUX.md` (§6's two-tap entry for chess), this doc. Reviewer: no (presentation only).

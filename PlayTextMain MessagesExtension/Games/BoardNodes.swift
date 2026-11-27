@@ -261,15 +261,34 @@ enum BoardNodes {
         squareShape(CGPath(rect: square, transform: nil), color: color, board: board, traits: traits)
     }
 
+    /// The alpha of every legal-destination hint, dot or ring.
+    static let destinationAlpha: CGFloat = 0.35
+    /// A capture ring's stroke, as a fraction of the square.
+    static let captureRingWidth: CGFloat = 0.09
+
     /// A legal-destination dot: `markDark` @ 35%, a third of the square,
     /// centered. Dark, not `ink`: `ink` is the felt's text color and would
     /// vanish on the light squares.
     static func destinationDot(in square: CGRect, traits: UITraitCollection) -> SKShapeNode {
         let dot = SKShapeNode(circleOfRadius: square.width / 6)
         dot.position = CGPoint(x: square.midX, y: square.midY)
-        dot.fillColor = Theme.current.markDark.resolvedColor(with: traits).withAlphaComponent(0.35)
+        dot.fillColor = Theme.current.markDark.resolvedColor(with: traits).withAlphaComponent(destinationAlpha)
         dot.strokeColor = .clear
         return dot
+    }
+
+    /// A capture destination: a ring in the dot's color whose outer edge
+    /// touches the square's inner edge, so it shows around the piece standing
+    /// there, where a dot would hide under it. Add it under the pieces.
+    static func captureRing(in square: CGRect, traits: UITraitCollection) -> SKShapeNode {
+        let width = square.width * captureRingWidth
+        // A stroke is centered on its path, so the path sits half a stroke in.
+        let ring = SKShapeNode(circleOfRadius: max(square.width / 2 - width / 2, 0))
+        ring.position = CGPoint(x: square.midX, y: square.midY)
+        ring.fillColor = .clear
+        ring.strokeColor = Theme.current.markDark.resolvedColor(with: traits).withAlphaComponent(destinationAlpha)
+        ring.lineWidth = width
+        return ring
     }
 
     private static func squareShape(_ path: CGPath, color: UIColor, board: CGRect,
