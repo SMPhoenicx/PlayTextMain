@@ -27,8 +27,8 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
+| 14 | **Darts** (High score and 301) and **Anagrams**: real-time turns played as chained moves, throw input, a word list | `phases/14_Darts_Anagrams.md` (rewritten 2026-11-26): A next. Runs before 13 |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
-| 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
 | 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
 | 17+ | Content: more games in existing families | |
@@ -60,7 +60,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 ### 13 — Live server + Crazy 8
 - Live multiplayer games run on a room server (draft: Cloudflare Durable Objects as a relay; rules stay in the Swift engines and clients still replay). **There is no message fallback for them.** Turn-based games keep the message as the database.
 - Crazy 8 moves here, including its restyle and house rules. Today's message-based Crazy 8 stays in the code, hidden from the menu, until this phase replaces it.
-- Other live multiplayer games: list to come. Suman is still writing the full plan; the order of 13 against 14–15 can change with it.
+- Other live multiplayer games: list to come. Suman is still writing the full plan. Phase 14 runs first (Suman, 2026-11-26): the turn-based games before the server.
 - Changes the release story: a network connection, a privacy label and a privacy policy (Phase 16).
 
 ## Tracks outside the phase order
@@ -86,7 +86,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 9 | Invites sent from a setup card; the menu's full-screen and small-tray layouts | Variants need a place to be chosen. |
 | 10 | Per-game config in `c`, validated by replay | House rules without new move formats. |
 | 13 | A room server for live games | Message delivery is too slow for live multiplayer. |
-| 14 | Local real-time rounds (`usesLocalRound`, pan input); result-bundle moves; bundled word list | Skill and score games. |
+| 14 | Real-time turns as chained moves (`usesLocalRound`, pan input, a saved turn deadline); generated config keys; bundled word list | Skill and score games. |
 | 15 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
 
 ## Content backlog (after Phase 15; no new architecture)

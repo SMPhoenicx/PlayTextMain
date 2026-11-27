@@ -1,44 +1,52 @@
 # Phase 14 — Darts and Anagrams (score-attack family)
 
-**Ships:** Darts and Anagrams, as an App Store update.
+**Ships:** Darts, in two modes (High score and 301), and Anagrams. These are the first games where a turn is played in real time on the device: thrown darts, or words found against a clock. Order: A → B → C → D. One Part per session, one commit per Part. The App Store release is Phase 16, after this.
 
-**Allowed changes:**
-- moves that carry a whole local round's result
-- real-time play inside the extension (timers, drag input) whose output is a move, never live state
-- a bundled word list
+Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after this phase, so this phase adds no network code.
+- A turn **sends itself when it ends**: no summary with Undo and Send.
+- Leaving mid-turn **resumes the turn**, and Anagrams' clock keeps running while you're away.
+- Darts has **two modes**, chosen on the setup card. Anagrams has **no options**.
 
-Nothing else.
+## Shared rules
 
-**Trust bar:** the opponent can't verify your skill inputs; a dart's landing point is reported by your device. The engine verifies everything that can be verified (score arithmetic, word validity, letter use, round structure) and trusts the rest. GamePigeon works the same way.
+- **One dart or one word per move, chained.** A turn is a chain (CLAUDE.md invariant 6). Each dart, and each word you find, is a move that keeps your turn: it commits when you make it, is final, and is saved on each move (`SavedTurns`, Phase 9 Part A). The move that passes the turn sends the whole turn without a preview, since both games have `previewsMoves == false`, like Mancala. So both answers come from flows the app already has:
+  - "Sends itself": the turn's last dart, or Anagrams' time-up, sends.
+  - "Resume": a saved chain comes back on reopen.
 
----
+  This replaces the old spec's single round-result move (`"r:…"`, `"w:…"`). That design needed a new staging path and an Undo that would have let a player rethrow a round until they liked the score.
+- **No Undo, no preview, no Send button** in either game (`hasUndo == false`, `previewsMoves == false`). Undo isn't safe here: a rethrown dart, or replayed letters, would let practice solve the game.
+- **Trust bar:** the opponent can't verify skill inputs. Your device reports where a dart lands, and the clock runs only on your device. The engine verifies everything else it can: score arithmetic, word validity, letter use and turn structure. GamePigeon works the same way. A move that fails those checks fails replay, as any tampered move does.
+- **The first mover is seat 0, the joiner** (invariant 8), and turns alternate by engine state (`playerToMove`).
+- **Everything visible goes through `Theme` and `PieceArt`,** and every size is a named fraction, so it can be tuned from phone screenshots. Both boards are drawn in code. The `// ASSET:` dartboard marker from the old spec goes away, as chess's did.
 
-## Part A — Local-round plumbing (shared, defaulted)
+## Part A — Darts engine (Core only)
 
-Add to `GameSceneProtocol`, with defaults so existing scenes don't change:
+**Modes** (`c` key `m`, a `GameOption` like Tic-Tac-Toe's):
 
-```swift
-var usesLocalRound: Bool { get }                 // default false
-func panBegan(at p: CGPoint); func panChanged(at p: CGPoint); func panEnded(at p: CGPoint)  // default no-op
-var onRoundComplete: ((String) -> Void)? { get set }
-```
+| Value | Label | Summary |
+|---|---|---|
+| `hi` (default, never written) | High score | Three rounds of three darts. Highest total wins. |
+| `301` | 301 | Count down from 301 to exactly zero. Going under busts the round. |
 
-- `GameViewController` attaches a `UIPanGestureRecognizer` only when `usesLocalRound` is true.
-- `onRoundComplete` feeds the same path as `onProposeMove`: the owner validates, then shows the preview, and the preview shows the round summary.
-- The tap recognizer stays.
-- **Verify:** tap-based games are unaffected, and the pan doesn't fight Messages' own resize gesture.
-
-## Part B — Darts (`drt`)
-
-**Rules:** 3 rounds of 3 darts, highest total wins, standard dartboard scoring:
-- 20 sectors, each with single, double and triple rings
+**Scoring:** standard dartboard scoring:
+- 20 sectors, each with single, double and treble rings
 - outer bull 25, inner bull 50
 - 0 off the board
 
-Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
+**High score:** each player throws three rounds of three darts, alternating: seat 0's round 1, seat 1's round 1, … seat 1's round 3. A turn is one round. The highest total wins, and a tie is a draw. 18 darts in all.
 
-**`PlayTextCore/DartboardGeometry.swift`** (shared by the engine, scene and renderer):
-- **Units:** board radius 1000 = the outer edge of the double ring. Regulation proportions, scaled from millimeters by 1000/170:
+**301:** each player starts at 301 and subtracts every dart.
+- **Straight in, straight out:** no double needed to start or finish.
+- A dart that leaves exactly 0 **wins** on the spot. The opponent gets no answering round.
+- A dart that would go below 0 **busts:** the score goes back to what it was at the start of that round, and the turn passes on that dart.
+- **Round cap** (`maxRounds301`, 10 per player): if neither player has checked out after the cap, the lower remaining score wins; equal is a draw. The cap keeps the worst-case payload bounded.
+
+**Moves:** one dart per move: `"x,y"`, integer board coordinates from -1500 to 1500 (off the board is allowed). The engine computes every score from geometry: the device reports where a dart lands, so a score can't be faked separately from it.
+- A dart keeps the turn unless it's the round's third, a bust or a checkout.
+- Malformed means: not two integers, out of range, a sign or a leading zero that isn't the one spelling, or anything played after the game ends.
+
+**`PlayTextCore/DartboardGeometry.swift`** (shared by the engine, the scene and the renderer):
+- **Units:** board radius 1000 = the outer edge of the double ring, scaled from regulation millimeters by 1000/170, written as integer constants and frozen once shipped (`PAYLOAD_POLICY.md`: geometry replay depends on).
 
   | Boundary | Radius (mm) |
   |---|---|
@@ -47,37 +55,59 @@ Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
   | Treble ring | 99 to 107 |
   | Double ring | 162 to 170 |
 
-  Write these as integer constants after scaling and freeze them.
-- **Sector order,** clockwise from the top: 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5. Each sector spans 18°, and 20 is centered on straight up.
-- **Edges are half-open intervals.** Document which side owns each edge, and use integer math, comparing squared radii for rings.
+- **Sector order,** clockwise from the top: 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5. Each spans 18°, with 20 centered on straight up.
+- **Edges are half-open,** and integer math decides them: rings by comparing squared radii, and sectors by integer comparisons against the frozen boundary slopes, never `atan2` (floating point can disagree across devices at a boundary). Each boundary documents which side owns it.
 
-**Moves:** one per round, `"r:x1,y1;x2,y2;x3,y3"`, with integer board coordinates from -1500 to 1500 (off-board allowed). The engine computes every score from geometry. Aim is reported by the device; the score can't be faked.
+**Tests** (the CLAUDE.md engine list, plus):
+- known points give known scores: the treble-20 center, both bulls, a double, off the board
+- boundary points land on their documented side, for rings and sectors
+- High score: turn rotation, game over after 18 darts, totals, a tie
+- 301: a bust resets the round and passes the turn, a checkout on the first or second dart ends the game, the round cap's lower-score win and its draw
+- worst-case payload: a 301 game that runs to the cap, every dart at the longest coordinate spelling
 
-**Engine tests:**
-- known points give known scores (the triple 20 center, the bull)
-- boundary points land on the documented side
-- rotation; game over after 6 moves; totals
-- malformed moves rejected, including the wrong number of darts and out-of-range values
-- replay equals incremental application
-- size test
+**No `GameType` case yet.** It goes in with Part B's wiring, so the app keeps building between commits. Until then the engine takes its typed mode directly. Part B adds the `c` option and its parse tests.
+
+### Allowed changes
+`PlayTextCore` (`DartsEngine.swift`, `DartboardGeometry.swift`), `PlayTextCoreTests`, this doc. Reviewer: **yes** (engine, wire format).
+
+## Part B — Throw input and Darts on the board
+
+**Plumbing** (shared, defaulted, so existing scenes don't change):
+- `GameSceneProtocol` gains `usesLocalRound` (default false) and pan callbacks (began, changed, ended; default no-op). The release returns a candidate move, just as `move(atScenePoint:)` does, and goes through the same validation and chain path as a tap.
+- `GameViewController` attaches one `UIPanGestureRecognizer` only when the scene `usesLocalRound` (CLAUDE.md, "Scene input"). The tap recognizer stays.
+- **Small card:** the throw is a vertical drag, which may fight Messages' resize drag at the small height. Check on the phones first. If it does fight, a throw only works at full height, and tapping the board in the small card asks for `.expanded`. Ask Suman before shipping that fallback.
+
+**Registry:** `GameType.darts = "drt"` and every registry site, by the `/add-game` skill: `previewsMoves` false, `hasUndo` false, `options` (the mode), appearance, `BoardImage`, `makeScene` and the menu tile's mini.
 
 **Scene:**
-- **Board:** drawn from the geometry constants (`// ASSET: dartboard art`).
-- **Throw:** drag down to pull back, release to throw. The landing point is aim plus a little local wobble from the system RNG; the wobble is never replayed.
-- **Round:** after 3 darts the scene calls `onRoundComplete`. The preview shows the 3 darts and the round score. Confirm stages; Undo replays the whole round.
-- **Entrance:** the opponent's last 3 darts land one after another.
+- **Board:** drawn from the geometry constants. It's a round board on the slab (`BoardNodes.slab`, its board style picked in `GameType+Appearance`). Sectors alternate `markDark` and `markCream`, and the treble and double rings alternate two game hues set in `GameType+Appearance`. Any new token goes only in `Theme+Play.swift`.
+- **Darts:** a new `PieceKind` drawn in `PieceArt`, in each seat's mark color. They stay on the board for the turn, and the newest turn's darts stay up while the opponent is to move.
+- **Throw:** drag down from the dart to pull back. A guide shows the aim, and release throws. The landing point is the aim plus a small wobble from the system RNG. Tuning lives in named constants (`aimWobble`, the pull-to-distance scale). The wobble stays on this device; the move carries the landing point.
+- **Each dart** flies in, lands with the landing pop, and shows its score next to it ("T20", "25", "Miss").
+- **The turn's last dart** (or a bust or a checkout) sends with no Send. "Sent" waits out the landing (`lastAnimationDuration`, as Mancala). A win celebrates, then sends.
+- **Entrance:** the opponent's turn replays whole, each dart landing in order, about 0.12 s apart (UIUX §7, multi-move turns; `renderBeforeEntrance`, `firstAnimatedMove`).
+- **Header scores** (`scores(payload:)`): High score shows running totals ("180", "145"); 301 shows what's left ("121", "301").
 
-**Scores:** ("180", "145").
+**Bubble:** the board with the newest turn's darts, from P1's perspective. Nothing is hidden in Darts.
 
-## Part C — Anagrams (`ana`)
+### Allowed changes
+`GameSceneProtocol.swift`, `GameViewController.swift` (pan wiring only), every `/add-game` registry site, `DartsScene.swift` (new), the Darts renderer (new), `PieceArt.swift` / `PieceKind.swift` (the dart), `Theme+Play.swift` (board tokens, if needed), `GameType+Appearance.swift`, `GameConfig.swift` and its tests (the darts option: it parses, and an unknown mode is "needs an update"), `PayloadSizeTests`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6: the throw is the existing drag-release aim mode; §7 if a duration needs a row), `PAYLOAD_POLICY.md` (the `drt` move and `c` rows), CLAUDE.md (invariant 6: Darts' last dart sends from its throw), this doc. Reviewer: **yes** (move flow, new files that only compile in Xcode).
 
-**Letters, stored in `c`:**
-- The creator picks a random 6-letter word from the bundled list with the system RNG, shuffles its letters, and stores them in `c` as the `l` key, lowercase like every config value (for example `"l=rtseac"`; `docs/PAYLOAD_POLICY.md`, "The config string"). The board shows them uppercase.
-- Storing them guarantees at least one 6-letter answer, and the puzzle doesn't depend on any RNG or word-list version.
+### Phone checks
+1. A full High score match and a full 301 match (a bust, a checkout) between two phones.
+2. Swipe out after one dart: on reopen the dart is still there, and the round continues with two darts.
+3. The throw at the small card and at full height.
+4. The entrance replays all three of the opponent's darts. The bubble shows them.
+
+## Part C — Anagrams engine and word list (Core only)
+
+**Letters, in `c`:** the creator's device picks a random 6-letter word from the bundled list with the system RNG, shuffles its letters, and stores them as `l` (for example `l=rtseac`, lowercase like every config value). Storing the letters guarantees at least one 6-letter answer, and replay doesn't depend on any RNG or word-list version.
+- `GameConfig` gains its first **generated** key: on the wire like an option, but not shown on the setup card. The one spelling is exactly six letters, a–z.
+- **Rematch picks new letters.** Copying `c`, as other games do, would replay the same puzzle.
 
 **Rules:**
-- Seat 0 (the joiner) plays one 60-second round on first open. Seat 1 (the creator) plays on the reply.
-- Valid words are 3–6 letters, buildable from the 6 letters (respecting repeats), in the dictionary, and not duplicated.
+- Each player plays one 60-second turn on the same letters: seat 0, the joiner, then seat 1.
+- A valid word is 3–6 letters, buildable from the six (repeats respected), in the word list, and not already played by that player this game.
 - **Points** (constants in one place):
 
   | Word length | Points |
@@ -87,46 +117,59 @@ Rounds alternate: P1 round 1, P2 round 1, … P2 round 3.
   | 5 | 1,200 |
   | 6 | 2,000 |
 
-- Higher total wins; a tie is a draw.
+- The higher total wins; a tie is a draw.
+
+**Moves:** a word keeps the turn: `"cat"`, lowercase. The turn ends with `"."` (time's up), which passes the turn and carries the chain. An invalid word in a history means tampering, because the real client never sends one, so replay returns nil. The engine can't verify the 60 seconds; the doc comment says so.
 
 **Word list:**
-- Bundle `wordlist.txt`, lowercase, one word per line.
-- Placeholder: the ENABLE word list (public domain), filtered to 3–6 letters. Note the source in a comment. Treat it as an asset.
-- **After 1.0, append only:** removing a word could make an older message fail replay on a newer app. This is in `PAYLOAD_POLICY.md`.
-- **Loading:** `WordList` loads lazily into a `Set<String>` and is released when you leave Anagrams.
-- **Testing:** the engine takes a `WordChecker` protocol, so tests use a tiny fixture.
+- Bundle `wordlist.txt`: lowercase, one word per line, 3–6 letters, filtered from ENABLE (public domain). Note the source in a comment, and treat the file as an asset.
+- **Append only once shipped** (`PAYLOAD_POLICY.md`): removing a word could make an older game fail replay on a newer app.
+- `WordList` loads lazily into a `Set<String>` and is released when you leave Anagrams (extension memory).
+- The engine takes a `WordChecker` protocol, so tests use a tiny fixture.
 
-**Moves:** one per player, `"w:cat,acts,cast"`.
+**Tests** (the CLAUDE.md engine list, plus):
+- every word rule, letter multiplicity, scoring, duplicates, a tie
+- `"."` passes the turn, and nothing follows the second `"."`
+- the generated key's one spelling, and new letters on Rematch
+- fuzz: random strings are never accepted as words
+- worst-case payload: the rack in the real list with the most valid words, both players finding all of them
 
-**Engine:**
-- `AnagramsEngine.replay(moves:letters:checker:)`.
-- Any invalid submitted word means tampering, because the real client never submits one, so replay returns nil.
-- The timer is enforced on the device only. It can't be verified; document that.
+**No `GameType` case yet** (Part D).
 
-**Tests:**
-- every word-validity rule
-- letter multiplicity
-- scoring
-- duplicates rejected
-- a tie
-- the replay gate
-- fuzz: random strings are never falsely accepted
+### Allowed changes
+`PlayTextCore` (`AnagramsEngine.swift`, `WordList.swift`, `GameConfig.swift`'s generated key, the bundled `wordlist.txt` as a package resource), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `l` row, the generated-key rule), this doc. Reviewer: **yes** (engine, wire format, config).
 
-**UI:** plain UIKit is fine.
-- 6 letter tiles, a current-word row (tap tiles to add, tap the row to backspace), Submit, a score pop, and a 60-second bar.
-- When time runs out, compose the move; the preview shows the found words and total, and Confirm or Undo follows. Undo discards the round and lets the player replay it, which is safe because the opponent hasn't seen it.
+## Part D — The round clock and Anagrams on the board
+
+**The clock** (shared plumbing, built for Anagrams):
+- **The letters stay hidden until Start.** The board shows six face-down tiles and a Start button, and Start reveals them. Before that, nothing has happened: leaving and reopening shows Start again.
+- **Start sets a wall-clock deadline** (now + 60 s), saved locally next to the turn's saved chain in `SavedTurns`, and cleared when the turn sends or after 30 days. This narrows CLAUDE.md invariant 1 a little more: the unsent chain, plus the deadline for a turn that has a clock.
+- **When the deadline passes,** the turn sends with `"."`, with no tap. If the extension is closed then, reopening after the deadline sends it at once, with what was found.
+- **Reopening before the deadline** brings back the letters, the found words and the remaining time.
+
+**Registry:** `GameType.anagrams = "ana"` and every registry site, by the `/add-game` skill: `previewsMoves` false, `hasUndo` false, no options.
+
+**Scene** (SpriteKit, like every board; tap-compose input, UIUX §6):
+- Six letter tiles, a new `PieceKind` with the letter in a `Theme` font sized from the tile. A current-word row: tap tiles to add letters, and tap the row to backspace.
+- Submit plays the word as a chained move, with a score pop. An invalid word shakes the row and plays no move. A repeat flashes the earlier word in the found list.
+- The found list, and a 60-second bar that turns `danger` in the last 10 s. Reduce Motion keeps the bar and drops the shake and the pops.
 
 **No spoilers:**
-- Before the opponent plays, they never see your words or score, on the screen, the status line or the bubble.
-- The bubble shows only the 6 letters, and the caption is "Anagrams — your turn!"
-- Reveal both scores only when the game is over.
+- Until you've played your turn, you never see the opponent's words or score: not on the board, the header, the caption or the bubble.
+- **The bubble** shows six face-down tiles and no score until the game is over. Then it shows both totals. The caption is "Anagrams — your turn!" as usual.
+- **Header scores:** your own running total, and "?" for an opponent whose turn you haven't matched yet.
+- **Game over** shows both found lists side by side, with the words only one player found marked.
 
-**Scores:** ("1200", "?") until revealed.
+### Allowed changes
+`MessagesViewController.swift` and `GameViewController.swift` (the deadline and the time-up send), `SavedTurns.swift` (the deadline), every `/add-game` registry site, `AnagramsScene.swift` (new), the Anagrams renderer (new), `PieceArt.swift` / `PieceKind.swift` (the letter tile), `Theme+Play.swift` (if needed), `GameType+Appearance.swift`, `PayloadSizeTests`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6 Start and the clock, §9 the face-down bubble, §13 states), `PAYLOAD_POLICY.md` (the `ana` moves), CLAUDE.md (invariant 1: the deadline; invariant 6: the time-up send), this doc. Reviewer: **yes** (move flow, local storage, Messages APIs).
+
+### Phone checks
+1. A full match: the joiner's turn, then the creator's. Neither phone shows the other's words or score until both have played. Then both lists and the winner show.
+2. Swipe out mid-turn and reopen within the minute: the words and the remaining time are back. Reopen after the minute: the turn sends at once.
+3. Before Start, the letters show nowhere: not on the board, the intro screen or the bubble.
+4. Rematch deals new letters.
 
 ## Acceptance
 
-- Geometry, engine and fuzz tests green.
-- **Two phones:**
-  - a full Darts match with an acceptable throw feel
-  - a full Anagrams match with the timer, no score leak on the opponent's device mid-game, and the correct winner and reveal
-- Tap games are unaffected by the pan recognizer. Every earlier suite is green.
+- Geometry, both engines and the fuzz tests are green, and so is every earlier suite (`swift test`).
+- **Two phones:** Part B's and Part D's checks pass, and the tap games still play with no pan recognizer attached.
