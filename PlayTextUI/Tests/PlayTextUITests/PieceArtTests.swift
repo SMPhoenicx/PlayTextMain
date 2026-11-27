@@ -411,31 +411,83 @@ struct PieceArtTests {
         #expect(brightness(drop) < brightness(face))
     }
 
-    // Light mode, where the cream fill and markDark are far apart: the
-    // outline glyph is the only source of dark pixels on a cream piece.
-    @Test("A cream chess piece is outlined in markDark; a dark one is solid")
-    func chessOutline() throws {
-        let light = traits(.light, scale: 2)
-        let dark = RGBA8(theme.markDark.resolvedColor(with: light))
-        func darkPixels(_ color: UIColor) throws -> Int {
-            let bitmap = try #require(Bitmap(render(.chess(.rook), color: color, using: light)))
-            return bitmap.count { pixel in
-                pixel.a == 255 && zip(pixel.rgb, [dark.r, dark.g, dark.b])
-                    .allSatisfy { abs(Int($0) - Int($1)) <= 12 }
+    // MARK: - Chess (Phase 12 Part A)
+
+    static let chessGlyphs: [ChessGlyph] = [.king, .queen, .rook, .bishop, .knight, .pawn]
+
+    /// `glyph` in `color` drawn into a `side` pt square inset 10 pt in a
+    /// transparent canvas, at 2× light, so any spill past the square shows.
+    private func renderChess(_ glyph: ChessGlyph, color: UIColor, side: CGFloat) throws -> Bitmap {
+        let renderTraits = traits(.light, scale: 2)
+        let canvas = CGSize(width: side + 20, height: side + 20)
+        let image = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: renderTraits))
+            .image { context in
+                PieceArt.draw(.chess(glyph), color: color, in: CGRect(x: 10, y: 10, width: side, height: side),
+                              ctx: context.cgContext, traits: renderTraits)
             }
-        }
-        let cream = RGBA8(theme.markCream.resolvedColor(with: light))
-        let creamBitmap = try #require(Bitmap(render(.chess(.rook), color: theme.markCream, using: light)))
-        let creamFill = creamBitmap.count { pixel in
-            pixel.a == 255 && zip(pixel.rgb, [cream.r, cream.g, cream.b])
-                .allSatisfy { abs(Int($0) - Int($1)) <= 12 }
-        }
+        return try #require(Bitmap(image))
+    }
 
-        let outline = try darkPixels(theme.markCream)
+    private func matches(_ pixel: Bitmap.Pixel, _ color: UIColor) -> Bool {
+        let target = RGBA8(color.resolvedColor(with: traits(.light, scale: 2)))
+        return zip(pixel.rgb, [target.r, target.g, target.b]).allSatisfy { abs(Int($0) - Int($1)) <= 12 }
+    }
 
-        #expect(outline > 20)
-        #expect(creamFill > outline, "mostly cream fill")
-        #expect(try darkPixels(theme.markP1) == 0, "only cream gets the outline")
+    @Test("Every chess piece paints inside its rect and isn't empty, large and small, in both colors",
+          arguments: chessGlyphs, [CGFloat(60), 20])
+    func chessPaintsInsideRect(glyph: ChessGlyph, side: CGFloat) throws {
+        for color in [theme.markCream, theme.markDark] {
+            let bitmap = try renderChess(glyph, color: color, side: side)
+            // The canvas is at 2×: the rect spans pixels 20 ..< 20 + 2 side.
+            let inside = 20..<(20 + Int(2 * side))
+
+            #expect(bitmap.count { $0.a > 0 } > Int(side * side) / 4, "\(glyph) painted")
+            var outside = 0
+            for y in 0..<bitmap.height {
+                for x in 0..<bitmap.width
+                where !(inside.contains(x) && inside.contains(y)) && bitmap.pixel(x: x, y: y).a > 0 {
+                    outside += 1
+                }
+            }
+            #expect(outside == 0, "\(glyph) at \(side) pt spills outside its rect")
+        }
+    }
+
+    @Test("The six chess pieces draw differently")
+    func chessPiecesDiffer() throws {
+        for color in [theme.markCream, theme.markDark] {
+            let images = try Self.chessGlyphs.map { glyph in
+                try #require(render(.chess(glyph), color: color).pngData())
+            }
+
+            #expect(Set(images).count == 6)
+        }
+    }
+
+    // Light mode, where the cream fill and markDark are far apart. Down the
+    // middle column, a cream piece's first solid pixel is its outline; a
+    // dark piece's is its face, and no pixel anywhere is cream, since its
+    // details are cream at low alpha over the face.
+    @Test("A cream chess piece is outlined in markDark; a dark one has no cream outline",
+          arguments: chessGlyphs)
+    func chessOutline(glyph: ChessGlyph) throws {
+        func firstSolidPixel(_ bitmap: Bitmap) throws -> Bitmap.Pixel {
+            let x = bitmap.width / 2
+            let y = try #require((0..<bitmap.height).first { bitmap.pixel(x: x, y: $0).a == 255 })
+            return bitmap.pixel(x: x, y: y)
+        }
+        let cream = try renderChess(glyph, color: theme.markCream, side: 60)
+        let dark = try renderChess(glyph, color: theme.markDark, side: 60)
+        let creamTop = try firstSolidPixel(cream)
+        let darkTop = try firstSolidPixel(dark)
+        let creamFill = cream.count { $0.a == 255 && matches($0, theme.markCream) }
+        let creamOutline = cream.count { $0.a == 255 && matches($0, theme.markDark) }
+
+        #expect(matches(creamTop, theme.markDark), "cream \(glyph) starts with its outline")
+        #expect(creamOutline > 100)
+        #expect(creamFill > creamOutline, "mostly cream fill")
+        #expect(matches(darkTop, theme.markDark), "dark \(glyph) starts with its face")
+        #expect(dark.count { $0.a == 255 && matches($0, theme.markCream) } == 0, "no cream on a dark piece")
     }
 
     // MARK: - Sea Battle power-ups (Phase 11 Part D2)

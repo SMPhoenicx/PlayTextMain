@@ -107,7 +107,7 @@ The board positions are illustrative, not legal game histories, so don't reuse t
 | Connect Four | bone | sunken wells | red / blue chips, ringed; ghost preview at 45% |
 | Tic-Tac-Toe | bone | 6 pt rounded grid bars, pink `#C98AA8` | X red, O blue, 17–18 pt strokes with a 3 pt edge-color drop; gold win line |
 | Checkers | bone | dark squares salmon `#D8A38F` | red / ink chips, ringed; gold crown on kings; move dots ink at 35% |
-| Chess | bone | dark squares sage `#9FB3A0`; last move gold at 55% | cream / ink silhouettes with a 2.5 pt edge drop (**final art still needed**) |
+| Chess | bone | dark squares sage `#9FB3A0`; last move gold at 55% | cream / ink silhouettes with a 2.5 pt edge drop (drawn in code since Phase 12 Part A) |
 | Reversi | green `#5E8C6A`, ledge `#3F6A4B` | grid black at 18%, 4 star points | ink / cream chips, no ring; legal-move dots white at 40% |
 | Mancala | walnut `#9A7A4E`, ledge `#6E5434` | sunken pits `#7C6141` over `#5E4630`; stores are capsules | pebbles in 3 tones (`#F1E8CF`, `#E6D3A8`, `#F6EEDC`) with contact shadows |
 | Gomoku | bone | 1.5 pt lines `#CDB98F` | red / blue chips, no ring, `0.44 × cell` |
@@ -118,7 +118,7 @@ The board positions are illustrative, not legal game histories, so don't reuse t
 
 ## Known gaps and open decisions
 
-- **Chess silhouettes** are font glyphs here, and the cream pieces have weak contrast on bone. The final art (still `// ASSET:`) needs a darker outline or edge for the light side.
+- **Chess silhouettes** are font glyphs here, and the cream pieces have weak contrast on bone. Superseded by Phase 12 Part A: the app draws its own silhouettes in code, with a `markDark` outline on the cream side (`UIUX.md` §11 rule 8).
 - **Light mode.** The mockup keeps the dark felt in light mode, treating it as a table rather than system chrome. A lighter "daylight felt" variant hasn't been drawn. The owner decides.
 - **Home menu:** drawn for Phase 8.5 Part F (the "Home menu" section of the HTML; `GameNight_Menu.png` is the expanded frame). Its colors are the `Theme+Play` OKLCH tokens, not the hex table above. Crazy 8's tile keeps today's card mini until the Chess + Crazy 8 redo.
 - **Sea Battle** was redrawn for Phase 8.5 Part H (the "Sea Battle" section of the HTML; `GameNight_SeaBattle.png`): flat water, ships and pegs. Its row in the table above is history.

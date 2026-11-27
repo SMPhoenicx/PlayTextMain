@@ -846,7 +846,6 @@ private enum TileMini {
 
     private static func chess(_ m: Mini, _ pen: MiniPen, hue: Double) {
         let (_, c) = squares(m, pen, hue: hue)
-        // ASSET: chess silhouettes. The knight is the placeholder glyph until the chess redo.
         let center = m.pt(mockupWidth / 2, mockupWidth / 2)
         let side = m.px(c * 2.3)
         pen.piece(.chess(.knight), Theme.current.markDark,
