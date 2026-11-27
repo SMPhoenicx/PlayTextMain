@@ -58,12 +58,9 @@ public enum PieceKind: Hashable, Sendable {
 
 /// How a dart is seen, first person.
 public enum DartView: Hashable, Sendable {
-    /// In hand, from behind: the tip points up at the board over a
-    /// foreshortened barrel, and the flights make an X at the bottom.
+    /// In hand and in flight, from behind: the tip points up at the board
+    /// over a foreshortened barrel, and the flights make an X at the bottom.
     case held
-    /// In flight, side on: the tip at the rect's center, the body straight
-    /// down from it.
-    case side
     /// Stuck in the board, end on: an X of flights around the shaft's end,
     /// centered on the landing point.
     case stuck

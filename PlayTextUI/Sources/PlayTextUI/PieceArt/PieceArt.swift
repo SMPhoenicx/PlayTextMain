@@ -109,7 +109,6 @@ public enum PieceArt {
         case .dart(let view):
             switch view {
             case .held:  drawHeldDart(in: rect, base: base, ctx: ctx)
-            case .side:  drawSideDart(in: rect, base: base, ctx: ctx)
             case .stuck: drawStuckDart(in: rect, base: base, ctx: ctx, traits: traits)
             }
         case .sounding(let count):
@@ -141,26 +140,14 @@ public enum PieceArt {
     // short side, and every part stays inside half of it, so the corners
     // stay clear.
 
-    /// Side on: the parts along the axis from the tip (at the rect's center)
-    /// down the body, and their widths.
-    private static let dartNeedleEnd: CGFloat = 0.08
+    /// The held dart's needle width.
     private static let dartNeedleWidth: CGFloat = 0.025
-    private static let dartBarrel: (start: CGFloat, end: CGFloat, width: CGFloat) = (0.07, 0.22, 0.075)
-    private static let dartShaft: (end: CGFloat, width: CGFloat) = (0.36, 0.035)
-    /// The flights' kite: its point on the shaft, its widest place and its
-    /// back edge, each (distance along the axis, half-width).
-    private static let dartFlightPoint: CGFloat = 0.30
-    private static let dartFlightWide: (along: CGFloat, half: CGFloat) = (0.41, 0.09)
-    private static let dartFlightBack: (along: CGFloat, half: CGFloat) = (0.46, 0.075)
-    /// How long the side view's dart is, tip to flights' back edge, as a
-    /// fraction of the texture's side, so a scene can size it by length.
-    public static var dartSideLength: CGFloat { dartFlightBack.along }
 
     /// In hand, from behind (y down from the rect's top): the needle and a
     /// foreshortened barrel and shaft, then the hub the flights spread from.
     private static let heldNeedle: (top: CGFloat, end: CGFloat) = (0.05, 0.15)
     /// How far above the rect's center the held dart's tip is, as a fraction
-    /// of the side, so a scene can start a flight from the tip.
+    /// of the side, so a scene can measure a throw from the tip.
     public static var heldDartTip: CGFloat { 0.5 - heldNeedle.top }
     private static let heldBarrel: (top: CGFloat, bottom: CGFloat, half: CGFloat) = (0.13, 0.36, 0.05)
     private static let heldShaft: (bottom: CGFloat, half: CGFloat) = (0.64, 0.022)
@@ -205,52 +192,6 @@ public enum PieceArt {
             }
             ctx.restoreGState()
         }
-    }
-
-    /// In flight, side on: a darker needle, then the body (flights, shaft
-    /// and barrel) hanging straight down from the tip at the rect's center.
-    private static func drawSideDart(in rect: CGRect, base: UIColor, ctx: CGContext) {
-        let side = min(rect.width, rect.height)
-        let tip = CGPoint(x: rect.midX, y: rect.midY)
-        // Local +x runs from the tip down the body (y grows down here).
-        let axis = CGAffineTransform(translationX: tip.x, y: tip.y)
-            .rotated(by: .pi / 2)
-            .scaledBy(x: side, y: side)
-        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
-
-        let needle = CGMutablePath()
-        needle.move(to: .zero, transform: axis)
-        needle.addLine(to: CGPoint(x: dartNeedleEnd, y: 0), transform: axis)
-        ctx.saveGState()
-        ctx.addPath(needle)
-        ctx.setLineWidth(side * dartNeedleWidth)
-        ctx.setLineCap(.round)
-        ctx.setStrokeColor(edge.cgColor)
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        let barrelWidth = dartBarrel.width
-        let barrel = CGPath(roundedRect: CGRect(x: dartBarrel.start, y: -barrelWidth / 2,
-                                                width: dartBarrel.end - dartBarrel.start, height: barrelWidth),
-                            cornerWidth: barrelWidth / 2, cornerHeight: barrelWidth / 2, transform: [axis])
-        let shaft = CGPath(rect: CGRect(x: dartBarrel.end - barrelWidth / 2, y: -dartShaft.width / 2,
-                                        width: dartShaft.end - dartBarrel.end + barrelWidth / 2,
-                                        height: dartShaft.width), transform: [axis])
-        let flights = CGMutablePath()
-        flights.addLines(between: [
-            CGPoint(x: dartFlightPoint, y: 0),
-            CGPoint(x: dartFlightWide.along, y: dartFlightWide.half),
-            CGPoint(x: dartFlightBack.along, y: dartFlightBack.half),
-            CGPoint(x: dartFlightBack.along, y: -dartFlightBack.half),
-            CGPoint(x: dartFlightWide.along, y: -dartFlightWide.half),
-        ], transform: axis)
-        flights.closeSubpath()
-
-        let drop = side * markDrop
-        let parts: [CGPath] = [flights, shaft, barrel]
-        let outline: [(CGPath, UIColor)] = parts.map { ($0, edge) }
-        let face: [(CGPath, UIColor)] = parts.map { ($0, base) }
-        fill([(drop, outline), (0, face)], ctx: ctx)
     }
 
     /// In hand, from behind: the needle, barrel and shaft pointing up the

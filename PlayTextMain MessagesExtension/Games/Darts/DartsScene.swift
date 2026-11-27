@@ -24,11 +24,12 @@
 //  is a gesture of the hand, the same whatever the card's height.
 //
 //  Animations are presentation-only. An animated render flies the newest
-//  turn's darts in order (skipping any already on screen). Each lifts from
-//  the hand into a side view, flies tip first along the path the finger drew
-//  (a straight line for a replay, which has no finger path), shrinking as it
-//  goes away, pitches into the board as an X, and settles with a small
-//  wobble while its badge pops. Any redraw settles into the static board.
+//  turn's darts in order (skipping any already on screen). Each flies first
+//  person, still seen from behind, along the path the finger drew (a
+//  straight line for a replay, which has no finger path), shrinking as it
+//  goes away; it foreshortens into the board as the stuck X fades in, and
+//  settles with a small wobble while its badge pops. Any redraw settles into
+//  the static board.
 //
 
 import SpriteKit
@@ -104,24 +105,24 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// hand already varies.
     private static let aimWobble: CGFloat = 0.03
 
-    /// The flight, in order: the held dart turns into the side view at the
-    /// hand, travels, pitches into the board over the end of the travel, and
-    /// the stuck dart settles.
-    private static let liftDuration: TimeInterval = 0.08
-    private static let travelDuration: TimeInterval = 0.34
-    private static let pitchInDuration: TimeInterval = 0.1
+    /// The flight, in order: the dart travels from the hand, pitches into
+    /// the board over the end of the travel, and the stuck dart settles.
+    private static let travelDuration: TimeInterval = 0.45
+    private static let pitchInDuration: TimeInterval = 0.12
     private static let settleDuration: TimeInterval = 0.12
     /// The travel slows as it goes (ease-out with this power), which reads
     /// as the dart going away from you.
     private static let travelEase: Float = 2
-    /// The side view's length at the lift, as a fraction of the held dart's
-    /// texture, and on arrival, as a fraction of a stuck dart's.
-    private static let liftLength: CGFloat = 0.9
-    private static let arrivalLength: CGFloat = 0.8
-    /// How short the side view squashes as it pitches into the board, and
-    /// how big the stuck X starts as it fades in.
-    private static let pitchInSquash: CGFloat = 0.15
-    private static let arrivalPop: CGFloat = 1.25
+    /// The flying dart's size on arrival, as a fraction of a stuck dart's.
+    private static let arrivalSize: CGFloat = 1
+    /// How short the flying dart squashes (along its length, as its shaft
+    /// turns end on) as it pitches into the board, and how big the stuck X
+    /// starts as it fades in.
+    private static let pitchInSquash: CGFloat = 0.4
+    private static let arrivalPop: CGFloat = 1.15
+    /// The flying dart leans its tip the way it's going, at most this far,
+    /// so a throw to the side doesn't fly bolt upright.
+    private static let maxFlightLean: CGFloat = 25 * .pi / 180
     /// The stuck dart's wobble past its twist as it settles.
     private static let settleWobble: CGFloat = 8 * .pi / 180
     /// The next dart in hand fades in this long once the last flight settles.
@@ -260,7 +261,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
         return CGPoint(x: boardCenter.x, y: slabRect.minY - Theme.current.metrics.boardLedge - strip / 2)
     }
 
-    /// The dart in hand's tip, where every flight starts.
+    /// The dart in hand's tip, where a throw's drift is measured from.
     private var handTip: CGPoint {
         CGPoint(x: restPoint.x, y: restPoint.y + handSide * PieceArt.heldDartTip)
     }
@@ -401,8 +402,8 @@ final class DartsScene: SKScene, GameSceneProtocol {
             let stuck = stuckDart(dart)
             dartLayer.addChild(stuck)
             let gesture = index == start ? finger : nil
-            let points = gesture.map { DartboardDrawing.flightPath(finger: $0, from: handTip, to: stuck.position) }
-                ?? [handTip, stuck.position]
+            let points = gesture.map { DartboardDrawing.flightPath(finger: $0, from: restPoint, to: stuck.position) }
+                ?? [restPoint, stuck.position]
             let arrives = fly(dart, along: points, departing: departs, stuck: stuck)
             settles = arrives + max(Self.settleDuration, BoardNodes.landingDuration)
             departs = arrives + BoardNodes.sequenceStep
@@ -421,47 +422,36 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// pitches into the board, then settles.
     private func fly(_ dart: DartsEngine.Throw, along points: [CGPoint], departing departs: TimeInterval,
                      stuck: SKNode) -> TimeInterval {
-        let color = mark(for: dart.player)
-        let pitchStarts = departs + Self.liftDuration + Self.travelDuration - Self.pitchInDuration
-        let arrives = departs + Self.liftDuration + Self.travelDuration
+        let pitchStarts = departs + Self.travelDuration - Self.pitchInDuration
+        let arrives = departs + Self.travelDuration
 
-        // Lift: a held dart at the hand fades out as the side view fades in.
-        let ghost = BoardNodes.piece(.dart(.held), color: color, diameter: handSide, at: restPoint, traits: traits)
-        ghost.zPosition = Self.handZ
-        ghost.isHidden = true
-        dartLayer.addChild(ghost)
-        ghost.run(.sequence([.wait(forDuration: departs), .unhide(), .fadeOut(withDuration: Self.liftDuration),
-                             .removeFromParent()]))
-
-        // The flyer's origin is the tip, its +x the way it's going (the
-        // follow keeps it so); `squash` shortens it along that axis.
-        let liftSide = handSide * Self.liftLength / PieceArt.dartSideLength
+        // First person: the dart in hand, seen from behind, flies off from
+        // where it rests, its tip leaning toward where it's going. `body`
+        // squashes along the dart's length as it pitches in.
         let flyer = SKNode()
         flyer.position = points[0]
-        flyer.zRotation = atan2(points[1].y - points[0].y, points[1].x - points[0].x)
+        let chord = CGPoint(x: points[points.count - 1].x - points[0].x, y: points[points.count - 1].y - points[0].y)
+        let lean = atan2(-chord.x, chord.y)
+        flyer.zRotation = min(max(lean, -Self.maxFlightLean), Self.maxFlightLean)
         flyer.zPosition = Self.handZ
-        flyer.alpha = 0
         flyer.isHidden = true
-        let squash = SKNode()
-        flyer.addChild(squash)
-        let body = BoardNodes.piece(.dart(.side), color: color, diameter: liftSide, at: .zero, traits: traits)
-        // The texture's tip points up; turned, it leads along +x.
-        body.zRotation = -.pi / 2
-        squash.addChild(body)
+        let body = BoardNodes.piece(.dart(.held), color: mark(for: dart.player), diameter: handSide, at: .zero,
+                                    traits: traits)
+        flyer.addChild(body)
         dartLayer.addChild(flyer)
 
-        let ratio = stuckSide * Self.arrivalLength / (handSide * Self.liftLength)
+        let ratio = stuckSide * Self.arrivalSize / handSide
         let follow = SKAction.follow(DartboardDrawing.smoothPath(through: points), asOffset: false,
-                                     orientToPath: true, duration: Self.travelDuration)
+                                     orientToPath: false, duration: Self.travelDuration)
         follow.timingFunction = Self.easeOut(Self.travelEase)
         let shrink = SKAction.scale(to: ratio, duration: Self.travelDuration)
         shrink.timingFunction = Self.perspective(to: ratio, power: Self.travelEase)
         let fadeAway = SKAction.sequence([.wait(forDuration: Self.travelDuration - Self.pitchInDuration),
                                           .fadeOut(withDuration: Self.pitchInDuration)])
-        flyer.run(.sequence([.wait(forDuration: departs), .unhide(), .fadeIn(withDuration: Self.liftDuration),
-                             .group([follow, shrink, fadeAway]), .removeFromParent()]))
-        squash.run(.sequence([.wait(forDuration: pitchStarts),
-                              .scaleX(to: Self.pitchInSquash, duration: Self.pitchInDuration)]))
+        flyer.run(.sequence([.wait(forDuration: departs), .unhide(), .group([follow, shrink, fadeAway]),
+                             .removeFromParent()]))
+        body.run(.sequence([.wait(forDuration: pitchStarts),
+                            .scaleY(to: Self.pitchInSquash, duration: Self.pitchInDuration)]))
 
         // Pitch-in: the X fades in a little big, then wobbles past its twist
         // and settles on it.
