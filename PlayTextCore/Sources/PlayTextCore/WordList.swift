@@ -1,0 +1,80 @@
+//
+//  WordList.swift
+//  PlayTextCore
+//
+//  Anagrams' dictionary (Phase 14). `Resources/wordlist.txt` is ENABLE
+//  (Enhanced North American Benchmark Lexicon, public domain), filtered to
+//  `^[a-z]{3,6}$`: lowercase, one word per line, sorted, 28,743 words. The
+//  file has no header because any line in it is a word.
+//
+//  Replay depends on it: a found word must be in the list. So once shipped
+//  it's append only (docs/PAYLOAD_POLICY.md). A removed word would make an
+//  older game that played it fail replay on a newer app.
+//
+//  Memory: there's no global copy. The list loads when its owner calls
+//  `bundled()` and goes when the owner lets it go (leaving Anagrams).
+//
+
+import Foundation
+
+/// What the Anagrams engine asks of a dictionary. Tests pass a tiny fixture.
+public protocol WordChecker: Sendable {
+    func contains(_ word: String) -> Bool
+}
+
+public struct WordList: WordChecker {
+    public enum LoadError: Error, Equatable {
+        /// The bundled `wordlist.txt` isn't in the package's resources.
+        case missing
+    }
+
+    public let words: Set<String>
+    /// The racks a new game can be dealt from, in file order, so a seeded
+    /// deal picks the same word every run.
+    public let sixLetterWords: [String]
+
+    /// One word per line. Blank lines are skipped.
+    public init(contents: String) {
+        let lines = contents.split(whereSeparator: \.isNewline).map(String.init)
+        words = Set(lines)
+        sixLetterWords = lines.filter { $0.utf8.count == 6 }
+    }
+
+    /// Reads the bundled list (about 180 KB, a ~1 MB set). Throws only if
+    /// the file is missing from the resource bundle; a missing bundle traps
+    /// inside SwiftPM's generated `Bundle.module` before this runs.
+    public static func bundled() throws -> WordList {
+        WordList(contents: try bundledContents())
+    }
+
+    /// The raw file, which tests check line by line.
+    static func bundledContents() throws -> String {
+        guard let url = Bundle.module.url(forResource: "wordlist", withExtension: "txt") else {
+            throw LoadError.missing
+        }
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    public func contains(_ word: String) -> Bool {
+        words.contains(word)
+    }
+
+    /// A new game's letters, the `c` key `l`: a random six-letter word from
+    /// the list, shuffled. Dealing from a word guarantees one 6-letter answer.
+    /// It reshuffles while the letters spell any listed word ("caster" can
+    /// shuffle to "recast"), so the rack doesn't show an answer. Only the
+    /// creator's device deals, and the letters travel in `c`, so `rng` is the
+    /// system RNG in the app; replay never depends on it.
+    public func dealLetters(using rng: inout some RandomNumberGenerator) -> String {
+        precondition(!sixLetterWords.isEmpty, "a word list with no six-letter words")
+        let word = sixLetterWords.randomElement(using: &rng)!
+        // With two different letters there are at least 6 orders, and no
+        // real rack has every order listed, so the loop ends.
+        precondition(Set(word).count > 1, "\(word) has only one order")
+        var letters = word
+        while words.contains(letters) {
+            letters = String(word.shuffled(using: &rng))
+        }
+        return letters
+    }
+}

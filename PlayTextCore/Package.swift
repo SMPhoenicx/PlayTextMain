@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [.library(name: "PlayTextCore", targets: ["PlayTextCore"])],
     targets: [
-        .target(name: "PlayTextCore"),
+        .target(name: "PlayTextCore", resources: [.copy("Resources/wordlist.txt")]),
         .testTarget(name: "PlayTextCoreTests", dependencies: ["PlayTextCore"]),
     ]
 )

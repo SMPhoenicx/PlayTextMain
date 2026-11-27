@@ -31,9 +31,10 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 - **Defaults are omitted.** A game with every option at its default has `c == nil`, never `""`, so a default invite is byte-identical to a pre-Phase-10 one and costs no URL space.
 - **One spelling per config.** A default written out, keys out of order, a duplicate key, an empty key or value, or bad syntax is **malformed**: `GameLoad` returns `.corrupt` and replay returns nil, like a tampered move.
 - **An unknown key or value is unknown,** not corrupt: it may come from a newer app that added an option. `GameLoad` returns `.needsUpdate`. Unknowns are judged before order, so a newer app may add a key anywhere.
-- **A game with no options** treats any non-nil `c` as unknown.
-- `c` is set at creation and never changes. Rematch copies it.
+- **A game with no options and no generated keys** treats any non-nil `c` as unknown.
+- `c` is set at creation and never changes. Rematch copies the options (and deals new generated values, below).
 - Engines never read the string: `GameConfig.parse` turns it into the game's typed `Rules`.
+- **Generated keys** (Phase 14) travel like an option but are never on the setup card: the creator's device fills them in when the invite goes out (`GameType.generatedKeys`). A generated key has no default, so it's always written, after every option key. A missing one is malformed, so `c == nil` is malformed for a game that has one, and so is a value that isn't its one spelling. A bad value is judged after unknown keys, so a newer app's extra key still reads as "needs an update". Rematch deals a new value rather than copying it; the options are still copied. A value a newer app spells differently would read as corrupt, not "needs an update", so a new format for generated data needs a new key, never a new spelling of an old one.
 - **Later phases use the same shape:** Phase 14's letters are `l=rtseac` and Phase 15's course pack `k=v1`.
 
 | Game | Key | Values (default first, never written; then the others) |
@@ -44,8 +45,9 @@ An unknown `g` decodes fine but has no `GameType`, so it also shows "needs a new
 | `chk` | `f` must capture, `k` flying kings, `b` men capture backward | `f=1` `k=0` `b=0` · `f=0` `k=1` `b=1`, in that key order |
 | `sea` | `f` fleet, then `t` touching, then `p` power-ups | `f`: `cls` Classic · `std` Standard · `sk` Skirmish · `arm` Armada. `t`: `0` can't touch · `1` may touch. `p`: `0` no power-ups · `1` power-ups |
 | `drt` | `m` mode | `hi` High score · `301` (Phase 14 B) |
+| `ana` | `l` letters (generated) | always written: exactly six lowercase `a`–`z`, the shuffled letters of a six-letter word from the word list (Phase 14 C). No options |
 
-Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `chk` (`f`, `k`, `b`), `sea` (`f`: `cls`, `std`, `sk`, `arm`; `t`: `0`, `1`; `p`: `0`, `1`) and `drt` (`hi`, `301`) rows exist in code today. The default's value (`cls`, `cap`, `hi`) never travels; it exists so that a default written out reads as malformed rather than unknown.
+Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `chk` (`f`, `k`, `b`), `sea` (`f`: `cls`, `std`, `sk`, `arm`; `t`: `0`, `1`; `p`: `0`, `1`) and `drt` (`hi`, `301`) rows exist in code today. The `l` generated key exists in `GameConfig` (Phase 14 C), but no `GameType` uses it until Anagrams' case (Part D). The default's value (`cls`, `cap`, `hi`) never travels; it exists so that a default written out reads as malformed rather than unknown.
 
 ## Rules
 
@@ -55,7 +57,7 @@ Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `c
     - Any change a v2 decoder can't read requires `v: 3`, and the v2 decode path stays for at least two released versions.
     - A game's move encoding never changes meaning once shipped. Add new move forms; never redefine old ones.
     - Data that replay depends on is frozen once shipped:
-      - word lists: append only, never remove a word
+      - word lists: append only, never remove a word. Anagrams' `PlayTextCore/Sources/PlayTextCore/Resources/wordlist.txt` is ENABLE (public domain) filtered to `^[a-z]{3,6}$`, 28,743 words; `WordListTests` pins the count
       - course geometry and table geometry: new packs get new ids in `c`
       - dartboard geometry (`DartboardGeometry`: the radii, the sector order and the boundary rays), since a dart is scored from its landing point
       - RNG and shuffle algorithms: golden tests enforce this

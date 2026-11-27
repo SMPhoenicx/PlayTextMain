@@ -11,6 +11,11 @@
 //  come from a newer app, so it's "needs an update", never "corrupt"
 //  (docs/PAYLOAD_POLICY.md).
 //
+//  A generated key (Phase 14) travels in `c` like an option but is never
+//  on the setup card: the creator's device fills it in when the invite goes
+//  out (Anagrams' letters, `l=rtseac`). It has no default, so it's always
+//  written, after every option key. A bad or missing value is malformed.
+//
 //  The labels and summaries live here, next to `displayName`, because the
 //  setup card, the intro screen, the caption and the rules sheet all show
 //  them: no copy is written twice.
@@ -122,6 +127,33 @@ extension GameType {
     }
 }
 
+/// A `c` key the creator's device fills in instead of the creator picking it.
+public enum GeneratedKey: String, CaseIterable, Sendable {
+    /// Anagrams' six letters, dealt from the word list (`WordList.dealLetters`).
+    case letters = "l"
+
+    public var key: String { rawValue }
+
+    /// The value's one spelling.
+    public func isValid(_ value: some StringProtocol) -> Bool {
+        switch self {
+        case .letters:
+            value.utf8.count == 6 && value.utf8.allSatisfy { (0x61...0x7A).contains($0) }
+        }
+    }
+}
+
+extension GameType {
+    /// The game's generated keys, in `c`'s order after its options.
+    public var generatedKeys: [GeneratedKey] {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers,
+             .chess, .seaBattle, .crazy8, .darts:
+            return []
+        }
+    }
+}
+
 /// What `GameConfig.parse` found in a payload's `c`.
 public enum ConfigParse: Equatable, Sendable {
     case valid(GameConfig)
@@ -132,15 +164,20 @@ public enum ConfigParse: Equatable, Sendable {
 }
 
 /// The chosen value of each of a game's options. Always valid for its game:
-/// built from the defaults and changed only to listed choices.
+/// built from the defaults and changed only to listed choices. Generated
+/// values start unset and must be set before the config goes on the wire.
 public struct GameConfig: Equatable, Sendable {
     public let gameType: GameType
     /// One value per option, in `gameType.options` order.
     private var values: [String]
+    /// One value per generated key, in `gameType.generatedKeys` order; nil
+    /// until the invite deals it.
+    private var generated: [String?]
 
     public init(defaultsFor gameType: GameType) {
         self.gameType = gameType
         values = gameType.options.map(\.defaultChoice.value)
+        generated = gameType.generatedKeys.map { _ in nil }
     }
 
     /// The config `c` spells, or nil unless it's valid for `gameType`.
@@ -177,6 +214,26 @@ public struct GameConfig: Equatable, Sendable {
         return next
     }
 
+    /// The generated `key`'s value, which must have been set (a parsed
+    /// config always has it).
+    public func value(for key: GeneratedKey) -> String {
+        guard let index = gameType.generatedKeys.firstIndex(of: key), let value = generated[index] else {
+            preconditionFailure("\(gameType.rawValue) has no \(key.key) set")
+        }
+        return value
+    }
+
+    /// This config with the generated `key` set, or replaced: a Rematch
+    /// deals new letters rather than replaying the same puzzle.
+    public func setting(_ key: GeneratedKey, to value: String) -> GameConfig {
+        guard let index = gameType.generatedKeys.firstIndex(of: key), key.isValid(value) else {
+            preconditionFailure("\(gameType.rawValue) can't take \(key.key)=\(value)")
+        }
+        var next = self
+        next.generated[index] = value
+        return next
+    }
+
     /// The chosen choice of each option, in option order.
     public var chosen: [GameOption.Choice] {
         zip(gameType.options, values).map { option, value in
@@ -192,12 +249,27 @@ public struct GameConfig: Equatable, Sendable {
         }
     }
 
-    /// The canonical `c`: non-default pairs in key order, nil when every
-    /// option is at its default.
+    /// The canonical `c`: non-default pairs in key order, then every
+    /// generated pair; nil when there's nothing to write. Every generated
+    /// value must be set: an undealt game never goes on the wire.
     public var encoded: String? {
-        let pairs = zip(gameType.options, values).compactMap { option, value in
+        let dealt = generated.map { value in
+            guard let value else { preconditionFailure("\(gameType.rawValue) encoded before its generated keys were set") }
+            return value
+        }
+        return Self.encode(options: gameType.options, values: values,
+                           generated: gameType.generatedKeys, generatedValues: dealt)
+    }
+
+    /// `encoded` against any tables, so tests reach generated keys before a
+    /// game has one.
+    static func encode(options: [GameOption], values: [String],
+                       generated: [GeneratedKey], generatedValues: [String]) -> String? {
+        let optionPairs = zip(options, values).compactMap { option, value in
             value == option.defaultChoice.value ? nil : "\(option.key)=\(value)"
         }
+        let generatedPairs = zip(generated, generatedValues).map { key, value in "\(key.key)=\(value)" }
+        let pairs = optionPairs + generatedPairs
         return pairs.isEmpty ? nil : pairs.joined(separator: ";")
     }
 
@@ -216,11 +288,11 @@ public struct GameConfig: Equatable, Sendable {
     /// and only then order and spelled-out defaults (malformed): a newer
     /// app may have added a key anywhere in the order.
     public static func parse(_ c: String?, for gameType: GameType) -> ConfigParse {
-        guard let c else { return .valid(GameConfig(defaultsFor: gameType)) }
-        switch values(parsing: c, options: gameType.options) {
-        case .valid(let values):
+        switch values(parsing: c, options: gameType.options, generated: gameType.generatedKeys) {
+        case .valid(let parsed):
             var config = GameConfig(defaultsFor: gameType)
-            config.values = values
+            config.values = Array(parsed.prefix(gameType.options.count))
+            config.generated = parsed.dropFirst(gameType.options.count).map { $0 }
             return .valid(config)
         case .unknown:
             return .unknown
@@ -229,17 +301,23 @@ public struct GameConfig: Equatable, Sendable {
         }
     }
 
-    /// What `values(parsing:options:)` found: one value per option.
+    /// What `values(parsing:options:generated:)` found: one value per
+    /// option, then one per generated key.
     enum ParsedValues: Equatable {
         case valid([String])
         case unknown
         case malformed
     }
 
-    /// `parse` against any option table, so tests reach rules that no game
-    /// with a single key can (key order, two keys at once).
-    static func values(parsing c: String, options: [GameOption]) -> ParsedValues {
-        guard !options.isEmpty else { return .unknown }
+    /// `parse` against any tables, so tests reach rules that no game with a
+    /// single key can (key order, two keys at once, generated keys).
+    static func values(parsing c: String?, options: [GameOption],
+                       generated: [GeneratedKey] = []) -> ParsedValues {
+        guard let c else {
+            // A generated key has no default to fall back on.
+            return generated.isEmpty ? .valid(options.map(\.defaultChoice.value)) : .malformed
+        }
+        guard !options.isEmpty || !generated.isEmpty else { return .unknown }
 
         var pairs: [(key: String, value: String)] = []
         for pair in c.split(separator: ";", omittingEmptySubsequences: false) {
@@ -249,19 +327,32 @@ public struct GameConfig: Equatable, Sendable {
         }
         guard Set(pairs.map(\.key)).count == pairs.count else { return .malformed }
 
+        // Key order: every option, then every generated key.
         var indices: [Int] = []
         for pair in pairs {
-            guard let index = options.firstIndex(where: { $0.key == pair.key }),
-                  options[index].choices.contains(where: { $0.value == pair.value }) else { return .unknown }
-            indices.append(index)
+            if let index = options.firstIndex(where: { $0.key == pair.key }) {
+                guard options[index].choices.contains(where: { $0.value == pair.value }) else { return .unknown }
+                indices.append(index)
+            } else if let index = generated.firstIndex(where: { $0.key == pair.key }) {
+                // Its spelling is judged below, after every unknown.
+                indices.append(options.count + index)
+            } else {
+                return .unknown
+            }
         }
 
-        var values = options.map(\.defaultChoice.value)
+        var values = options.map(\.defaultChoice.value) + generated.map { _ in "" }
         for (pair, index) in zip(pairs, indices) {
-            guard pair.value != options[index].defaultChoice.value else { return .malformed }
+            if index < options.count {
+                guard pair.value != options[index].defaultChoice.value else { return .malformed }
+            } else {
+                guard generated[index - options.count].isValid(pair.value) else { return .malformed }
+            }
             values[index] = pair.value
         }
         guard indices == indices.sorted() else { return .malformed }
+        let everyGenerated = (options.count..<options.count + generated.count).allSatisfy(indices.contains)
+        guard everyGenerated else { return .malformed }
         return .valid(values)
     }
 

@@ -309,4 +309,77 @@ struct GameConfigTests {
     func defaultBesideChanged() {
         #expect(GameConfig.values(parsing: "f=1;k=1", options: Self.twoKeys) == .malformed)
     }
+
+    // MARK: - Generated keys (Phase 14)
+
+    /// Anagrams' shape: no options, the letters generated.
+    private static let lettersOnly: [GeneratedKey] = [.letters]
+
+    @Test("The letters' one spelling is six lowercase a–z", arguments: ["rtseac", "zzzzzz"])
+    func lettersParse(letters: String) {
+        #expect(GameConfig.values(parsing: "l=\(letters)", options: [], generated: Self.lettersOnly)
+                == .valid([letters]))
+    }
+
+    @Test("Letters spelled any other way are malformed", arguments: [
+        "l=RTSEAC",    // uppercase fails the token rule
+        "l=rtsea",     // five
+        "l=rtseacx",   // seven
+        "l=rtseac1",
+        "l=rts3ac",
+        "l=",
+        "l",
+    ])
+    func badLetters(c: String) {
+        #expect(GameConfig.values(parsing: c, options: [], generated: Self.lettersOnly) == .malformed)
+    }
+
+    @Test("A game with generated letters and no c is malformed: the letters have no default")
+    func missingLetters() {
+        #expect(GameConfig.values(parsing: nil, options: [], generated: Self.lettersOnly) == .malformed)
+    }
+
+    @Test("An unknown key beside the letters is from a newer app, even with bad letters", arguments: [
+        "x=1;l=rtseac", "l=rtseac;x=1", "x=1;l=abc",
+    ])
+    func unknownBesideLetters(c: String) {
+        #expect(GameConfig.values(parsing: c, options: [], generated: Self.lettersOnly) == .unknown)
+    }
+
+    @Test("Options come before generated keys", arguments: [
+        ("f=0;l=rtseac", GameConfig.ParsedValues.valid(["0", "0", "rtseac"])),
+        ("l=rtseac", .valid(["1", "0", "rtseac"])),
+        ("f=0;k=1;l=rtseac", .valid(["0", "1", "rtseac"])),
+        ("l=rtseac;f=0", .malformed),
+        ("f=0", .malformed),            // the letters are missing
+        ("f=1;l=rtseac", .malformed),   // a default written out
+    ])
+    func optionsThenGenerated(c: String, expected: GameConfig.ParsedValues) {
+        #expect(GameConfig.values(parsing: c, options: Self.twoKeys, generated: Self.lettersOnly) == expected)
+    }
+
+    @Test("Encoding writes the letters after the changed options, and parses back", arguments: [
+        (["1", "0"], "l=rtseac"),   // defaults: only the letters
+        (["0", "1"], "f=0;k=1;l=rtseac"),
+    ])
+    func encodeWithLetters(values: [String], expected: String) {
+        let c = GameConfig.encode(options: Self.twoKeys, values: values,
+                                  generated: Self.lettersOnly, generatedValues: ["rtseac"])
+
+        #expect(c == expected)
+        #expect(GameConfig.values(parsing: c, options: Self.twoKeys, generated: Self.lettersOnly)
+                == .valid(values + ["rtseac"]))
+    }
+
+    @Test("A game without generated keys still parses nil as its defaults")
+    func nilWithoutGenerated() {
+        #expect(GameConfig.values(parsing: nil, options: Self.twoKeys) == .valid(["1", "0"]))
+    }
+
+    @Test("No game's option shares a key with a generated key", arguments: GameType.allCases)
+    func generatedKeysDontCollide(gameType: GameType) {
+        let optionKeys = Set(gameType.options.map(\.key))
+
+        #expect(gameType.generatedKeys.allSatisfy { !optionKeys.contains($0.key) })
+    }
 }

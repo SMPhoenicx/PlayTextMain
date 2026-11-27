@@ -140,6 +140,24 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 
 **No `GameType` case yet** (Part D).
 
+**Built (Part C):**
+- **Word list.** `Resources/wordlist.txt` (`.copy` resource in `Package.swift`, read through `Bundle.module`) is ENABLE filtered to `^[a-z]{3,6}$`: 28,743 words, sorted, 182 KB. Its source is noted in `WordList.swift`, since any line in the file is a word.
+  - `WordList` is a value type with no global copy. It loads when its owner calls `bundled()` (which throws `LoadError.missing`) and is released when the owner drops it.
+  - `sixLetterWords` keeps file order, so a seeded deal is reproducible.
+  - `dealLetters(using:)` shuffles a random six-letter word with the caller's RNG and reshuffles while the letters spell any listed word.
+  - `WordListTests` pins a digest of the first 28,743 lines, so appending passes but an edit or removal fails.
+- **Generated key.** `GeneratedKey.letters` (`l`), with `GameType.generatedKeys` an exhaustive switch that is `[]` for every game until Part D adds `.anagrams: [.letters]`.
+  - `GameConfig` holds generated values, nil until `setting(.letters, to:)`. `encoded` traps on an unset one.
+  - Parse and encode go through static helpers that take the tables (`values(parsing:options:generated:)`, `encode(...)`), so the tests reach the key without a game.
+  - **Part D:** `newInvite` must deal letters for both a new invite and a Rematch (`config.setting(.letters, to: list.dealLetters(using: &rng))`, system RNG). Today's `GameConfig(payload.c, for:) ?? GameConfig(defaultsFor:)` fallbacks (MessagesViewController, HomeMenuView's setup card) give Anagrams a config with no letters, and `encoded` / `value(for: GeneratedKey)` trap on that. Every send path has to go through the deal.
+  - **Part D tests:** `GameConfig.parse("l=rtseac", for: .anagrams)` reads the letters, `setting` then `encoded` round-trips, and a Rematch encodes new letters. No `GameType` reaches those paths in Part C.
+- **Engine.** `AnagramsEngine` is a `SetupGameEngine` whose `Setup` is the letters plus `any WordChecker` (a `Sendable` protocol; tests use a fixture). `==` ignores the checker.
+  - `check(_:)` returns `.valid(points:)`, `.notAWord` or `.alreadyFound`, for Part D's shake and flash. `isLegal` goes through it.
+  - Accessors: `letters`, `foundWords(by:)`, `score(for:)`.
+  - `decodeMove` takes `"."` or 3–6 bytes of `a`–`z` and nothing else.
+- **Worst case.** The richest rack in the list is `aeprst`, with 139 words. Both players finding every word comes to about 2,850 URL characters. The test finds that rack itself and pins it, so an appended word that raises the worst case shows up there.
+- **Not filtered:** ENABLE includes offensive words. They're valid plays, as in Scrabble lists, and a rack only ever shows shuffled letters. Filtering the deal pool, or the list before it ships, is Suman's call.
+
 ### Allowed changes
 `PlayTextCore` (`AnagramsEngine.swift`, `WordList.swift`, `GameConfig.swift`'s generated key, the bundled `wordlist.txt` as a package resource), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `l` row, the generated-key rule), this doc. Reviewer: **yes** (engine, wire format, config).
 
