@@ -7,8 +7,10 @@
 //  taps through one recognizer: a tap on a piece of the player to move that
 //  has a legal move selects it (highlight, the piece lifted, a dot on each
 //  quiet destination and a ring on each capture); a tap on one of its
-//  destinations returns the move, auto-queening a promotion. Any other tap
-//  clears, except another movable piece, which takes the selection.
+//  destinations returns the move. A promotion opens the picker first, and the
+//  tapped piece returns the move. Any other tap clears, except another
+//  movable piece, which takes the selection, and any tap off the picker,
+//  which closes it and keeps the pawn selected.
 //  `MessagesViewController` still validates every move.
 //
 //  Animations are presentation-only: the entrance slide ends on exactly the
@@ -45,6 +47,9 @@ final class ChessScene: SKScene, GameSceneProtocol {
     private var engine = ChessEngine()
     /// The selected piece's square. Presentation-only: every render clears it.
     private var selected: Int?
+    /// The promotion picker's pending pawn move, open only while that pawn
+    /// is `selected`. Presentation-only, like the selection.
+    private var promotion: (from: Int, to: Int)?
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
@@ -63,6 +68,7 @@ final class ChessScene: SKScene, GameSceneProtocol {
         let replayed = ChessEngine.replay(moves)
         engine = replayed ?? ChessEngine()
         selected = nil
+        promotion = nil
         // Only a history that replays has a trustworthy last move.
         guard animatingLastMove, replayed != nil, let move = engine.lastMove,
               let before = ChessEngine.replay(Array(moves.dropLast())),
@@ -83,6 +89,7 @@ final class ChessScene: SKScene, GameSceneProtocol {
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = ChessEngine.replay(realMoves) ?? ChessEngine()
         selected = nil
+        promotion = nil
         guard let move = ChessEngine.decodeMove(previewMove), engine.isLegal(move) else {
             redraw()
             return
@@ -101,20 +108,27 @@ final class ChessScene: SKScene, GameSceneProtocol {
     func clearSelection() {
         guard let dropped = selected else { return }
         selected = nil
+        promotion = nil
         redraw(lowering: dropped)
     }
 
     func move(atScenePoint point: CGPoint) -> String? {
+        if let promotion { return pickPromotion(promotion, at: point) }
         guard let square = square(at: point), let mover = engine.currentPlayerNumber else {
             clearSelection()
             return nil
         }
         if let selected, engine.legalDestinations(from: selected).contains(square) {
+            // The engine lists a promotion once per piece, so the queen's
+            // stands for all four.
+            if engine.legalMoves().contains(ChessEngine.Move(from: selected, to: square, promotion: .queen)) {
+                promotion = (from: selected, to: square)
+                redraw(openingPicker: true)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                return nil
+            }
             clearSelection()
-            // The engine takes any of the four; the UI auto-queens this phase.
-            let queen = ChessEngine.Move(from: selected, to: square, promotion: .queen)
-            let move = engine.legalMoves().contains(queen) ? queen : ChessEngine.Move(from: selected, to: square)
-            return ChessEngine.encodeMove(move)
+            return ChessEngine.encodeMove(ChessEngine.Move(from: selected, to: square))
         }
         if square != selected, engine.pieceAt(square)?.player == mover,
            !engine.legalDestinations(from: square).isEmpty {
@@ -127,6 +141,21 @@ final class ChessScene: SKScene, GameSceneProtocol {
             clearSelection()
         }
         return nil
+    }
+
+    /// A tap while the picker is open: a card returns that promotion; any
+    /// other tap closes the picker and keeps the pawn selected, so a mis-tap
+    /// costs one tap.
+    private func pickPromotion(_ pending: (from: Int, to: Int), at point: CGPoint) -> String? {
+        guard let square = square(at: point),
+              let index = pickerSquares(promotingOn: pending.to).firstIndex(of: square) else {
+            promotion = nil
+            redraw()
+            return nil
+        }
+        clearSelection()
+        return ChessEngine.encodeMove(ChessEngine.Move(from: pending.from, to: pending.to,
+                                                       promotion: Self.promotionChoices[index]))
     }
 
     // MARK: - Geometry
@@ -165,6 +194,17 @@ final class ChessScene: SKScene, GameSceneProtocol {
         return CGPoint(x: rect.midX, y: rect.midY)
     }
 
+    /// The picker's cards, in order, top piece first.
+    private static let promotionChoices: [ChessEngine.Promotion] = [.queen, .rook, .bishop, .knight]
+
+    /// The squares the picker's cards cover: the destination, then along its
+    /// file toward the middle. Counted in ranks, so it stays on the board
+    /// from either viewpoint.
+    private func pickerSquares(promotingOn destination: Int) -> [Int] {
+        let step = destination / 8 == 7 ? -8 : 8
+        return Self.promotionChoices.indices.map { destination + step * $0 }
+    }
+
     // MARK: - Drawing
 
     /// One slide's length (UIUX §7: move, slide).
@@ -177,12 +217,25 @@ final class ChessScene: SKScene, GameSceneProtocol {
     private static let selectedLift: CGFloat = 1.08
     private static let liftDuration: TimeInterval = 0.12
 
+    /// The promotion picker. The scrim is `contactShadow` at this alpha over
+    /// the board; the cards' corners and their shadow are fractions of a
+    /// square. The shadow is `cardShadowLayers` rounded rects, each a little
+    /// wider, compositing to `cardShadowAlpha` in the middle: a soft edge
+    /// without a blur. It may spill onto the slab's rim, never past it.
+    private static let pickerScrimAlpha: CGFloat = 0.3
+    private static let cardCornerRadius: CGFloat = 0.12
+    private static let cardShadowDrop: CGFloat = 0.1
+    private static let cardShadowSpread: CGFloat = 0.12
+    private static let cardShadowAlpha: CGFloat = 0.35
+    private static let cardShadowLayers = 4
+
     /// Full static redraw, with the selection. `entrance` slides the newest
     /// move in; `preview` draws an unconfirmed move over the real position.
     /// `lifting` (the selected square) rises to its lift and `lowering` (the
     /// square just deselected) sets back down, instead of drawing in place.
+    /// `openingPicker` fades the promotion picker in.
     private func redraw(entrance: Entrance? = nil, preview: Preview? = nil, animated: Bool = false,
-                        lifting: Int? = nil, lowering: Int? = nil) {
+                        lifting: Int? = nil, lowering: Int? = nil, openingPicker: Bool = false) {
         boardLayer.removeAllChildren()
         guard cellSide > 0 else { return }
 
@@ -256,6 +309,59 @@ final class ChessScene: SKScene, GameSceneProtocol {
                 boardLayer.addChild(BoardNodes.destinationDot(in: squareRect(square), traits: traits))
             }
         }
+
+        if let promotion, let pawn = engine.pieceAt(promotion.from) {
+            let picker = pickerNode(promotingOn: promotion.to, for: pawn.player)
+            boardLayer.addChild(picker)
+            if openingPicker, !UIAccessibility.isReduceMotionEnabled {
+                picker.alpha = 0
+                picker.run(.fadeIn(withDuration: Self.fadeDuration))
+            }
+        }
+    }
+
+    /// The promotion picker over the whole board: the scrim, then one opaque
+    /// `surface` card per choice with its piece in `player`'s color, over one
+    /// soft shadow for the column. Above everything, the lifted pawn included.
+    private func pickerNode(promotingOn destination: Int, for player: Int) -> SKNode {
+        let theme = Theme.current
+        let node = SKNode()
+        node.zPosition = 2
+        node.addChild(BoardNodes.squareFill(
+            boardRect, color: theme.contactShadow.withAlphaComponent(Self.pickerScrimAlpha),
+            board: boardRect, traits: traits))
+
+        let squares = pickerSquares(promotingOn: destination)
+        let column = squares.map(squareRect).reduce(CGRect.null) { $0.union($1) }
+        let corner = cellSide * Self.cardCornerRadius
+        // Each layer's alpha, so that all of them stacked composite to `cardShadowAlpha`.
+        let layerAlpha = 1 - pow(1 - Self.cardShadowAlpha, 1 / CGFloat(Self.cardShadowLayers))
+        let shadowColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(layerAlpha)
+        for layer in 1...Self.cardShadowLayers {
+            let outset = cellSide * Self.cardShadowSpread * CGFloat(layer) / CGFloat(Self.cardShadowLayers)
+            // SpriteKit's y grows up, so "lower" is −y.
+            let rect = column.offsetBy(dx: 0, dy: -cellSide * Self.cardShadowDrop).insetBy(dx: -outset, dy: -outset)
+            let shadow = SKShapeNode(rect: rect, cornerRadius: corner + outset)
+            shadow.fillColor = shadowColor
+            shadow.strokeColor = .clear
+            node.addChild(shadow)
+        }
+
+        // A corner square's card takes the board's rounded corner, as `squareFill` does.
+        let boardRadius = min(BoardNodes.squaresCornerRadius, boardRect.width / 2)
+        let boardShape = CGPath(roundedRect: boardRect, cornerWidth: boardRadius, cornerHeight: boardRadius,
+                                transform: nil)
+        for (square, choice) in zip(squares, Self.promotionChoices) {
+            let cardShape = CGPath(roundedRect: squareRect(square), cornerWidth: corner, cornerHeight: corner,
+                                   transform: nil)
+            let card = SKShapeNode(path: cardShape.intersection(boardShape))
+            card.fillColor = theme.opaque(theme.surface).resolvedColor(with: traits)
+            card.strokeColor = theme.line.resolvedColor(with: traits)
+            card.lineWidth = 1
+            node.addChild(card)
+            node.addChild(pieceNode(ChessEngine.Piece(player: player, kind: choice.kind), at: square))
+        }
+        return node
     }
 
     /// Whether moving `from` → `to` takes a piece. En passant counts: its ring

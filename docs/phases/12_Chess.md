@@ -67,6 +67,7 @@ Today a pawn reaching the last rank always queens (`ChessScene.move(atScenePoint
 - **It's presentation-only,** like the selection: a new render or `clearSelection` drops it, and a relayout redraws it in place.
 - **A promotion that also captures** works the same way; the captured piece shows dimmed under the picker.
 - **VoiceOver:** the board stays one element, as today; no change.
+- **Built (2026-11-26), with Suman's calls:** the cards' shadow is one soft shadow for the whole column, stacked `contactShadow` rounded rects in `ChessScene` (`cardShadowDrop`, `cardShadowSpread`, `cardShadowAlpha`, `cardShadowLayers`), not the slab's: that one is private to `BoardNodes`, outside this Part's files, and its 9-slice is built for board-sized corners. On a capture the opaque queen card covers the piece being taken, so "dimmed under the picker" shows only in the preview after the pick.
 
 ### Allowed changes
 `ChessScene.swift`, `UIUX.md` (§6: the picker; §11 if its card needs a rule), this doc. Reviewer: **yes**, because it changes what a tap proposes.
