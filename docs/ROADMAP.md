@@ -26,7 +26,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 12 | **Chess:** piece art and the UI redo | To write |
+| 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check and move animation | `phases/12_Chess.md` (A–D specced) |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
 | 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
@@ -55,8 +55,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 - Part H: one grid at a time, with a "Their waters | Your fleet" switch; the grids still change on their own as before. Part I: the fleet list under the grid (the shown grid's ships, afloat or sunk). Part J: the fleet-trust line in `PAYLOAD_POLICY.md` (docs only).
 
 ### 12 — Chess
-- Real piece silhouettes (the remaining `// ASSET:` art) and the selection look.
-- A UI redo for Chess (deferred from 8.5).
+- Part A: six piece silhouettes as Core Graphics paths in `PieceArt` (replacing the Unicode glyphs and their `// ASSET:`). Part B: the selection look, with capture rings. Part C: a promotion picker (no more auto-queen). Part D: a clearer check and a slide for previewed moves. No chess variants; a captured-pieces row was offered and not picked (Suman, 2026-11-26).
 
 ### 13 — Live server + Crazy 8
 - Live multiplayer games run on a room server (draft: Cloudflare Durable Objects as a relay; rules stay in the Swift engines and clients still replay). **There is no message fallback for them.** Turn-based games keep the message as the database.
