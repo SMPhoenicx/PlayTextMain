@@ -2,7 +2,7 @@
 
 Placeholders that still need final art or audio, grouped by game. It's collected from the `// ASSET:` markers in the code, plus the icons, which live in asset catalogs and so can't carry a marker. Swapping an asset changes no code: replace the file (or the one draw block) named here.
 
-The flat look itself (`PieceArt` pieces, slabs, home tiles) is the shipping art and isn't listed (UIUX §11).
+The flat look itself (`PieceArt` pieces, slabs, home tiles) is the shipping art and isn't listed (UIUX §11). That includes the chess pieces, drawn in code since Phase 12 Part A (§11 rule 8).
 
 ## All games
 
@@ -37,16 +37,6 @@ Catalog: `PlayTextMain MessagesExtension/Assets.xcassets/iMessage App Icon.stick
 ### App Store icon (container app)
 
 Catalog: `PlayTextMain/Assets.xcassets/AppIcon.appiconset`. 1024×1024 PNG in three appearances: any, dark and tinted. The container app never shows on the Home Screen, but App Store Connect still requires the icon.
-
-## Chess
-
-Marker: `PlayTextUI/Sources/PlayTextUI/PieceArt/PieceArt.swift`, in `drawChessGlyph`. Today the pieces are the system font's Unicode chess glyphs.
-
-- **Needed:** 6 silhouettes (king, queen, rook, bishop, knight, pawn), flat and in the house style (solid fill plus the darker bottom crescent, no gradients or outlines).
-- **Colors:** one cream set and one dark set, or a single-color set that `PieceArt` tints at draw time (preferred, so dark mode and themes stay free).
-- **Format:** vector (PDF or SVG with "Preserve Vector Data"), square artboard, the piece centered with about 6% padding.
-- **Sizes it must hold up at:** about 44 pt per square on a phone and up to about 80 pt on iPad (the scene, through `PieceArt.texture`); about 34 pt in the 300 pt bubble image (`PieceArt.draw`); and the home tile's knight, at about half the tile.
-- **Swap:** replace the body of `drawChessGlyph`. Callers don't change.
 
 ## Sea Battle
 

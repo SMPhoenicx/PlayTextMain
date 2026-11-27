@@ -26,4 +26,4 @@ paths:
   - P1's perspective.
   - Win highlights included.
   - Never hidden information.
-- **`// ASSET:` markers** only where real art is still expected (today: chess silhouettes, app icon; later phases add their own).
+- **`// ASSET:` markers** only where real art is still expected (today: the app icon; later phases add their own).
