@@ -2461,8 +2461,6 @@ bister
 bistre
 bistro
 bit
-bitch
-bitchy
 bite
 biter
 biters
@@ -2764,7 +2762,6 @@ bonds
 bonduc
 bone
 boned
-boner
 boners
 bones
 boney
@@ -2796,7 +2793,6 @@ boob
 boobed
 boobie
 booboo
-boobs
 booby
 boodle
 booed
@@ -4309,9 +4305,6 @@ chinch
 chine
 chined
 chines
-chink
-chinks
-chinky
 chino
 chinos
 chins
@@ -5034,8 +5027,6 @@ cooly
 coomb
 coombe
 coombs
-coon
-coons
 coop
 cooped
 cooper
@@ -5574,7 +5565,6 @@ cultic
 cults
 cultus
 culver
-cum
 cumber
 cumin
 cumins
@@ -5584,8 +5574,6 @@ cumuli
 cundum
 cuneal
 cunner
-cunt
-cunts
 cup
 cupel
 cupels
@@ -5908,7 +5896,6 @@ darked
 darken
 darker
 darkey
-darkie
 darkle
 darkly
 darks
@@ -6467,9 +6454,7 @@ dikey
 diking
 diktat
 dilate
-dildo
 dildoe
-dildos
 dill
 dilled
 dills
@@ -7301,10 +7286,7 @@ dyers
 dyes
 dying
 dyings
-dyke
 dyked
-dykes
-dykey
 dyking
 dynamo
 dynast
@@ -8146,15 +8128,10 @@ faena
 faenas
 faerie
 faery
-fag
 fagged
-faggot
 faggy
 fagin
 fagins
-fagot
-fagots
-fags
 fail
 failed
 faille
@@ -9322,10 +9299,6 @@ fubbed
 fubs
 fubsy
 fuci
-fuck
-fucked
-fucker
-fucks
 fuckup
 fucoid
 fucose
@@ -10325,9 +10298,6 @@ goofy
 googly
 googol
 gooier
-gook
-gooks
-gooky
 goon
 gooney
 goonie
@@ -10777,10 +10747,8 @@ gybes
 gybing
 gym
 gyms
-gyp
 gypped
 gypper
-gyps
 gypsum
 gypsy
 gyral
@@ -11581,8 +11549,6 @@ homily
 homing
 hominy
 hommos
-homo
-homos
 homy
 hon
 honan
@@ -11606,10 +11572,8 @@ honing
 honk
 honked
 honker
-honkey
 honkie
 honks
-honky
 honor
 honors
 honour
@@ -12654,8 +12618,6 @@ jins
 jinx
 jinxed
 jinxes
-jism
-jisms
 jitney
 jitter
 jive
@@ -13181,8 +13143,6 @@ kier
 kiers
 kif
 kifs
-kike
-kikes
 kilim
 kilims
 kill
@@ -16573,7 +16533,6 @@ nieve
 nieves
 niffer
 nifty
-nigger
 niggle
 nigh
 nighed
@@ -16901,7 +16860,6 @@ nylon
 nylons
 nymph
 nympha
-nympho
 nymphs
 oaf
 oafish
@@ -18518,10 +18476,6 @@ pished
 pishes
 piso
 pisos
-piss
-pissed
-pisser
-pisses
 piste
 pistes
 pistil
@@ -18857,7 +18811,6 @@ poohs
 pool
 pooled
 pools
-poon
 poons
 poop
 pooped
@@ -18898,11 +18851,7 @@ pork
 porker
 porks
 porky
-porn
-porno
 pornos
-porns
-porny
 porose
 porous
 port
@@ -19425,7 +19374,6 @@ pusley
 puss
 pusses
 pussly
-pussy
 put
 putlog
 putoff
@@ -20501,7 +20449,6 @@ retail
 retain
 retake
 retape
-retard
 retax
 retch
 rete
@@ -22280,9 +22227,6 @@ shirts
 shirty
 shist
 shists
-shit
-shits
-shitty
 shiv
 shiva
 shivah
@@ -22926,8 +22870,6 @@ slurry
 slurs
 slush
 slushy
-slut
-sluts
 slutty
 sly
 slyer
@@ -23453,7 +23395,6 @@ spawns
 spay
 spayed
 spays
-spaz
 speak
 speaks
 spean
@@ -23501,7 +23442,6 @@ sphene
 sphere
 sphery
 sphinx
-spic
 spica
 spicae
 spicas
@@ -23512,7 +23452,6 @@ spices
 spicey
 spick
 spicks
-spics
 spicy
 spider
 spied
@@ -23668,7 +23607,6 @@ spumed
 spumes
 spumy
 spun
-spunk
 spunks
 spunky
 spur
@@ -25397,12 +25335,10 @@ titman
 titmen
 titre
 titres
-tits
 titter
 tittie
 tittle
 tittup
-titty
 tivy
 tizzy
 tmeses
@@ -26140,8 +26076,6 @@ twangs
 twangy
 twanky
 twas
-twat
-twats
 tweak
 tweaks
 tweaky
@@ -27823,9 +27757,7 @@ whoops
 whoosh
 whop
 whops
-whore
 whored
-whores
 whorl
 whorls
 whort
@@ -28114,8 +28046,6 @@ woops
 woos
 woosh
 woozy
-wop
-wops
 word
 worded
 words

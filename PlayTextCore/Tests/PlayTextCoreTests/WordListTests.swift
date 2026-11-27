@@ -19,19 +19,19 @@ struct WordListTests {
         let list = try WordList.bundled()
 
         // Append only once shipped: a smaller count means a word was lost.
-        #expect(list.words.count == 28_743)
+        #expect(list.words.count == 28_673)
         #expect(list.contains("cat"))
         #expect(!list.contains("Cat"))
     }
 
     @Test("The shipped words are unchanged: appending is allowed, editing or removing isn't")
     func shippedWordsGolden() throws {
-        let shipped = try WordList.bundledContents().split(separator: "\n").prefix(28_743).joined(separator: "\n")
+        let shipped = try WordList.bundledContents().split(separator: "\n").prefix(28_673).joined(separator: "\n")
 
-        // FNV-1a 64 of the first 28,743 lines joined by "\n". Frozen (PAYLOAD_POLICY.md).
+        // FNV-1a 64 of the first 28,673 lines joined by "\n". Frozen (PAYLOAD_POLICY.md).
         let digest = shipped.utf8.reduce(UInt64(0xCBF2_9CE4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
 
-        #expect(digest == 0x7A2B_6238_4D70_0111)
+        #expect(digest == 0xD8EE_5639_687B_B12F)
     }
 
     @Test("Every line is 3–6 lowercase letters, sorted, with no repeats")
@@ -48,7 +48,7 @@ struct WordListTests {
     func sixLetterWords() throws {
         let list = try WordList.bundled()
 
-        #expect(list.sixLetterWords.count == 15_232)
+        #expect(list.sixLetterWords.count == 15_214)
         #expect(list.sixLetterWords.allSatisfy { $0.utf8.count == 6 && list.contains($0) })
         #expect(list.sixLetterWords == list.sixLetterWords.sorted())
     }

@@ -57,7 +57,7 @@ Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `c
     - Any change a v2 decoder can't read requires `v: 3`, and the v2 decode path stays for at least two released versions.
     - A game's move encoding never changes meaning once shipped. Add new move forms; never redefine old ones.
     - Data that replay depends on is frozen once shipped:
-      - word lists: append only, never remove a word. Anagrams' `PlayTextCore/Sources/PlayTextCore/Resources/wordlist.txt` is ENABLE (public domain) filtered to `^[a-z]{3,6}$`, 28,743 words; `WordListTests` pins the count
+      - word lists: append only, never remove a word. Anagrams' `PlayTextCore/Sources/PlayTextCore/Resources/wordlist.txt` is ENABLE (public domain) filtered to `^[a-z]{3,6}$`, minus 70 offensive words removed before 1.0 (Phase 14 C), 28,673 words; `WordListTests` pins the count and a digest of those lines
       - course geometry and table geometry: new packs get new ids in `c`
       - dartboard geometry (`DartboardGeometry`: the radii, the sector order and the boundary rays), since a dart is scored from its landing point
       - RNG and shuffle algorithms: golden tests enforce this

@@ -4,8 +4,12 @@
 //
 //  Anagrams' dictionary (Phase 14). `Resources/wordlist.txt` is ENABLE
 //  (Enhanced North American Benchmark Lexicon, public domain), filtered to
-//  `^[a-z]{3,6}$`: lowercase, one word per line, sorted, 28,743 words. The
-//  file has no header because any line in it is a word.
+//  `^[a-z]{3,6}$`, minus 70 slurs, profanities and explicit sexual slang
+//  (the LDNOOBW English list's matches plus their inflections and a few
+//  slurs it misses; words with ordinary meanings, like "cock" or "spicy",
+//  stay). Lowercase, one word per line, sorted, 28,673 words. A removed word
+//  can't be played or dealt. The file has no header because any line in it
+//  is a word.
 //
 //  Replay depends on it: a found word must be in the list. So once shipped
 //  it's append only (docs/PAYLOAD_POLICY.md). A removed word would make an

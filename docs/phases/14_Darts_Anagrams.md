@@ -141,11 +141,11 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 **No `GameType` case yet** (Part D).
 
 **Built (Part C):**
-- **Word list.** `Resources/wordlist.txt` (`.copy` resource in `Package.swift`, read through `Bundle.module`) is ENABLE filtered to `^[a-z]{3,6}$`: 28,743 words, sorted, 182 KB. Its source is noted in `WordList.swift`, since any line in the file is a word.
+- **Word list.** `Resources/wordlist.txt` (`.copy` resource in `Package.swift`, read through `Bundle.module`) is ENABLE filtered to `^[a-z]{3,6}$`, minus 70 offensive words: 28,673 words, sorted, 181 KB. Its source is noted in `WordList.swift`, since any line in the file is a word.
   - `WordList` is a value type with no global copy. It loads when its owner calls `bundled()` (which throws `LoadError.missing`) and is released when the owner drops it.
   - `sixLetterWords` keeps file order, so a seeded deal is reproducible.
   - `dealLetters(using:)` shuffles a random six-letter word with the caller's RNG and reshuffles while the letters spell any listed word.
-  - `WordListTests` pins a digest of the first 28,743 lines, so appending passes but an edit or removal fails.
+  - `WordListTests` pins a digest of the first 28,673 lines, so appending passes but an edit or removal fails.
 - **Generated key.** `GeneratedKey.letters` (`l`), with `GameType.generatedKeys` an exhaustive switch that is `[]` for every game until Part D adds `.anagrams: [.letters]`.
   - `GameConfig` holds generated values, nil until `setting(.letters, to:)`. `encoded` traps on an unset one.
   - Parse and encode go through static helpers that take the tables (`values(parsing:options:generated:)`, `encode(...)`), so the tests reach the key without a game.
@@ -156,7 +156,7 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
   - Accessors: `letters`, `foundWords(by:)`, `score(for:)`.
   - `decodeMove` takes `"."` or 3–6 bytes of `a`–`z` and nothing else.
 - **Worst case.** The richest rack in the list is `aeprst`, with 139 words. Both players finding every word comes to about 2,850 URL characters. The test finds that rack itself and pins it, so an appended word that raises the worst case shows up there.
-- **Not filtered:** ENABLE includes offensive words. They're valid plays, as in Scrabble lists, and a rack only ever shows shuffled letters. Filtering the deal pool, or the list before it ships, is Suman's call.
+- **Filtered** (Suman, 2026-11-27): 70 words were removed before shipping, so they can't be played or dealt. The removed set is slurs, profanities and explicit sexual slang: the LDNOOBW English list's exact matches, their inflections, and a few slurs it misses. Words with ordinary meanings stay (cock, tit, dicker, spicy, ass), and so do clinical and sexual terms (sex, nude, penis, rape). Further removals are free until 1.0, then impossible.
 
 ### Allowed changes
 `PlayTextCore` (`AnagramsEngine.swift`, `WordList.swift`, `GameConfig.swift`'s generated key, the bundled `wordlist.txt` as a package resource), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `l` row, the generated-key rule), this doc. Reviewer: **yes** (engine, wire format, config).
