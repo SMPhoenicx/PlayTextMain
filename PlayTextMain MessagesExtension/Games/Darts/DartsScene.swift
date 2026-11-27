@@ -7,12 +7,16 @@
 //  newest turn's darts and their score badges. It stays up while the other
 //  player is to throw. Below the slab, on my turn, the dart in hand.
 //
-//  Input is a drag (`usesLocalRound`): pull back from the dart like a
-//  slingshot, with a guide to the aim, and let go to throw. The landing
-//  point is the aim plus a small wobble from the system RNG, which stays on
-//  this device: the move carries where the dart landed, in board units. The
-//  scene only draws and turns the drag into a candidate move; the owner
-//  validates it like a tap. Taps play nothing here.
+//  Input is a flick (`usesLocalRound`): the dart in hand follows the finger,
+//  and letting go while moving up throws it. The flick's angle steers and
+//  its speed sets the height (`DartboardDrawing.flickLanding`); nothing on
+//  screen shows where it will land. A small wobble from the system RNG is
+//  added, which stays on this device: the move carries where the dart
+//  landed, in board units. The scene only draws and turns the drag into a
+//  candidate move; the owner validates it like a tap. Taps play nothing.
+//
+//  Flick speeds are in points per second, not scaled to the board: a flick
+//  is a gesture of the hand, the same whatever the card's height.
 //
 //  Animations are presentation-only: an animated render flies the newest
 //  turn's darts in order (skipping any already on screen), each landing with
@@ -45,7 +49,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
     private var traits = UITraitCollection(userInterfaceStyle: .light)
     /// The slab, the board and its numbers.
     private let boardLayer = SKNode()
-    /// The darts, their badges, the dart in hand and the aim, over the board.
+    /// The darts, their badges and the dart in hand, over the board.
     private let dartLayer = SKNode()
     /// The history last drawn, so an animated render can skip darts already
     /// on screen.
@@ -53,16 +57,15 @@ final class DartsScene: SKScene, GameSceneProtocol {
     private(set) var lastAnimationDuration: TimeInterval = 0
     let usesLocalRound = true
 
-    /// The dart in hand, shown on my turn; nil otherwise, so a drag aims nothing.
+    /// The dart in hand, shown on my turn; nil otherwise, so a drag throws nothing.
     private var handDart: SKSpriteNode?
-    /// Where the current drag started, while aiming.
-    private var aimStart: CGPoint?
-    /// The aim's guide line and ring, each over a `markDark` outline so it
-    /// reads on both the dark and the cream sectors.
-    private var aimNodes: (outline: SKShapeNode, line: SKShapeNode, ringOutline: SKShapeNode, ring: SKShapeNode)?
-    /// Where the last release left the dart in hand, so that throw's flight
-    /// starts there. The next render uses it once.
-    private var releasePoint: CGPoint?
+    /// Where the current drag started, while the dart is held.
+    private var grabStart: CGPoint?
+    /// Where the last release left the dart in hand, and the move it threw,
+    /// so that throw's flight starts there. The next render uses it once,
+    /// and only for that move: a throw the owner turned down leaves it
+    /// stale, and another dart then flies from the rest point.
+    private var release: (move: String, point: CGPoint)?
 
     // MARK: - Tuning (fractions, tuned from phone screenshots)
 
@@ -73,29 +76,33 @@ final class DartsScene: SKScene, GameSceneProtocol {
     private static let restStripFraction: CGFloat = 0.3
     /// The dart in hand, as a multiple of a stuck dart's size.
     private static let handScale: CGFloat = 1.6
-    /// The slingshot: the aim moves this many points per point of pull,
-    /// opposite the pull.
-    private static let pullToDistance: CGFloat = 2.6
-    /// The longest pull, and the shortest that throws (shorter puts the
-    /// dart back), as fractions of the slab's side.
-    private static let maxPull: CGFloat = 0.45
-    private static let minPull: CGFloat = 0.04
-    /// The wobble's reach around the aim, as a fraction of the board's
-    /// scoring radius (1000 units). Uniform over that disc.
-    private static let aimWobble: CGFloat = 0.06
-    /// The aim ring's radius in board units, and the guide's stroke widths
-    /// (the outline is the wider, under it).
-    private static let aimRingUnits: CGFloat = 70
-    private static let aimStroke: CGFloat = 2.5
-    private static let aimOutlineStroke: CGFloat = 4.5
-    private static let guideAlpha: CGFloat = 0.85
+    /// The flick speed (points per second) that lands level with the bull.
+    private static let sweetFlickSpeed: CGFloat = 1800
+    /// Slower than this, or more than `maxFlickAngle` off straight up, and
+    /// the dart goes back unthrown, so it can be carried and set down with a
+    /// slow or sideways drag.
+    private static let minFlickSpeed: CGFloat = 400
+    private static let maxFlickAngle: CGFloat = 30 * .pi / 180
+    /// Board units higher per point per second faster than the sweet speed
+    /// (lower when slower). At 0.5, 200 pt/s off lands 100 units off: the
+    /// treble ring's width.
+    private static let flickRise: CGFloat = 0.5
+    /// Sideways drift along the flick's angle, as a multiple of the straight
+    /// line from the release to the landing height. At 1, with the release
+    /// about 1600 units below the bull, the 20's treble needs a flick within
+    /// about 3° of vertical. Every throw must land above the rest point (the
+    /// slowest lands about 700 units below the bull), or it gets no drift.
+    private static let flickSteer: CGFloat = 1
+    /// The wobble's reach around the flick's landing, as a fraction of the
+    /// board's scoring radius (1000 units). Uniform over that disc. Small: the
+    /// hand already varies.
+    private static let aimWobble: CGFloat = 0.03
     /// A dart's flight from the hand to the board.
     private static let flightDuration: TimeInterval = 0.2
-    /// Layering in `dartLayer`: stuck darts at 0, then their badges, the dart
-    /// in hand (and a flying one), and the aim's guide over everything.
+    /// Layering in `dartLayer`: stuck darts at 0, then their badges, then
+    /// the dart in hand (and a flying one).
     private static let badgeZ: CGFloat = 5
     private static let handZ: CGFloat = 6
-    private static let aimZ: CGFloat = 10
 
     // MARK: - Lifecycle
 
@@ -115,8 +122,8 @@ final class DartsScene: SKScene, GameSceneProtocol {
         let shown = shownMoves
         shownMoves = moves
         lastAnimationDuration = 0
-        let release = releasePoint
-        releasePoint = nil
+        let thrown = release
+        release = nil
         guard animatingLastMove, replayed != nil, slabSide > 0, !UIAccessibility.isReduceMotionEnabled else {
             redraw()
             return
@@ -127,7 +134,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
             return
         }
         redraw(animatingFrom: start)
-        animateDarts(from: start, release: release)
+        animateDarts(from: start, release: thrown?.move == moves[start] ? thrown?.point : nil)
     }
 
     func renderBeforeEntrance(moves: [String]) {
@@ -147,7 +154,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// Taps play nothing: a dart is thrown with a drag.
     func move(atScenePoint point: CGPoint) -> String? { nil }
 
-    func clearSelection() { cancelAim() }
+    func clearSelection() { dropDart() }
 
     // MARK: - Throwing
 
@@ -156,82 +163,43 @@ final class DartsScene: SKScene, GameSceneProtocol {
         // in hand back.
         if handDart?.isHidden == true { redraw() }
         guard handDart != nil else { return }
-        aimStart = point
-        let theme = Theme.current
-        let mark = mark(for: viewpoint)
-        let outline = theme.markDark.resolvedColor(with: traits)
-        func stroke(_ color: UIColor, width: CGFloat) -> SKShapeNode {
-            let node = SKShapeNode()
-            node.strokeColor = color
-            node.fillColor = .clear
-            node.lineWidth = width
-            node.lineCap = .round
-            node.alpha = Self.guideAlpha
-            node.zPosition = Self.aimZ
-            dartLayer.addChild(node)
-            return node
-        }
-        aimNodes = (stroke(outline, width: Self.aimOutlineStroke), stroke(mark, width: Self.aimStroke),
-                    stroke(outline, width: Self.aimOutlineStroke), stroke(mark, width: Self.aimStroke))
-        updateAim(to: point)
+        grabStart = point
     }
 
+    /// The dart in hand follows the finger, kept on screen.
     func panChanged(to point: CGPoint) {
-        guard aimStart != nil else { return }
-        updateAim(to: point)
+        guard let start = grabStart, let hand = handDart else { return }
+        hand.position = CGPoint(x: min(max(restPoint.x + point.x - start.x, 0), size.width),
+                                y: min(max(restPoint.y + point.y - start.y, 0), size.height))
     }
 
-    /// The throw: the aim plus the wobble, in board units, rounded and kept
-    /// on the coordinate grid. A pull shorter than `minPull` throws nothing.
-    func panEnded(at point: CGPoint) -> String? {
-        guard let start = aimStart else { return nil }
-        let pull = clampedPull(from: start, to: point)
-        cancelAim()
-        guard hypot(pull.dx, pull.dy) >= Self.minPull * slabSide, unit > 0 else { return nil }
-        let aim = aimPoint(pull: pull)
+    /// The throw: where the flick lands plus the wobble, in board units,
+    /// rounded and kept on the coordinate grid. A flick too slow or too far
+    /// off straight up throws nothing, and the dart goes back.
+    func panEnded(at point: CGPoint, velocity: CGVector) -> String? {
+        guard grabStart != nil, let letGo = handDart?.position else { return nil }
+        dropDart()
+        // Drift is measured from the rest height, so how far the finger
+        // traveled before letting go doesn't change the angle's effect.
+        guard unit > 0,
+              let flick = DartboardDrawing.flickLanding(
+                  origin: CGPoint(x: letGo.x, y: restPoint.y), velocity: velocity, center: boardCenter,
+                  sweetSpeed: Self.sweetFlickSpeed, minSpeed: Self.minFlickSpeed, maxAngle: Self.maxFlickAngle,
+                  rise: Self.flickRise * unit, steer: Self.flickSteer)
+        else { return nil }
         // The wobble stays on this device: the move carries where it landed.
         let reach = Self.aimWobble * CGFloat(DartboardGeometry.boardRadius) * unit
         let distance = reach * CGFloat(Double.random(in: 0...1).squareRoot())
         let angle = CGFloat.random(in: 0..<(2 * .pi))
-        let landing = CGPoint(x: aim.x + distance * cos(angle), y: aim.y + distance * sin(angle))
-        releasePoint = CGPoint(x: restPoint.x + pull.dx, y: restPoint.y + pull.dy)
-        return DartsEngine.encodeMove(DartboardDrawing.landing(at: landing, center: boardCenter, unit: unit))
+        let landing = CGPoint(x: flick.x + distance * cos(angle), y: flick.y + distance * sin(angle))
+        let move = DartsEngine.encodeMove(DartboardDrawing.landing(at: landing, center: boardCenter, unit: unit))
+        release = (move, letGo)
+        return move
     }
 
-    /// The pull from the drag's start, no longer than `maxPull`.
-    private func clampedPull(from start: CGPoint, to point: CGPoint) -> CGVector {
-        DartboardDrawing.clampedPull(CGVector(dx: point.x - start.x, dy: point.y - start.y),
-                                     limit: Self.maxPull * slabSide)
-    }
-
-    private func aimPoint(pull: CGVector) -> CGPoint {
-        DartboardDrawing.aim(from: restPoint, pull: pull, scale: Self.pullToDistance)
-    }
-
-    private func updateAim(to point: CGPoint) {
-        guard let start = aimStart, let hand = handDart, let nodes = aimNodes else { return }
-        let pull = clampedPull(from: start, to: point)
-        hand.position = CGPoint(x: restPoint.x + pull.dx, y: restPoint.y + pull.dy)
-        let aim = aimPoint(pull: pull)
-        let line = CGMutablePath()
-        line.move(to: hand.position)
-        line.addLine(to: aim)
-        nodes.outline.path = line
-        nodes.line.path = line
-        let radius = Self.aimRingUnits * unit
-        let ring = CGPath(ellipseIn: CGRect(x: aim.x - radius, y: aim.y - radius,
-                                            width: 2 * radius, height: 2 * radius), transform: nil)
-        nodes.ringOutline.path = ring
-        nodes.ring.path = ring
-    }
-
-    /// Drop the aim: the guide goes and the dart in hand goes back to rest.
-    private func cancelAim() {
-        aimStart = nil
-        if let nodes = aimNodes {
-            for node in [nodes.outline, nodes.line, nodes.ringOutline, nodes.ring] { node.removeFromParent() }
-        }
-        aimNodes = nil
+    /// Let go of the dart in hand: it goes back to rest.
+    private func dropDart() {
+        grabStart = nil
         handDart?.position = restPoint
     }
 
@@ -283,7 +251,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// dart in hand. With `animatingFrom`, darts from that move on are left
     /// for `animateDarts` to fly in.
     private func redraw(animatingFrom firstAnimated: Int? = nil) {
-        cancelAim()
+        dropDart()
         boardLayer.removeAllChildren()
         dartLayer.removeAllChildren()
         handDart = nil

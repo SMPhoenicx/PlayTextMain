@@ -61,7 +61,7 @@ Only the `ttt` (`cls`, `mis`, `ult`), `man` (`cap`, `ava`), `dab` (`4`, `6`), `c
       - RNG and shuffle algorithms: golden tests enforce this
 3. **Size:** the encoder refuses URLs over 4,900 characters. Every game has a worst-case size test.
 4. **Sea Battle trusts both players** (Phase 11 Part J): fleets and loadouts travel in `su` as plain text, so the opponent could read them by decoding the payload on their own device (iMessage's encryption keeps everyone else out). The UI and the bubble never show them, and replay still rejects any illegal shot or changed fleet. This is deliberate: the shooter's device resolves each shot at once, which is what allows a hit to shoot again and Fire to reveal instantly. Committing to a hashed fleet would cost a message round trip per shot. Don't hide fleets without replacing that flow.
-5. **Darts trusts the thrower** (Phase 14): a dart's landing point is whatever the thrower's device reports, and the aim's wobble never leaves it, so a modified client could send perfect darts and replay can't tell. Replay still checks everything that follows from the points: the scores, busts, checkouts, turn order and the round cap. Like Sea Battle's fleets, this is deliberate (GamePigeon works the same way).
+5. **Darts trusts the thrower** (Phase 14): a dart's landing point is whatever the thrower's device reports, and the throw's wobble never leaves it, so a modified client could send perfect darts and replay can't tell. Replay still checks everything that follows from the points: the scores, busts, checkouts, turn order and the round cap. Like Sea Battle's fleets, this is deliberate (GamePigeon works the same way).
 
 ## Fields added after v2 launch
 

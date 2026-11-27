@@ -907,7 +907,7 @@ private enum TileMini {
     private static let dartsSurround: CGFloat = 0.9
     private static let dartsMiniDarts: [(x: CGFloat, y: CGFloat, isP1: Bool)] = [(40, 600, true), (-180, -120, false)]
     /// The tile's darts are drawn larger than the board's, to read at tile size.
-    private static let dartsMiniDartScale: CGFloat = 1.6
+    private static let dartsMiniDartScale: CGFloat = 1.3
 
     private static func darts(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current

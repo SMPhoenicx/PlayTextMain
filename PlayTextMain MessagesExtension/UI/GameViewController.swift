@@ -965,7 +965,7 @@ final class GameViewController: UIViewController {
     }
 
     /// The drag a scene that `usesLocalRound` plays by (Darts' throw). It
-    /// aims only on my turn with nothing going out: the waiting overlay
+    /// throws only on my turn with nothing going out: the waiting overlay
     /// covers the board otherwise, and a finished game has nothing to throw.
     /// A spectator's drag toasts once, as a tap does. The release's move goes
     /// up like a tap's, through the same validation and chain path.
@@ -986,7 +986,8 @@ final class GameViewController: UIViewController {
             }
             catchUpBoard()
             // Where the finger went down: a pan begins only after UIKit's
-            // movement threshold, which would eat a short pull.
+            // movement threshold, and the held dart should track the finger
+            // from the touch, not jump once the threshold is passed.
             let moved = recognizer.translation(in: skView)
             scene.panBegan(at: scene.convertPoint(fromView: CGPoint(x: location.x - moved.x,
                                                                     y: location.y - moved.y)))
@@ -994,10 +995,14 @@ final class GameViewController: UIViewController {
         case .changed:
             scene.panChanged(to: point)
         case .ended:
-            // The scene drops its aim either way. The turn may have changed
+            // The scene puts its dart back either way. The turn may have changed
             // under the drag (a re-route): the owner's validation still
             // decides, as for a tap.
-            let move = scene.panEnded(at: point)
+            // The finger's speed as it lifted, in scene space: the velocity's
+            // end point converted like any point, so the y flip comes along.
+            let speed = recognizer.velocity(in: skView)
+            let ahead = scene.convertPoint(fromView: CGPoint(x: location.x + speed.x, y: location.y + speed.y))
+            let move = scene.panEnded(at: point, velocity: CGVector(dx: ahead.x - point.x, dy: ahead.y - point.y))
             guard mode != .sending, waitingOverlay.isHidden, let move else { return }
             onProposeMove?(move)
         case .cancelled, .failed:

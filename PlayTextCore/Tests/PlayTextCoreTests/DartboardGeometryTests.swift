@@ -63,9 +63,9 @@ struct DartboardGeometryTests {
           arguments: [
               (36, DartboardGeometry.Segment.innerBull), (37, .outerBull),
               (93, .outerBull), (94, .single(20)),
-              (581, .single(20)), (582, .treble(20)),
-              (628, .treble(20)), (629, .single(20)),
-              (952, .single(20)), (953, .double(20)),
+              (539, .single(20)), (540, .treble(20)),
+              (639, .treble(20)), (640, .single(20)),
+              (899, .single(20)), (900, .double(20)),
               (999, .double(20)), (1000, .miss),
           ])
     func ringBoundaries(radius: Int, expected: DartboardGeometry.Segment) {
@@ -92,12 +92,13 @@ struct DartboardGeometryTests {
 
     @Test("Points either side of the 9° boundary land on their own sides")
     func nineDegreeBoundary() {
-        // 100/631 is just past tan 9° (clockwise of it), 100/632 just short.
-        #expect(segment(100, 631) == .single(1))
-        #expect(segment(100, 632) == .single(20))
+        // 120/757 is just past tan 9° (clockwise of it), 120/758 just short,
+        // both in the single between the rings.
+        #expect(segment(120, 757) == .single(1))
+        #expect(segment(120, 758) == .single(20))
         // Mirrored: the 351° boundary between 5 and 20.
-        #expect(segment(-100, 631) == .single(5))
-        #expect(segment(-100, 632) == .single(20))
+        #expect(segment(-120, 757) == .single(5))
+        #expect(segment(-120, 758) == .single(20))
     }
 
     @Test("Points on the axes, where sectors are centered, score that sector")
@@ -128,7 +129,7 @@ struct DartboardGeometryTests {
                      DartboardGeometry.trebleInnerRadius, DartboardGeometry.trebleOuterRadius,
                      DartboardGeometry.doubleInnerRadius, DartboardGeometry.boardRadius]
 
-        #expect(radii == [37, 94, 582, 629, 953, 1000])
+        #expect(radii == [37, 94, 540, 640, 900, 1000])
         #expect(DartboardGeometry.coordinateRange == -1500...1500)
     }
 

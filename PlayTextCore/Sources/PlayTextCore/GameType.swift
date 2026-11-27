@@ -132,8 +132,9 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             """
         case .darts:
             return """
-            Drag down from the dart to pull back, aim, and let go to throw. \
-            Each turn is three darts. A dart scores its sector's number, \
+            Flick the dart up at the board. The flick's angle steers it left \
+            or right, and its speed sets the height: too slow lands low, too \
+            fast lands high. Each turn is three darts. A dart scores its sector's number, \
             doubled in the outer ring and tripled in the inner one; the outer \
             bull is 25 and the inner bull 50. High score: three turns each, and \
             the higher total wins. 301: count down from 301 to exactly zero. A \

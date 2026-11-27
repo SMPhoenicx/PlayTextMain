@@ -82,26 +82,27 @@ protocol GameSceneProtocol: SKScene {
 
     /// Drop any in-progress selection. Selection is presentation-only, so any
     /// `render(...)` also clears it. Default no-op for one-tap games. A scene
-    /// that `usesLocalRound` drops its aim here too: a cancelled pan calls it.
+    /// that `usesLocalRound` puts its held dart back here too: a cancelled pan calls it.
     func clearSelection()
 
-    /// Whether the scene plays its turn by hand, with a drag (Darts' throw).
+    /// Whether the scene plays its turn by hand, with a drag (Darts' flick).
     /// The owner attaches a pan recognizer only for such a scene (CLAUDE.md,
     /// "Scene input"), and only calls the pan callbacks below on the local
     /// player's turn. Default false.
     var usesLocalRound: Bool { get }
 
     /// A drag began at a point in SCENE coordinates. Like a selection, the
-    /// aim it starts is presentation-only. Default no-op.
+    /// held dart it moves is presentation-only. Default no-op.
     func panBegan(at point: CGPoint)
 
     /// The drag moved. Default no-op.
     func panChanged(to point: CGPoint)
 
-    /// The drag was released: the candidate move, as `move(atScenePoint:)`
-    /// returns one, or nil (a drag too short to throw). It goes through the
-    /// same validation and chain path as a tap. Default nil.
-    func panEnded(at point: CGPoint) -> String?
+    /// The drag was released, moving at `velocity` (scene points per
+    /// second, y up): the candidate move, as `move(atScenePoint:)` returns
+    /// one, or nil (a flick too slow or too far off straight up). It goes through the same
+    /// validation and chain path as a tap. Default nil.
+    func panEnded(at point: CGPoint, velocity: CGVector) -> String?
 
     /// Re-lay-out for the current scene size (Messages resizes the extension).
     func relayout()
@@ -152,7 +153,7 @@ extension GameSceneProtocol {
 
     func panChanged(to point: CGPoint) {}
 
-    func panEnded(at point: CGPoint) -> String? { nil }
+    func panEnded(at point: CGPoint, velocity: CGVector) -> String? { nil }
 }
 
 // MARK: - Multi-move turns (D&B, Mancala, Sea Battle)

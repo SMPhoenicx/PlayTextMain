@@ -22,7 +22,7 @@ struct DartsRendererTests {
         return CGPoint(x: radius * sin(angle), y: radius * cos(angle))
     }
 
-    /// Mid-single, mid-treble and mid-double radii, in board units.
+    /// Radii inside the outer single, the treble and the double, in board units.
     private static let singleRadius = 791.0, trebleRadius = 605.0, doubleRadius = 976.0
 
     @Test("Each sector's treble and double are painted in its parity's ring color, and the single in its sector color",
@@ -112,27 +112,65 @@ struct DartsRendererTests {
 
     // MARK: - Throwing and display
 
-    @Test("A straight-down pull aims straight up, opposite and scaled")
-    func aimOppositeThePull() {
-        let aim = DartboardDrawing.aim(from: CGPoint(x: 100, y: 50), pull: CGVector(dx: 0, dy: -40), scale: 2.5)
-
-        #expect(aim == CGPoint(x: 100, y: 150))
+    /// `flickLanding` with the board centered 100 points above the origin,
+    /// a sweet speed of 1000 pt/s, no throw under 300 or past 45° off
+    /// vertical, and 0.1 pt of rise per pt/s.
+    private static func flick(_ velocity: CGVector, origin: CGPoint = .zero, steer: CGFloat = 1) -> CGPoint? {
+        DartboardDrawing.flickLanding(origin: origin, velocity: velocity, center: CGPoint(x: 0, y: 100),
+                                      sweetSpeed: 1000, minSpeed: 300, maxAngle: .pi / 4, rise: 0.1, steer: steer)
     }
 
-    @Test("A sideways pull aims the other way")
-    func aimMirrorsSideways() {
-        let aim = DartboardDrawing.aim(from: .zero, pull: CGVector(dx: 10, dy: -10), scale: 2)
+    @Test("A straight-up flick at the sweet speed lands level with the board's center, above where it left")
+    func sweetFlick() {
+        let landing = Self.flick(CGVector(dx: 0, dy: 1000), origin: CGPoint(x: 20, y: 0))
 
-        #expect(aim == CGPoint(x: -20, y: 20))
+        #expect(landing == CGPoint(x: 20, y: 100))
     }
 
-    @Test("A pull past the limit keeps its direction at the limit's length; a shorter one is unchanged")
-    func pullClamps() {
-        let long = DartboardDrawing.clampedPull(CGVector(dx: 30, dy: -40), limit: 10)
-        let short = DartboardDrawing.clampedPull(CGVector(dx: 3, dy: -4), limit: 10)
+    @Test("A faster flick lands higher and a slower one lower, by the rise per point per second")
+    func speedSetsHeight() throws {
+        let fast = try #require(Self.flick(CGVector(dx: 0, dy: 1200)))
+        let slow = try #require(Self.flick(CGVector(dx: 0, dy: 700)))
 
-        #expect(abs(long.dx - 6) < 1e-9 && abs(long.dy + 8) < 1e-9)
-        #expect(short == CGVector(dx: 3, dy: -4))
+        #expect(abs(fast.y - 120) < 1e-9)
+        #expect(abs(slow.y - 70) < 1e-9)
+    }
+
+    @Test("An angled flick drifts along its direction to the landing height, scaled by the steer")
+    func angleSteers() throws {
+        // 3-4-5: speed 1000, so it lands at y 100, having drifted 3/4 of that.
+        let straight = try #require(Self.flick(CGVector(dx: 600, dy: 800)))
+        let doubled = try #require(Self.flick(CGVector(dx: 600, dy: 800), steer: 2))
+
+        #expect(abs(straight.x - 75) < 1e-9 && abs(straight.y - 100) < 1e-9)
+        #expect(abs(doubled.x - 150) < 1e-9)
+    }
+
+    @Test("A flick that is too slow, too far off vertical, downward or not finite throws nothing", arguments: [
+        CGVector(dx: 0, dy: 299),
+        CGVector(dx: 1000, dy: 0),
+        // Barely upward: 60° off vertical, past the 45° limit.
+        CGVector(dx: 866, dy: 500),
+        CGVector(dx: 0, dy: -1000),
+        CGVector(dx: 0, dy: CGFloat.infinity),
+        CGVector(dx: CGFloat.nan, dy: 1000),
+    ])
+    func noThrow(velocity: CGVector) {
+        #expect(Self.flick(velocity) == nil)
+    }
+
+    @Test("A flick at exactly the minimum speed, or at the angle limit, throws")
+    func limitsThrow() {
+        #expect(Self.flick(CGVector(dx: 0, dy: 300)) != nil)
+        #expect(Self.flick(CGVector(dx: 700, dy: 701)) != nil)
+    }
+
+    @Test("A landing below the origin gets no sideways drift")
+    func noDriftBelowTheOrigin() throws {
+        // Speed 400: lands at 100 - 600 * 0.1 = 40, below an origin at 50.
+        let landing = try #require(Self.flick(CGVector(dx: 240, dy: 320), origin: CGPoint(x: 10, y: 50)))
+
+        #expect(abs(landing.x - 10) < 1e-9 && abs(landing.y - 40) < 1e-9)
     }
 
     @Test("A landing point becomes whole board units from the center, y up")
@@ -150,6 +188,13 @@ struct DartsRendererTests {
 
         #expect(dart == DartsEngine.Dart(x: -1500, y: 1500))
         #expect(DartsEngine.decodeMove(encoded) == dart)
+    }
+
+    @Test("A landing past what Int can hold, or infinite, clamps instead of trapping")
+    func landingClampsHugeValues() {
+        let huge = DartboardDrawing.landing(at: CGPoint(x: 1e300, y: -CGFloat.infinity), center: .zero, unit: 0.1)
+
+        #expect(huge == DartsEngine.Dart(x: 1500, y: -1500))
     }
 
     @Test("A dart on the board draws where it landed; one far off is pinned at the display radius toward it")

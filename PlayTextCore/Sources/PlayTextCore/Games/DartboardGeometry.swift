@@ -5,7 +5,9 @@
 //  The dartboard as integer geometry, shared by the Darts engine, scene and
 //  bubble renderer (Phase 14). Board units: x to the right, y up, the bull's
 //  center at (0, 0), and radius 1000 = the outer edge of the double ring.
-//  Regulation millimeters scale by 1000/170 and round to the nearest unit.
+//  The bulls are regulation (millimeters × 1000/170, rounded); the treble
+//  and double rings are about twice regulation width, so they can be hit on
+//  a phone.
 //
 //  Everything here is FROZEN once shipped (PAYLOAD_POLICY.md): a dart's score
 //  is replayed from its landing point, so changing a radius or a boundary
@@ -23,18 +25,17 @@
 import Foundation
 
 public enum DartboardGeometry {
-    // MARK: - Radii (board units; regulation mm × 1000/170, rounded)
+    // MARK: - Radii (board units)
 
     /// 6.35 mm. Inside is the inner bull (50).
     public static let innerBullRadius = 37
     /// 15.9 mm. Inside, down to the inner bull, is the outer bull (25).
     public static let outerBullRadius = 94
-    /// 99 mm.
-    public static let trebleInnerRadius = 582
-    /// 107 mm.
-    public static let trebleOuterRadius = 629
-    /// 162 mm.
-    public static let doubleInnerRadius = 953
+    /// The treble ring, 100 units wide (regulation: 582 to 629).
+    public static let trebleInnerRadius = 540
+    public static let trebleOuterRadius = 640
+    /// The double ring, 100 units wide (regulation: from 953).
+    public static let doubleInnerRadius = 900
     /// 170 mm: the scoring edge. At or beyond it is a miss.
     public static let boardRadius = 1000
 

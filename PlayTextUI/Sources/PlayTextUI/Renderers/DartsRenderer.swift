@@ -23,14 +23,15 @@ public enum DartboardDrawing {
 
     /// The black surround's radius in board units: the number ring between
     /// the double ring's edge (1000) and here. Off the board, still a miss.
-    public static let surroundUnits: CGFloat = 1300
+    /// Kept narrow so the scoring board fills most of the slab.
+    public static let surroundUnits: CGFloat = 1150
     /// The surround's radius as a fraction of half the slab's side.
     public static let surroundFill: CGFloat = 0.94
     /// Where the sector numbers sit, and their font size, in board units.
-    public static let numberRadiusUnits: CGFloat = 1150
-    public static let numberSizeUnits: CGFloat = 130
+    public static let numberRadiusUnits: CGFloat = 1075
+    public static let numberSizeUnits: CGFloat = 120
     /// A dart's texture side, in board units (the tip sits at its center).
-    public static let dartUnits: CGFloat = 300
+    public static let dartUnits: CGFloat = 360
     /// A dart's score badge: its font size, its padding around the text and
     /// how far below the tip its center sits, in board units.
     public static let badgeFontUnits: CGFloat = 110
@@ -39,9 +40,9 @@ public enum DartboardDrawing {
     /// Straight segments per sector's arc.
     private static let arcSteps = 6
     /// A dart that landed past this radius (board units) is drawn pinned at
-    /// it, toward where it landed, so it and its badge stay on the slab and
-    /// inside a 300 pt bubble. Display only: the move keeps its real point.
-    public static let displayRadiusUnits: CGFloat = 1250
+    /// it, toward where it landed, so it and its badge stay inside a 300 pt
+    /// bubble. Display only: the move keeps its real point.
+    public static let displayRadiusUnits: CGFloat = 1100
 
     /// Board units per point for a surround fitting a slab `side` points wide.
     public static func pointsPerUnit(slabSide side: CGFloat) -> CGFloat {
@@ -116,18 +117,29 @@ public enum DartboardDrawing {
         return CGPoint(x: point.x * displayRadiusUnits / distance, y: point.y * displayRadiusUnits / distance)
     }
 
-    // MARK: Throwing (pure, so the scene's drag math is tested)
+    // MARK: Throwing (pure, so the scene's flick math is tested)
 
-    /// `pull` no longer than `limit`, in the same direction.
-    public static func clampedPull(_ pull: CGVector, limit: CGFloat) -> CGVector {
-        let length = hypot(pull.dx, pull.dy)
-        guard length > limit, length > 0 else { return pull }
-        return CGVector(dx: pull.dx * limit / length, dy: pull.dy * limit / length)
-    }
-
-    /// The slingshot's aim: opposite the pull from `rest`, `scale` times as far.
-    public static func aim(from rest: CGPoint, pull: CGVector, scale: CGFloat) -> CGPoint {
-        CGPoint(x: rest.x - pull.dx * scale, y: rest.y - pull.dy * scale)
+    /// Where a flick lands, in y-up points, or nil if it doesn't throw: the
+    /// dart goes back. It throws only when it's at least `minSpeed` and
+    /// within `maxAngle` (radians) of straight up, so moving the dart
+    /// sideways never throws it by accident.
+    ///
+    /// Speed sets the height: a flick at `sweetSpeed` lands level with
+    /// `center`, and each point per second faster or slower lands `rise`
+    /// points higher or lower. The angle steers: the dart travels from
+    /// `origin` along the flick's direction to that height, its sideways
+    /// drift multiplied by `steer` (none for a landing below `origin`, so the
+    /// drift never flips). Nothing shows the aim, so the player learns the
+    /// throw by feel.
+    public static func flickLanding(origin: CGPoint, velocity: CGVector, center: CGPoint, sweetSpeed: CGFloat,
+                                    minSpeed: CGFloat, maxAngle: CGFloat, rise: CGFloat,
+                                    steer: CGFloat) -> CGPoint? {
+        let speed = hypot(velocity.dx, velocity.dy)
+        guard speed.isFinite, speed >= minSpeed, velocity.dy >= speed * cos(maxAngle), velocity.dy > 0 else {
+            return nil
+        }
+        let y = center.y + (speed - sweetSpeed) * rise
+        return CGPoint(x: origin.x + max(y - origin.y, 0) * velocity.dx / velocity.dy * steer, y: y)
     }
 
     /// The dart landing at `point` (y-up points) on a board centered at
@@ -135,9 +147,12 @@ public enum DartboardDrawing {
     /// and kept on `DartboardGeometry.coordinateRange`, so it always decodes.
     public static func landing(at point: CGPoint, center: CGPoint, unit: CGFloat) -> DartsEngine.Dart {
         let range = DartboardGeometry.coordinateRange
+        // Clamped as a float first: `Int(_:)` traps on a value too large or
+        // not finite.
         func coordinate(_ points: CGFloat) -> Int {
-            guard unit > 0 else { return 0 }
-            return min(max(Int((points / unit).rounded()), range.lowerBound), range.upperBound)
+            let units = points / unit
+            guard unit > 0, !units.isNaN else { return 0 }
+            return Int(min(max(units, CGFloat(range.lowerBound)), CGFloat(range.upperBound)).rounded())
         }
         return DartsEngine.Dart(x: coordinate(point.x - center.x), y: coordinate(point.y - center.y))
     }
