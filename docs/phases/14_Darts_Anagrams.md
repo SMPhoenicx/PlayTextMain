@@ -55,6 +55,8 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
   | Treble ring | 99 to 107 |
   | Double ring | 162 to 170 |
 
+  Built (Part A): rounded to the nearest unit, the radii are 37, 94, 582–629 and 953–1000. Axes: x right, y up. A ring owns its inner edge (r = 1000 is a miss), and a sector owns its counterclockwise edge, so a point on a boundary scores the sector clockwise of it. The 20 boundary rays are frozen as (sin, cos) × 1,000,000.
+
 - **Sector order,** clockwise from the top: 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5. Each spans 18°, with 20 centered on straight up.
 - **Edges are half-open,** and integer math decides them: rings by comparing squared radii, and sectors by integer comparisons against the frozen boundary slopes, never `atan2` (floating point can disagree across devices at a boundary). Each boundary documents which side owns it.
 
@@ -82,7 +84,7 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 **Scene:**
 - **Board:** drawn from the geometry constants. It's a round board on the slab (`BoardNodes.slab`, its board style picked in `GameType+Appearance`). Sectors alternate `markDark` and `markCream`, and the treble and double rings alternate two game hues set in `GameType+Appearance`. Any new token goes only in `Theme+Play.swift`.
 - **Darts:** a new `PieceKind` drawn in `PieceArt`, in each seat's mark color. They stay on the board for the turn, and the newest turn's darts stay up while the opponent is to move.
-- **Throw:** drag down from the dart to pull back. A guide shows the aim, and release throws. The landing point is the aim plus a small wobble from the system RNG. Tuning lives in named constants (`aimWobble`, the pull-to-distance scale). The wobble stays on this device; the move carries the landing point.
+- **Throw:** drag down from the dart to pull back. A guide shows the aim, and release throws. The landing point is the aim plus a small wobble from the system RNG. Tuning lives in named constants (`aimWobble`, the pull-to-distance scale). The wobble stays on this device; the move carries the landing point, rounded and clamped to `DartboardGeometry.coordinateRange` (a point outside it doesn't decode).
 - **Each dart** flies in, lands with the landing pop, and shows its score next to it ("T20", "25", "Miss").
 - **The turn's last dart** (or a bust or a checkout) sends with no Send. "Sent" waits out the landing (`lastAnimationDuration`, as Mancala). A win celebrates, then sends.
 - **Entrance:** the opponent's turn replays whole, each dart landing in order, about 0.12 s apart (UIUX §7, multi-move turns; `renderBeforeEntrance`, `firstAnimatedMove`).
@@ -91,7 +93,7 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 **Bubble:** the board with the newest turn's darts, from P1's perspective. Nothing is hidden in Darts.
 
 ### Allowed changes
-`GameSceneProtocol.swift`, `GameViewController.swift` (pan wiring only), every `/add-game` registry site, `DartsScene.swift` (new), the Darts renderer (new), `PieceArt.swift` / `PieceKind.swift` (the dart), `Theme+Play.swift` (board tokens, if needed), `GameType+Appearance.swift`, `GameConfig.swift` and its tests (the darts option: it parses, and an unknown mode is "needs an update"), `PayloadSizeTests`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6: the throw is the existing drag-release aim mode; §7 if a duration needs a row), `PAYLOAD_POLICY.md` (the `drt` move and `c` rows), CLAUDE.md (invariant 6: Darts' last dart sends from its throw), this doc. Reviewer: **yes** (move flow, new files that only compile in Xcode).
+`GameSceneProtocol.swift`, `GameViewController.swift` (pan wiring only), every `/add-game` registry site, `DartsEngine.swift` (`Rules(config:)` only, as Mancala's), `DartsScene.swift` (new), the Darts renderer (new), `PieceArt.swift` / `PieceKind.swift` (the dart), `Theme+Play.swift` (board tokens, if needed), `GameType+Appearance.swift`, `GameConfig.swift` and its tests (the darts option: it parses, and an unknown mode is "needs an update"), `PayloadSizeTests`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6: the throw is the existing drag-release aim mode; §7 if a duration needs a row), `PAYLOAD_POLICY.md` (the `drt` move and `c` rows, and dartboard geometry in rule 2's frozen list), CLAUDE.md (invariant 6: Darts' last dart sends from its throw), this doc. Reviewer: **yes** (move flow, new files that only compile in Xcode).
 
 ### Phone checks
 1. A full High score match and a full 301 match (a bust, a checkout) between two phones.
