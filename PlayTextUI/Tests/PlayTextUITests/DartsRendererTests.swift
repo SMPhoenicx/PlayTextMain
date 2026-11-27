@@ -190,6 +190,85 @@ struct DartsRendererTests {
         #expect(DartsEngine.decodeMove(encoded) == dart)
     }
 
+    // MARK: - Flight path and twist
+
+    @Test("A flight path runs exactly from the start to the end")
+    func flightPathEndpoints() {
+        let finger = [CGPoint(x: 0, y: 0), CGPoint(x: 5, y: 20), CGPoint(x: 8, y: 45), CGPoint(x: 10, y: 70)]
+
+        let path = DartboardDrawing.flightPath(finger: finger, from: CGPoint(x: 100, y: 50),
+                                               to: CGPoint(x: 140, y: 400))
+
+        #expect(path.first == CGPoint(x: 100, y: 50))
+        #expect(path.last == CGPoint(x: 140, y: 400))
+        #expect(path.count == finger.count)
+    }
+
+    @Test("A straight swipe flies a straight line")
+    func straightSwipe() {
+        let finger = (0...6).map { CGPoint(x: 0, y: CGFloat($0) * 10) }
+
+        let path = DartboardDrawing.flightPath(finger: finger, from: .zero, to: CGPoint(x: 300, y: 0))
+
+        for point in path { #expect(abs(point.y) < 1e-9) }
+    }
+
+    @Test("A curved swipe keeps its bend on the same side, turned and scaled to the flight")
+    func curveKeepsItsSide() throws {
+        // Upward, bowing right of its chord (to +x, which is clockwise of
+        // straight up).
+        let finger = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 50), CGPoint(x: 0, y: 100)]
+
+        // The flight runs along +x instead (a quarter turn clockwise), twice
+        // as long: right of +x is -y.
+        let path = DartboardDrawing.flightPath(finger: finger, from: .zero, to: CGPoint(x: 200, y: 0))
+        let middle = try #require(path.dropFirst().first)
+
+        #expect(abs(middle.x - 100) < 1e-9 && abs(middle.y + 20) < 1e-9)
+    }
+
+    @Test("Finger points closer than the step are dropped, keeping the gesture's real end")
+    func closePointsDropped() {
+        let finger = [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 0, y: 10), CGPoint(x: 0, y: 11)]
+
+        let path = DartboardDrawing.flightPath(finger: finger, from: .zero, to: CGPoint(x: 0, y: 110))
+
+        #expect(path.count == 2)
+        #expect(path.last == CGPoint(x: 0, y: 110))
+    }
+
+    @Test("A finger that barely moved flies straight", arguments: [
+        [CGPoint](),
+        [CGPoint(x: 5, y: 5)],
+        [CGPoint(x: 5, y: 5), CGPoint(x: 5.5, y: 5)],
+    ])
+    func barelyMoved(finger: [CGPoint]) {
+        let path = DartboardDrawing.flightPath(finger: finger, from: .zero, to: CGPoint(x: 0, y: 300))
+
+        #expect(path == [.zero, CGPoint(x: 0, y: 300)])
+    }
+
+    @Test("The smoothed path ends where the points do")
+    func smoothPathEnds() {
+        let points = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 50), CGPoint(x: 0, y: 100)]
+
+        let path = DartboardDrawing.smoothPath(through: points)
+
+        #expect(path.currentPoint == CGPoint(x: 0, y: 100))
+    }
+
+    @Test("A stuck dart's twist is fixed by where it landed, within the range, and varies")
+    func twist() {
+        let darts = (0..<50).map { DartsEngine.Dart(x: $0 * 37 - 900, y: 600 - $0 * 29) }
+
+        let twists = darts.map(DartboardDrawing.twist(for:))
+
+        #expect(twists == darts.map(DartboardDrawing.twist(for:)))
+        #expect(twists.allSatisfy { abs($0) <= DartboardDrawing.twistRange + 1e-9 })
+        #expect(Set(twists.map { Int(($0 * 1000).rounded()) }).count > 10)
+        #expect(abs(DartboardDrawing.twist(for: DartsEngine.Dart(x: -1500, y: -1500))) <= DartboardDrawing.twistRange)
+    }
+
     @Test("A landing past what Int can hold, or infinite, clamps instead of trapping")
     func landingClampsHugeValues() {
         let huge = DartboardDrawing.landing(at: CGPoint(x: 1e300, y: -CGFloat.infinity), center: .zero, unit: 0.1)
@@ -221,7 +300,7 @@ struct DartsRendererTests {
         #expect(tipY + DartboardDrawing.badgeDropUnits * unit + badgeHeight / 2 <= 300)
     }
 
-    @Test("A dart's tip is drawn where it landed")
+    @Test("A stuck dart's hub is drawn where it landed")
     func dartAtItsPoint() throws {
         let light = traits(.light, scale: 1)
         // P1's dart at the board's center: the inner bull.
@@ -233,9 +312,7 @@ struct DartsRendererTests {
         // The slab is centered across and starts at the 3% margin.
         let side = 300 * (1 - 2 * 0.03) - Theme.current.metrics.boardLedge
         let center = (x: 150, y: Int(300 * 0.03 + side / 2))
-        // Just up and to the right of the tip, along the dart's lean.
-        let barrel = (x: center.x + 3, y: center.y - 5)
 
-        #expect(empty.pixel(x: barrel.x, y: barrel.y).rgb != thrown.pixel(x: barrel.x, y: barrel.y).rgb)
+        #expect(empty.pixel(x: center.x, y: center.y).rgb != thrown.pixel(x: center.x, y: center.y).rgb)
     }
 }

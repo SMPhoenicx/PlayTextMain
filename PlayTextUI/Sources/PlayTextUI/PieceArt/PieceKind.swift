@@ -42,10 +42,8 @@ public enum PieceKind: Hashable, Sendable {
     /// in `color`. Sea Battle draws it in `markCream`, as the miss peg it was
     /// scanned from, grown.
     case sounding(Int)
-    /// A dart stuck in the board: its tip at the rect's center, its body
-    /// leaning up and to the right (`PieceArt.dartLean`), in the thrower's
-    /// mark color. Scenes turn the same texture for the dart in hand.
-    case dart
+    /// A dart in the thrower's mark color, seen from the throwing line.
+    case dart(DartView)
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the
     /// bubble and the placement screen share.
@@ -56,6 +54,19 @@ public enum PieceKind: Hashable, Sendable {
         case .ell:                  self = .shapedShip(.ell, rotation: ship.rotation)
         }
     }
+}
+
+/// How a dart is seen, first person.
+public enum DartView: Hashable, Sendable {
+    /// In hand, from behind: the tip points up at the board over a
+    /// foreshortened barrel, and the flights make an X at the bottom.
+    case held
+    /// In flight, side on: the tip at the rect's center, the body straight
+    /// down from it.
+    case side
+    /// Stuck in the board, end on: an X of flights around the shaft's end,
+    /// centered on the landing point.
+    case stuck
 }
 
 /// A shaped Sea Battle ship's outline; its color is the ship's state.

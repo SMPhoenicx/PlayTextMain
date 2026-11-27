@@ -986,8 +986,8 @@ final class GameViewController: UIViewController {
             }
             catchUpBoard()
             // Where the finger went down: a pan begins only after UIKit's
-            // movement threshold, and the held dart should track the finger
-            // from the touch, not jump once the threshold is passed.
+            // movement threshold, and the flight follows the finger's path
+            // from the touch.
             let moved = recognizer.translation(in: skView)
             scene.panBegan(at: scene.convertPoint(fromView: CGPoint(x: location.x - moved.x,
                                                                     y: location.y - moved.y)))

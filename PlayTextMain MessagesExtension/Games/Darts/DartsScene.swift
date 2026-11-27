@@ -7,21 +7,28 @@
 //  newest turn's darts and their score badges. It stays up while the other
 //  player is to throw. Below the slab, on my turn, the dart in hand.
 //
-//  Input is a flick (`usesLocalRound`): the dart in hand follows the finger,
-//  and letting go while moving up throws it. The flick's angle steers and
-//  its speed sets the height (`DartboardDrawing.flickLanding`); nothing on
-//  screen shows where it will land. A small wobble from the system RNG is
-//  added, which stays on this device: the move carries where the dart
-//  landed, in board units. The scene only draws and turns the drag into a
-//  candidate move; the owner validates it like a tap. Taps play nothing.
+//  Darts are first person: the dart in hand is seen from behind, tip up at
+//  the board (`DartView.held`); a stuck dart is seen end on, an X of flights
+//  (`.stuck`), twisted by where it landed (`DartboardDrawing.twist`).
+//
+//  Input is a flick (`usesLocalRound`). The dart in hand stays still while
+//  the finger moves; letting go while moving up throws it. The flick's angle
+//  steers and its speed sets the height (`DartboardDrawing.flickLanding`);
+//  nothing on screen shows where it will land. A small wobble from the
+//  system RNG is added, which stays on this device: the move carries where
+//  the dart landed, in board units. The scene only draws and turns the drag
+//  into a candidate move; the owner validates it like a tap. Taps play
+//  nothing.
 //
 //  Flick speeds are in points per second, not scaled to the board: a flick
 //  is a gesture of the hand, the same whatever the card's height.
 //
-//  Animations are presentation-only: an animated render flies the newest
-//  turn's darts in order (skipping any already on screen), each landing with
-//  a set-down and its badge's landing pop, and any redraw settles into the
-//  static board.
+//  Animations are presentation-only. An animated render flies the newest
+//  turn's darts in order (skipping any already on screen). Each lifts from
+//  the hand into a side view, flies tip first along the path the finger drew
+//  (a straight line for a replay, which has no finger path), shrinking as it
+//  goes away, pitches into the board as an X, and settles with a small
+//  wobble while its badge pops. Any redraw settles into the static board.
 //
 
 import SpriteKit
@@ -59,13 +66,13 @@ final class DartsScene: SKScene, GameSceneProtocol {
 
     /// The dart in hand, shown on my turn; nil otherwise, so a drag throws nothing.
     private var handDart: SKSpriteNode?
-    /// Where the current drag started, while the dart is held.
-    private var grabStart: CGPoint?
-    /// Where the last release left the dart in hand, and the move it threw,
-    /// so that throw's flight starts there. The next render uses it once,
-    /// and only for that move: a throw the owner turned down leaves it
-    /// stale, and another dart then flies from the rest point.
-    private var release: (move: String, point: CGPoint)?
+    /// The finger's points (scene coordinates) since the drag began, while
+    /// the dart is held; empty otherwise.
+    private var fingerPath: [CGPoint] = []
+    /// The last throw's move and the finger's path, so that dart flies along
+    /// it. The next render uses it once, and only for that move: a throw the
+    /// owner turned down leaves it stale, and another dart then flies straight.
+    private var release: (move: String, finger: [CGPoint])?
 
     // MARK: - Tuning (fractions, tuned from phone screenshots)
 
@@ -73,14 +80,13 @@ final class DartsScene: SKScene, GameSceneProtocol {
     private static let slabWidthFraction: CGFloat = 0.92
     /// The strip under the slab where the dart rests, as a fraction of the
     /// slab's side.
-    private static let restStripFraction: CGFloat = 0.3
-    /// The dart in hand, as a multiple of a stuck dart's size.
-    private static let handScale: CGFloat = 1.6
+    private static let restStripFraction: CGFloat = 0.38
+    /// The dart in hand's texture side, as a fraction of the slab's side.
+    private static let handHeightFraction: CGFloat = 0.34
     /// The flick speed (points per second) that lands level with the bull.
     private static let sweetFlickSpeed: CGFloat = 1800
     /// Slower than this, or more than `maxFlickAngle` off straight up, and
-    /// the dart goes back unthrown, so it can be carried and set down with a
-    /// slow or sideways drag.
+    /// the dart goes back unthrown, so a slow or sideways drag never throws.
     private static let minFlickSpeed: CGFloat = 400
     private static let maxFlickAngle: CGFloat = 30 * .pi / 180
     /// Board units higher per point per second faster than the sweet speed
@@ -88,17 +94,39 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// treble ring's width.
     private static let flickRise: CGFloat = 0.5
     /// Sideways drift along the flick's angle, as a multiple of the straight
-    /// line from the release to the landing height. At 1, with the release
-    /// about 1600 units below the bull, the 20's treble needs a flick within
-    /// about 3° of vertical. Every throw must land above the rest point (the
+    /// line from the hand's tip to the landing height. At 1, with the tip
+    /// about 1500 units below the bull, the 20's treble needs a flick within
+    /// about 3° of vertical. Every throw must land above the tip (the
     /// slowest lands about 700 units below the bull), or it gets no drift.
     private static let flickSteer: CGFloat = 1
     /// The wobble's reach around the flick's landing, as a fraction of the
     /// board's scoring radius (1000 units). Uniform over that disc. Small: the
     /// hand already varies.
     private static let aimWobble: CGFloat = 0.03
-    /// A dart's flight from the hand to the board.
-    private static let flightDuration: TimeInterval = 0.2
+
+    /// The flight, in order: the held dart turns into the side view at the
+    /// hand, travels, pitches into the board over the end of the travel, and
+    /// the stuck dart settles.
+    private static let liftDuration: TimeInterval = 0.08
+    private static let travelDuration: TimeInterval = 0.34
+    private static let pitchInDuration: TimeInterval = 0.1
+    private static let settleDuration: TimeInterval = 0.12
+    /// The travel slows as it goes (ease-out with this power), which reads
+    /// as the dart going away from you.
+    private static let travelEase: Float = 2
+    /// The side view's length at the lift, as a fraction of the held dart's
+    /// texture, and on arrival, as a fraction of a stuck dart's.
+    private static let liftLength: CGFloat = 0.9
+    private static let arrivalLength: CGFloat = 0.8
+    /// How short the side view squashes as it pitches into the board, and
+    /// how big the stuck X starts as it fades in.
+    private static let pitchInSquash: CGFloat = 0.15
+    private static let arrivalPop: CGFloat = 1.25
+    /// The stuck dart's wobble past its twist as it settles.
+    private static let settleWobble: CGFloat = 8 * .pi / 180
+    /// The next dart in hand fades in this long once the last flight settles.
+    private static let handReturn: TimeInterval = 0.15
+
     /// Layering in `dartLayer`: stuck darts at 0, then their badges, then
     /// the dart in hand (and a flying one).
     private static let badgeZ: CGFloat = 5
@@ -134,7 +162,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
             return
         }
         redraw(animatingFrom: start)
-        animateDarts(from: start, release: thrown?.move == moves[start] ? thrown?.point : nil)
+        animateDarts(from: start, finger: thrown?.move == moves[start] ? thrown?.finger : nil)
     }
 
     func renderBeforeEntrance(moves: [String]) {
@@ -154,7 +182,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// Taps play nothing: a dart is thrown with a drag.
     func move(atScenePoint point: CGPoint) -> String? { nil }
 
-    func clearSelection() { dropDart() }
+    func clearSelection() { fingerPath = [] }
 
     // MARK: - Throwing
 
@@ -163,27 +191,29 @@ final class DartsScene: SKScene, GameSceneProtocol {
         // in hand back.
         if handDart?.isHidden == true { redraw() }
         guard handDart != nil else { return }
-        grabStart = point
+        fingerPath = [point]
     }
 
-    /// The dart in hand follows the finger, kept on screen.
+    /// The dart stays still; the finger's path is kept for the flight.
     func panChanged(to point: CGPoint) {
-        guard let start = grabStart, let hand = handDart else { return }
-        hand.position = CGPoint(x: min(max(restPoint.x + point.x - start.x, 0), size.width),
-                                y: min(max(restPoint.y + point.y - start.y, 0), size.height))
+        guard !fingerPath.isEmpty else { return }
+        fingerPath.append(point)
     }
 
     /// The throw: where the flick lands plus the wobble, in board units,
     /// rounded and kept on the coordinate grid. A flick too slow or too far
-    /// off straight up throws nothing, and the dart goes back.
+    /// off straight up throws nothing.
     func panEnded(at point: CGPoint, velocity: CGVector) -> String? {
-        guard grabStart != nil, let letGo = handDart?.position else { return nil }
-        dropDart()
-        // Drift is measured from the rest height, so how far the finger
-        // traveled before letting go doesn't change the angle's effect.
+        guard let first = fingerPath.first, handDart != nil else { return nil }
+        let finger = fingerPath + [point]
+        fingerPath = []
+        // Drift starts from the hand's tip, moved across by the finger's
+        // sideways travel, at the tip's height, so how far up the finger went
+        // before letting go doesn't change the angle's effect.
+        let tip = handTip
         guard unit > 0,
               let flick = DartboardDrawing.flickLanding(
-                  origin: CGPoint(x: letGo.x, y: restPoint.y), velocity: velocity, center: boardCenter,
+                  origin: CGPoint(x: tip.x + point.x - first.x, y: tip.y), velocity: velocity, center: boardCenter,
                   sweetSpeed: Self.sweetFlickSpeed, minSpeed: Self.minFlickSpeed, maxAngle: Self.maxFlickAngle,
                   rise: Self.flickRise * unit, steer: Self.flickSteer)
         else { return nil }
@@ -193,14 +223,8 @@ final class DartsScene: SKScene, GameSceneProtocol {
         let angle = CGFloat.random(in: 0..<(2 * .pi))
         let landing = CGPoint(x: flick.x + distance * cos(angle), y: flick.y + distance * sin(angle))
         let move = DartsEngine.encodeMove(DartboardDrawing.landing(at: landing, center: boardCenter, unit: unit))
-        release = (move, letGo)
+        release = (move, finger)
         return move
-    }
-
-    /// Let go of the dart in hand: it goes back to rest.
-    private func dropDart() {
-        grabStart = nil
-        handDart?.position = restPoint
     }
 
     // MARK: - Geometry
@@ -227,10 +251,18 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// Points per board unit.
     private var unit: CGFloat { DartboardDrawing.pointsPerUnit(slabSide: slabSide) }
 
-    /// The dart in hand's tip, in the middle of the strip under the slab.
+    /// The dart in hand's texture side.
+    private var handSide: CGFloat { slabSide * Self.handHeightFraction }
+
+    /// The dart in hand's center, in the middle of the strip under the slab.
     private var restPoint: CGPoint {
         let strip = slabSide * Self.restStripFraction
         return CGPoint(x: boardCenter.x, y: slabRect.minY - Theme.current.metrics.boardLedge - strip / 2)
+    }
+
+    /// The dart in hand's tip, where every flight starts.
+    private var handTip: CGPoint {
+        CGPoint(x: restPoint.x, y: restPoint.y + handSide * PieceArt.heldDartTip)
     }
 
     /// Where a dart is drawn: pinned to the slab if it landed far off it.
@@ -239,11 +271,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
         return CGPoint(x: boardCenter.x + point.x * unit, y: boardCenter.y + point.y * unit)
     }
 
-    private var dartSide: CGFloat { DartboardDrawing.dartUnits * unit }
-
-    /// The texture's body leans up and to the right; turned by this, it
-    /// hangs straight down from the tip, as a dart held to throw.
-    private static let handRotation: CGFloat = PieceArt.dartLean - .pi
+    private var stuckSide: CGFloat { DartboardDrawing.stuckDartUnits * unit }
 
     // MARK: - Drawing
 
@@ -251,7 +279,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// dart in hand. With `animatingFrom`, darts from that move on are left
     /// for `animateDarts` to fly in.
     private func redraw(animatingFrom firstAnimated: Int? = nil) {
-        dropDart()
+        fingerPath = []
         boardLayer.removeAllChildren()
         dartLayer.removeAllChildren()
         handDart = nil
@@ -264,9 +292,8 @@ final class DartsScene: SKScene, GameSceneProtocol {
         }
         // Only my own darts to throw, like Mancala's turn cue.
         if isPlayer, engine.currentPlayerNumber == viewpoint {
-            let hand = BoardNodes.piece(.dart, color: mark(for: viewpoint), diameter: dartSide * Self.handScale,
+            let hand = BoardNodes.piece(.dart(.held), color: mark(for: viewpoint), diameter: handSide,
                                         at: restPoint, traits: traits)
-            hand.zRotation = Self.handRotation
             hand.zPosition = Self.handZ
             dartLayer.addChild(hand)
             handDart = hand
@@ -294,13 +321,14 @@ final class DartsScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// A dart stuck in the board, with its score badge below the tip, as
-    /// one node at the tip.
+    /// A dart stuck in the board, with its score badge below it, as one node
+    /// at the landing point.
     private func stuckDart(_ dart: DartsEngine.Throw) -> SKNode {
         let node = SKNode()
         node.position = scenePoint(dart.dart)
-        let sprite = BoardNodes.piece(.dart, color: mark(for: dart.player), diameter: dartSide, at: .zero,
+        let sprite = BoardNodes.piece(.dart(.stuck), color: mark(for: dart.player), diameter: stuckSide, at: .zero,
                                       traits: traits)
+        sprite.zRotation = DartboardDrawing.twist(for: dart.dart)
         sprite.name = "dart"
         node.addChild(sprite)
         let score = badge(DartboardDrawing.label(for: dart))
@@ -342,53 +370,119 @@ final class DartsScene: SKScene, GameSceneProtocol {
         return label
     }
 
-    /// Fly darts `start...` in, one after another: each leaves the hand (the
-    /// release point for a throw just made, the rest point for a replay),
-    /// shrinking and turning to stick, sets down, and its badge pops; the
-    /// next leaves `BoardNodes.sequenceStep` after it lands.
-    private func animateDarts(from start: Int, release: CGPoint?) {
+    // MARK: - Flight
+
+    /// Ease-out with power `power`: fast at first, slowing to the end.
+    private static func easeOut(_ power: Float) -> SKActionTimingFunction {
+        { t in 1 - pow(1 - t, power) }
+    }
+
+    /// A scale action's timing that shrinks by perspective along the eased
+    /// travel: scale 1 / (1 + k p) at progress p, from 1 to `ratio`, so the
+    /// dart shrinks fastest while it's near.
+    private static func perspective(to ratio: CGFloat, power: Float) -> SKActionTimingFunction {
+        let ratio = Float(ratio)
+        let k = 1 / ratio - 1
+        return { t in
+            let progress = 1 - pow(1 - t, power)
+            guard abs(ratio - 1) > 1e-6 else { return progress }
+            return (1 / (1 + k * progress) - 1) / (ratio - 1)
+        }
+    }
+
+    /// Fly darts `start...` in, one after another, the first along `finger`
+    /// (the throw just made) and any others straight (a replay). The next
+    /// leaves `BoardNodes.sequenceStep` after one arrives.
+    private func animateDarts(from start: Int, finger: [CGPoint]?) {
         var departs: TimeInterval = 0
         var settles: TimeInterval = 0
         for index in start..<engine.history.count {
             let dart = engine.history[index]
-            let from = index == start ? (release ?? restPoint) : restPoint
             let stuck = stuckDart(dart)
             dartLayer.addChild(stuck)
-            let arrives = departs + Self.flightDuration
-
-            let flyer = BoardNodes.piece(.dart, color: mark(for: dart.player), diameter: dartSide * Self.handScale,
-                                         at: from, traits: traits)
-            flyer.zRotation = Self.handRotation
-            flyer.zPosition = Self.handZ
-            flyer.isHidden = true
-            dartLayer.addChild(flyer)
-            let parts: [SKAction] = [
-                .move(to: stuck.position, duration: Self.flightDuration),
-                .scale(to: 1 / Self.handScale, duration: Self.flightDuration),
-                .rotate(toAngle: 0, duration: Self.flightDuration, shortestUnitArc: true),
-            ]
-            // A group's timing mode doesn't reach its actions: each eases in.
-            for part in parts { part.timingMode = .easeIn }
-            let flight = SKAction.group(parts)
-            flyer.run(.sequence([.wait(forDuration: departs), .unhide(), flight, .removeFromParent()]))
-
-            if let sprite = stuck.childNode(withName: "dart") {
-                sprite.isHidden = true
-                sprite.run(.sequence([.wait(forDuration: arrives), .unhide(), BoardNodes.setDown]))
-            }
-            if let badge = stuck.childNode(withName: "badge") {
-                BoardNodes.landingPop(badge, after: arrives)
-            }
-            settles = arrives + BoardNodes.landingDuration
+            let gesture = index == start ? finger : nil
+            let points = gesture.map { DartboardDrawing.flightPath(finger: $0, from: handTip, to: stuck.position) }
+                ?? [handTip, stuck.position]
+            let arrives = fly(dart, along: points, departing: departs, stuck: stuck)
+            settles = arrives + max(Self.settleDuration, BoardNodes.landingDuration)
             departs = arrives + BoardNodes.sequenceStep
         }
         lastAnimationDuration = settles
-        // A replay's darts leave from the rest point: the dart in hand waits
-        // until they've landed, so none seems to fly out of it.
-        if release == nil, let hand = handDart {
+        // The next dart in hand waits until the last one settles, then fades in.
+        if let hand = handDart {
             hand.isHidden = true
-            hand.run(.sequence([.wait(forDuration: settles), .unhide()]))
+            hand.alpha = 0
+            hand.run(.sequence([.wait(forDuration: settles), .unhide(), .fadeIn(withDuration: Self.handReturn)]))
         }
+    }
+
+    /// One dart's flight, starting `departs` from now; returns when it
+    /// arrives. The stuck dart (already in place) fades in as the flyer
+    /// pitches into the board, then settles.
+    private func fly(_ dart: DartsEngine.Throw, along points: [CGPoint], departing departs: TimeInterval,
+                     stuck: SKNode) -> TimeInterval {
+        let color = mark(for: dart.player)
+        let pitchStarts = departs + Self.liftDuration + Self.travelDuration - Self.pitchInDuration
+        let arrives = departs + Self.liftDuration + Self.travelDuration
+
+        // Lift: a held dart at the hand fades out as the side view fades in.
+        let ghost = BoardNodes.piece(.dart(.held), color: color, diameter: handSide, at: restPoint, traits: traits)
+        ghost.zPosition = Self.handZ
+        ghost.isHidden = true
+        dartLayer.addChild(ghost)
+        ghost.run(.sequence([.wait(forDuration: departs), .unhide(), .fadeOut(withDuration: Self.liftDuration),
+                             .removeFromParent()]))
+
+        // The flyer's origin is the tip, its +x the way it's going (the
+        // follow keeps it so); `squash` shortens it along that axis.
+        let liftSide = handSide * Self.liftLength / PieceArt.dartSideLength
+        let flyer = SKNode()
+        flyer.position = points[0]
+        flyer.zRotation = atan2(points[1].y - points[0].y, points[1].x - points[0].x)
+        flyer.zPosition = Self.handZ
+        flyer.alpha = 0
+        flyer.isHidden = true
+        let squash = SKNode()
+        flyer.addChild(squash)
+        let body = BoardNodes.piece(.dart(.side), color: color, diameter: liftSide, at: .zero, traits: traits)
+        // The texture's tip points up; turned, it leads along +x.
+        body.zRotation = -.pi / 2
+        squash.addChild(body)
+        dartLayer.addChild(flyer)
+
+        let ratio = stuckSide * Self.arrivalLength / (handSide * Self.liftLength)
+        let follow = SKAction.follow(DartboardDrawing.smoothPath(through: points), asOffset: false,
+                                     orientToPath: true, duration: Self.travelDuration)
+        follow.timingFunction = Self.easeOut(Self.travelEase)
+        let shrink = SKAction.scale(to: ratio, duration: Self.travelDuration)
+        shrink.timingFunction = Self.perspective(to: ratio, power: Self.travelEase)
+        let fadeAway = SKAction.sequence([.wait(forDuration: Self.travelDuration - Self.pitchInDuration),
+                                          .fadeOut(withDuration: Self.pitchInDuration)])
+        flyer.run(.sequence([.wait(forDuration: departs), .unhide(), .fadeIn(withDuration: Self.liftDuration),
+                             .group([follow, shrink, fadeAway]), .removeFromParent()]))
+        squash.run(.sequence([.wait(forDuration: pitchStarts),
+                              .scaleX(to: Self.pitchInSquash, duration: Self.pitchInDuration)]))
+
+        // Pitch-in: the X fades in a little big, then wobbles past its twist
+        // and settles on it.
+        if let sprite = stuck.childNode(withName: "dart") {
+            let twist = sprite.zRotation
+            sprite.isHidden = true
+            sprite.alpha = 0
+            sprite.setScale(Self.arrivalPop)
+            let over = SKAction.rotate(toAngle: twist + Self.settleWobble, duration: Self.settleDuration / 3)
+            let back = SKAction.rotate(toAngle: twist, duration: Self.settleDuration * 2 / 3)
+            // A sequence's timing mode doesn't reach its actions: each eases.
+            for part in [over, back] { part.timingMode = .easeOut }
+            sprite.run(.sequence([.wait(forDuration: pitchStarts), .unhide(),
+                                  .group([.fadeIn(withDuration: Self.pitchInDuration),
+                                          .scale(to: 1, duration: Self.pitchInDuration)]),
+                                  over, back]))
+        }
+        if let badge = stuck.childNode(withName: "badge") {
+            BoardNodes.landingPop(badge, after: arrives)
+        }
+        return arrives
     }
 
     private func mark(for player: Int) -> UIColor {

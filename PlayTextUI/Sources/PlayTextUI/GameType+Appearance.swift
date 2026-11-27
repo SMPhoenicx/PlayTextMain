@@ -165,7 +165,7 @@ public extension GameType {
         case .chess:                return .chess(.king)
         case .checkers:             return .checker(king: false)
         case .crazy8:               return .cardBack
-        case .darts:                return .dart
+        case .darts:                return .dart(.stuck)
         }
     }
 

@@ -907,7 +907,7 @@ private enum TileMini {
     private static let dartsSurround: CGFloat = 0.9
     private static let dartsMiniDarts: [(x: CGFloat, y: CGFloat, isP1: Bool)] = [(40, 600, true), (-180, -120, false)]
     /// The tile's darts are drawn larger than the board's, to read at tile size.
-    private static let dartsMiniDartScale: CGFloat = 1.3
+    private static let dartsMiniDartScale: CGFloat = 1.8
 
     private static func darts(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current
@@ -919,10 +919,10 @@ private enum TileMini {
             guard let path = DartboardDrawing.path(region).copy(using: [toTile]) else { continue }
             pen.fill(path, DartboardDrawing.color(region))
         }
-        let side = DartboardDrawing.dartUnits * unit * dartsMiniDartScale
+        let side = DartboardDrawing.stuckDartUnits * unit * dartsMiniDartScale
         for dart in dartsMiniDarts {
             let tip = CGPoint(x: dart.x, y: dart.y).applying(toTile)
-            pen.piece(.dart, dart.isP1 ? theme.markP1 : theme.markP2,
+            pen.piece(.dart(.stuck), dart.isP1 ? theme.markP1 : theme.markP2,
                       in: CGRect(x: tip.x - side / 2, y: tip.y - side / 2, width: side, height: side))
         }
     }

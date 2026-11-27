@@ -30,8 +30,15 @@ public enum DartboardDrawing {
     /// Where the sector numbers sit, and their font size, in board units.
     public static let numberRadiusUnits: CGFloat = 1075
     public static let numberSizeUnits: CGFloat = 120
-    /// A dart's texture side, in board units (the tip sits at its center).
-    public static let dartUnits: CGFloat = 360
+    /// A stuck dart's texture side, in board units (the landing point sits
+    /// at its center).
+    public static let stuckDartUnits: CGFloat = 260
+    /// A stuck dart's twist reaches this far either way (radians), so the
+    /// X's don't all line up.
+    public static let twistRange: CGFloat = 20 * .pi / 180
+    /// A flight path keeps finger points at least this far apart (points),
+    /// so touch jitter doesn't become wobble when the path is scaled up.
+    public static let flightPathStep: CGFloat = 4
     /// A dart's score badge: its font size, its padding around the text and
     /// how far below the tip its center sits, in board units.
     public static let badgeFontUnits: CGFloat = 110
@@ -157,6 +164,61 @@ public enum DartboardDrawing {
         return DartsEngine.Dart(x: coordinate(point.x - center.x), y: coordinate(point.y - center.y))
     }
 
+    /// A stuck dart's twist (radians, counterclockwise in y-up space):
+    /// fixed by where it landed, within `twistRange` either way, so every
+    /// redraw and the bubble agree with where an animation settled.
+    public static func twist(for dart: DartsEngine.Dart) -> CGFloat {
+        let steps = 41
+        let hash = ((dart.x &* 73 &+ dart.y &* 151) % steps + steps) % steps
+        return CGFloat(hash - steps / 2) / CGFloat(steps / 2) * twistRange
+    }
+
+    /// A thrown dart's flight: the finger's path, thinned to points at
+    /// least `flightPathStep` apart, then turned and scaled so it runs from
+    /// `start` to `end`, keeping the gesture's shape. A straight line when
+    /// the finger barely moved.
+    public static func flightPath(finger: [CGPoint], from start: CGPoint, to end: CGPoint) -> [CGPoint] {
+        var points: [CGPoint] = []
+        for (index, point) in finger.enumerated() {
+            if let last = points.last, hypot(point.x - last.x, point.y - last.y) < flightPathStep {
+                // Keep the gesture's real end point in place of the last kept one.
+                if index == finger.count - 1, points.count > 1 { points[points.count - 1] = point }
+                continue
+            }
+            points.append(point)
+        }
+        guard let first = points.first, let last = points.last, points.count >= 2 else { return [start, end] }
+        let chord = CGPoint(x: last.x - first.x, y: last.y - first.y)
+        let length2 = chord.x * chord.x + chord.y * chord.y
+        guard length2 >= 1 else { return [start, end] }
+        // Complex division (end - start) / chord: the turn and scale.
+        let target = CGPoint(x: end.x - start.x, y: end.y - start.y)
+        let a = (target.x * chord.x + target.y * chord.y) / length2
+        let b = (target.y * chord.x - target.x * chord.y) / length2
+        var mapped = points.map { point in
+            let d = CGPoint(x: point.x - first.x, y: point.y - first.y)
+            return CGPoint(x: start.x + d.x * a - d.y * b, y: start.y + d.x * b + d.y * a)
+        }
+        mapped[0] = start
+        mapped[mapped.count - 1] = end
+        return mapped
+    }
+
+    /// A smooth curve through `points` (Catmull-Rom as cubic Béziers).
+    public static func smoothPath(through points: [CGPoint]) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for index in 0..<max(points.count - 1, 0) {
+            let before = points[max(index - 1, 0)], from = points[index]
+            let to = points[index + 1], after = points[min(index + 2, points.count - 1)]
+            path.addCurve(to: to,
+                          control1: CGPoint(x: from.x + (to.x - before.x) / 6, y: from.y + (to.y - before.y) / 6),
+                          control2: CGPoint(x: to.x - (after.x - from.x) / 6, y: to.y - (after.y - from.y) / 6))
+        }
+        return path
+    }
+
     /// The darts the board shows: the newest turn's, which stay up while
     /// the other player is to throw.
     public static func newestTurn(_ engine: DartsEngine) -> ArraySlice<DartsEngine.Throw> {
@@ -257,14 +319,19 @@ enum DartsRenderer {
                          at: DartboardDrawing.numberCenter(index).applying(toImage), traits: traits)
             }
 
-            let dartSide = DartboardDrawing.dartUnits * unit
+            let dartSide = DartboardDrawing.stuckDartUnits * unit
             let badgeFont = Theme.sceneFont(.score, size: DartboardDrawing.badgeFontUnits * unit)
             for dart in DartboardDrawing.newestTurn(engine) {
                 let tip = DartboardDrawing.displayPoint(dart.dart).applying(toImage)
-                PieceArt.draw(.dart, color: dart.player == 1 ? GameType.darts.marks.p1 : GameType.darts.marks.p2,
-                              in: CGRect(x: tip.x - dartSide / 2, y: tip.y - dartSide / 2,
-                                         width: dartSide, height: dartSide),
+                ctx.saveGState()
+                // y down here, so the y-up twist turns the other way.
+                ctx.translateBy(x: tip.x, y: tip.y)
+                ctx.rotate(by: -DartboardDrawing.twist(for: dart.dart))
+                PieceArt.draw(.dart(.stuck),
+                              color: dart.player == 1 ? GameType.darts.marks.p1 : GameType.darts.marks.p2,
+                              in: CGRect(x: -dartSide / 2, y: -dartSide / 2, width: dartSide, height: dartSide),
                               ctx: ctx, traits: traits)
+                ctx.restoreGState()
                 drawBadge(DartboardDrawing.label(for: dart), font: badgeFont, unit: unit,
                           under: tip, ctx: ctx, traits: traits)
             }
