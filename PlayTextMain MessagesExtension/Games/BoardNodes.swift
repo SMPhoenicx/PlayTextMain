@@ -291,6 +291,32 @@ enum BoardNodes {
         return ring
     }
 
+    /// A checked king: a `danger` ring at the result ring's stroke, its outer
+    /// edge on the square's inner edge like `captureRing`. Inside the square,
+    /// not outset from the piece like `winRings`, which at `pieceSide` would
+    /// spill onto the neighbours. Centered, so `checkPulse` scales about the king.
+    static func checkRing(in square: CGRect, traits: UITraitCollection) -> SKShapeNode {
+        let ring = SKShapeNode(circleOfRadius: max(square.width / 2 - resultRingWidth / 2, 0))
+        ring.position = CGPoint(x: square.midX, y: square.midY)
+        ring.fillColor = .clear
+        ring.strokeColor = Theme.current.danger.resolvedColor(with: traits)
+        ring.lineWidth = resultRingWidth
+        return ring
+    }
+
+    /// The check ring's one pulse when check arrives: up to `checkPulseScale`
+    /// and back over `checkPulseDuration`. Ends at scale 1: the static render.
+    static let checkPulseScale: CGFloat = 1.15
+    static let checkPulseDuration: TimeInterval = 0.3
+
+    static var checkPulse: SKAction {
+        let grow = SKAction.scale(to: checkPulseScale, duration: checkPulseDuration / 2)
+        grow.timingMode = .easeOut
+        let settle = SKAction.scale(to: 1, duration: checkPulseDuration / 2)
+        settle.timingMode = .easeIn
+        return .sequence([grow, settle])
+    }
+
     private static func squareShape(_ path: CGPath, color: UIColor, board: CGRect,
                                     traits: UITraitCollection) -> SKShapeNode {
         // CGPath traps on a radius over half the side (a board before layout).
@@ -334,6 +360,9 @@ enum BoardNodes {
         lost ? Theme.current.danger : Theme.current.win
     }
 
+    /// The result ring's stroke, shared with chess's check ring.
+    static let resultRingWidth: CGFloat = 2.5
+
     /// A 2.5 pt result ring around each piece, as one node so a reveal fades
     /// them together: gold, or red when the viewer `lost`.
     static func winRings(around rects: [CGRect], cornerRadius: CGFloat? = nil, lost: Bool,
@@ -341,7 +370,8 @@ enum BoardNodes {
         let node = SKNode()
         let color = resultColor(lost: lost).resolvedColor(with: traits)
         for rect in rects {
-            node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 2 + 1.25, width: 2.5, color: color))
+            node.addChild(ring(around: rect, cornerRadius: cornerRadius, outset: 2 + resultRingWidth / 2,
+                               width: resultRingWidth, color: color))
         }
         return node
     }

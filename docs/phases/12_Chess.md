@@ -83,6 +83,7 @@ Today a pawn reaching the last rank always queens (`ChessScene.move(atScenePoint
 - **Preview slide:** a proposed move's piece slides from its square to the destination (`slideDuration`, 0.18 s, lifted as in the entrance) and then pulses there as today, instead of appearing at the destination. Castling slides the rook too, after the king starts. A capture dims as the piece arrives.
 - **Promotion:** the pawn slides, and becomes the promoted piece as it lands (the entrance already swaps the texture).
 - **Entrance:** unchanged, except the check pulse.
+- **Built (2026-11-26):** the ring is `BoardNodes.checkRing` (inside the square like `captureRing`, since a ring outset from the piece like `winRings` would spill past the square), at `BoardNodes.resultRingWidth` (now shared with `winRings`); the pulse is `BoardNodes.checkPulse` (`checkPulseScale`, `checkPulseDuration`). The ring draws over the pieces. A preview slides at preview alpha (`previewAlpha`) the whole way, so it never reads as committed, then sets down and pulses; the rook waits `castlingRookDelay` (0.06 s). The entrance and the preview share `slide(...)`. Reduce Motion needs no new check: the controller already passes `animated: false` and skips the entrance.
 
 ### Allowed changes
 `ChessScene.swift`, `BoardNodes.swift` (the ring, if a helper fits), `UIUX.md` (§7 if the durations need a row), this doc. Reviewer: no (presentation only).

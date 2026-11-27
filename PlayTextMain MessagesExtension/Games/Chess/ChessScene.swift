@@ -13,8 +13,8 @@
 //  which closes it and keeps the pawn selected.
 //  `MessagesViewController` still validates every move.
 //
-//  Animations are presentation-only: the entrance slide ends on exactly the
-//  pieces a static `redraw()` draws.
+//  Animations are presentation-only: the entrance and preview slides and
+//  the check ring's pulse end on exactly what a static `redraw()` draws.
 //
 
 import SpriteKit
@@ -83,9 +83,9 @@ final class ChessScene: SKScene, GameSceneProtocol {
                                   captured: captured))
     }
 
-    /// The real position with the move's piece (and a castling rook) lifted
-    /// off its square and pulsing at its destination, any captured piece
-    /// dimmed, and the check tint of the position after the move.
+    /// The real position with the move's piece (and a castling rook) sliding
+    /// to its destination and pulsing there, any captured piece dimmed, and
+    /// the check tint and ring of the position after the move.
     func renderPreview(realMoves: [String], previewMove: String, animated: Bool) {
         engine = ChessEngine.replay(realMoves) ?? ChessEngine()
         selected = nil
@@ -212,6 +212,10 @@ final class ChessScene: SKScene, GameSceneProtocol {
     private static let fadeDuration: TimeInterval = 0.15
     /// How far a previewed capture dims.
     private static let dimmedAlpha: CGFloat = 0.35
+    /// A preview's piece alpha, where its pulse starts (UIUX §6).
+    private static let previewAlpha: CGFloat = 0.55
+    /// How long a previewed castling's rook waits, so it follows the king.
+    private static let castlingRookDelay: TimeInterval = 0.06
     /// The selected piece's scale, and how long it takes to lift or set down.
     /// The cast shadow is in the texture, so it grows with the piece.
     private static let selectedLift: CGFloat = 1.08
@@ -251,9 +255,10 @@ final class ChessScene: SKScene, GameSceneProtocol {
             }
         }
         let position = preview?.after ?? engine
-        for player in [1, 2] where position.isInCheck(player: player) {
+        let checkedKings = [1, 2].filter { position.isInCheck(player: $0) }.map { position.kingSquare(of: $0) }
+        for king in checkedKings {
             boardLayer.addChild(BoardNodes.squareFill(
-                squareRect(position.kingSquare(of: player)),
+                squareRect(king),
                 color: theme.danger.withAlphaComponent(BoardNodes.checkSquareAlpha), board: board, traits: traits))
         }
         if let selected {
@@ -281,9 +286,9 @@ final class ChessScene: SKScene, GameSceneProtocol {
             let node = pieceNode(piece, at: square)
             boardLayer.addChild(node)
             if let entrance, square == entrance.move.to {
-                slide(node, from: entrance.move.from, to: square, startingAs: entrance.mover, endingAs: piece)
+                node.run(slide(node, from: entrance.move.from, to: square, startingAs: entrance.mover, endingAs: piece))
             } else if let rook = entrance?.rook, square == rook.to {
-                slide(node, from: rook.from, to: square, startingAs: piece, endingAs: piece)
+                node.run(slide(node, from: rook.from, to: square, startingAs: piece, endingAs: piece))
             } else if square == preview?.captured {
                 dim(node, animated: animated)
             } else if square == selected {
@@ -294,13 +299,27 @@ final class ChessScene: SKScene, GameSceneProtocol {
         }
 
         if let preview {
-            var arrivals = [preview.move.to]
-            if let rook = preview.rook { arrivals.append(rook.to) }
-            for square in arrivals {
-                guard let piece = preview.after.pieceAt(square) else { continue }
-                let node = pieceNode(piece, at: square)
+            var arrivals = [(from: preview.move.from, to: preview.move.to, delay: 0.0)]
+            if let rook = preview.rook { arrivals.append((from: rook.from, to: rook.to, delay: Self.castlingRookDelay)) }
+            for arrival in arrivals {
+                guard let piece = preview.after.pieceAt(arrival.to), let mover = engine.pieceAt(arrival.from)
+                else { continue }
+                let node = pieceNode(piece, at: arrival.to)
                 boardLayer.addChild(node)
-                pulse(node, animated: animated)
+                previewArrival(node, from: arrival.from, to: arrival.to, startingAs: mover, endingAs: piece,
+                               after: arrival.delay, animated: animated)
+            }
+        }
+
+        // Over the pieces, so the king's cast shadow can't cover it. It
+        // pulses once when this redraw brings the check in: an entrance, or
+        // an animated preview.
+        let checkArrives = entrance != nil || (preview != nil && animated)
+        for king in checkedKings {
+            let ring = BoardNodes.checkRing(in: squareRect(king), traits: traits)
+            boardLayer.addChild(ring)
+            if checkArrives {
+                ring.run(.sequence([.wait(forDuration: Self.slideDuration), BoardNodes.checkPulse]))
             }
         }
 
@@ -372,21 +391,38 @@ final class ChessScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// Slides `node` (already at its destination) in from `from`, lifted
-    /// slightly on the way, then set down with a small squash, swapping a
-    /// promoted pawn's glyph as it lands. Ends at scale 1: the static render.
+    /// Puts `node` (built at its destination) back on `from` as `before`, and
+    /// returns its slide to `to`: lifted slightly on the way, then set down
+    /// with a small squash, swapping a promoted pawn's piece as it lands.
+    /// Ends at scale 1 on `to`: the static render.
     private func slide(_ node: SKSpriteNode, from: Int, to: Int,
-                       startingAs before: ChessEngine.Piece, endingAs after: ChessEngine.Piece) {
+                       startingAs before: ChessEngine.Piece, endingAs after: ChessEngine.Piece) -> SKAction {
         node.position = center(of: from)
         node.zPosition = 1
         if before != after { node.texture = texture(for: before) }
         let move = SKAction.move(to: center(of: to), duration: Self.slideDuration)
         move.timingMode = .easeOut
         let finalTexture = texture(for: after)
-        node.run(.sequence([BoardNodes.carried(move),
-                            .setTexture(finalTexture),
-                            .run { [weak node] in node?.zPosition = 0 },
-                            BoardNodes.setDown]))
+        return .sequence([BoardNodes.carried(move),
+                          .setTexture(finalTexture),
+                          .run { [weak node] in node?.zPosition = 0 },
+                          BoardNodes.setDown])
+    }
+
+    /// A preview's piece at preview alpha (UIUX §6) throughout, so it never
+    /// reads as committed. `animated` slides it in from `from` after `delay`,
+    /// then pulses; otherwise it pulses in place.
+    private func previewArrival(_ node: SKSpriteNode, from: Int, to: Int,
+                                startingAs before: ChessEngine.Piece, endingAs after: ChessEngine.Piece,
+                                after delay: TimeInterval, animated: Bool) {
+        node.alpha = Self.previewAlpha
+        guard animated else {
+            node.run(BoardNodes.previewPulse)
+            return
+        }
+        node.run(.sequence([.wait(forDuration: delay),
+                            slide(node, from: from, to: to, startingAs: before, endingAs: after),
+                            BoardNodes.previewPulse]))
     }
 
     /// The selected piece, raised over its neighbours at `selectedLift`;
@@ -412,26 +448,14 @@ final class ChessScene: SKScene, GameSceneProtocol {
         node.run(.sequence([lower, .run { [weak node] in node?.zPosition = 0 }]))
     }
 
-    /// The preview's piece: translucent and pulsing (UIUX §6).
-    private func pulse(_ node: SKSpriteNode, animated: Bool) {
-        if animated {
-            node.alpha = 0
-            node.setScale(0.3)
-            node.run(.sequence([.group([.fadeAlpha(to: 0.55, duration: 0.15), BoardNodes.squashLanding]),
-                                BoardNodes.previewPulse]))
-        } else {
-            node.alpha = 0.55
-            node.run(BoardNodes.previewPulse)
-        }
-    }
-
-    /// A previewed capture: dims once the moving piece has appeared, and holds.
+    /// A previewed capture: dims as the sliding piece arrives, and holds.
     private func dim(_ node: SKSpriteNode, animated: Bool) {
         guard animated else {
             node.alpha = Self.dimmedAlpha
             return
         }
-        node.run(.sequence([.wait(forDuration: 0.18), .fadeAlpha(to: Self.dimmedAlpha, duration: Self.fadeDuration)]))
+        node.run(.sequence([.wait(forDuration: Self.slideDuration),
+                            .fadeAlpha(to: Self.dimmedAlpha, duration: Self.fadeDuration)]))
     }
 
     // MARK: - Pieces
