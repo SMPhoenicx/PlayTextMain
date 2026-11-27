@@ -26,7 +26,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check and move animation | `phases/12_Chess.md` (A–D specced) |
+| 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check and move animation | `phases/12_Chess.md`: A–C done, verified on devices (2026-11-26); D next |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
 | 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
