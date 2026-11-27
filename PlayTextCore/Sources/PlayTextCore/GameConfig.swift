@@ -109,6 +109,13 @@ extension GameType {
                     .init(value: "1", label: "Power-ups", summary: "Earn energy and spend it on powers."),
                 ]),
             ]
+        case .darts:
+            return [GameOption(key: "m", title: "Mode", choices: [
+                .init(value: "hi", label: "High score",
+                      summary: "Three rounds of three darts. Highest total wins."),
+                .init(value: "301", label: "301",
+                      summary: "Count down from 301 to exactly zero. Going under busts the round."),
+            ])]
         case .connectFour, .gomoku, .reversi, .chess, .crazy8:
             return []
         }

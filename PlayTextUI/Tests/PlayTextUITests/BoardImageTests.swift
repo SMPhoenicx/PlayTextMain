@@ -39,6 +39,10 @@ struct BoardImageTests {
         // Seed 18's game partway, with a named suit, then won.
         (.crazy8, Array(Crazy8RendererTests.toWin.prefix(41))),
         (.crazy8, Crazy8RendererTests.toWin),
+        // P1's T20, inner bull and a miss: a whole round with three badges.
+        (.darts, ["0,605", "0,0", "0,-1500"]),
+        // P1 misses all 9 and P2 hits 9 inner bulls: the newest turn is P2's last.
+        (.darts, (0..<3).flatMap { _ in Array(repeating: "0,-1500", count: 3) + Array(repeating: "0,0", count: 3) }),
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,

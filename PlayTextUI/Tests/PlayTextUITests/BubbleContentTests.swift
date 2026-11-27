@@ -128,6 +128,7 @@ struct BubbleContentTests {
         (.mancala, ["x"]),
         (.chess, ["e2e5"]),
         (.checkers, ["9-13"]),
+        (.darts, ["0,0,0"]),
     ])
     func tampered(gameType: GameType, moves: [String]) throws {
         #expect(BubbleContent.make(url: try url(gameType, moves: moves)) == .corrupt)

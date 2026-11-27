@@ -42,6 +42,10 @@ public enum PieceKind: Hashable, Sendable {
     /// in `color`. Sea Battle draws it in `markCream`, as the miss peg it was
     /// scanned from, grown.
     case sounding(Int)
+    /// A dart stuck in the board: its tip at the rect's center, its body
+    /// leaning up and to the right (`PieceArt.dartLean`), in the thrower's
+    /// mark color. Scenes turn the same texture for the dart in hand.
+    case dart
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the
     /// bubble and the placement screen share.

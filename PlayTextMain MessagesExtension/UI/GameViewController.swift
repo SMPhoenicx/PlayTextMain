@@ -335,7 +335,8 @@ final class GameViewController: UIViewController {
         ])
 
         // ONE tap recognizer on the SKView (domain rule #9: never touchesBegan,
-        // and tap never conflicts with the Messages resize pan).
+        // and tap never conflicts with the Messages resize pan). A scene that
+        // `usesLocalRound` adds a pan too (`setupScene`).
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         skView.addGestureRecognizer(tap)
     }
@@ -412,6 +413,11 @@ final class GameViewController: UIViewController {
         self.scene = scene
         configureScene()
         skView.presentScene(scene)
+        // A pan only for a scene played by hand (Darts' throw); every other
+        // board keeps the one tap, which never fights Messages' resize drag.
+        if scene.usesLocalRound {
+            skView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
+        }
         // Show the PRE-move board (pre-turn, for multi-move turns) until the
         // entrance animation fires (first stable layout), so the newest
         // pieces are only ever seen arriving. My own turn has no entrance.
@@ -434,6 +440,7 @@ final class GameViewController: UIViewController {
         case .checkers:     return CheckersScene(size: size)
         case .seaBattle:    return SeaBattleScene(size: size)
         case .crazy8:       return Crazy8Scene(size: size)
+        case .darts:        return DartsScene(size: size)
         }
     }
 
@@ -930,18 +937,10 @@ final class GameViewController: UIViewController {
             if display.outcome == .inProgress { onSpectatorTap?() }
             return
         }
-        // A board waiting on its replay (or a restored chain held back for
-        // it) is a move behind: show it all first, so the tap (a cell, or a
-        // Sea Battle pill reading my energy) hit-tests the real board, and
-        // the replay won't play over it. The result still lands, and the
-        // chime too unless the tap goes on to preview or send.
-        if replayWaiting || chainEntrancePending {
-            cancelWaitingReplay()
-            chainEntrancePending = false
-            scene.render(moves: boardMoves)
-            if mode == .live { chimeIfMyTurn(animated: false) }
-            concludeIfNeeded()
-        }
+        // A scene played by drag takes no taps: one mustn't cut the
+        // opponent's replay short.
+        guard !scene.usesLocalRound else { return }
+        catchUpBoard()
         let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
@@ -949,6 +948,72 @@ final class GameViewController: UIViewController {
         // would only replay its appear.
         if case .previewing(let previewed) = mode, previewed == move { return }
         onProposeMove?(move)
+    }
+
+    /// A board waiting on its replay (or a restored chain held back for it)
+    /// is a move behind: show it all first, so a tap (a cell, or a Sea
+    /// Battle pill reading my energy) or a throw hits the real board, and the
+    /// replay won't play over it. The result still lands, and the chime too
+    /// unless the input goes on to preview or send.
+    private func catchUpBoard() {
+        guard replayWaiting || chainEntrancePending else { return }
+        cancelWaitingReplay()
+        chainEntrancePending = false
+        scene?.render(moves: boardMoves)
+        if mode == .live { chimeIfMyTurn(animated: false) }
+        concludeIfNeeded()
+    }
+
+    /// The drag a scene that `usesLocalRound` plays by (Darts' throw). It
+    /// aims only on my turn with nothing going out: the waiting overlay
+    /// covers the board otherwise, and a finished game has nothing to throw.
+    /// A spectator's drag toasts once, as a tap does. The release's move goes
+    /// up like a tap's, through the same validation and chain path.
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let scene else { return }
+        let location = recognizer.location(in: skView)
+        let point = scene.convertPoint(fromView: location)
+        switch recognizer.state {
+        case .began:
+            guard myNumber != nil else {
+                if display.outcome == .inProgress, waitingOverlay.isHidden { onSpectatorTap?() }
+                cancel(recognizer)
+                return
+            }
+            guard mode != .sending, waitingOverlay.isHidden, isMyTurn else {
+                cancel(recognizer)
+                return
+            }
+            catchUpBoard()
+            // Where the finger went down: a pan begins only after UIKit's
+            // movement threshold, which would eat a short pull.
+            let moved = recognizer.translation(in: skView)
+            scene.panBegan(at: scene.convertPoint(fromView: CGPoint(x: location.x - moved.x,
+                                                                    y: location.y - moved.y)))
+            scene.panChanged(to: point)
+        case .changed:
+            scene.panChanged(to: point)
+        case .ended:
+            // The scene drops its aim either way. The turn may have changed
+            // under the drag (a re-route): the owner's validation still
+            // decides, as for a tap.
+            let move = scene.panEnded(at: point)
+            guard mode != .sending, waitingOverlay.isHidden, let move else { return }
+            onProposeMove?(move)
+        case .cancelled, .failed:
+            scene.clearSelection()
+        case .possible:
+            return
+        @unknown default:
+            scene.clearSelection()
+        }
+    }
+
+    /// Ends a drag now: `state` is read-only outside a subclass, and
+    /// toggling `isEnabled` is UIKit's way to cancel one.
+    private func cancel(_ recognizer: UIGestureRecognizer) {
+        recognizer.isEnabled = false
+        recognizer.isEnabled = true
     }
 
     @objc private func sendTapped() {

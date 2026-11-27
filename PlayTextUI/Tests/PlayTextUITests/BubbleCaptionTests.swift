@@ -38,6 +38,8 @@ struct BubbleCaptionTests {
         (GameType.reversi, ["19"], "Reversi · 4 – 1"),
         (.mancala, ["2"], "Mancala · 1 – 0"),
         (.dotsAndBoxes, ["0", "4", "20", "21"], "Dots & Boxes · 0 – 1"),
+        // T20, then the inner bull.
+        (.darts, ["0,605", "0,0"], "Darts · 110 – 0"),
     ])
     func scored(gameType: GameType, moves: [String], expected: String) {
         let payload = payload(gameType, moves: moves)

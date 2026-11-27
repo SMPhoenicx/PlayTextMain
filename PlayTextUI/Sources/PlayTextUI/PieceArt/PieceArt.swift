@@ -106,6 +106,8 @@ public enum PieceArt {
             drawShapedShip(form, rotation: rotation, in: rect, base: base, ctx: ctx, traits: traits)
         case .mine:
             drawMine(in: rect, base: base, ctx: ctx, traits: traits)
+        case .dart:
+            drawDart(in: rect, base: base, ctx: ctx, traits: traits)
         case .sounding(let count):
             let diameter = min(rect.width, rect.height / (1 + flatShadowDrop / 2))
             let drop = diameter / 2 * flatShadowDrop
@@ -127,6 +129,85 @@ public enum PieceArt {
     private static let mineSpikeStroke: CGFloat = 0.1
     /// A Sonar badge's digit: its ink box as a fraction of the badge.
     private static let soundingDigit: CGFloat = 0.5
+
+    // MARK: - Dart
+
+    /// How far a stuck dart's body leans clockwise from straight up, in
+    /// radians. Public so a scene can turn the texture for the dart in hand.
+    public static let dartLean: CGFloat = 35 * .pi / 180
+    /// The dart's parts along its axis, from the tip (at the rect's center)
+    /// outward, and their widths, all as fractions of the rect's short side.
+    /// The flights end inside half the side, so the corners stay clear.
+    private static let dartNeedleEnd: CGFloat = 0.08
+    private static let dartNeedleWidth: CGFloat = 0.025
+    private static let dartBarrel: (start: CGFloat, end: CGFloat, width: CGFloat) = (0.07, 0.22, 0.075)
+    private static let dartShaft: (end: CGFloat, width: CGFloat) = (0.36, 0.035)
+    /// The flights' kite: its point on the shaft, its widest place and its
+    /// back edge, each (distance along the axis, half-width).
+    private static let dartFlightPoint: CGFloat = 0.30
+    private static let dartFlightWide: (along: CGFloat, half: CGFloat) = (0.41, 0.09)
+    private static let dartFlightBack: (along: CGFloat, half: CGFloat) = (0.46, 0.075)
+    /// The tip's contact shadow, as a fraction of the side.
+    private static let dartTipShadow: CGFloat = 0.03
+
+    /// A dart stuck in the board (rule 5, like the marks): the tip's contact
+    /// shadow, a darker needle, then the body (flights, shaft and barrel)
+    /// once in the edge color `markDrop` lower and once in the base color.
+    private static func drawDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let side = min(rect.width, rect.height)
+        let tip = CGPoint(x: rect.midX, y: rect.midY)
+        // Local +x runs from the tip along the body: up and to the right,
+        // `dartLean` clockwise of straight up (y grows down here).
+        let axis = CGAffineTransform(translationX: tip.x, y: tip.y)
+            .rotated(by: -(.pi / 2 - dartLean))
+            .scaledBy(x: side, y: side)
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+
+        let shadow = side * dartTipShadow
+        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillEllipse(in: CGRect(x: tip.x - shadow, y: tip.y - shadow / 2, width: 2 * shadow, height: shadow))
+
+        let needle = CGMutablePath()
+        needle.move(to: .zero, transform: axis)
+        needle.addLine(to: CGPoint(x: dartNeedleEnd, y: 0), transform: axis)
+        ctx.saveGState()
+        ctx.addPath(needle)
+        ctx.setLineWidth(side * dartNeedleWidth)
+        ctx.setLineCap(.round)
+        ctx.setStrokeColor(edge.cgColor)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        let barrelWidth = dartBarrel.width
+        let barrel = CGPath(roundedRect: CGRect(x: dartBarrel.start, y: -barrelWidth / 2,
+                                                width: dartBarrel.end - dartBarrel.start, height: barrelWidth),
+                            cornerWidth: barrelWidth / 2, cornerHeight: barrelWidth / 2, transform: [axis])
+        let shaft = CGPath(rect: CGRect(x: dartBarrel.end - barrelWidth / 2, y: -dartShaft.width / 2,
+                                        width: dartShaft.end - dartBarrel.end + barrelWidth / 2,
+                                        height: dartShaft.width), transform: [axis])
+        let flights = CGMutablePath()
+        flights.addLines(between: [
+            CGPoint(x: dartFlightPoint, y: 0),
+            CGPoint(x: dartFlightWide.along, y: dartFlightWide.half),
+            CGPoint(x: dartFlightBack.along, y: dartFlightBack.half),
+            CGPoint(x: dartFlightBack.along, y: -dartFlightBack.half),
+            CGPoint(x: dartFlightWide.along, y: -dartFlightWide.half),
+        ], transform: axis)
+        flights.closeSubpath()
+
+        let drop = side * markDrop
+        for (offset, color) in [(drop, edge), (0, base)] {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: offset)
+            ctx.setFillColor(color.cgColor)
+            // One fill per part, so their windings can't cancel where they overlap.
+            for part in [flights, shaft, barrel] {
+                ctx.addPath(part)
+                ctx.fillPath()
+            }
+            ctx.restoreGState()
+        }
+    }
 
     /// Spikes in the edge color radiating to the rect's edge, under a ringless
     /// chip body in `base`, all inside the largest centered square.
@@ -839,7 +920,7 @@ public enum PieceArt {
             }
             return outline
         case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
-             .mine, .sounding:
+             .mine, .sounding, .dart:
             return nil
         }
     }

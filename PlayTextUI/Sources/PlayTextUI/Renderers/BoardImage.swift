@@ -89,6 +89,12 @@ public enum BoardImage {
             // The renderer takes only the table's public counts, never a hand.
             return Crazy8Renderer.image(for: Crazy8Renderer.Table(crazy8Engine(payload)), size: size,
                                         traits: traits)
+        case .darts:
+            let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
+            let rules = DartsEngine.Rules(config: config)
+            let engine = DartsEngine.replay(moves, setup: rules) ?? DartsEngine(rules: rules)
+            return DartsRenderer.image(for: engine, style: gameType.boardStyle(config: config), size: size,
+                                       traits: traits)
         }
     }
 

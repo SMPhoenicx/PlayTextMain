@@ -669,6 +669,7 @@ private enum TileMini {
         case .checkers:     checkers(pen.inset(in: box, style: style), pen, hue: game.accentHue)
         case .seaBattle:    seaBattle(pen.inset(in: box, style: style), pen)
         case .crazy8:       crazy8(box.insetBy(dx: crazy8Inset, dy: crazy8Inset), pen, hue: game.accentHue)
+        case .darts:        darts(pen.inset(in: box, style: style), pen)
         }
     }
 
@@ -897,6 +898,32 @@ private enum TileMini {
         pen.piece(.disc, theme.markCream, in: square(3, 1, 0.35))
         for (col, row) in [(CGFloat(0), CGFloat(0)), (0, 1), (0, 2), (2, 2), (3, 2)] {
             pen.piece(.disc, theme.markP2, in: square(col, row, 0.52))
+        }
+    }
+
+    /// The board without its numbers (too small to read), its surround this
+    /// fraction of the inset's half-width, with a P1 dart in the treble 20
+    /// and a P2 dart by the bull. Darts are at board coordinates.
+    private static let dartsSurround: CGFloat = 0.9
+    private static let dartsMiniDarts: [(x: CGFloat, y: CGFloat, isP1: Bool)] = [(40, 600, true), (-180, -120, false)]
+    /// The tile's darts are drawn larger than the board's, to read at tile size.
+    private static let dartsMiniDartScale: CGFloat = 1.6
+
+    private static func darts(_ m: Mini, _ pen: MiniPen) {
+        let theme = Theme.current
+        let center = m.pt(mockupWidth / 2, mockupWidth / 2)
+        let unit = m.px(mockupWidth / 2 * dartsSurround) / DartboardDrawing.surroundUnits
+        // Board units (y up) to tile points (y down).
+        let toTile = CGAffineTransform(a: unit, b: 0, c: 0, d: -unit, tx: center.x, ty: center.y)
+        for region in DartboardDrawing.Region.allCases {
+            guard let path = DartboardDrawing.path(region).copy(using: [toTile]) else { continue }
+            pen.fill(path, DartboardDrawing.color(region))
+        }
+        let side = DartboardDrawing.dartUnits * unit * dartsMiniDartScale
+        for dart in dartsMiniDarts {
+            let tip = CGPoint(x: dart.x, y: dart.y).applying(toTile)
+            pen.piece(.dart, dart.isP1 ? theme.markP1 : theme.markP2,
+                      in: CGRect(x: tip.x - side / 2, y: tip.y - side / 2, width: side, height: side))
         }
     }
 

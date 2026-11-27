@@ -81,8 +81,27 @@ protocol GameSceneProtocol: SKScene {
     func move(atScenePoint point: CGPoint) -> String?
 
     /// Drop any in-progress selection. Selection is presentation-only, so any
-    /// `render(...)` also clears it. Default no-op for one-tap games.
+    /// `render(...)` also clears it. Default no-op for one-tap games. A scene
+    /// that `usesLocalRound` drops its aim here too: a cancelled pan calls it.
     func clearSelection()
+
+    /// Whether the scene plays its turn by hand, with a drag (Darts' throw).
+    /// The owner attaches a pan recognizer only for such a scene (CLAUDE.md,
+    /// "Scene input"), and only calls the pan callbacks below on the local
+    /// player's turn. Default false.
+    var usesLocalRound: Bool { get }
+
+    /// A drag began at a point in SCENE coordinates. Like a selection, the
+    /// aim it starts is presentation-only. Default no-op.
+    func panBegan(at point: CGPoint)
+
+    /// The drag moved. Default no-op.
+    func panChanged(to point: CGPoint)
+
+    /// The drag was released: the candidate move, as `move(atScenePoint:)`
+    /// returns one, or nil (a drag too short to throw). It goes through the
+    /// same validation and chain path as a tap. Default nil.
+    func panEnded(at point: CGPoint) -> String?
 
     /// Re-lay-out for the current scene size (Messages resizes the extension).
     func relayout()
@@ -126,6 +145,14 @@ extension GameSceneProtocol {
     }
 
     func clearSelection() {}
+
+    var usesLocalRound: Bool { false }
+
+    func panBegan(at point: CGPoint) {}
+
+    func panChanged(to point: CGPoint) {}
+
+    func panEnded(at point: CGPoint) -> String? { nil }
 }
 
 // MARK: - Multi-move turns (D&B, Mancala, Sea Battle)

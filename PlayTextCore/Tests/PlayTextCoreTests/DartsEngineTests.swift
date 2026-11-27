@@ -428,5 +428,24 @@ struct DartsEngineTests {
 
         #expect(engine.outcome == .draw)
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
+        #expect(GameType.darts.snapshot(payload: payload)?.outcome == .draw)
+    }
+
+    // MARK: - Config
+
+    @Test("High score is the default mode")
+    func highScoreIsDefault() {
+        #expect(DartsEngine.Rules(config: GameConfig(defaultsFor: .darts)) == DartsEngine.Rules(mode: .highScore))
+    }
+
+    @Test("Every mode choice maps to its own mode")
+    func everyModeChoiceMaps() throws {
+        let option = try #require(GameType.darts.options.first { $0.key == "m" })
+
+        let modes = option.choices.map {
+            DartsEngine.Rules(config: GameConfig(defaultsFor: .darts).setting("m", to: $0.value)).mode
+        }
+
+        #expect(modes == [.highScore, .threeOhOne])
     }
 }

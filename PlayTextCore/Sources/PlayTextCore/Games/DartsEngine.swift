@@ -22,7 +22,7 @@
 import Foundation
 
 public struct DartsEngine: SetupGameEngine, Equatable {
-    /// The rules a game was created with. Part B reads them from the config (`c`).
+    /// The rules a game was created with, read from the config (`c`).
     public struct Rules: Equatable, Sendable {
         public enum Mode: String, Sendable {
             /// Three rounds of three darts; the highest total wins.
@@ -35,6 +35,13 @@ public struct DartsEngine: SetupGameEngine, Equatable {
 
         public init(mode: Mode = .highScore) {
             self.mode = mode
+        }
+
+        /// The rules `config` chose. The raw values are the option's choice
+        /// values, which a test checks, so every valid config has a mode.
+        public init(config: GameConfig) {
+            precondition(config.gameType == .darts, "another game's config")
+            mode = Mode(rawValue: config.value(for: "m")) ?? .highScore
         }
 
         /// Rounds each player throws when nobody checks out first.

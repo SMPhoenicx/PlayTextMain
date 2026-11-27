@@ -91,6 +91,7 @@ struct GameLoadTests {
         (.dotsAndBoxes, ["-1"]),
         (.chess, ["e2e5"]),
         (.checkers, ["9-13"]),
+        (.darts, ["1,2,3"]),
     ])
     func tampered(gameType: GameType, moves: [String]) throws {
         let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves)

@@ -29,6 +29,7 @@ public extension GameType {
         case .checkers:     return 60
         case .seaBattle:    return 235
         case .crazy8:       return 20
+        case .darts:        return 270
         }
     }
 
@@ -51,7 +52,8 @@ public extension GameType {
             case .misere:   return Self.misereHue
             case .ultimate: return Self.ultimateHue
             }
-        case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+        case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
+             .darts:
             return accentHue
         }
     }
@@ -71,7 +73,8 @@ public extension GameType {
             case .capture:   return boardStyle
             case .avalanche: return .colored(hue: Self.avalancheSlabHue, lift: Self.avalancheSlabLift)
             }
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8:
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
+             .darts:
             return boardStyle
         }
     }
@@ -84,7 +87,7 @@ public extension GameType {
         case .checkers:
             return 0.10
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle,
-             .crazy8:
+             .crazy8, .darts:
             return nil
         }
     }
@@ -98,8 +101,23 @@ public extension GameType {
         case .mancala:                                       return .colored(hue: 75)
         case .seaBattle:                                     return .colored(hue: 249)
         case .crazy8:                                        return .colored(hue: 20)
+        // The cabinet the round board hangs on, in the tile's violet.
+        case .darts:                                         return .colored(hue: 270)
         case .chess, .checkers:                              return .squares
         }
+    }
+
+    /// Darts' treble, double and bull rings alternate these two hues, red
+    /// on the dark sectors and green on the cream ones, as on a real board.
+    /// The red sits clear of P2's coral (34) so a dart on it still reads.
+    /// Tuned from screenshots.
+    static let dartsRingHues: (onDark: Double, onCream: Double) = (10, 150)
+
+    /// Darts' ring colors: the tile ledge's shade (L 0.60, C 0.13), strong
+    /// enough against both `markDark` and `markCream` sectors.
+    static var dartsRingColors: (onDark: UIColor, onCream: UIColor) {
+        let theme = Theme.current
+        return (theme.tileLedge(hue: dartsRingHues.onDark), theme.tileLedge(hue: dartsRingHues.onCream))
     }
 
     /// Piece colors for seats 1 and 2. Mancala's stones are drawn in accent
@@ -112,7 +130,7 @@ public extension GameType {
         case .chess:
             // White moves first.
             return (theme.markCream, theme.markDark)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -130,7 +148,7 @@ public extension GameType {
             // Crazy 8's seats have no colors, so every pill is the accent.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts:
             return marks
         }
     }
@@ -147,6 +165,7 @@ public extension GameType {
         case .chess:                return .chess(.king)
         case .checkers:             return .checker(king: false)
         case .crazy8:               return .cardBack
+        case .darts:                return .dart
         }
     }
 
@@ -158,7 +177,7 @@ public extension GameType {
         switch self {
         case .reversi, .chess:
             return true
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts:
             return false
         }
     }
@@ -169,7 +188,7 @@ public extension GameType {
     func avatarKind(for player: Int) -> PieceKind {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle:
+             .seaBattle, .darts:
             return .stone
         case .crazy8:
             return .cardBack

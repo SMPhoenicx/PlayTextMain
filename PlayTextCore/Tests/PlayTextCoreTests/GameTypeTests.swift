@@ -80,6 +80,8 @@ struct GameTypeTests {
         // ReversiEngineTests.forcedPassGame: White has no reply to Black's
         // 11th move, so Black moves again.
         (.reversi, ["37", "45", "44", "29", "21", "43", "30", "31", "39", "14", "23"], 1),
+        // A dart that isn't the round's third keeps the thrower.
+        (.darts, ["0,0", "0,0"], 1),
     ])
     func extraTurnSnapshot(gameType: GameType, moves: [String], mover: Int) throws {
         let snapshot = try #require(gameType.snapshot(payload: payload(gameType, moves: moves)))
@@ -112,6 +114,9 @@ struct GameTypeTests {
         (.crazy8, ["p:JH"]),        // seat 0 doesn't hold it
         // The 15th move draws JC; claiming QC instead is tampering.
         (.crazy8, Array(GameTypeTests.crazy8Game.prefix(14)) + ["dp:QC"]),
+        (.darts, ["0,0,0"]),
+        (.darts, ["-0,5"]),         // "-0" isn't the one spelling of 0
+        (.darts, GameTypeTests.dartsAllMisses + ["0,0"]),  // a dart after the game ends
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
@@ -189,6 +194,8 @@ struct GameTypeTests {
         // P1's miss at 55 hands the turn to P2.
         (.seaBattle, ["55"], "00"),
         (.crazy8, [], "p:8H:H"),
+        // Off the board, but on the coordinate grid.
+        (.darts, ["0,0"], "-1500,1500"),
     ])
     func legalMove(gameType: GameType, moves: [String], move: String) {
         #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
@@ -220,6 +227,7 @@ struct GameTypeTests {
         (.dotsAndBoxes, "40"),
         (.chess, "e2e9"),
         (.checkers, "32-28"),
+        (.darts, "1501,0"),
     ])
     func outOfRangeMoveIsIllegal(gameType: GameType, move: String) {
         #expect(!gameType.isLegal(payload: payload(gameType, moves: []), move: move))
@@ -271,6 +279,9 @@ struct GameTypeTests {
         (.mancala, ["2"], Scores(p1: "1", p2: "0")),
         (.dotsAndBoxes, [], Scores(p1: "0", p2: "0")),
         (.dotsAndBoxes, ["0", "4", "20", "21"], Scores(p1: "0", p2: "1")),
+        // High score: running totals. T20, then the inner bull.
+        (.darts, [], Scores(p1: "0", p2: "0")),
+        (.darts, ["0,605", "0,0"], Scores(p1: "110", p2: "0")),
     ])
     func scoredGameScores(gameType: GameType, moves: [String], expected: Scores) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == expected)
@@ -280,12 +291,45 @@ struct GameTypeTests {
         (GameType.reversi, ["0"]),
         (.mancala, ["7"]),
         (.dotsAndBoxes, ["0", "0"]),
+        (.darts, ["01,0"]),
     ])
     func tamperedHistoryHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
     }
 
+    @Test("301 shows what each player has left")
+    func threeOhOneScores() {
+        let payload = GamePayload(g: "drt", p: [nil, "bob"], m: ["0,0", "0,605"], c: "m=301")
+
+        #expect(GameType.darts.scores(payload: payload) == Scores(p1: "191", p2: "301"))
+    }
+
     // MARK: - turnStep(payload:move:player:)
+
+    /// Darts: 18 misses, a High score draw at 0–0 on P2's last dart.
+    static let dartsAllMisses = Array(repeating: "0,-1500", count: 18)
+    /// Darts: P1 misses every dart and P2 hits the inner bull with every one,
+    /// so P2's last dart wins.
+    static let dartsP2Wins = (0..<3).flatMap { _ in
+        Array(repeating: "0,-1500", count: 3) + Array(repeating: "0,0", count: 3)
+    }
+    /// 301: P1 throws 6 inner bulls (301 → 1) around P2's 3 misses; S1 at
+    /// (244, 752) checks out.
+    static let dartsCheckout = Array(repeating: "0,0", count: 3) + Array(repeating: "0,-1500", count: 3)
+        + Array(repeating: "0,0", count: 3) + Array(repeating: "0,-1500", count: 3) + ["244,752"]
+
+    @Test("301: a checkout wins for the thrower, and a bust passes the turn")
+    func threeOhOneTurnSteps() throws {
+        func step(_ moves: [String], _ move: String, _ player: Int) -> TurnStep? {
+            GameType.darts.turnStep(payload: GamePayload(g: "drt", p: [nil, "bob"], m: moves, c: "m=301"),
+                                    move: move, player: player)
+        }
+        let beforeCheckout = Array(Self.dartsCheckout.dropLast())
+
+        #expect(step(beforeCheckout, "244,752", 1) == .winsForMover)
+        // 1 left: the inner bull would go below 0.
+        #expect(step(beforeCheckout, "0,0", 1) == .passesTurn)
+    }
 
     static func encoded(_ moves: [Int]) -> [String] {
         moves.map(String.init)
@@ -304,6 +348,9 @@ struct GameTypeTests {
         // A hit on P2's 4 at 00, then a second hit on it at 10.
         (.seaBattle, [], "00", 1),
         (.seaBattle, ["00"], "10", 1),
+        // A round's first and second darts.
+        (.darts, [], "0,0", 1),
+        (.darts, ["0,0"], "0,-1500", 1),
     ])
     func extraTurnKeepsTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -326,6 +373,7 @@ struct GameTypeTests {
         (.crazy8, [], "p:8H:H", 1),                       // a play
         (.crazy8, Array(GameTypeTests.crazy8Game.prefix(11)), "d", 2),      // a kept draw
         (.crazy8, Array(GameTypeTests.crazy8Game.prefix(14)), "dp:JC", 1),  // a drawn card played
+        (.darts, ["0,0", "0,0"], "0,0", 1),               // a round's third dart
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -345,6 +393,8 @@ struct GameTypeTests {
         (.mancala, GameTypeTests.encoded(MancalaEngineTests.p2WinGame), 1),
         // Black's 60th move, right after White's forced pass, ends 32-32.
         (.reversi, GameTypeTests.encoded(ReversiEngineTests.drawGame), 1),
+        // P2's 18th dart ends High score 0–0.
+        (.darts, GameTypeTests.dartsAllMisses, 2),
     ])
     func nonWinningFinishPassesTurn(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -368,6 +418,8 @@ struct GameTypeTests {
         (.seaBattle, SeaBattleEngineTests.cellsB.map(SeaBattleEngine.encodeMove), 1),
         // Seat 0 plays its last card.
         (.crazy8, GameTypeTests.crazy8Game, 1),
+        // P2's last dart ends High score 450–0.
+        (.darts, GameTypeTests.dartsP2Wins, 2),
     ])
     func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -431,6 +483,8 @@ struct GameTypeTests {
         (.chess, [], "e2e4", 2),                            // White is to move
         (.checkers, CheckersEngineTests.forcedCaptureOpening, "22-18", 1), // skips the capture
         (.seaBattle, ["00"], "00", 1),                      // a cell already fired at
+        (.darts, [], "0,0", 2),                             // P1 is to throw
+        (.darts, ["0,0"], "0,0", 2),                        // P1's round isn't over
     ])
     func illegalMoveHasNoTurnStep(gameType: GameType, moves: [String], move: String, player: Int) {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
@@ -447,6 +501,8 @@ struct GameTypeTests {
         (.seaBattle, ["00", "10"], 1),              // two hits
         (.seaBattle, ["00", "10", "55"], 1),        // a miss after them
         (.seaBattle, ["00", "10", "55", "00"], 2),  // then P2 shoots
+        (.darts, ["0,0", "0,0", "0,0"], 1),         // P1's whole round
+        (.darts, ["0,0", "0,0", "0,0", "0,0"], 2),  // then P2's first dart
     ])
     func lastMover(gameType: GameType, moves: [String], mover: Int) {
         #expect(gameType.lastMover(payload: payload(gameType, moves: moves)) == mover)
@@ -471,6 +527,8 @@ struct GameTypeTests {
         (.mancala, [], "alice", ["2"]),
         // Two hits on bob's 4.
         (.seaBattle, [], "alice", ["00", "10"]),
+        // The joiner's first two darts on the invite.
+        (.darts, [], "alice", ["0,0", "0,-1500"]),
     ])
     func chainRestores(gameType: GameType, history: [String], token: String, chain: [String]) {
         let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
@@ -495,6 +553,8 @@ struct GameTypeTests {
         // A spectator: both Sea Battle seats are taken.
         (.seaBattle, [], "carol", ["00"]),
         (.dotsAndBoxes, ["0", "4", "20"], "bob", []),
+        // A round's third dart passes the turn, so it's never saved.
+        (.darts, [], "alice", ["0,0", "0,0", "0,0"]),
     ])
     func chainDoesntRestore(gameType: GameType, history: [String], token: String, chain: [String]) {
         let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
@@ -505,12 +565,12 @@ struct GameTypeTests {
 
     // MARK: - previewsMoves, previewsConsequences, hasUndo, movePlay(for:)
 
-    // Previewing every pit's sowing would solve Mancala, and Crazy 8 plays
-    // live, so their taps send.
-    @Test("Every game but Mancala and Crazy 8 previews the move that passes the turn", arguments: [
+    // Previewing every pit's sowing would solve Mancala, Crazy 8 plays live,
+    // and a dart is thrown, not tried, so their taps (and throws) send.
+    @Test("Every game but Mancala, Crazy 8 and Darts previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, true), (.crazy8, false),
+        (.seaBattle, true), (.crazy8, false), (.darts, false),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -520,7 +580,7 @@ struct GameTypeTests {
     @Test("Every game but Sea Battle previews a move's consequences", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, true), (.chess, true), (.checkers, true),
-        (.seaBattle, false), (.crazy8, true),
+        (.seaBattle, false), (.crazy8, true), (.darts, true),
     ])
     func previewsConsequences(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsConsequences == expected)
@@ -557,6 +617,10 @@ struct GameTypeTests {
         (.mancala, .keepsTurn, .commit),
         (.mancala, .passesTurn, .send),
         (.mancala, .winsForMover, .celebrateThenSend),
+        // A dart commits; the round's last sends the turn from its throw.
+        (.darts, .keepsTurn, .commit),
+        (.darts, .passesTurn, .send),
+        (.darts, .winsForMover, .celebrateThenSend),
         // Every Crazy 8 move passes the turn or wins, so every tap sends.
         (.crazy8, .passesTurn, .send),
         (.crazy8, .winsForMover, .celebrateThenSend),

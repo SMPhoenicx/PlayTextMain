@@ -90,6 +90,27 @@ struct GameConfigTests {
         #expect(options[2].choices.map(\.summary) == ["Shots only.", "Earn energy and spend it on powers."])
     }
 
+    @Test("Darts' mode is High score, then 301")
+    func dartsOptions() {
+        let options = GameType.darts.options
+
+        #expect(options.map(\.key) == ["m"])
+        #expect(options.first?.choices.map(\.value) == ["hi", "301"])
+        #expect(options.first?.choices.map(\.label) == ["High score", "301"])
+        #expect(options.first?.isToggle == false)
+    }
+
+    @Test("301 encodes as m=301; High score written out is malformed and an unknown mode is unknown")
+    func dartsEncoding() {
+        let config = GameConfig(defaultsFor: .darts).setting("m", to: "301")
+
+        #expect(config.encoded == "m=301")
+        #expect(config.variantName == "301")
+        #expect(GameConfig.parse("m=301", for: .darts) == .valid(config))
+        #expect(GameConfig.parse("m=hi", for: .darts) == .malformed)
+        #expect(GameConfig.parse("m=501", for: .darts) == .unknown)
+    }
+
     @Test("Sea Battle's keys parse only in option order with defaults left out", arguments: [
         ("f=sk;t=1", ConfigParse.valid(GameConfig(defaultsFor: .seaBattle)
             .setting("f", to: "sk").setting("t", to: "1"))),
@@ -114,7 +135,7 @@ struct GameConfigTests {
 
     @Test("Games without variants have no options",
           arguments: GameType.allCases.filter {
-              ![.ticTacToe, .mancala, .dotsAndBoxes, .checkers, .seaBattle].contains($0)
+              ![.ticTacToe, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts].contains($0)
           })
     func noOptions(gameType: GameType) {
         #expect(gameType.options.isEmpty)
