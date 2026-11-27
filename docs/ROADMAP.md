@@ -21,12 +21,12 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 9 | **Game setup flow:** saved turns, replay by who moved last, a drag-scrolled small tray, invites sent from a setup screen | Done, verified on devices |
 | 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe Misère and Ultimate, Mancala Avalanche, Dots & Boxes 6×6, Checkers house rules, Sea Battle fleets | Done, verified on devices (2026-11-26). Armada moved to Phase 11 |
 | 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, power-ups, replay timing and the rotate screen (every game), one grid at a time, the fleet list, the fleet-trust line | Done, verified on devices (2026-11-26). Still to check at the next phone session: the fleet list's grey-only sunk ships (2aa5c64) and VoiceOver reading the afloat counts |
+| 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check ring pulse and preview slides | Done, verified on devices (2026-11-26) |
 
 ## Future
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check and move animation | `phases/12_Chess.md`: A–C done, verified on devices (2026-11-26); D next |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 14 | Darts, Anagrams (local rounds, pan input, word list) | `phases/14_Darts_Anagrams.md` |
 | 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
