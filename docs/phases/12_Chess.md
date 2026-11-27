@@ -19,6 +19,7 @@ Today's pieces are Unicode glyphs from a system fallback font (`PieceArt.drawChe
   - **Proportions:** heights in fractions of the square (pawn shortest, king tallest), as named constants.
 - **Two colors, flat:** the base color (`markCream` for P1, `markDark` for P2, as `GameType.marks`), with a `markDark` outline on cream pieces so they read on light squares, and the same 2.5 pt edge drop the mockup gives chips (UIUX §11). A cream piece's inner details (the queen's crown points, the bishop's slit, the rook's battlements) are cut-outs or `markDark` strokes; on a dark piece, `markCream` strokes at low alpha. No gradients.
 - **Sizes:** the scene keeps `pieceSide` (0.88 of a square). The bubble draws the same art at its own size.
+- **Phone tuning (Suman, 2026-11-26):** bigger pawns, narrower bases, and the knight traced from a supplied outline knight (U+2658's shape) on the shared base. The edge-color drop read as a pale bar under the cream pieces, so it's replaced by a `contactShadow` silhouette cast down and right (`UIUX.md` §11 rule 8).
 - **Removes** `drawChessGlyph`, the `ChessGlyph` solid/outline Unicode strings, and both `// ASSET:` chess markers (`PieceArt.swift`, `HomeMenuView.swift`). The menu tile's knight becomes the new knight.
 
 ### Allowed changes

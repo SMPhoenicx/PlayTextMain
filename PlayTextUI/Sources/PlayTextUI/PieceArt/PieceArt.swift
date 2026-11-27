@@ -257,7 +257,7 @@ public enum PieceArt {
     /// Each piece's top above the baseline: pawn shortest, king tallest.
     private static func chessHeight(_ glyph: ChessGlyph) -> CGFloat {
         switch glyph {
-        case .pawn:   return 0.6
+        case .pawn:   return 0.66
         case .rook:   return 0.68
         case .knight: return 0.77
         case .bishop: return 0.79
@@ -268,10 +268,11 @@ public enum PieceArt {
     /// The shared base: its top, where every body meets it, and the body's
     /// foot there.
     private static let chessBaseTop: CGFloat = 0.13
-    private static let chessFoot = CGPoint(x: 0.27, y: chessBaseTop)
-    /// The silhouette in the edge color this much lower, under the face:
-    /// about the mockup's 2.5 pt on the full card's pieces (~39 pt).
-    private static let chessDrop: CGFloat = 0.065
+    private static let chessFoot = CGPoint(x: 0.235, y: chessBaseTop)
+    /// The silhouette in `contactShadow`, cast down and to the right under
+    /// the piece. A straight drop in the edge color read as a pale bar under
+    /// the cream pieces (Suman, 2026-11-26).
+    private static let chessShadowOffset = CGPoint(x: 0.035, y: 0.045)
     /// A cream piece's `markDark` outline, and the inner detail lines, floored
     /// so they survive the bubble and the menu tile.
     private static let chessOutlineStroke: CGFloat = 0.035
@@ -280,13 +281,8 @@ public enum PieceArt {
     /// A dark piece's details are `markCream` at this alpha: visible, but
     /// not an outline.
     private static let chessDetailAlpha: CGFloat = 0.35
-    /// The knight's eye, a hole in the head: its radius and center.
-    private static let chessKnightEye: CGFloat = 0.022
-    private static var chessKnightEyeCenter: CGPoint {
-        CGPoint(x: -0.05, y: chessHeight(.knight) - 0.14)
-    }
 
-    /// One stretch of a chess outline, ending at its first point.
+    /// One stretch of a chess outline, named by the point it ends at.
     private enum ChessSegment {
         case line(CGPoint)
         case quad(CGPoint, control: CGPoint)
@@ -304,18 +300,20 @@ public enum PieceArt {
         let start: CGPoint
         let segments: [ChessSegment]
 
-        /// Flipped across the center line.
-        var mirrored: ChessRun {
-            func flip(_ p: CGPoint) -> CGPoint { CGPoint(x: -p.x, y: p.y) }
-            return ChessRun(start: flip(start), segments: segments.map { segment in
+        /// Every point, controls included, moved by `transform`.
+        func mapped(_ transform: (CGPoint) -> CGPoint) -> ChessRun {
+            ChessRun(start: transform(start), segments: segments.map { segment in
                 switch segment {
-                case .line(let end):          return .line(flip(end))
-                case .quad(let end, let c):   return .quad(flip(end), control: flip(c))
+                case .line(let end):          return .line(transform(end))
+                case .quad(let end, let c):   return .quad(transform(end), control: transform(c))
                 case .cubic(let end, let c1, let c2):
-                    return .cubic(flip(end), control1: flip(c1), control2: flip(c2))
+                    return .cubic(transform(end), control1: transform(c1), control2: transform(c2))
                 }
             })
         }
+
+        /// Flipped across the center line.
+        var mirrored: ChessRun { mapped { CGPoint(x: -$0.x, y: $0.y) } }
 
         /// The same curve traced from its end back to `start`.
         var reversed: ChessRun {
@@ -335,17 +333,17 @@ public enum PieceArt {
     /// The shared base's right half, from the foot down to the bottom center:
     /// a collar step, then a plinth with rounded corners.
     private static let chessBaseRight = ChessRun(start: chessFoot, segments: [
-        .line(CGPoint(x: 0.31, y: 0.105)),
-        .line(CGPoint(x: 0.31, y: 0.085)),
-        .quad(CGPoint(x: 0.35, y: 0.05), control: CGPoint(x: 0.35, y: 0.085)),
-        .line(CGPoint(x: 0.35, y: 0.015)),
-        .quad(CGPoint(x: 0.335, y: 0), control: CGPoint(x: 0.35, y: 0)),
+        .line(CGPoint(x: 0.27, y: 0.105)),
+        .line(CGPoint(x: 0.27, y: 0.085)),
+        .quad(CGPoint(x: 0.3, y: 0.05), control: CGPoint(x: 0.3, y: 0.085)),
+        .line(CGPoint(x: 0.3, y: 0.015)),
+        .quad(CGPoint(x: 0.285, y: 0), control: CGPoint(x: 0.3, y: 0)),
         .line(CGPoint(x: 0, y: 0))
     ])
 
     /// A piece's body above the base. A symmetric piece's is its right half,
-    /// from the top center to the foot; the knight's is whole, from the right
-    /// foot over the head (facing left) to the left one.
+    /// from the top center to the foot; the knight's is whole (see
+    /// `knightBody`).
     private static func chessBody(_ glyph: ChessGlyph) -> ChessRun {
         let t = chessHeight(glyph)
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
@@ -353,14 +351,14 @@ public enum PieceArt {
         let k: CGFloat = 0.5523
         switch glyph {
         case .pawn:
-            let r: CGFloat = 0.13, cy = t - r
+            let r: CGFloat = 0.145, cy = t - r
             return ChessRun(start: p(0, t), segments: [
                 .cubic(p(r, cy), control1: p(k * r, t), control2: p(r, cy + k * r)),
-                .cubic(p(0.07, cy - 0.11), control1: p(r, cy - 0.06), control2: p(0.1, cy - 0.095)),
-                .line(p(0.145, cy - 0.125)),
-                .quad(p(0.145, cy - 0.165), control: p(0.17, cy - 0.145)),
-                .line(p(0.09, cy - 0.175)),
-                .cubic(chessFoot, control1: p(0.085, 0.26), control2: p(0.2, 0.15))
+                .cubic(p(0.075, cy - 0.12), control1: p(r, cy - 0.065), control2: p(0.11, cy - 0.105)),
+                .line(p(0.155, cy - 0.135)),
+                .quad(p(0.155, cy - 0.175), control: p(0.18, cy - 0.155)),
+                .line(p(0.095, cy - 0.185)),
+                .cubic(chessFoot, control1: p(0.09, 0.27), control2: p(0.2, 0.16))
             ])
         case .rook:
             return ChessRun(start: p(0, t), segments: [
@@ -407,51 +405,131 @@ public enum PieceArt {
                 .cubic(chessFoot, control1: p(0.09, 0.3), control2: p(0.22, 0.16))
             ])
         case .knight:
-            return ChessRun(start: chessFoot, segments: [
-                // The back and mane, up to the ear.
-                .cubic(p(0.21, t - 0.2), control1: p(0.26, 0.3), control2: p(0.26, t - 0.35)),
-                .cubic(p(0.06, t), control1: p(0.18, t - 0.08), control2: p(0.1, t - 0.03)),
-                .line(p(0.01, t - 0.07)),
-                // The face down to the nose, the muzzle, the jaw and the throat.
-                .cubic(p(-0.25, t - 0.27), control1: p(-0.08, t - 0.06), control2: p(-0.21, t - 0.15)),
-                .quad(p(-0.23, t - 0.39), control: p(-0.3, t - 0.35)),
-                .quad(p(-0.13, t - 0.37), control: p(-0.18, t - 0.41)),
-                .quad(p(-0.05, t - 0.42), control: p(-0.08, t - 0.36)),
-                // The chest, down to the left foot.
-                .cubic(p(-chessFoot.x, chessBaseTop), control1: p(-0.17, 0.3), control2: p(-0.24, 0.2))
-            ])
+            return knightRun(knightOutline, height: t)
         }
+    }
+
+    // The knight, traced from the outline knight Suman supplied (U+2658's
+    // shape, `WHITE_CHESS_KNIGHT.svg`) and refit with fewer curves. It faces
+    // left and is never mirrored. Points are in units of its body's height
+    // (base top to ear tip), x from the center of its bottom edge.
+
+    /// From the bottom left up the chest, round the muzzle, over the ears
+    /// and down the back to the bottom right.
+    private static let knightOutline = ChessRun(start: CGPoint(x: -0.3285, y: 0), segments: [
+        .cubic(CGPoint(x: -0.2458, y: 0.2366), control1: CGPoint(x: -0.3285, y: 0.0888),
+               control2: CGPoint(x: -0.305, y: 0.1704)),
+        .cubic(CGPoint(x: -0.1148, y: 0.4419), control1: CGPoint(x: -0.1981, y: 0.29),
+               control2: CGPoint(x: -0.0941, y: 0.3581)),
+        .line(CGPoint(x: -0.1199, y: 0.4419)),
+        .cubic(CGPoint(x: -0.2686, y: 0.3716), control1: CGPoint(x: -0.1281, y: 0.3807),
+               control2: CGPoint(x: -0.2238, y: 0.3754)),
+        .cubic(CGPoint(x: -0.4649, y: 0.2555), control1: CGPoint(x: -0.3369, y: 0.3258),
+               control2: CGPoint(x: -0.3654, y: 0.2198)),
+        .cubic(CGPoint(x: -0.5581, y: 0.3767), control1: CGPoint(x: -0.5097, y: 0.2718),
+               control2: CGPoint(x: -0.5345, y: 0.3397)),
+        .cubic(CGPoint(x: -0.4707, y: 0.5737), control1: CGPoint(x: -0.5244, y: 0.4396),
+               control2: CGPoint(x: -0.5162, y: 0.5172)),
+        .cubic(CGPoint(x: -0.3848, y: 0.7627), control1: CGPoint(x: -0.4276, y: 0.6296),
+               control2: CGPoint(x: -0.4354, y: 0.7121)),
+        .cubic(CGPoint(x: -0.3299, y: 0.8005), control1: CGPoint(x: -0.3725, y: 0.7749),
+               control2: CGPoint(x: -0.3543, y: 0.7875)),
+        .cubic(CGPoint(x: -0.3285, y: 0.9622), control1: CGPoint(x: -0.3137, y: 0.853),
+               control2: CGPoint(x: -0.3155, y: 0.9093)),
+        .line(CGPoint(x: -0.2973, y: 0.9622)),
+        .cubic(CGPoint(x: -0.2139, y: 0.871), control1: CGPoint(x: -0.2512, y: 0.9449),
+               control2: CGPoint(x: -0.2234, y: 0.9144)),
+        .line(CGPoint(x: -0.206, y: 0.871)),
+        .cubic(CGPoint(x: -0.1982, y: 1), control1: CGPoint(x: -0.19, y: 0.9073),
+               control2: CGPoint(x: -0.1929, y: 0.9607)),
+        .line(CGPoint(x: -0.1525, y: 1)),
+        .cubic(CGPoint(x: -0.0665, y: 0.8435), control1: CGPoint(x: -0.0966, y: 0.9703),
+               control2: CGPoint(x: -0.0665, y: 0.9051)),
+        .cubic(CGPoint(x: 0.3194, y: 0.2105), control1: CGPoint(x: 0.208, y: 0.7682),
+               control2: CGPoint(x: 0.2957, y: 0.4598)),
+        .cubic(CGPoint(x: 0.3285, y: 0), control1: CGPoint(x: 0.3261, y: 0.1405),
+               control2: CGPoint(x: 0.3285, y: 0.0703))
+    ])
+
+    /// The mane's crescent inside the back, the eye and the nostril: filled
+    /// details, as the outline knight draws them.
+    private static let knightMane = ChessRun(start: CGPoint(x: 0.1278, y: 0.0873), segments: [
+        .cubic(CGPoint(x: 0.1186, y: 0.4759), control1: CGPoint(x: 0.1455, y: 0.2127),
+               control2: CGPoint(x: 0.1456, y: 0.3531)),
+        .cubic(CGPoint(x: -0.0261, y: 0.7145), control1: CGPoint(x: 0.0975, y: 0.572),
+               control2: CGPoint(x: 0.0495, y: 0.6515)),
+        .line(CGPoint(x: -0.0144, y: 0.7223)),
+        .cubic(CGPoint(x: 0.2138, y: 0.0873), control1: CGPoint(x: 0.1927, y: 0.5944),
+               control2: CGPoint(x: 0.2138, y: 0.3068))
+    ])
+    private static let knightEye = ChessRun(start: CGPoint(x: -0.2999, y: 0.644), segments: [
+        .cubic(CGPoint(x: -0.3404, y: 0.6519), control1: CGPoint(x: -0.3199, y: 0.644),
+               control2: CGPoint(x: -0.3334, y: 0.6466)),
+        .cubic(CGPoint(x: -0.2242, y: 0.6806), control1: CGPoint(x: -0.3563, y: 0.7191),
+               control2: CGPoint(x: -0.2551, y: 0.6894)),
+        .line(CGPoint(x: -0.2242, y: 0.6689)),
+        .cubic(CGPoint(x: -0.2999, y: 0.644), control1: CGPoint(x: -0.2552, y: 0.6725),
+               control2: CGPoint(x: -0.2708, y: 0.644))
+    ])
+    private static let knightNostril = ChessRun(start: CGPoint(x: -0.4303, y: 0.3637), segments: [
+        .cubic(CGPoint(x: -0.4654, y: 0.3925), control1: CGPoint(x: -0.4447, y: 0.3661),
+               control2: CGPoint(x: -0.4592, y: 0.3798)),
+        .cubic(CGPoint(x: -0.3769, y: 0.455), control1: CGPoint(x: -0.4559, y: 0.4316),
+               control2: CGPoint(x: -0.4264, y: 0.4524)),
+        .line(CGPoint(x: -0.3716, y: 0.4485)),
+        .cubic(CGPoint(x: -0.4303, y: 0.3637), control1: CGPoint(x: -0.3998, y: 0.4288),
+               control2: CGPoint(x: -0.423, y: 0.3978))
+    ])
+
+    /// A knight run in square units, standing on the base with its ear tip
+    /// at `height`.
+    private static func knightRun(_ run: ChessRun, height: CGFloat) -> ChessRun {
+        let scale = height - chessBaseTop
+        return run.mapped { CGPoint(x: $0.x * scale, y: chessBaseTop + $0.y * scale) }
     }
 
     /// The runs that trace a piece's one closed outline, base included.
     private static func chessRuns(_ glyph: ChessGlyph) -> [ChessRun] {
         let body = chessBody(glyph)
         if glyph == .knight {
-            // Left foot down to the bottom center, then back up to the right foot.
-            return [body, chessBaseRight.mirrored, chessBaseRight.reversed]
+            // The knight's bottom is narrower than the foot: step out along
+            // the base's top, down the base and back up its left side. The
+            // close steps back in to the start.
+            let right = ChessRun(start: body.start,
+                                 segments: body.segments + [.line(chessFoot)] + chessBaseRight.segments)
+            return [right, chessBaseRight.mirrored.reversed]
         }
         let right = ChessRun(start: body.start, segments: body.segments + chessBaseRight.segments)
         return [right, right.mirrored.reversed]
     }
 
-    /// Inner detail lines, clipped to the silhouette: the rook's battlement
-    /// and foot lines, the bishop's slit, the queen's and king's crown bands
-    /// and the knight's mane.
-    private static func chessDetails(_ glyph: ChessGlyph) -> [(CGPoint, CGPoint)] {
+    /// Inner detail lines, stroked: the rook's battlement and foot lines,
+    /// the bishop's slit and the queen's and king's crown bands.
+    private static func chessDetailLines(_ glyph: ChessGlyph) -> [(CGPoint, CGPoint)] {
         let t = chessHeight(glyph)
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         switch glyph {
-        case .pawn:   return []
-        case .rook:   return [(p(-0.2, t - 0.13), p(0.2, t - 0.13)), (p(-0.18, 0.24), p(0.18, 0.24))]
-        case .bishop: return [(p(0.1, t - 0.13), p(-0.015, t - 0.24))]
-        case .queen:  return [(p(-0.16, t - 0.215), p(0.16, t - 0.215))]
-        case .king:   return [(p(-0.16, t - 0.33), p(0.16, t - 0.33))]
-        case .knight: return [(p(0.15, t - 0.12), p(0.215, 0.33))]
+        case .pawn, .knight: return []
+        case .rook:          return [(p(-0.2, t - 0.13), p(0.2, t - 0.13)), (p(-0.18, 0.24), p(0.18, 0.24))]
+        case .bishop:        return [(p(0.1, t - 0.13), p(-0.015, t - 0.24))]
+        case .queen:         return [(p(-0.16, t - 0.215), p(0.16, t - 0.215))]
+        case .king:          return [(p(-0.16, t - 0.33), p(0.16, t - 0.33))]
+        }
+    }
+
+    /// Inner detail shapes, filled: the knight's mane, eye and nostril.
+    private static func chessDetailShapes(_ glyph: ChessGlyph) -> [ChessRun] {
+        switch glyph {
+        case .knight:
+            let t = chessHeight(.knight)
+            return [knightMane, knightEye, knightNostril].map { knightRun($0, height: t) }
+        case .pawn, .rook, .bishop, .queen, .king:
+            return []
         }
     }
 
     /// Maps chess units into a rect: its largest centered square, with the
-    /// baseline placed so the king and its drop are centered. Every piece
+    /// baseline placed so the king and its shadow are centered. Every piece
     /// sits on that one baseline, so a rank lines up.
     private struct ChessFrame {
         let side: CGFloat
@@ -461,7 +539,7 @@ public enum PieceArt {
         init(in rect: CGRect) {
             side = min(rect.width, rect.height)
             midX = rect.midX
-            baseline = rect.midY + (PieceArt.chessHeight(.king) - PieceArt.chessDrop) / 2 * side
+            baseline = rect.midY + (PieceArt.chessHeight(.king) - PieceArt.chessShadowOffset.y) / 2 * side
         }
 
         func point(_ p: CGPoint) -> CGPoint {
@@ -469,12 +547,10 @@ public enum PieceArt {
         }
     }
 
-    /// A piece's silhouette in `frame`. The knight's eye is a second
-    /// subpath, so fill it even-odd.
-    private static func chessPath(_ glyph: ChessGlyph, frame: ChessFrame) -> CGPath {
-        let path = CGMutablePath()
-        let runs = chessRuns(glyph)
-        path.move(to: frame.point(runs[0].start))
+    /// `runs`, joined end to end, as one closed subpath of `path` in `frame`.
+    private static func addChessRuns(_ runs: [ChessRun], to path: CGMutablePath, frame: ChessFrame) {
+        guard let first = runs.first else { return }
+        path.move(to: frame.point(first.start))
         for segment in runs.flatMap(\.segments) {
             switch segment {
             case .line(let end):
@@ -486,51 +562,56 @@ public enum PieceArt {
             }
         }
         path.closeSubpath()
-        if glyph == .knight {
-            let center = frame.point(chessKnightEyeCenter), r = chessKnightEye * frame.side
-            path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r))
-        }
-        return path
     }
 
-    /// A flat chess silhouette in `base` over its drop in the edge color.
-    /// A cream piece gets a `markDark` outline, since a `line` hairline
-    /// vanishes on the light squares, and `markDark` details; a dark piece
-    /// gets faint `markCream` details and no outline.
+    /// A flat chess silhouette in `base` over its cast shadow. A cream piece
+    /// gets a `markDark` outline, since a `line` hairline vanishes on the
+    /// light squares, and `markDark` details; a dark piece gets faint
+    /// `markCream` details and no outline.
     private static func drawChessPiece(_ glyph: ChessGlyph, in rect: CGRect, base: UIColor,
                                        ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let frame = ChessFrame(in: rect)
-        let shape = chessPath(glyph, frame: frame)
+        let shape = CGMutablePath()
+        addChessRuns(chessRuns(glyph), to: shape, frame: frame)
         let isCream = RGBA8(base) == RGBA8(theme.markCream.resolvedColor(with: traits))
         let markDark = theme.markDark.resolvedColor(with: traits)
 
         ctx.saveGState()
-        ctx.translateBy(x: 0, y: chessDrop * frame.side)
+        ctx.translateBy(x: chessShadowOffset.x * frame.side, y: chessShadowOffset.y * frame.side)
         ctx.addPath(shape)
         ctx.restoreGState()
-        ctx.setFillColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
-        ctx.fillPath(using: .evenOdd)
+        ctx.setFillColor(theme.contactShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillPath()
         ctx.addPath(shape)
         ctx.setFillColor(base.cgColor)
-        ctx.fillPath(using: .evenOdd)
+        ctx.fillPath()
 
-        let details = chessDetails(glyph)
-        if !details.isEmpty {
-            ctx.saveGState()
-            ctx.addPath(shape)
-            ctx.clip(using: .evenOdd)
-            for (from, to) in details {
-                ctx.move(to: frame.point(from))
-                ctx.addLine(to: frame.point(to))
-            }
+        let lines = chessDetailLines(glyph), shapes = chessDetailShapes(glyph)
+        if !lines.isEmpty || !shapes.isEmpty {
             let detailColor = isCream
                 ? markDark
                 : theme.markCream.resolvedColor(with: traits).withAlphaComponent(chessDetailAlpha)
-            ctx.setStrokeColor(detailColor.cgColor)
-            ctx.setLineWidth(max(minChessStroke, chessDetailStroke * frame.side))
-            ctx.setLineCap(.round)
-            ctx.strokePath()
+            ctx.saveGState()
+            ctx.addPath(shape)
+            ctx.clip()
+            if !shapes.isEmpty {
+                let fills = CGMutablePath()
+                for run in shapes { addChessRuns([run], to: fills, frame: frame) }
+                ctx.addPath(fills)
+                ctx.setFillColor(detailColor.cgColor)
+                ctx.fillPath()
+            }
+            if !lines.isEmpty {
+                for (from, to) in lines {
+                    ctx.move(to: frame.point(from))
+                    ctx.addLine(to: frame.point(to))
+                }
+                ctx.setStrokeColor(detailColor.cgColor)
+                ctx.setLineWidth(max(minChessStroke, chessDetailStroke * frame.side))
+                ctx.setLineCap(.round)
+                ctx.strokePath()
+            }
             ctx.restoreGState()
         }
 
