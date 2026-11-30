@@ -4,8 +4,14 @@
 //
 //  The five UI sounds of `docs/UIUX.md` §8, each played next to its haptic.
 //  The session is ambient: the silent switch mutes it and the user's music
-//  keeps playing underneath. Players load on first use and `purge()` drops
+//  keeps playing underneath. Voices load on first use and `purge()` drops
 //  them with the game, like `PieceArt`'s textures.
+//
+//  An `AVAudioEngine` with one player node per sound, not `AVAudioPlayer`:
+//  `AVAudioPlayer.play()` blocks the main thread, and Suman's recording of
+//  Anagrams (Part H) showed the board freezing two or three frames on every
+//  letter tap, whose click it played. A node only queues a buffer that's
+//  already in memory.
 //
 
 import AVFoundation
@@ -26,7 +32,14 @@ final class SoundPlayer {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText",
                                     category: "sound")
 
-    private var players: [Event: AVAudioPlayer] = [:]
+    /// A sound's player node on the engine, and its whole file in memory.
+    private struct Voice {
+        let node: AVAudioPlayerNode
+        let buffer: AVAudioPCMBuffer
+    }
+
+    private let engine = AVAudioEngine()
+    private var voices: [Event: Voice] = [:]
     private var isSessionConfigured = false
 
     private init() {}
@@ -35,23 +48,28 @@ final class SoundPlayer {
         // Before the session setup, so a muted player never touches audio.
         guard AppSettings.isSoundOn else { return }
         configureSessionIfNeeded()
-        guard let player = player(for: event) else { return }
-        // Rewind so a quick second tap restarts the sound instead of being dropped.
-        player.currentTime = 0
-        player.play()
+        guard let voice = voice(for: event), startEngineIfNeeded() else { return }
+        // Replaces what's still playing, so a quick second tap restarts the
+        // sound instead of being dropped. `play()` does nothing on a node
+        // that's already playing, and restarts one a stopped engine stopped.
+        voice.node.scheduleBuffer(voice.buffer, at: nil, options: .interrupts, completionHandler: nil)
+        voice.node.play()
     }
 
-    /// Drop the loaded players; the next `play` reloads its file.
-    /// Loads `events` now, so their first play doesn't open a file on the
-    /// main thread mid-animation.
+    /// Loads `events` and starts the engine now, so their first play
+    /// doesn't read a file or start the engine mid-animation.
     func preload(_ events: [Event]) {
         guard AppSettings.isSoundOn else { return }
         configureSessionIfNeeded()
-        for event in events { _ = player(for: event) }
+        for event in events { _ = voice(for: event) }
+        _ = startEngineIfNeeded()
     }
 
+    /// Stops the engine and drops the voices; the next `play` reloads its file.
     func purge() {
-        players.removeAll()
+        engine.stop()
+        for voice in voices.values { engine.detach(voice.node) }
+        voices.removeAll()
     }
 
     /// Set lazily so a game nobody hears never touches the audio session.
@@ -66,17 +84,41 @@ final class SoundPlayer {
         }
     }
 
-    private func player(for event: Event) -> AVAudioPlayer? {
-        if let player = players[event] { return player }
+    /// Starts the engine if it isn't running: before the first sound, and
+    /// again after an interruption or a route change stopped it.
+    private func startEngineIfNeeded() -> Bool {
+        guard !engine.isRunning else { return true }
+        // Nothing attached yet: an engine with no inputs can't start.
+        guard !voices.isEmpty else { return false }
+        do {
+            try engine.start()
+            return true
+        } catch {
+            Self.log.error("Sound engine failed to start: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    private func voice(for event: Event) -> Voice? {
+        if let voice = voices[event] { return voice }
         guard let url = Bundle.main.url(forResource: event.rawValue, withExtension: "wav") else {
             Self.log.error("Missing sound file \(event.rawValue, privacy: .public).wav")
             return nil
         }
         do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.prepareToPlay()
-            players[event] = player
-            return player
+            let file = try AVAudioFile(forReading: url)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                frameCapacity: AVAudioFrameCount(file.length)) else {
+                Self.log.error("Sound \(event.rawValue, privacy: .public) has no buffer")
+                return nil
+            }
+            try file.read(into: buffer)
+            let node = AVAudioPlayerNode()
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: buffer.format)
+            let voice = Voice(node: node, buffer: buffer)
+            voices[event] = voice
+            return voice
         } catch {
             Self.log.error("Sound \(event.rawValue, privacy: .public) failed to load: \(error.localizedDescription, privacy: .public)")
             return nil
