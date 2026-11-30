@@ -295,7 +295,7 @@ Do the Parts in order (E, F, G), one per session, each with the reviewer.
   - `roundScores(viewer:round:)`, the header's running total while playing.
 
   Also: `usesSeed` is true for Anagrams, and `TurnClock` lost `timeUpMove`. `isStrictPrefix(of:)` already says "adds a round and keeps the others", so `didReceive` reuses it.
-- **Local keys.** A round in progress (words and deadline) is in `SavedTurns`, and the sent copy is in `FinishedRounds`. Both are keyed by `"<participant> ana:<s>"` (`MessagesViewController.roundKey`). The copy is written, and the round in progress cleared, just before the round's message goes out.
+- **Local keys.** A round in progress (words and deadline) is in `SavedTurns`, and the sent copy is in `FinishedRounds`. Both are keyed by `"<participant> ana:<s>:<c>"` (`MessagesViewController.roundKey`). The spec's key plus `c`, from a security review: `s` is readable in any payload, so a forged message reusing it with other letters must not share a key with the real game, whose saved round wouldn't fit it and would be dropped. The copy is written, and the round in progress cleared, just before the round's message goes out.
 - **App.**
   - `ChromeModel.chrome` takes `canPlay:` and `unsentRound:`. The waiting title is "Waiting…" for a game with no current player.
   - `GameViewController` carries `canPlay` in its display state, holds `roundWords`, and sends the round from its time-up through `onRoundFinished`. Send my words goes through `onSendRound`.

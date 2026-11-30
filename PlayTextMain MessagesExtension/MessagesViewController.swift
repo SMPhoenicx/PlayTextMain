@@ -469,11 +469,15 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// What a round in a game that `playsRounds` is saved under, in
     /// progress (`SavedTurns`) and once sent (`FinishedRounds`): the game,
-    /// by its seed, scoped to this conversation as `savedTurnKey` is. Not a
-    /// message, because the newest message can change while the round is
-    /// played. nil without a seed, which `GameLoad` refuses for these games.
+    /// by its seed and letters, scoped to this conversation as
+    /// `savedTurnKey` is. Not a message, because the newest message can
+    /// change while the round is played. The letters are in it because the
+    /// seed is readable in any payload: a forged message reusing it with
+    /// other letters gets a key of its own, rather than one whose saved
+    /// round doesn't fit it and would be dropped. nil without a seed, which
+    /// `GameLoad` refuses for these games.
     private static func roundKey(_ payload: GamePayload, in conversation: MSConversation) -> String? {
-        payload.s.map { "\(conversation.localParticipantIdentifier.uuidString) \(payload.g):\($0)" }
+        payload.s.map { "\(conversation.localParticipantIdentifier.uuidString) \(payload.g):\($0):\(payload.c ?? "")" }
     }
 
     /// Whether a turn saved under `base` is under way: saved moves, or a
