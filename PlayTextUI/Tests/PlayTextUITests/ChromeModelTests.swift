@@ -14,13 +14,17 @@ import Testing
 @Suite("ChromeModel")
 struct ChromeModelTests {
 
+    /// `canPlay` defaults to what a game with turns says: whether it's my turn.
     private func chrome(_ mode: BoardMode = .live, outcome: GameOutcome = .inProgress,
-                        role: PlayerRole = .seated(0), currentPlayer: Int? = 1,
-                        scores: Scores? = nil, note: String? = nil, seats: Int = 2,
+                        role: PlayerRole = .seated(0), currentPlayer: Int? = 1, canPlay: Bool? = nil,
+                        unsentRound: Bool = false, scores: Scores? = nil, note: String? = nil, seats: Int = 2,
                         game: GameType = .ticTacToe) -> ChromeModel {
-        ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
-                           currentPlayer: currentPlayer, scores: scores, accessibilityNote: note,
-                           seatCount: seats, game: game, variant: nil)
+        let canPlay = canPlay ?? (outcome == .inProgress && currentPlayer != nil
+                                  && currentPlayer == role.playerNumber)
+        return ChromeModel.chrome(mode: mode, outcome: outcome, role: role,
+                                  currentPlayer: currentPlayer, canPlay: canPlay, unsentRound: unsentRound,
+                                  scores: scores, accessibilityNote: note,
+                                  seatCount: seats, game: game, variant: nil)
     }
 
     // MARK: - D.2 rows
@@ -439,9 +443,59 @@ struct ChromeModelTests {
     @Test("The summary names the variant after the game")
     func summaryNamesVariant() {
         let model = ChromeModel.chrome(mode: .live, outcome: .inProgress, role: .seated(0), currentPlayer: 1,
-                                       scores: nil, accessibilityNote: nil, seatCount: 2, game: .ticTacToe,
-                                       variant: "Misère")
+                                       canPlay: true, unsentRound: false, scores: nil, accessibilityNote: nil,
+                                       seatCount: 2, game: .ticTacToe, variant: "Misère")
 
         #expect(model.accessibilitySummary == "Tic-Tac-Toe, Misère. Your move.")
+    }
+
+    // MARK: - Rounds (Phase 14 Part E)
+
+    @Test("A round still to play: no pill active, no overlay, and it's my move")
+    func roundToPlay() {
+        let model = chrome(role: .seated(1), currentPlayer: nil, canPlay: true, game: .anagrams)
+
+        #expect(model.header.seats.allSatisfy { !$0.isActive })
+        #expect(model.waitingTitle == nil)
+        #expect(model.buttons.isEmpty)
+        #expect(model.accessibilitySummary.hasPrefix("Anagrams. Your move."))
+    }
+
+    @Test("My round in and theirs not: the overlay says \"Waiting…\", not \"Their turn\"")
+    func roundWaiting() {
+        let model = chrome(role: .seated(0), currentPlayer: nil, canPlay: false, game: .anagrams)
+
+        #expect(model.header.seats.allSatisfy { !$0.isActive })
+        #expect(model.waitingTitle == "Waiting…")
+        #expect(model.status == nil)
+    }
+
+    @Test("Right after my round goes out, the overlay says \"Sent\"")
+    func roundSent() {
+        let model = chrome(.sent, role: .seated(0), currentPlayer: nil, canPlay: false, game: .anagrams)
+
+        #expect(model.waitingTitle == "Sent")
+    }
+
+    @Test("A round to repair: Send my words is the one button, with no overlay over it",
+          arguments: [GameOutcome.inProgress, .won(by: 1), .draw])
+    func roundToRepair(outcome: GameOutcome) {
+        let model = chrome(outcome: outcome, role: .seated(0), currentPlayer: nil, canPlay: false,
+                           unsentRound: true, game: .anagrams)
+
+        #expect(model.buttons == [.send])
+        #expect(model.sendTitle == "Send my words")
+        #expect(model.waitingTitle == nil)
+    }
+
+    @Test("Sending the repair drops the button; Rematch only comes once it's sent")
+    func repairSending() {
+        let sending = chrome(.sending, outcome: .won(by: 1), role: .seated(0), currentPlayer: nil, canPlay: false,
+                             unsentRound: true, game: .anagrams)
+        let sent = chrome(outcome: .won(by: 1), role: .seated(0), currentPlayer: nil, canPlay: false,
+                          game: .anagrams)
+
+        #expect(!sending.buttons.contains(.send))
+        #expect(sent.buttons == [.rematch])
     }
 }

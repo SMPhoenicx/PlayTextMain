@@ -73,12 +73,17 @@ public struct ChromeModel: Equatable, Sendable {
     public var accessibilitySummary: String
     /// The title of the overlay that dims and blocks the board while I wait
     /// for the opponent; nil hides it. "Sent" right after my send, "Their
-    /// turn" when I open the game on their turn (my own invite included).
+    /// turn" when I open the game on their turn, and "Waiting…" when I open
+    /// a game of rounds (`GameType.playsRounds`) whose other round isn't in.
     /// Never in a game that `playsLive`: there the active pill is the signal.
     public var waitingTitle: String?
     /// The primary button's title, `sendTitle(for:previewing:)` for the
-    /// move being previewed (if any).
+    /// move being previewed (if any), or `sendRoundTitle` for a round to repair.
     public var sendTitle: String
+
+    /// The button that sends this device's copy of its own round onto a
+    /// message that lacks it (`GameType.merging(finishedRound:seat:into:)`).
+    public static let sendRoundTitle = "Send my words"
 
     /// The title of the button that confirms a preview. "Fire" where the
     /// preview hides the result (Sea Battle): it reveals the shot, and only a
@@ -100,14 +105,20 @@ public struct ChromeModel: Equatable, Sendable {
     /// `accessibilityNote` is `GameType.accessibilityNote(payload:)` for the
     /// board on screen: spoken only, since the board already shows it.
     /// `variant` is `GameType.variantName(payload:)`, nil for the default game.
+    /// `canPlay` is `GameType.canPlay(payload:player:)` for my seat: in a
+    /// game with turns, whether it's mine; in a game of rounds, which has no
+    /// current player (so no pill is active), whether my round is still to
+    /// play. `unsentRound` says my finished round is shown but missing from
+    /// the message, so the one button is Send my words.
     public static func chrome(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                              currentPlayer: Int?, scores: Scores?, accessibilityNote: String?,
-                              seatCount: Int, game: GameType, variant: String?) -> ChromeModel {
+                              currentPlayer: Int?, canPlay: Bool, unsentRound: Bool, scores: Scores?,
+                              accessibilityNote: String?, seatCount: Int, game: GameType,
+                              variant: String?) -> ChromeModel {
         let me = role.playerNumber
         let winner: Int? = if case .won(let player) = outcome { player } else { nil }
         let previewed: String? = if case .previewing(let move) = mode { move } else { nil }
-        let state = displayState(mode: mode, outcome: outcome, role: role,
-                                 currentPlayer: currentPlayer, me: me, game: game)
+        let state = displayState(mode: mode, outcome: outcome, role: role, canPlay: canPlay,
+                                 unsentRound: unsentRound, me: me, game: game)
 
         // At least two pills, like any table. Scores are two-seat only; no
         // game with more seats keeps one.
@@ -130,15 +141,17 @@ public struct ChromeModel: Equatable, Sendable {
 
         return ChromeModel(header: HeaderModel(seats: seats), status: state.status,
                            buttons: state.buttons, accessibilitySummary: summary,
-                           waitingTitle: waitingTitle(mode: mode, outcome: outcome, role: role,
-                                                      currentPlayer: currentPlayer, game: game),
-                           sendTitle: sendTitle(for: game, previewing: previewed))
+                           waitingTitle: waitingTitle(mode: mode, outcome: outcome, role: role, canPlay: canPlay,
+                                                      unsentRound: unsentRound, game: game),
+                           sendTitle: unsentRound && mode == .live
+                               ? sendRoundTitle : sendTitle(for: game, previewing: previewed))
     }
 
     /// Only a seated player waits: a join candidate isn't in the game yet, and
-    /// a spectator has nothing to wait for. A live game's board stays up.
+    /// a spectator has nothing to wait for. A live game's board stays up, and
+    /// so does a round to repair, whose button the overlay would cover.
     private static func waitingTitle(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                                     currentPlayer: Int?, game: GameType) -> String? {
+                                     canPlay: Bool, unsentRound: Bool, game: GameType) -> String? {
         guard !game.playsLive else { return nil }
         switch mode {
         case .sent:
@@ -146,9 +159,9 @@ public struct ChromeModel: Equatable, Sendable {
         case .chaining, .previewing, .sending:
             return nil
         case .live:
-            guard case .seated = role, outcome == .inProgress,
-                  currentPlayer != role.playerNumber else { return nil }
-            return "Their turn"
+            guard case .seated = role, outcome == .inProgress, !canPlay, !unsentRound else { return nil }
+            // A game of rounds waits on the other round, not on a turn.
+            return game.playsRounds ? "Waiting…" : "Their turn"
         }
     }
 
@@ -162,8 +175,8 @@ public struct ChromeModel: Equatable, Sendable {
 
     /// The D.2 table. `spoken` is the full sentence; `status` is what also
     /// shows on screen.
-    private static func displayState(mode: BoardMode, outcome: GameOutcome, role: PlayerRole,
-                                     currentPlayer: Int?, me: Int?, game: GameType)
+    private static func displayState(mode: BoardMode, outcome: GameOutcome, role: PlayerRole, canPlay: Bool,
+                                     unsentRound: Bool, me: Int?, game: GameType)
         -> (status: String?, spoken: String, buttons: [ButtonKind]) {
         switch mode {
         case .chaining:
@@ -182,7 +195,8 @@ public struct ChromeModel: Equatable, Sendable {
         case .sent:
             return (nil, "Sent. Waiting for the other player…", [])
         case .live:
-            break
+            // The repair comes first: Rematch waits until my words are out.
+            if unsentRound { return (nil, "Send your words", [.send]) }
         }
 
         // Rematch is for the players; spectators only watch.
@@ -194,7 +208,7 @@ public struct ChromeModel: Equatable, Sendable {
         case .draw:
             return shown("It's a draw.", rematch)
         case .inProgress:
-            let myTurn = me != nil && currentPlayer == me
+            let myTurn = me != nil && canPlay
             switch role {
             case .spectator:
                 return ("Spectating", "Spectating — you're not in this game.", [])

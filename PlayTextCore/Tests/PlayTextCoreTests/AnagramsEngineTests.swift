@@ -2,11 +2,12 @@
 //  AnagramsEngineTests.swift
 //  PlayTextCoreTests
 //
-//  Anagrams' rules: words from the six letters, scoring, the time-up pass
-//  and the end of the game. Replay checks a word's shape, letters and
-//  repeats but trusts the dictionary (the sender's device checked it), so
-//  only `check(_:words:)` takes one. Most tests use a tiny fixture
-//  dictionary; the fuzz and payload-size tests use the real bundled list.
+//  Anagrams' rules (Phase 14 Part E): each seat's round in `su`, words from
+//  the six letters, scoring and the outcome once both rounds are in. Replay
+//  checks a round's shape, letters and repeats but trusts the dictionary
+//  (the sender's device checked it), so only `check(_:after:words:)` takes
+//  one. Most tests use a tiny fixture dictionary; the fuzz and payload-size
+//  tests use the real bundled list.
 //
 
 import Testing
@@ -29,66 +30,70 @@ struct AnagramsEngineTests {
         "crate", "trace",
         "caster", "recast",
     ])
-    private static let setup = AnagramsEngine.Setup(letters: letters)
 
-    private func replay(_ moves: [String], letters: String = Self.letters) throws -> AnagramsEngine {
-        try #require(AnagramsEngine.replay(moves, setup: .init(letters: letters)))
+    private func replayed(_ rounds: [String?], letters: String = Self.letters) throws -> AnagramsEngine {
+        try #require(AnagramsEngine.replay([], setup: .init(letters: letters, rounds: rounds)))
     }
 
-    // MARK: - Words
+    // MARK: - Checking a word
 
-    @Test("A listed word from the letters plays and keeps the turn")
-    func wordKeepsTurn() throws {
-        let engine = try replay(["cat"])
+    @Test("A listed word from the letters is valid for its points")
+    func validWord() throws {
+        let engine = try replayed([nil, nil])
 
-        #expect(engine.currentPlayerNumber == 1)
-        #expect(engine.foundWords(by: 1) == ["cat"])
-        #expect(engine.score(for: 1) == 100)
+        #expect(engine.check("star", after: [], words: Self.words) == .valid(points: 400))
     }
 
-    @Test("Words that don't fit the rack are neither words nor legal", arguments: [
+    @Test("Words that don't fit the rack, or aren't listed, aren't words", arguments: [
         "ca",       // too short
         "casters",  // too long
         "ana",      // in the list but needs letters the rack lacks
         "tat",      // in the list but needs two t's
         "CAT",      // not lowercase
+        "cart",     // buildable but not listed
         "",
     ])
     func notAWord(word: String) throws {
-        let engine = try replay([])
+        let engine = try replayed([nil, nil])
 
-        #expect(engine.check(word, words: Self.words) == .notAWord)
-        #expect(AnagramsEngine.decodeMove(word).map(engine.isLegal) != true)
-    }
-
-    @Test("A buildable word outside the list isn't a word to the player, but replays: the receiver trusts it")
-    func unlistedWordIsTrusted() throws {
-        let engine = try replay([])
-
-        #expect(engine.check("cart", words: Self.words) == .notAWord)
-        #expect(engine.isLegal(.word("cart")))
-        #expect(try replay(["cart"]).score(for: 1) == 400)
+        #expect(engine.check(word, after: [], words: Self.words) == .notAWord)
     }
 
     @Test("A repeated letter plays when the rack has it twice")
     func letterMultiplicity() throws {
-        let engine = try replay([], letters: "rttsea")
+        let engine = try replayed([nil, nil], letters: "rttsea")
 
-        #expect(engine.check("tat", words: Self.words) == .valid(points: 100))
-        #expect(engine.isLegal(.word("tat")))
+        #expect(engine.check("tat", after: [], words: Self.words) == .valid(points: 100))
     }
 
-    @Test("A player can't play the same word twice")
-    func repeatIsIllegal() throws {
-        let engine = try replay(["cat"])
+    @Test("A word already found in the round is a repeat")
+    func repeatInRound() throws {
+        let engine = try replayed([nil, nil])
 
-        #expect(engine.check("cat", words: Self.words) == .alreadyFound)
-        #expect(!engine.isLegal(.word("cat")))
+        #expect(engine.check("cat", after: ["star", "cat"], words: Self.words) == .alreadyFound)
     }
 
-    @Test("The other player may play a word the first player found")
-    func otherPlayerMayRepeat() throws {
-        let engine = try replay(["cat", ".", "cat"])
+    // MARK: - Rounds
+
+    @Test("A round's words are the seat's, in the order found")
+    func roundWords() throws {
+        let engine = try replayed(["star,cat", nil])
+
+        #expect(engine.round(for: 1) == ["star", "cat"])
+        #expect(engine.round(for: 2) == nil)
+        #expect(engine.foundWords(by: 2) == [])
+    }
+
+    @Test("A buildable word outside the list replays: the receiver trusts it")
+    func unlistedWordIsTrusted() throws {
+        let engine = try replayed(["cart", nil])
+
+        #expect(engine.score(for: 1) == 400)
+    }
+
+    @Test("Both players may find the same word")
+    func playersMayShareWords() throws {
+        let engine = try replayed(["cat", "cat"])
 
         #expect(engine.foundWords(by: 1) == ["cat"])
         #expect(engine.foundWords(by: 2) == ["cat"])
@@ -96,69 +101,76 @@ struct AnagramsEngineTests {
 
     @Test("Points by length", arguments: [("cat", 100), ("star", 400), ("crate", 1_200), ("caster", 2_000)])
     func points(word: String, points: Int) throws {
-        let engine = try replay([word])
+        let engine = try replayed([word, nil])
 
         #expect(engine.score(for: 1) == points)
         #expect(AnagramsEngine.points(forLength: word.count) == points)
     }
 
-    @Test("A turn's words add up")
+    @Test("A round's words add up")
     func scoresAccumulate() throws {
-        let engine = try replay(["cat", "star", "crate", "caster", "recast"])
+        let round = ["cat", "star", "crate", "caster", "recast"]
 
-        #expect(engine.score(for: 1) == 100 + 400 + 1_200 + 2_000 + 2_000)
-        #expect(engine.score(for: 2) == 0)
-    }
+        let engine = try replayed([nil, AnagramsEngine.encodeRound(round)])
 
-    // MARK: - Turns and outcomes
-
-    @Test("Time's up passes the turn to player 2")
-    func timeUpPasses() throws {
-        let engine = try replay(["cat", "."])
-
-        #expect(engine.currentPlayerNumber == 2)
-        #expect(engine.outcome == .inProgress)
-    }
-
-    @Test("A turn may find no words")
-    func emptyTurn() throws {
-        let engine = try replay(["."])
-
-        #expect(engine.currentPlayerNumber == 2)
+        #expect(engine.score(for: 2) == 100 + 400 + 1_200 + 2_000 + 2_000)
+        #expect(AnagramsEngine.points(for: round) == engine.score(for: 2))
         #expect(engine.score(for: 1) == 0)
     }
 
-    @Test("Player 2's time-up ends the game, with higher total winning", arguments: [
-        (["star", ".", "cat", "."], GameOutcome.won(by: 1)),
-        (["cat", ".", "star", "."], .won(by: 2)),
-        (["cat", ".", "tea", "."], .draw),
-        ([".", "."], .draw),
+    @Test("A round may find no words")
+    func emptyRound() throws {
+        let engine = try replayed(["", nil])
+
+        #expect(engine.round(for: 1) == [])
+        #expect(engine.score(for: 1) == 0)
+    }
+
+    // MARK: - Outcomes
+
+    @Test("Nobody is ever to move")
+    func noTurnOrder() throws {
+        for rounds in [[nil, nil], ["cat", nil], [nil, "cat"], ["cat", "star"]] as [[String?]] {
+            #expect(try replayed(rounds).currentPlayerNumber == nil)
+        }
+    }
+
+    @Test("The game goes on until both rounds are in, whichever came first",
+          arguments: [[nil, nil], ["star", nil], [nil, "star"], ["", nil]] as [[String?]])
+    func inProgressUntilBoth(rounds: [String?]) throws {
+        #expect(try replayed(rounds).outcome == .inProgress)
+    }
+
+    @Test("Once both rounds are in, the higher total wins and equal totals draw", arguments: [
+        (["star", "cat"], GameOutcome.won(by: 1)),
+        (["cat", "star"], .won(by: 2)),
+        (["cat", "tea"], .draw),
+        (["", ""], .draw),
+    ] as [([String?], GameOutcome)])
+    func outcomes(rounds: [String?], outcome: GameOutcome) throws {
+        #expect(try replayed(rounds).outcome == outcome)
+    }
+
+    // MARK: - Round codec
+
+    @Test("Rounds decode and round-trip", arguments: [
+        ("", [String]()), ("cat", ["cat"]), ("cat,star", ["cat", "star"]), ("zzzzzz,aaa", ["zzzzzz", "aaa"]),
     ])
-    func outcomes(moves: [String], outcome: GameOutcome) throws {
-        let engine = try replay(moves)
-
-        #expect(engine.outcome == outcome)
-        #expect(engine.currentPlayerNumber == nil)
+    func roundCodec(s: String, words: [String]) throws {
+        #expect(AnagramsEngine.decodeRound(s) == words)
+        #expect(AnagramsEngine.encodeRound(words) == s)
     }
 
-    @Test("Nothing plays after the second time-up", arguments: ["cat", "."])
-    func nothingAfterEnd(move: String) {
-        #expect(AnagramsEngine.replay([".", ".", move], setup: Self.setup) == nil)
-    }
-
-    // MARK: - Codec
-
-    @Test("Words and time-up decode and round-trip", arguments: ["cat", "star", "zzzzzz", "."])
-    func codecRoundTrip(s: String) throws {
-        let move = try #require(AnagramsEngine.decodeMove(s))
-
-        #expect(AnagramsEngine.encodeMove(move) == s)
-    }
-
-    @Test("Malformed moves don't decode", arguments: [
-        "", "ca", "castersx", "Cat", "CAT", "c t", " cat", "cat ", "cat.", "..", "ca1", "café", "c-t", "ｃａｔ",
+    @Test("Malformed rounds don't decode", arguments: [
+        ",", "cat,", ",cat", "cat,,star", "ca", "castersx", "Cat", "c t", " cat", "cat ", "cat, star",
+        "cat;star", ".", "ca1", "café", "ｃａｔ", "cat,ca",
     ])
-    func malformedMoves(s: String) {
+    func malformedRounds(s: String) {
+        #expect(AnagramsEngine.decodeRound(s) == nil)
+    }
+
+    @Test("There are no moves: nothing decodes, not even Part D's time-up", arguments: ["cat", ".", "", "0"])
+    func noMoves(s: String) {
         #expect(AnagramsEngine.decodeMove(s) == nil)
     }
 
@@ -168,29 +180,31 @@ struct AnagramsEngineTests {
         "", "rtsea", "rtseacx", "RTSEAC", "rtsea1", "rts ac", "rtseaé",
     ])
     func badLetters(letters: String) {
-        #expect(AnagramsEngine(setup: .init(letters: letters)) == nil)
-        #expect(AnagramsEngine.replay([], setup: .init(letters: letters)) == nil)
+        #expect(AnagramsEngine(setup: .init(letters: letters, rounds: [nil, nil])) == nil)
     }
 
-    // MARK: - Replay
-
-    @Test("Replay equals applying the moves one at a time")
-    func replayMatchesIncremental() throws {
-        try assertReplayMatchesIncremental(AnagramsEngine.self, setup: Self.setup, moves: [
-            "cat", "star", "caster", ".", "recast", "cat", "tea", ".",
-        ])
+    @Test("A setup needs one round slot per seat", arguments: [[], [nil], [nil, nil, nil]] as [[String?]])
+    func wrongRoundCount(rounds: [String?]) {
+        #expect(AnagramsEngine(setup: .init(letters: Self.letters, rounds: rounds)) == nil)
     }
 
-    @Test("Tampered histories don't replay", arguments: [
-        ["ana"],                  // not buildable
-        ["cat", "cat"],           // a repeat
-        ["cat", ".", "tat"],      // not buildable for player 2 either
-        [".", ".", "cat"],        // after the end
-        ["Cat"],                  // malformed
-        ["cat", ""],
-    ])
-    func tamperedHistories(moves: [String]) {
-        #expect(AnagramsEngine.replay(moves, setup: Self.setup) == nil)
+    // MARK: - Tampering
+
+    @Test("Tampered rounds don't replay", arguments: [
+        ["ana", nil],           // not buildable
+        [nil, "tat"],           // needs two t's
+        ["cat,star,cat", nil],  // a repeat within the round
+        ["Cat", nil],           // malformed
+        ["cat,", nil],
+        ["cat", "star,,tea"],
+    ] as [[String?]])
+    func tamperedRounds(rounds: [String?]) {
+        #expect(AnagramsEngine.replay([], setup: .init(letters: Self.letters, rounds: rounds)) == nil)
+    }
+
+    @Test("Any move in the history is tampering", arguments: [["cat"], ["."], ["cat", "."]])
+    func anyMoveIsTampering(moves: [String]) {
+        #expect(AnagramsEngine.replay(moves, setup: .init(letters: Self.letters, rounds: [nil, nil])) == nil)
     }
 
     // MARK: - Fuzz (the real list)
@@ -198,9 +212,8 @@ struct AnagramsEngineTests {
     /// The real list's richest rack (see `worstCasePayloadFits`).
     private static let richRack = "aeprst"
 
-    /// Whether `s` fits `rack` for a fresh player 1, decided without the
-    /// engine: a–z only, 3–6 long, and no letter used more often than the
-    /// rack has it.
+    /// Whether `s` fits `rack`, decided without the engine: a–z only, 3–6
+    /// long, and no letter used more often than the rack has it.
     private static func fits(_ s: String, rack: String) -> Bool {
         guard (3...6).contains(s.count), s.allSatisfy({ ("a"..."z").contains($0) && $0.isASCII }) else { return false }
         return Set(s).allSatisfy { letter in s.filter { $0 == letter }.count <= rack.filter { $0 == letter }.count }
@@ -211,27 +224,27 @@ struct AnagramsEngineTests {
         fits(s, rack: rack) && list.contains(s)
     }
 
-    @Test("Random strings are words only when they're listed and from the letters, and replay only when they fit",
+    @Test("Random strings are words only when they're listed and from the letters, and replay as a round only when they fit",
           arguments: [
               Array("abcdefghijklmnopqrstuvwxyzAEZ09 .,-é"),  // anything
               Array(richRack),                                // the rack's own letters, so many are words
           ])
     func fuzz(alphabet: [Character]) throws {
         let list = try WordList.bundled()
-        let engine = try #require(AnagramsEngine(setup: .init(letters: Self.richRack)))
+        let engine = try #require(AnagramsEngine(setup: .init(letters: Self.richRack, rounds: [nil, nil])))
         var rng = SplitMix64(seed: 0xA11A)
         var played = 0
 
         for _ in 0..<5_000 {
             let length = Int.random(in: 1...8, using: &rng)
             let s = String((0..<length).map { _ in alphabet.randomElement(using: &rng)! })
-            guard s != "." else { continue }  // time-up, not a word
 
-            let isWord = if case .valid = engine.check(s, words: list) { true } else { false }
-            let isLegal = AnagramsEngine.decodeMove(s).map(engine.isLegal) ?? false
+            let isWord = if case .valid = engine.check(s, after: [], words: list) { true } else { false }
+            let replays = AnagramsEngine(setup: .init(letters: Self.richRack, rounds: [s, nil])) != nil
 
             #expect(isWord == Self.shouldPlay(s, rack: Self.richRack, list: list), "\(s)")
-            #expect(isLegal == Self.fits(s, rack: Self.richRack), "\(s)")
+            // A comma splits a round, so only a comma-free string is one word.
+            if !s.contains(",") { #expect(replays == Self.fits(s, rack: Self.richRack), "\(s)") }
             if isWord { played += 1 }
         }
         if alphabet.count == 6 { #expect(played > 0) }
@@ -260,9 +273,10 @@ struct AnagramsEngineTests {
             if words > richest.words { richest = (rack, words) }
         }
         let found = list.words.filter { Self.shouldPlay($0, rack: richest.rack, list: list) }.sorted()
-        let moves = found + ["."] + found + ["."]
-        let engine = try #require(AnagramsEngine.replay(moves, setup: .init(letters: richest.rack)))
-        let payload = GamePayload(g: "ana", p: Self.fullSeats, m: moves, c: "l=\(richest.rack)")
+        let round = AnagramsEngine.encodeRound(found)
+        let engine = try replayed([round, round], letters: richest.rack)
+        let payload = GamePayload(g: "ana", p: Self.fullSeats, m: [], s: .max, su: [round, round],
+                                  c: "l=\(richest.rack)")
 
         let url = try #require(payload.encodeToURL())
 

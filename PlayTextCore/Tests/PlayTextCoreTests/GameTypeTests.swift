@@ -24,7 +24,7 @@ struct GameTypeTests {
     /// Crazy 8's room has dealt: nobody moves before both seats are ready.
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
         if !gameType.generatedKeys.isEmpty {
-            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves,
+            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves, s: 42,
                                c: GameConfig.onTheWire(for: gameType).encoded)
         }
         if gameType.usesSeed {
@@ -46,7 +46,8 @@ struct GameTypeTests {
 
     // MARK: - snapshot(payload:)
 
-    @Test("A new game has player 1 to move", arguments: GameType.allCases)
+    // A game of rounds has nobody to move (`GameTypeAnagramsTests`).
+    @Test("A new game has player 1 to move", arguments: GameType.allCases.filter { !$0.playsRounds })
     func newGameSnapshot(gameType: GameType) throws {
         let snapshot = try #require(gameType.snapshot(payload: payload(gameType, moves: [])))
 
@@ -769,9 +770,9 @@ struct GameTypeTests {
         #expect(invite == GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]))
     }
 
-    @Test("Only Crazy 8 deals from a seed", arguments: GameType.allCases)
+    @Test("Only Crazy 8 and Anagrams carry a seed", arguments: GameType.allCases)
     func usesSeed(gameType: GameType) {
-        #expect(gameType.usesSeed == (gameType == .crazy8))
+        #expect(gameType.usesSeed == [.crazy8, .anagrams].contains(gameType))
         #expect((gameType.invitePayload(creatorToken: "bob", seed: 42).s != nil) == gameType.usesSeed)
     }
 
@@ -1162,7 +1163,7 @@ struct GameTypeTests {
         let invite = GameType.anagrams.invitePayload(creatorToken: "bob", seed: 42,
                                                      config: .onTheWire(for: .anagrams))
 
-        #expect(invite == GamePayload(g: "ana", p: [nil, "bob"], m: [], c: "l=rtseac"))
+        #expect(invite == GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: "l=rtseac"))
     }
 
     @Test("A rematch built from a finished game's config keeps it")
@@ -1177,70 +1178,280 @@ struct GameTypeTests {
     }
 }
 
-/// Anagrams through the registry (Phase 14 Part D): the letters from `c`,
-/// words chained, `"."` passing the turn, and scores nobody sees early.
+/// Anagrams through the registry (Phase 14 Part E): the letters from `c`,
+/// each seat's round in `su` in any order, who may play, the round builder
+/// and its repair, and scores nobody sees early.
 @Suite("GameType: Anagrams")
 struct GameTypeAnagramsTests {
 
-    /// The joiner (seat 0) has claimed; letters one each of a, c, e, r, s, t.
-    private func payload(_ moves: [String]) -> GamePayload {
-        GamePayload(g: "ana", p: ["alice", "bob"], m: moves, c: "l=\(GameConfig.fixtureLetters)")
+    private let game = GameType.anagrams
+    /// One each of a, c, e, r, s, t.
+    private static let c = "l=\(GameConfig.fixtureLetters)"
+    private static let invite = GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: c)
+
+    /// Both seats claimed, with `rounds` in `su`.
+    private func payload(_ rounds: [String?]) -> GamePayload {
+        GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: rounds, c: Self.c)
     }
 
-    @Test("Words keep the turn, and each player's time-up passes it on or ends the game", arguments: [
-        ([String](), "cat", TurnStep.keepsTurn, 1),
-        (["cat"], ".", .passesTurn, 1),
-        (["cat", "."], "star", .keepsTurn, 2),
-        (["cat", ".", "star"], ".", .winsForMover, 2),   // 400 beats 100
-        (["star", ".", "cat"], ".", .passesTurn, 2),     // a loss passes, as every game's does
-        (["cat", ".", "tea"], ".", .passesTurn, 2),      // a draw too
-    ])
-    func turnSteps(history: [String], move: String, step: TurnStep, player: Int) {
-        #expect(GameType.anagrams.turnStep(payload: payload(history), move: move, player: player) == step)
+    // MARK: - Loading
+
+    @Test("The invite loads with nobody to move and the game on")
+    func inviteLoads() throws {
+        let snapshot = try #require(game.snapshot(payload: Self.invite))
+
+        #expect(snapshot.currentPlayer == nil)
+        #expect(snapshot.outcome == .inProgress)
+    }
+
+    @Test("A real invite loads: it carries a seed and the dealt letters")
+    func realInviteLoads() {
+        let invite = game.invitePayload(creatorToken: "bob", seed: 7, config: .onTheWire(for: .anagrams))
+
+        #expect(game.snapshot(payload: invite) != nil)
     }
 
     @Test("A buildable word outside the list loads: the receiver trusts the word list")
     func unlistedWordLoads() throws {
-        let snapshot = try #require(GameType.anagrams.snapshot(payload: payload(["cart", "."])))
+        let snapshot = try #require(game.snapshot(payload: payload(["cart", nil])))
 
-        #expect(snapshot.currentPlayer == 2)
+        #expect(snapshot.currentPlayer == nil)
+        #expect(snapshot.outcome == .inProgress)
     }
 
-    @Test("A word the letters can't build, or a repeat, doesn't load", arguments: [["ana"], ["cat", "cat"], ["CAT"]])
-    func tamperedWords(moves: [String]) {
-        #expect(GameType.anagrams.snapshot(payload: payload(moves)) == nil)
-        #expect(GameType.anagrams.scores(payload: payload(moves), viewer: 1) == nil)
+    @Test("Both rounds in, in either order, end the game the same way")
+    func outcomeOnceBoth() throws {
+        let snapshot = try #require(game.snapshot(payload: payload(["cat", "star"])))
+
+        #expect(snapshot.outcome == .won(by: 2))
+        #expect(snapshot.currentPlayer == nil)
     }
 
-    @Test("Without its letters the game doesn't load", arguments: [nil, "l=rtsea"] as [String?])
-    func missingLetters(c: String?) {
-        let payload = GamePayload(g: "ana", p: [nil, "bob"], m: [], c: c)
-
-        #expect(GameType.anagrams.snapshot(payload: payload) == nil)
+    @Test("Tampered rounds don't load", arguments: [
+        ["ana", nil],       // the letters can't build it
+        ["cat,cat", nil],   // a repeat
+        ["CAT", nil],       // malformed
+        [nil, "cat,"],
+    ] as [[String?]])
+    func tamperedRounds(rounds: [String?]) {
+        #expect(game.snapshot(payload: payload(rounds)) == nil)
+        #expect(game.scores(payload: payload(rounds), viewer: 1) == nil)
     }
+
+    @Test("Any move in m is tampering", arguments: [["cat"], ["."]])
+    func movesAreTampering(moves: [String]) {
+        var tampered = payload(["cat", nil])
+        tampered.m = moves
+
+        #expect(game.snapshot(payload: tampered) == nil)
+    }
+
+    @Test("su needs exactly one slot per seat", arguments: [[], [nil], ["cat"], [nil, nil, nil]] as [[String?]])
+    func wrongRoundCount(rounds: [String?]) {
+        #expect(game.snapshot(payload: payload(rounds)) == nil)
+    }
+
+    @Test("A round in an open seat is one played for whoever joins: it doesn't load")
+    func roundInOpenSeat() {
+        var tampered = Self.invite
+        tampered.su = ["cat", nil]
+
+        #expect(game.snapshot(payload: tampered) == nil)
+    }
+
+    @Test("Without a seed, or its letters, the game doesn't load")
+    func missingSeedOrLetters() {
+        var noSeed = Self.invite
+        noSeed.s = nil
+        var noLetters = Self.invite
+        noLetters.c = nil
+
+        #expect(game.snapshot(payload: noSeed) == nil)
+        #expect(game.snapshot(payload: noLetters) == nil)
+    }
+
+    // MARK: - Who may play
+
+    @Test("Any seat that hasn't played may play, until the game is over", arguments: [
+        ([nil, nil] as [String?], true, true),
+        (["cat", nil], false, true),
+        ([nil, "cat"], true, false),
+        (["cat", "star"], false, false),
+    ])
+    func canPlay(rounds: [String?], seat0: Bool, seat1: Bool) {
+        #expect(game.canPlay(payload: payload(rounds), player: 1) == seat0)
+        #expect(game.canPlay(payload: payload(rounds), player: 2) == seat1)
+    }
+
+    @Test("Both seats may play from the invite, the open one included")
+    func canPlayInvite() {
+        #expect(game.canPlay(payload: Self.invite, player: 1))
+        #expect(game.canPlay(payload: Self.invite, player: 2))
+    }
+
+    @Test("Every other game's player may play exactly on their turn", arguments: GameType.allCases.filter { !$0.playsRounds })
+    func canPlayIsTheTurn(gameType: GameType) throws {
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
+        let snapshot = try #require(gameType.snapshot(payload: invite))
+
+        for player in 1...2 {
+            #expect(gameType.canPlay(payload: invite, player: player) == (snapshot.currentPlayer == player))
+        }
+    }
+
+    @Test("Only Anagrams plays in rounds")
+    func playsRounds() {
+        #expect(GameType.allCases.filter(\.playsRounds) == [.anagrams])
+    }
+
+    @Test("Nothing about Anagrams is a move: no turn step, no chain, no last mover")
+    func noMoves() {
+        #expect(game.turnStep(payload: Self.invite.claimingOpenSeat(for: "alice"), move: "cat", player: 1) == nil)
+        #expect(game.restorableChain(payload: Self.invite, token: "alice", moves: ["cat"]) == nil)
+        #expect(game.lastMover(payload: payload(["cat", nil])) == nil)
+        #expect(!game.isLegal(payload: Self.invite, move: "cat"))
+    }
+
+    // MARK: - Adding a round
+
+    @Test("The joiner's round claims seat 0 and keeps the creator's seat open to play")
+    func joinerRound() throws {
+        let claimed = Self.invite.claimingOpenSeat(for: "alice")
+
+        let next = try #require(game.addingRound(["star", "cat"], seat: 0, to: claimed))
+
+        #expect(next == GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: ["star,cat", nil], c: Self.c))
+        #expect(game.canPlay(payload: next, player: 2))
+    }
+
+    @Test("The creator may play first, on their own invite")
+    func creatorFirst() throws {
+        let next = try #require(game.addingRound(["star"], seat: 1, to: Self.invite))
+
+        #expect(next.su == [nil, "star"])
+        #expect(next.p == [nil, "bob"])
+        #expect(game.snapshot(payload: next)?.outcome == .inProgress)
+    }
+
+    @Test("Rounds added in either order make the same finished game")
+    func eitherOrder() throws {
+        let claimed = Self.invite.claimingOpenSeat(for: "alice")
+        let joinerFirst = try #require(game.addingRound(["cat"], seat: 0, to: claimed))
+        let creatorFirst = try #require(game.addingRound(["star"], seat: 1, to: Self.invite))
+
+        let a = try #require(game.addingRound(["star"], seat: 1, to: joinerFirst))
+        let b = try #require(game.addingRound(["cat"], seat: 0, to: creatorFirst.claimingOpenSeat(for: "alice")))
+
+        #expect(a == b)
+        #expect(game.snapshot(payload: a)?.outcome == .won(by: 2))
+    }
+
+    @Test("A round with no words still counts as played")
+    func emptyRound() throws {
+        let next = try #require(game.addingRound([], seat: 1, to: Self.invite))
+
+        #expect(next.su == [nil, ""])
+        #expect(!game.canPlay(payload: next, player: 2))
+    }
+
+    @Test("A seat that already played can't play again")
+    func refusesPlayedSeat() {
+        #expect(game.addingRound(["tea"], seat: 0, to: payload(["cat", nil])) == nil)
+        #expect(game.addingRound(["tea"], seat: 1, to: payload([nil, ""])) == nil)
+    }
+
+    @Test("A round that doesn't fit, or an open or missing seat, builds nothing")
+    func refusesBadRounds() {
+        #expect(game.addingRound(["ana"], seat: 1, to: Self.invite) == nil)
+        #expect(game.addingRound(["cat", "cat"], seat: 1, to: Self.invite) == nil)
+        #expect(game.addingRound(["cat"], seat: 0, to: Self.invite) == nil)   // seat 0 not claimed
+        #expect(game.addingRound(["cat"], seat: 2, to: Self.invite) == nil)
+    }
+
+    @Test("Games without rounds never build one", arguments: GameType.allCases.filter { !$0.playsRounds })
+    func otherGamesHaveNoRounds(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
+
+        #expect(gameType.addingRound([], seat: 0, to: invite) == nil)
+        #expect(gameType.roundScores(viewer: 1, round: ["cat"]) == nil)
+    }
+
+    // MARK: - The finished-round copy
+
+    @Test("A message already carrying my round needs nothing")
+    func mergeAlreadyIn() {
+        #expect(game.merging(finishedRound: ["star", "cat"], seat: 0, into: payload(["star,cat", nil])) == .alreadyIn)
+    }
+
+    @Test("The race: each bubble holds one round, and my copy completes the other's")
+    func mergeRepairsRace() throws {
+        // Both finished from the invite; alice's phone opens bob's message.
+        let bobs = try #require(game.addingRound(["star"], seat: 1, to: Self.invite))
+
+        let merge = game.merging(finishedRound: ["cat"], seat: 0, into: bobs.claimingOpenSeat(for: "alice"))
+
+        let repaired = try #require(game.addingRound(["cat"], seat: 0, to: bobs.claimingOpenSeat(for: "alice")))
+        #expect(merge == .added(repaired))
+        #expect(game.snapshot(payload: repaired)?.outcome == .won(by: 2))
+    }
+
+    @Test("A staged round the user deleted: my copy goes back on the invite")
+    func mergeRepairsDeletedStage() throws {
+        let merge = game.merging(finishedRound: ["cat"], seat: 1, into: Self.invite)
+
+        #expect(merge == .added(try #require(game.addingRound(["cat"], seat: 1, to: Self.invite))))
+    }
+
+    @Test("A different round in my seat is tampering", arguments: [["star,cat", nil], ["", nil], ["cat", nil]] as [[String?]])
+    func mergeConflict(rounds: [String?]) {
+        #expect(game.merging(finishedRound: ["cat", "star"], seat: 0, into: payload(rounds)) == .conflict)
+    }
+
+    @Test("A copy that doesn't fit the message's letters is a conflict, not a repair")
+    func mergeWrongLetters() {
+        #expect(game.merging(finishedRound: ["zzz"], seat: 1, into: Self.invite) == .conflict)
+    }
+
+    @Test("A round that comes back changed is never taken as newer")
+    func changedRoundIsNotNewer() {
+        let mine = payload(["cat", nil])
+
+        #expect(!mine.isStrictPrefix(of: payload(["tea", "star"])))
+        #expect(!mine.isStrictPrefix(of: payload([nil, "star"])))
+        #expect(mine.isStrictPrefix(of: payload(["cat", "star"])))
+        #expect(Self.invite.isStrictPrefix(of: payload([nil, "star"])))
+    }
+
+    // MARK: - Scores
 
     @Test("The caption's scores stay hidden until the game is over", arguments: [
-        ([String](), nil as Scores?),
-        (["cat"], nil),
-        (["cat", ".", "star"], nil),
-        (["cat", ".", "star", "."], Scores(p1: "100", p2: "400")),
+        ([nil, nil] as [String?], nil as Scores?),
+        (["cat", nil], nil),
+        ([nil, "star"], nil),
+        (["cat", "star"], Scores(p1: "100", p2: "400")),
     ])
-    func publicScores(moves: [String], expected: Scores?) {
-        #expect(GameType.anagrams.scores(payload: payload(moves)) == expected)
+    func publicScores(rounds: [String?], expected: Scores?) {
+        #expect(game.scores(payload: payload(rounds)) == expected)
     }
 
-    @Test("Each viewer sees their own total and ? for the other until the game is over", arguments: [
-        ([String](), 1 as Int?, Scores(p1: "0", p2: "?")),
-        (["cat"], 1, Scores(p1: "100", p2: "?")),
-        (["cat"], 2, Scores(p1: "?", p2: "0")),
-        (["cat", ".", "star"], 2, Scores(p1: "?", p2: "400")),
-        (["cat", ".", "star"], 1, Scores(p1: "100", p2: "?")),
-        (["cat", ".", "star"], nil, Scores(p1: "?", p2: "?")),     // a spectator
-        (["cat", ".", "star", "."], 2, Scores(p1: "100", p2: "400")),
-        (["cat", ".", "star", "."], nil, Scores(p1: "100", p2: "400")),
-    ])
-    func viewerScores(moves: [String], viewer: Int?, expected: Scores) {
-        #expect(GameType.anagrams.scores(payload: payload(moves), viewer: viewer) == expected)
+    @Test("Each viewer sees their own total (0 before playing) and ? for the other until the game is over",
+          arguments: [
+              ([nil, nil] as [String?], 1 as Int?, Scores(p1: "0", p2: "?")),
+              (["cat", nil], 1, Scores(p1: "100", p2: "?")),
+              (["cat", nil], 2, Scores(p1: "?", p2: "0")),
+              ([nil, "star"], 1, Scores(p1: "0", p2: "?")),
+              ([nil, "star"], nil, Scores(p1: "?", p2: "?")),     // a spectator
+              (["cat", "star"], 2, Scores(p1: "100", p2: "400")),
+              (["cat", "star"], nil, Scores(p1: "100", p2: "400")),
+          ])
+    func viewerScores(rounds: [String?], viewer: Int?, expected: Scores) {
+        #expect(game.scores(payload: payload(rounds), viewer: viewer) == expected)
+    }
+
+    @Test("A round being played shows its running total, and ? for the other seat")
+    func roundScores() {
+        #expect(game.roundScores(viewer: 1, round: ["cat", "star"]) == Scores(p1: "500", p2: "?"))
+        #expect(game.roundScores(viewer: 2, round: []) == Scores(p1: "?", p2: "0"))
     }
 
     @Test("Every other game's header scores are its public ones",
@@ -1251,41 +1462,27 @@ struct GameTypeAnagramsTests {
         #expect(gameType.scores(payload: payload, viewer: viewer) == gameType.scores(payload: payload))
     }
 
-    @Test("Only Anagrams plays against a clock: 60 seconds, then time-up")
+    // MARK: - Registry
+
+    @Test("Only Anagrams plays against a clock: 60 seconds")
     func turnClock() {
-        #expect(GameType.anagrams.turnClock?.duration == 60)
-        #expect(GameType.anagrams.turnClock?.timeUpMove == ".")
+        #expect(game.turnClock?.duration == 60)
         #expect(GameType.allCases.filter { $0.turnClock != nil } == [.anagrams])
-    }
-
-    @Test("A saved chain of words restores for the joiner, and stops at time-up")
-    func restoresWords() {
-        let invite = GamePayload(g: "ana", p: [nil, "bob"], m: [], c: "l=rtseac")
-
-        #expect(GameType.anagrams.restorableChain(payload: invite, token: "alice", moves: ["cat", "star"])
-                == ["cat", "star"])
-        #expect(GameType.anagrams.restorableChain(payload: invite, token: "alice", moves: ["cat", "."]) == nil)
-        #expect(GameType.anagrams.restorableChain(payload: invite, token: "bob", moves: ["cat"]) == nil)
-    }
-
-    @Test("The newest turn's mover is the player whose time-up it was")
-    func lastMover() {
-        #expect(GameType.anagrams.lastMover(payload: payload(["cat", "."])) == 1)
-        #expect(GameType.anagrams.lastMover(payload: payload(["cat", ".", "star"])) == 2)
     }
 
     @Test("Anagrams has no options, deals its letters, and neither previews nor undoes")
     func registry() {
-        #expect(GameType.anagrams.options.isEmpty)
-        #expect(GameType.anagrams.generatedKeys == [.letters])
-        #expect(!GameType.anagrams.previewsMoves)
-        #expect(!GameType.anagrams.hasUndo)
-        #expect(GameType.anagrams.seatCount == 2...2)
+        #expect(game.options.isEmpty)
+        #expect(game.generatedKeys == [.letters])
+        #expect(!game.previewsMoves)
+        #expect(!game.hasUndo)
+        #expect(game.usesSeed)
+        #expect(game.seatCount == 2...2)
     }
 
     @Test("The bubble's caption has no score until the game is over")
     func caption() {
-        #expect(GameType.anagrams.caption(for: .inProgress, payload: payload(["cat", "."])) == "Anagrams")
-        #expect(GameType.anagrams.accessibilityNote(payload: payload(["cat"])) == nil)
+        #expect(game.caption(for: .inProgress, payload: payload(["cat", nil])) == "Anagrams")
+        #expect(game.accessibilityNote(payload: payload(["cat", nil])) == nil)
     }
 }

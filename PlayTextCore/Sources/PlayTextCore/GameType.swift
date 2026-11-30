@@ -146,9 +146,9 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             """
         case .anagrams:
             return """
-            Both players get the same six letters and one minute each. Tap \
-            Start to see them, then tap letters to spell a word of three to six \
-            letters and Submit it. Tap the word to take back its last letter. A \
+            Both players get the same six letters and one minute each, played \
+            whenever you like, in any order. Tap Start to see them, then tap \
+            letters to spell a word of three to six letters and Submit it. Tap the word to take back its last letter. A \
             letter can be used as often as it appears. Words score 100 for \
             three letters, 400 for four, 1,200 for five and 2,000 for six. You \
             can't play a word twice. Neither of you sees the other's words \
@@ -179,13 +179,16 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         seatCount.upperBound > 2
     }
 
-    /// Whether the game deals from the payload's seed (`s`).
+    /// Whether the invite carries a seed (`s`). Crazy 8 deals from it;
+    /// Anagrams uses it only as the game's identity, for the keys its
+    /// rounds are saved under on the device (`playsRounds`), never for
+    /// randomness.
     public var usesSeed: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts, .anagrams:
+             .seaBattle, .darts:
             return false
-        case .crazy8:
+        case .crazy8, .anagrams:
             return true
         }
     }
@@ -194,8 +197,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// Mancala: previewing every pit's sowing would work out the move for the
     /// player, so the tap sends. Nor in Crazy 8, which `playsLive`, nor in
     /// Darts, where a throw is a skill input, not a move to try: the round's
-    /// last dart sends from its throw. Nor in Anagrams, whose turn ends when
-    /// its clock does: time-up sends with no tap (`turnClock`).
+    /// last dart sends from its throw. Nor in Anagrams, which has no moves:
+    /// a round sends when its clock runs out, with no tap (`turnClock`).
     public var previewsMoves: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle:
@@ -263,17 +266,33 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The clock a turn is played against, or nil for a game without one.
+    /// The clock a round is played against, or nil for a game without one.
     /// Only Anagrams: Start sets a deadline on the player's device (saved
-    /// with the turn's chain, `SavedTurns`), and when it passes the turn
-    /// sends `timeUpMove` with no tap.
+    /// with the round's words, `SavedTurns`), and when it passes the round
+    /// sends with no tap.
     public var turnClock: TurnClock? {
         switch self {
         case .anagrams:
-            return TurnClock(duration: 60, timeUpMove: AnagramsEngine.encodeMove(.timeUp))
+            return TurnClock(duration: 60)
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
              .seaBattle, .crazy8, .darts:
             return nil
+        }
+    }
+
+    /// Whether each seat plays one round, in any order, instead of taking
+    /// turns: Anagrams. A round goes in `su[seat]`, set once (`addingRound`),
+    /// and nobody is ever "to move" (`Snapshot.currentPlayer` is nil); who
+    /// may play is `canPlay(payload:player:)`. The message a round goes out
+    /// on is the newest of the game the device has seen, so a round in
+    /// progress is saved under the game (`s`), not under a message.
+    public var playsRounds: Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return false
+        case .anagrams:
+            return true
         }
     }
 
@@ -353,12 +372,22 @@ public struct Scores: Equatable, Sendable {
     }
 }
 
-/// A turn played against the clock (`GameType.turnClock`).
+/// A round played against the clock (`GameType.turnClock`).
 public struct TurnClock: Equatable, Sendable {
-    /// From Start to the end of the turn.
+    /// From Start to the end of the round.
     public let duration: TimeInterval
-    /// The move the turn sends when the clock runs out, which passes it.
-    public let timeUpMove: String
+}
+
+/// What a device's copy of its own finished round makes of a message of
+/// the same game (`GameType.merging(finishedRound:seat:into:)`).
+public enum RoundMerge: Equatable, Sendable {
+    /// The message already carries the round.
+    case alreadyIn
+    /// The message lacked it: here it is with the round added, for Send my words.
+    case added(GamePayload)
+    /// The message carries a different round for the seat, or can't take
+    /// this one: tampering.
+    case conflict
 }
 
 /// What a legal move does to the mover's turn. Together with the game's
@@ -382,8 +411,8 @@ extension GameType {
     /// work with `moves: [String]` + `GameType` without ever holding a concrete
     /// engine — so no `any GameEngine` existential is needed.
     public struct Snapshot: Equatable, Sendable {
-        /// Player whose turn it is (seat + 1), or `nil` if the game is over
-        /// or its room hasn't dealt.
+        /// Player whose turn it is (seat + 1), or `nil` if the game is over,
+        /// its room hasn't dealt, or it has no turns (`playsRounds`).
         public let currentPlayer: Int?
         public let outcome: GameOutcome
     }
@@ -462,7 +491,13 @@ extension GameType {
             guard let engine = dartsEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .anagrams:
-            guard let engine = anagramsEngine(payload) else { return nil }
+            // The seed is the game's identity, and a round only sits in a
+            // claimed seat: one in an open seat would be one the sender
+            // played for whoever joins.
+            let rounds = payload.su ?? [String?](repeating: nil, count: payload.p.count)
+            guard payload.s != nil, rounds.count == payload.p.count,
+                  zip(payload.p, rounds).allSatisfy({ $1 == nil || $0 != nil }),
+                  let engine = anagramsEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
@@ -508,11 +543,13 @@ extension GameType {
         return DartsEngine.replay(payload.m, setup: .init(config: config))
     }
 
-    /// Anagrams' replay on the payload's letters. nil for a `c` that isn't
-    /// valid, like a tampered move. It trusts the word list, so it needs none.
+    /// Anagrams' replay on the payload's letters and rounds (`su`, all
+    /// unplayed when absent). nil for a `c` that isn't valid or any move in
+    /// `m`, like a tampered move. It trusts the word list, so it needs none.
     private func anagramsEngine(_ payload: GamePayload) -> AnagramsEngine? {
         guard let config = GameConfig(payload.c, for: .anagrams) else { return nil }
-        return AnagramsEngine.replay(payload.m, setup: .init(letters: config.value(for: .letters)))
+        let rounds = payload.su ?? [String?](repeating: nil, count: payload.p.count)
+        return AnagramsEngine.replay(payload.m, setup: .init(letters: config.value(for: .letters), rounds: rounds))
     }
 
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
@@ -552,9 +589,9 @@ extension GameType {
 
     /// The scores the header shows `viewer` (a player number; nil for a
     /// spectator). The same as `scores(payload:)`, except in Anagrams until
-    /// the game is over: the viewer's own running total, and
-    /// `hiddenScore` for the other seat, whose words they mustn't learn
-    /// before playing their own turn. A spectator sees neither.
+    /// the game is over: the viewer's own total (0 before their round is
+    /// in), and `hiddenScore` for the other seat, whose words they mustn't
+    /// learn before playing their own round. A spectator sees neither.
     public func scores(payload: GamePayload, viewer: Int?) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
@@ -570,6 +607,73 @@ extension GameType {
 
     /// A score the viewer may not see yet.
     public static let hiddenScore = "?"
+
+    /// The header's scores while `viewer` plays a round that isn't in the
+    /// payload yet: their running total from `round`, and `hiddenScore` for
+    /// the other seat. nil for a game without rounds.
+    public func roundScores(viewer: Int, round: [String]) -> Scores? {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return nil
+        case .anagrams:
+            let mine = "\(AnagramsEngine.points(for: round))"
+            return Scores(p1: viewer == 1 ? mine : Self.hiddenScore, p2: viewer == 2 ? mine : Self.hiddenScore)
+        }
+    }
+
+    /// Whether `player` may play now. In a game with turns, whether it's
+    /// their turn; in a game of rounds (`playsRounds`), whether their seat
+    /// hasn't played and the game is still on. `false` for a payload that
+    /// doesn't replay.
+    public func canPlay(payload: GamePayload, player: Int) -> Bool {
+        guard let snapshot = snapshot(payload: payload) else { return false }
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return snapshot.currentPlayer == player
+        case .anagrams:
+            let rounds = payload.su ?? []
+            let seat = player - 1
+            return snapshot.outcome == .inProgress && payload.p.indices.contains(seat)
+                && (!rounds.indices.contains(seat) || rounds[seat] == nil)
+        }
+    }
+
+    /// The payload with `words` as `seat`'s round: the one builder for a
+    /// round going out and for its repair (`merging`). The caller claims an
+    /// open seat first (`claimingOpenSeat`). nil for a game without rounds,
+    /// a seat that already played, or a result that doesn't replay (words
+    /// that don't fit, an unclaimed seat).
+    public func addingRound(_ words: [String], seat: Int, to payload: GamePayload) -> GamePayload? {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return nil
+        case .anagrams:
+            guard payload.p.indices.contains(seat) else { return nil }
+            var rounds = payload.su ?? [String?](repeating: nil, count: payload.p.count)
+            guard rounds.indices.contains(seat), rounds[seat] == nil else { return nil }
+            rounds[seat] = AnagramsEngine.encodeRound(words)
+            var next = payload
+            next.su = rounds
+            return snapshot(payload: next) == nil ? nil : next
+        }
+    }
+
+    /// What this device's copy of its own finished round (`words`, played
+    /// in `seat`) makes of `payload`, a message of the same game with the
+    /// seat already claimed: already in it, missing from it (repaired), or
+    /// contradicted by it. A message that both rounds went out on separately
+    /// (both players finishing before either message arrived) gets repaired
+    /// this way, as does a staged round the user deleted.
+    public func merging(finishedRound words: [String], seat: Int, into payload: GamePayload) -> RoundMerge {
+        let rounds = payload.su ?? []
+        if rounds.indices.contains(seat), let round = rounds[seat] {
+            return round == AnagramsEngine.encodeRound(words) ? .alreadyIn : .conflict
+        }
+        return addingRound(words, seat: seat, to: payload).map(RoundMerge.added) ?? .conflict
+    }
 
     /// A short sentence for the board's accessibility summary that the
     /// header can't carry: "Check." while the chess player to move is in

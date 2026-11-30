@@ -2,32 +2,36 @@
 //  AnagramsScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Anagrams (Phase 14 Part D). On the colored slab,
-//  top to bottom: the turn's 60-second bar, the current word's row of
+//  SpriteKit rendering of Anagrams (Phase 14 Parts D–E). On the colored
+//  slab, top to bottom: the round's 60-second bar, the current word's row of
 //  wells, the rack of six letter tiles in their wells (`AnagramsDrawing`,
 //  shared with the bubble), and a pill: Start before the clock runs, Submit
 //  while it does. Under the slab, on the felt, the found words.
 //
 //  Input is tap-compose (UIUX §6): a rack tile moves its letter to the end
 //  of the word, a tap on the word's row takes the last letter back, and
-//  Submit returns the word as the candidate move, which the owner validates
-//  and commits to the chain. The word list is this device's alone: the
-//  scene asks the engine's `check(_:words:)` first, so a word not in the
-//  list shakes the row and a repeat flashes the earlier word, and neither
-//  goes up. The list loads on the first Submit and goes with the scene.
-//  The word being built is a selection: any render drops it.
+//  Submit checks the word. The round is played here, with no move going up
+//  (Part E): the replayed engine holds the rounds already in the payload
+//  (`setup`, its `su`), and `roundWords` is my round in progress, which
+//  the owner keeps saved. A valid word joins `roundWords` and reports up
+//  through `onRoundChanged`. The word list is this device's alone: the
+//  scene asks the engine's `check(_:after:words:)` first, so a word not in
+//  the list shakes the row and a repeat flashes the earlier word, and
+//  neither joins. The list loads as the clock starts and goes with the
+//  scene. The word being built is a selection: any render drops it.
 //
 //  No spoilers: the letters show only to a player whose clock runs or whose
-//  own turn is done, and to everyone once the game is over; otherwise the
+//  own round is in, and to everyone once the game is over; otherwise the
 //  tiles are face down, spectators' too. In play, only the viewer's words
-//  show. At game over both lists show side by side (the viewer's, or
-//  player 1's, on the left), and a word only one player found gets a dot in
-//  their mark color; shared words are muted.
+//  show: the round in progress, or their round once it's in. At game over
+//  both lists show side by side (the viewer's, or player 1's, on the left),
+//  and a word only one player found gets a dot in their mark color; shared
+//  words are muted.
 //
 //  The clock is the owner's (`deadline`, from `SavedTurns`); the scene only
 //  draws it, and takes no input once it has passed. Animations are
-//  presentation-only: a committed word's "+400" pops and fades, and the
-//  new word pops into the list. Reduce Motion keeps the bar and drops the
+//  presentation-only: a found word's "+400" pops and fades, and the new
+//  word pops into the list. Reduce Motion keeps the bar and drops the
 //  shake, the flash and the pops.
 //
 
@@ -43,11 +47,16 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private let game = GameType.anagrams
     var viewpoint = 1
     var isPlayer = false
+    /// The payload's `su`: each seat's round, nil until played.
+    var setup: [String?]? {
+        didSet { if setup != oldValue { rebuildEngine() } }
+    }
     /// The payload's `c`. `GameLoad` refuses a `c` without letters, so the
     /// fallback only covers the moment before the owner sets it.
     var config: String? {
         didSet {
             letters = GameConfig(config, for: game).map { $0.value(for: .letters) } ?? Self.placeholderLetters
+            rebuildEngine()
         }
     }
     /// When my turn's clock runs out; nil before Start. Set by the owner.
@@ -61,22 +70,36 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
             redraw()
         }
     }
-    /// Start was tapped; the owner checks it's my turn and starts the clock.
+    /// My round in progress: the words found so far, in order. Set by the
+    /// owner (a restored round) and by Submit.
+    var roundWords: [String] = [] {
+        didSet {
+            guard roundWords != oldValue else { return }
+            redraw()
+        }
+    }
+    /// Start was tapped; the owner checks my round is still to play and
+    /// starts the clock.
     var onStart: (() -> Void)?
     /// A letter went in or out of the word: the owner's selection feedback.
     var onCompose: (() -> Void)?
+    /// A valid word joined my round: the owner saves the whole round.
+    var onRoundChanged: (([String]) -> Void)?
 
     /// Never shown: tiles stay face down until a real `c` arrives.
     private static let placeholderLetters = "aaaaaa"
     private var letters = AnagramsScene.placeholderLetters
-    private var engineSetup: AnagramsEngine.Setup { .init(letters: letters) }
+    private var engineSetup: AnagramsEngine.Setup {
+        .init(letters: letters, rounds: setup ?? [String?](repeating: nil, count: AnagramsEngine.seatCount))
+    }
     private var engine: AnagramsEngine?
     /// The rack indices moved into the word, in order.
     private var picked: [Int] = []
     /// Loaded on the first Submit; this scene's alone.
     private var wordList: WordList?
     private var traits = UITraitCollection(userInterfaceStyle: .light)
-    private(set) var lastAnimationDuration: TimeInterval = 0
+    /// Nothing animates on a render, and no move goes out.
+    let lastAnimationDuration: TimeInterval = 0
 
     private let boardLayer = SKNode()
     /// The word's row: its tiles, shaken as one.
@@ -168,14 +191,16 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     // MARK: - GameSceneProtocol
 
+    /// Anagrams has no moves (`moves` is always empty): this draws the
+    /// rounds in `setup`. A found word animates from Submit instead.
     func render(moves: [String], animatingLastMove: Bool) {
-        let before = engine
-        engine = AnagramsEngine.replay(moves, setup: engineSetup)
+        rebuildEngine()
         picked = []
-        lastAnimationDuration = 0
         redraw()
-        guard animatingLastMove, let engine, !UIAccessibility.isReduceMotionEnabled else { return }
-        animateNewest(after: before, now: engine, moves: moves)
+    }
+
+    private func rebuildEngine() {
+        engine = AnagramsEngine.replay([], setup: engineSetup)
     }
 
     /// Anagrams never previews (`previewsMoves` is false), so this only
@@ -194,8 +219,8 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         redraw()
     }
 
-    /// Start, a letter, a backspace or Submit. Only Submit's valid word
-    /// returns a move; the rest change the selection, or nothing.
+    /// Start, a letter, a backspace or Submit. None returns a move: a
+    /// valid word joins my round here (`onRoundChanged`).
     func move(atScenePoint point: CGPoint) -> String? {
         guard let engine, slot > 0 else { return nil }
         if showsStart {
@@ -218,35 +243,38 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
             return nil
         }
         guard pillRect.insetBy(dx: -slot * 0.1, dy: -slot * 0.1).contains(point) else { return nil }
-        return submit(engine)
+        submit(engine)
+        return nil
     }
 
     // MARK: - Submit
 
-    /// The word if it plays; otherwise the row shakes (not a word) or the
-    /// earlier one flashes (a repeat), and nothing goes up.
-    private func submit(_ engine: AnagramsEngine) -> String? {
+    /// A valid word joins the round, pops its points and reports up;
+    /// otherwise the row shakes (not a word) or the earlier one flashes (a
+    /// repeat), and the round stays as it was.
+    private func submit(_ engine: AnagramsEngine) {
         let word = currentWord
         guard word.count >= AnagramsEngine.minWordLength else {
             shakeWord()
-            return nil
+            return
         }
         loadWordList()
         guard let wordList else {
-            // Without the list nothing can be checked, and the owner's
-            // replay would accept any word, so none goes up.
+            // Without the list nothing can be checked, and replay would
+            // accept any word, so none joins.
             shakeWord()
-            return nil
+            return
         }
-        switch engine.check(word, words: wordList) {
+        switch engine.check(word, after: roundWords, words: wordList) {
         case .valid:
-            return word
+            picked = []
+            roundWords.append(word)
+            onRoundChanged?(roundWords)
+            animateFound(word)
         case .notAWord:
             shakeWord()
-            return nil
         case .alreadyFound:
             flash(word)
-            return nil
         }
     }
 
@@ -269,18 +297,19 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     private static let duration = GameType.anagrams.turnClock?.duration ?? 60
 
-    private var isMyTurn: Bool {
-        isPlayer && engine?.currentPlayerNumber == viewpoint
+    /// The viewer's round is still to play: the scene's reading of the
+    /// owner's `canPlay`, from the same payload.
+    private var roundIsOpen: Bool {
+        guard isPlayer, let engine else { return false }
+        return engine.outcome == .inProgress && engine.round(for: viewpoint) == nil
     }
 
-    private var showsStart: Bool { isMyTurn && deadline == nil }
-    private var clockRuns: Bool { isMyTurn && deadline != nil }
+    private var showsStart: Bool { roundIsOpen && deadline == nil }
+    private var clockRuns: Bool { roundIsOpen && deadline != nil }
 
-    /// Player 1 plays first, so the viewer's turn is done once the player
-    /// to move is a later one.
+    /// The viewer's round is in (and the game may be waiting on the other).
     private var viewerIsDone: Bool {
-        guard isPlayer, let mover = engine?.currentPlayerNumber else { return false }
-        return mover > viewpoint
+        isPlayer && engine?.round(for: viewpoint) != nil
     }
 
     private var isOver: Bool { engine.map { $0.outcome != .inProgress } ?? false }
@@ -503,8 +532,8 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
                 }
             }
         } else if isPlayer {
-            drawWords(engine.foundWords(by: viewpoint), heading: nil, headingColor: nil,
-                      columns: Self.playColumns, in: area) { _ in nil }
+            let words = viewerIsDone ? engine.foundWords(by: viewpoint) : clockRuns ? roundWords : []
+            drawWords(words, heading: nil, headingColor: nil, columns: Self.playColumns, in: area) { _ in nil }
         }
     }
 
@@ -571,18 +600,10 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// A word just found by the viewer pops its points above the row, then
-    /// fades, and pops into the list. A game that just ended pops both lists
-    /// in. Everything settles into the static render.
-    private func animateNewest(after before: AnagramsEngine?, now engine: AnagramsEngine, moves: [String]) {
-        guard let newest = moves.last, case .word(let word)? = AnagramsEngine.decodeMove(newest) else {
-            if isOver, before.map({ $0.outcome == .inProgress }) ?? true {
-                BoardNodes.landingPop(listLayer)
-                lastAnimationDuration = BoardNodes.landingDuration
-            }
-            return
-        }
-        guard isPlayer, engine.foundWords(by: viewpoint).last == word, let label = wordLabels[word] else { return }
+    /// A word just found pops its points above the row, then fades, and
+    /// pops into the list. Everything settles into the static render.
+    private func animateFound(_ word: String) {
+        guard !UIAccessibility.isReduceMotionEnabled, let label = wordLabels[word] else { return }
         BoardNodes.landingPop(label)
         let points = AnagramsEngine.points(forLength: word.utf8.count)
         let row = wordRowRect
@@ -592,7 +613,6 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         BoardNodes.landingPop(pop)
         pop.run(.sequence([.wait(forDuration: BoardNodes.landingDuration + Self.popHold),
                            .fadeOut(withDuration: Self.popFade), .removeFromParent()]))
-        lastAnimationDuration = BoardNodes.landingDuration + Self.popHold + Self.popFade
     }
 
     /// The row slides side to side and settles back: not a word.

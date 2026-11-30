@@ -285,6 +285,33 @@ Do the Parts in order (E, F, G), one per session, each with the reviewer.
   - both finish within a couple of seconds of each other (the race), then each phone opens the game: Send my words appears and completes it;
   - swipe out mid-round while the other's round arrives: reopening resumes with the time left.
 
+**Built (Part E):**
+- **Engine.** `AnagramsEngine.Setup` is the letters plus each seat's round. `Move` has no cases, so the type keeps `SetupGameEngine` and any entry in `m` fails replay with no special case. `decodeRound`/`encodeRound` is the codec; `check(_:after:words:)` judges a word against the round in progress. `currentPlayerNumber` is always nil.
+- **Registry.** `GameType` gains:
+  - `playsRounds`, the app's branch, only Anagrams;
+  - `canPlay(payload:player:)`, which the owner's `validate` uses too;
+  - `addingRound(_:seat:to:)`;
+  - `merging(finishedRound:seat:into:)`, returning `RoundMerge`: `.alreadyIn`, `.added(payload)` or `.conflict`;
+  - `roundScores(viewer:round:)`, the header's running total while playing.
+
+  Also: `usesSeed` is true for Anagrams, and `TurnClock` lost `timeUpMove`. `isStrictPrefix(of:)` already says "adds a round and keeps the others", so `didReceive` reuses it.
+- **Local keys.** A round in progress (words and deadline) is in `SavedTurns`, and the sent copy is in `FinishedRounds`. Both are keyed by `"<participant> ana:<s>"` (`MessagesViewController.roundKey`). The copy is written, and the round in progress cleared, just before the round's message goes out.
+- **App.**
+  - `ChromeModel.chrome` takes `canPlay:` and `unsentRound:`. The waiting title is "Waiting…" for a game with no current player.
+  - `GameViewController` carries `canPlay` in its display state, holds `roundWords`, and sends the round from its time-up through `onRoundFinished`. Send my words goes through `onSendRound`.
+  - A round that wins celebrates when it settles as sent.
+- **Choices (Claude, for Suman's review):**
+  - a round in my seat that differs from my copy shows "can't be loaded";
+  - `didReceive` only updates the base the round builds on, and never redraws, so a waiting player sees the result on reopening;
+  - the header keeps the round's running total;
+  - Rematch waits until Send my words has gone.
+  - A round send that fails both send and stage re-routes into Send my words (the copy is the round by then), so the 5 s time-up retry is gone.
+- **Limit of "a round that comes back changed":**
+  - What's caught:
+    - my own seat's round, against my copy, until the game is over;
+    - a `didReceive` message that changes a round, the letters or a claimed seat (ignored).
+  - What isn't caught: a tapped message whose *other* round differs from one seen earlier. Nothing remembers the other player's round.
+
 ### Part F — The results screen
 
 When both rounds are in, the scene gives way to a SwiftUI results screen (`AnagramsResultsView`, hosted by `GameViewController` in the scene's place). There's no board. Header and Rematch stay as they are.

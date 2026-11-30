@@ -148,15 +148,16 @@ struct BubbleCaptionTests {
     }
 
     @Test("Anagrams' caption has no score until the game is over", arguments: [
-        ([String](), "Anagrams — tap to play!"),
-        (["cat", "."], "Anagrams"),
-        (["cat", ".", "star"], "Anagrams"),
-        (["cat", ".", "star", "."], "Anagrams — game over! · 100 – 400"),
-        (["cat", ".", "tea", "."], "Anagrams — it's a draw! · 100 – 100"),
-    ])
-    func anagramsHidesScores(moves: [String], expected: String) throws {
-        let seats: [String?] = moves.isEmpty ? [nil, "bob"] : ["alice", "bob"]
-        let payload = GamePayload(g: "ana", p: seats, m: moves, c: "l=rtseac")
+        ([nil, nil], "Anagrams — tap to play!"),
+        ([nil, "star"], "Anagrams — tap to play!"),     // the creator played first; seat 0 is still open
+        (["cat", nil], "Anagrams"),
+        (["cat", "star"], "Anagrams — game over! · 100 – 400"),
+        (["cat", "tea"], "Anagrams — it's a draw! · 100 – 100"),
+    ] as [([String?], String)])
+    func anagramsHidesScores(rounds: [String?], expected: String) throws {
+        // The joiner's seat is claimed by their round.
+        let seats: [String?] = rounds[0] == nil ? [nil, "bob"] : ["alice", "bob"]
+        let payload = GamePayload(g: "ana", p: seats, m: [], s: 42, su: rounds, c: "l=rtseac")
         let outcome = try #require(GameType.anagrams.snapshot(payload: payload)).outcome
 
         #expect(BubbleCaption.text(gameType: .anagrams, payload: payload, outcome: outcome) == expected)

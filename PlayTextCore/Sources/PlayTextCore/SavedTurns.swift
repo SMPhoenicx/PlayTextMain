@@ -7,9 +7,12 @@
 //  on their tap, so they must survive swiping out until the turn is sent.
 //  The one exception to "the message is the database": the moves only
 //  extend the message they were made on, and replay decides on reopen
-//  whether they still hold (`GameType.restorableChain`). A turn with a
-//  clock (Anagrams, Phase 14 Part D) also keeps its deadline here, from
-//  Start until the turn is sent, so reopening can't restart the clock.
+//  whether they still hold (`GameType.restorableChain`). A round with a
+//  clock (Anagrams, Phase 14 Parts D–E) keeps its words found so far here
+//  as the moves, and its deadline, from Start until the round is sent, so
+//  reopening can't restart the clock. A game played in rounds
+//  (`GameType.playsRounds`) keys its entry by the game, not by a message,
+//  since the newest message can change while the round is played.
 //
 
 import Foundation
@@ -21,10 +24,11 @@ public enum SavedTurns {
     /// conversation anyway.
     public static let expiry: TimeInterval = 30 * 24 * 60 * 60
 
-    /// One saved turn. `base` is the caller's key for the message the turn
-    /// builds on: its URL string exactly as Messages hands it over, scoped to
-    /// the conversation. Re-encoding the payload wouldn't do, because
-    /// `encodeToURL()` doesn't promise a key order.
+    /// One saved turn. `base` is the caller's key for what the turn builds
+    /// on, scoped to the conversation: the message's URL string exactly as
+    /// Messages hands it over (re-encoding the payload wouldn't do, because
+    /// `encodeToURL()` doesn't promise a key order), or, in a game played in
+    /// rounds, the game.
     /// `deadline` is optional, so an older build's entries still decode.
     struct Entry: Codable, Equatable {
         let base: String

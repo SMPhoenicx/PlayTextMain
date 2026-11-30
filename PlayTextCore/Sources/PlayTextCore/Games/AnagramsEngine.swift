@@ -2,21 +2,24 @@
 //  AnagramsEngine.swift
 //  PlayTextCore
 //
-//  Pure-logic Anagrams (Phase 14). Both players get one turn on the same six
-//  letters, which travel in `c` as `l` (dealt by the creator's device). A
-//  move is one found word, lowercase ("cat"), which keeps the turn; `"."` is
-//  time's up, which passes it. Player 1 (seat 0, the joiner) plays first, and
-//  player 2's `"."` ends the game: the higher total wins, equal is a draw.
+//  Pure-logic Anagrams (Phase 14; rounds in any order since Part E). Both
+//  players get one 60-second round on the same six letters, which travel in
+//  `c` as `l` (dealt by the creator's device). There's no turn order: each
+//  seat plays its round whenever it likes, and the round goes in the
+//  payload's `su[seat]` as its words in the order found, joined by `,`
+//  (`""` for a round with no words, nil for one not played yet). Once every
+//  round is in, the higher total wins and equal totals draw.
 //
-//  A word is 3–6 letters, buildable from the six (each letter used no more
-//  often than the rack has it), in the word list, and not already played by
-//  that player. Replay checks all of that except the word list: the
-//  player's own device checks each word against it (`check(_:words:)`)
-//  before sending, and the receiver trusts the words, as Darts trusts a
-//  dart's landing point. So no device but the player's needs the list, and
-//  an old game never depends on which words a newer list has. A word that
-//  doesn't fit the rack, or a repeat, in a history is tampering, and replay
-//  returns nil.
+//  A round's words are each 3–6 letters, buildable from the six (each
+//  letter used no more often than the rack has it), and never repeated
+//  within the round. Replay checks all of that but not the word list: the
+//  player's own device checks each word against it (`check(_:after:words:)`)
+//  before the round goes out, and the receiver trusts the words, as Darts
+//  trusts a dart's landing point. So no device but the player's needs the
+//  list, and an old game never depends on which words a newer list has.
+//
+//  Anagrams has no moves: `Move` has no cases, so any entry in `m` fails to
+//  decode and replay returns nil, as for any tampered history.
 //
 //  The engine can't verify the 60 seconds either: the clock runs only on
 //  the player's device, so a modified client could take longer, or send
@@ -26,21 +29,21 @@
 import Foundation
 
 public struct AnagramsEngine: SetupGameEngine, Equatable {
-    /// What replay needs besides the moves.
+    /// What replay needs: the letters and each seat's round.
     public struct Setup: Sendable {
         /// The six letters from `c`'s `l`.
         public let letters: String
+        /// Per seat, the encoded round (`encodeRound`), or nil if not played.
+        public let rounds: [String?]
 
-        public init(letters: String) {
+        public init(letters: String, rounds: [String?]) {
             self.letters = letters
+            self.rounds = rounds
         }
     }
 
-    public enum Move: Equatable, Sendable {
-        case word(String)
-        /// The turn's clock ran out: the turn passes.
-        case timeUp
-    }
+    /// None: a round goes in `su`, never in `m` (see the header).
+    public enum Move: Equatable, Sendable {}
 
     /// Why a word does or doesn't play, so the scene can shake an invalid
     /// word and flash a repeat without re-implementing the rules.
@@ -48,13 +51,14 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
         case valid(points: Int)
         /// Wrong length, not buildable from the letters, or not in the list.
         case notAWord
-        /// The mover already played it this game.
+        /// Already found in this round.
         case alreadyFound
     }
 
+    public static let seatCount = 2
     public static let minWordLength = 3
     public static let maxWordLength = 6
-    static let timeUpMove = "."
+    static let wordSeparator: Character = ","
 
     /// Points for a word of `length` letters. The one place the table lives.
     public static func points(forLength length: Int) -> Int {
@@ -67,106 +71,116 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
         }
     }
 
+    /// A round's total.
+    public static func points(for round: [String]) -> Int {
+        round.reduce(0) { $0 + points(forLength: $1.utf8.count) }
+    }
+
     public let letters: String
     /// How many of each letter a–z the rack has.
     private let letterCounts: [Int]
-    /// Per seat, the words found, in the order played.
-    private var found: [[String]] = [[], []]
-    private var scores = [0, 0]
-    public private(set) var outcome: GameOutcome = .inProgress
-    /// Whose turn it is, as stored state; `apply` hands the turn over.
-    private(set) var playerToMove = 1
+    /// Per seat, the round's words in the order found, or nil if not played.
+    private let rounds: [[String]?]
+    public let outcome: GameOutcome
 
-    /// nil unless `letters` is six lowercase a–z (the same rule as `c`'s `l`).
+    /// nil unless `letters` is six lowercase a–z (the same rule as `c`'s
+    /// `l`), there's one round slot per seat, and every played round
+    /// decodes and fits the rack.
     public init?(setup: Setup) {
-        guard GeneratedKey.letters.isValid(setup.letters) else { return nil }
+        guard GeneratedKey.letters.isValid(setup.letters), setup.rounds.count == Self.seatCount else { return nil }
+        let counts = Self.counts(of: setup.letters)
+        var rounds: [[String]?] = []
+        for slot in setup.rounds {
+            guard let slot else {
+                rounds.append(nil)
+                continue
+            }
+            guard let words = Self.decodeRound(slot), Self.fits(words, letterCounts: counts) else { return nil }
+            rounds.append(words)
+        }
         letters = setup.letters
-        letterCounts = Self.counts(of: setup.letters)
+        letterCounts = counts
+        self.rounds = rounds
+        let totals = rounds.map { $0.map(Self.points(for:)) }
+        if let first = totals[0], let second = totals[1] {
+            outcome = first == second ? .draw : .won(by: first > second ? 1 : 2)
+        } else {
+            outcome = .inProgress
+        }
     }
 
-    public var currentPlayerNumber: Int? {
-        outcome == .inProgress ? playerToMove : nil
+    /// No turn order: either seat plays its round whenever it likes.
+    public var currentPlayerNumber: Int? { nil }
+
+    /// The player's round, in the order found, or nil if they haven't played.
+    public func round(for player: Int) -> [String]? {
+        rounds[player - 1]
+    }
+
+    /// The player's words, in the order found; none before they've played.
+    public func foundWords(by player: Int) -> [String] {
+        round(for: player) ?? []
     }
 
     public func score(for player: Int) -> Int {
-        scores[player - 1]
+        Self.points(for: foundWords(by: player))
     }
 
-    /// The player's words, in the order they found them.
-    public func foundWords(by player: Int) -> [String] {
-        found[player - 1]
+    // MARK: - Round codec
+
+    /// Strict: `""` is a round with no words; otherwise 3–6 lowercase ASCII
+    /// letters per word, joined by single commas, so every round has one
+    /// spelling. Fitting the rack is the setup's check.
+    public static func decodeRound(_ s: String) -> [String]? {
+        guard !s.isEmpty else { return [] }
+        let words = s.split(separator: wordSeparator, omittingEmptySubsequences: false).map(String.init)
+        guard words.allSatisfy(isWordShaped) else { return nil }
+        return words
     }
 
-    // MARK: - Codec
-
-    /// Strict: `"."`, or 3–6 lowercase ASCII letters. Uppercase, spaces,
-    /// digits and accents never decode, so every move has one spelling.
-    public static func decodeMove(_ s: String) -> Move? {
-        if s == timeUpMove { return .timeUp }
-        let bytes = s.utf8
-        guard (minWordLength...maxWordLength).contains(bytes.count),
-              bytes.allSatisfy({ (0x61...0x7A).contains($0) }) else { return nil }
-        return .word(s)
+    public static func encodeRound(_ words: [String]) -> String {
+        words.joined(separator: String(wordSeparator))
     }
 
-    public static func encodeMove(_ m: Move) -> String {
-        switch m {
-        case .word(let word): word
-        case .timeUp: timeUpMove
-        }
+    /// 3–6 bytes of a–z.
+    private static func isWordShaped(_ word: String) -> Bool {
+        let bytes = word.utf8
+        return (minWordLength...maxWordLength).contains(bytes.count) && bytes.allSatisfy { (0x61...0x7A).contains($0) }
     }
+
+    // MARK: - Move codec (no moves)
+
+    // A function taking a `Move` can never be called, so the compiler needs
+    // no body for the ones below.
+
+    public static func decodeMove(_ s: String) -> Move? { nil }
+
+    public static func encodeMove(_ m: Move) -> String {}
+
+    public func isLegal(_ move: Move) -> Bool {}
+
+    public mutating func apply(_ move: Move) {}
 
     // MARK: - Rules
 
-    /// `word` judged for the player to move, against `words`: what the
-    /// player's own device asks before sending a word.
-    public func check(_ word: String, words: some WordChecker) -> WordCheck {
-        let fit = fitsRack(word)
-        guard case .valid = fit else { return fit }
-        return words.contains(word) ? fit : .notAWord
+    /// `word` judged as the next find of a round that has found `round` so
+    /// far, against `words`: what the player's own device asks before
+    /// adding a word to the round.
+    public func check(_ word: String, after round: [String], words: some WordChecker) -> WordCheck {
+        guard Self.isWordShaped(word), Self.isBuildable(word, letterCounts: letterCounts) else { return .notAWord }
+        guard !round.contains(word) else { return .alreadyFound }
+        guard words.contains(word) else { return .notAWord }
+        return .valid(points: Self.points(forLength: word.utf8.count))
     }
 
-    /// Everything about `word` but the word list: 3–6 a–z letters, built
-    /// from the rack, and not yet played by the mover.
-    private func fitsRack(_ word: String) -> WordCheck {
-        let length = word.utf8.count
-        guard (Self.minWordLength...Self.maxWordLength).contains(length),
-              word.utf8.allSatisfy({ (0x61...0x7A).contains($0) }),
-              isBuildable(word) else { return .notAWord }
-        guard !found[playerToMove - 1].contains(word) else { return .alreadyFound }
-        return .valid(points: Self.points(forLength: length))
+    /// Every word buildable, and none twice.
+    private static func fits(_ words: [String], letterCounts: [Int]) -> Bool {
+        Set(words).count == words.count && words.allSatisfy { isBuildable($0, letterCounts: letterCounts) }
     }
 
-    /// Replay's check, which trusts the word list (see the header).
-    public func isLegal(_ move: Move) -> Bool {
-        guard outcome == .inProgress else { return false }
-        switch move {
-        case .timeUp:
-            return true
-        case .word(let word):
-            guard case .valid = fitsRack(word) else { return false }
-            return true
-        }
-    }
-
-    public mutating func apply(_ move: Move) {
-        let seat = playerToMove - 1
-        switch move {
-        case .word(let word):
-            found[seat].append(word)
-            scores[seat] += Self.points(forLength: word.utf8.count)
-        case .timeUp:
-            if playerToMove == 1 {
-                playerToMove = 2
-            } else {
-                outcome = scores[0] == scores[1] ? .draw : .won(by: scores[0] > scores[1] ? 1 : 2)
-            }
-        }
-    }
-
-    /// Uses no letter more often than the rack has it.
-    private func isBuildable(_ word: String) -> Bool {
-        zip(Self.counts(of: word), letterCounts).allSatisfy { $0 <= $1 }
+    /// Uses no letter more often than the rack has it. `word` must be a–z.
+    private static func isBuildable(_ word: String, letterCounts: [Int]) -> Bool {
+        zip(counts(of: word), letterCounts).allSatisfy { $0 <= $1 }
     }
 
     /// Counts of a–z in `s`, which must be lowercase ASCII letters.

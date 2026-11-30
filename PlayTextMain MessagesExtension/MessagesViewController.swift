@@ -59,6 +59,17 @@
 //  the screen stays open on the new room; the Ready that deals goes straight
 //  to the board.
 //
+//  Rounds (Phase 14 Part E): a game that `playsRounds` (Anagrams) has no
+//  turns. Any seat that hasn't played may play its round whenever it likes,
+//  from whichever message of the game is open. The round is played in the
+//  scene and saved under the game, not the message (`roundKey`), and when
+//  its clock runs out it goes out added to the newest message of the game
+//  this extension has seen: the tapped one, or one handed over by
+//  `didReceive` meanwhile. A copy of the sent round stays on the device
+//  (`FinishedRounds`) until a message with every round is shown, so a
+//  message that lacks it (both players finishing at once, or a staged round
+//  deleted) shows the round as played and offers Send my words.
+//
 //  Live bubbles (Phase 4.5 Part F): messages carry an `MSMessageLiveLayout`,
 //  so Messages also runs this controller in `.transcript` style, once per
 //  visible bubble. That instance only draws its bubble.
@@ -116,6 +127,11 @@ class MessagesViewController: MSMessagesAppViewController {
     /// and on resign.
     private var introStarted: URL?
 
+    /// In a game that `playsRounds`, the newest message of the game on
+    /// screen that this extension has seen: the round being played goes out
+    /// added to it. In memory only, like `lastSent`.
+    private var newestRounds: GamePayload?
+
     /// A seat placing for the tapped bubble. Done adds `seat`'s setup to
     /// `payload` and sends it on `session`.
     private struct Placing {
@@ -160,6 +176,7 @@ class MessagesViewController: MSMessagesAppViewController {
         // send. Not in a live bubble's instance, which only draws.
         if presentationStyle != .transcript {
             SavedTurns.removeExpired()
+            FinishedRounds.removeExpired()
         }
         route(conversation: conversation, style: presentationStyle)
     }
@@ -170,17 +187,32 @@ class MessagesViewController: MSMessagesAppViewController {
         route(conversation: conversation, style: presentationStyle)
     }
 
-    /// Phase 8 G1: log only. Live play (G5) depends on Messages handing an
-    /// open extension the other players' messages; two phones decide that
-    /// from this log before anything acts on it.
+    /// Phase 8 G1 logs every message; Phase 14 Part E acts on one: in a
+    /// game that `playsRounds`, a message of the game on screen that adds a
+    /// round to the newest one seen becomes the newest, so a round finishing
+    /// now goes out with the other's. The screen stays as it is: a round in
+    /// progress carries on. A message that changes a round, the letters or
+    /// a claimed seat already seen isn't a newer one, and is ignored.
     override func didReceive(_ message: MSMessage, conversation: MSConversation) {
         super.didReceive(message, conversation: conversation)
         let sameSession = message.session != nil && message.session == displayedSession
         let decoded: String
         switch GameLoad.load(url: message.url) {
-        case .game(_, let payload, _):   decoded = "\(payload.g), \(payload.m.count) moves"
-        case .needsUpdate:               decoded = "needs update"
-        case .corrupt:                   decoded = "corrupt"
+        case .game(let gameType, let payload, _):
+            decoded = "\(payload.g), \(payload.m.count) moves"
+            if gameType.playsRounds, sameSession, let newest = newestRounds, newest.s == payload.s {
+                // Same letters, and every seat already claimed kept: a
+                // message that changes either isn't this game going on.
+                let keepsGame = newest.c == payload.c && newest.p.count == payload.p.count
+                    && zip(newest.p, payload.p).allSatisfy { $0 == nil || $0 == $1 }
+                let isNewer = keepsGame && newest.isStrictPrefix(of: payload)
+                Self.log.notice("Received a round message: newer \(isNewer)")
+                if isNewer { newestRounds = payload }
+            }
+        case .needsUpdate:
+            decoded = "needs update"
+        case .corrupt:
+            decoded = "corrupt"
         }
         let style = Self.name(of: presentationStyle)
         Self.log.notice("Received: same session \(sameSession), \(decoded, privacy: .public), style \(style, privacy: .public)")
@@ -345,16 +377,55 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
 
+        // What a turn on this message is saved under: the message, or in a
+        // game of rounds the game. `GameLoad` passed the payload, so a game
+        // of rounds has its seed.
+        let turnKey = gameType.playsRounds ? Self.roundKey(payload, in: conversation)
+            : selected.url.map { Self.savedTurnKey($0, in: conversation) }
+
         // Resolve from the tapped message: seat-claim races come from the transport.
-        let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
+        var role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
+
+        // From here on, `didReceive` can hand over a newer message of this
+        // game, the intro included: a round started there builds on it.
+        if gameType.playsRounds { noteNewestRounds(payload) }
+
+        // My sent round, from this device's copy, on a message that lacks it.
+        var unsentRound: GamePayload?
+        if gameType.playsRounds, let turnKey, let player = role.playerNumber,
+           let copy = FinishedRounds.words(game: turnKey) {
+            let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
+            switch gameType.merging(finishedRound: copy, seat: player - 1, into: claimed) {
+            case .alreadyIn:
+                // Every round is in: nothing left to repair.
+                if snapshot.outcome != .inProgress { FinishedRounds.clear(game: turnKey) }
+            case .added(let repaired):
+                // `merging` only returns payloads that replay.
+                guard let repairedSnapshot = gameType.snapshot(payload: repaired) else {
+                    showCorruptGameState()
+                    return
+                }
+                Self.log.notice("Showing my round from its copy: the message lacks it")
+                unsentRound = repaired
+                payload = repaired
+                snapshot = repairedSnapshot
+                role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
+            case .conflict:
+                // My own round, changed on its way back: tampering.
+                Self.log.error("A message changed my round")
+                showCorruptGameState()
+                return
+            }
+        }
 
         // A joiner opens an invite on its intro, until Start. Not a room:
         // its screen has its own Join. A joiner with a turn under way on it
-        // (a saved chain, or a turn clock started) goes back to the board,
-        // where a clock that has run out sends at once.
+        // (a saved chain, or a clock started) goes back to the board, where
+        // a clock that has run out sends at once.
         if case .joinCandidate = role, !gameType.joinsBeforePlaying, introStarted != selected.url,
-           !hasSavedTurn(on: selected.url, in: conversation) {
-            showIntro(gameType: gameType, payload: payload, selection: selected.url, session: selected.session)
+           !hasSavedTurn(base: turnKey) {
+            showIntro(gameType: gameType, payload: payload, selection: selected.url, session: selected.session,
+                      clockBase: turnKey)
             return
         }
 
@@ -380,10 +451,10 @@ class MessagesViewController: MSMessagesAppViewController {
         }
 
         // The sent game shown instead never chains, so it has no key.
-        let base = display == .opened ? selected.url.map { Self.savedTurnKey($0, in: conversation) } : nil
+        let base = display == .opened ? turnKey : nil
         showGame(gameType: gameType, snapshot: snapshot, payload: payload,
                  role: role, session: selected.session, conversation: conversation,
-                 display: display, base: base)
+                 display: display, base: base, unsentRound: unsentRound)
     }
 
     /// What a turn built on `url` is saved under: the URL exactly as Messages
@@ -396,11 +467,19 @@ class MessagesViewController: MSMessagesAppViewController {
         "\(conversation.localParticipantIdentifier.uuidString) \(url.absoluteString)"
     }
 
-    /// Whether a turn built on `url` is under way: saved moves, or a turn
+    /// What a round in a game that `playsRounds` is saved under, in
+    /// progress (`SavedTurns`) and once sent (`FinishedRounds`): the game,
+    /// by its seed, scoped to this conversation as `savedTurnKey` is. Not a
+    /// message, because the newest message can change while the round is
+    /// played. nil without a seed, which `GameLoad` refuses for these games.
+    private static func roundKey(_ payload: GamePayload, in conversation: MSConversation) -> String? {
+        payload.s.map { "\(conversation.localParticipantIdentifier.uuidString) \(payload.g):\($0)" }
+    }
+
+    /// Whether a turn saved under `base` is under way: saved moves, or a
     /// clock's deadline.
-    private func hasSavedTurn(on url: URL?, in conversation: MSConversation) -> Bool {
-        guard let url else { return false }
-        let base = Self.savedTurnKey(url, in: conversation)
+    private func hasSavedTurn(base: String?) -> Bool {
+        guard let base else { return false }
         return SavedTurns.deadline(base: base) != nil || !(SavedTurns.moves(base: base) ?? []).isEmpty
     }
 
@@ -592,23 +671,31 @@ class MessagesViewController: MSMessagesAppViewController {
     // MARK: - Intro
 
     /// The invite's intro: the game, its options and Start. A re-route on
-    /// the same invite keeps the screen up.
-    private func showIntro(gameType: GameType, payload: GamePayload, selection: URL?, session: MSSession?) {
+    /// the same invite keeps the screen up. `clockBase` is what a game with
+    /// a `turnClock` saves its deadline under.
+    private func showIntro(gameType: GameType, payload: GamePayload, selection: URL?, session: MSSession?,
+                           clockBase: String?) {
         displayedSession = session
         if let intro = currentChild as? GameIntroViewController, intro.selection == selection { return }
         // `route` only gets here for a payload `GameLoad` accepted, so `c` parses.
         let config = GameConfig(payload.c, for: gameType) ?? GameConfig(defaultsFor: gameType)
         setChild(GameIntroViewController(gameType: gameType, config: config, selection: selection) { [weak self] in
-            self?.startFromIntro(selection: selection)
+            self?.startFromIntro(selection: selection, clock: gameType.turnClock, clockBase: clockBase)
         })
     }
 
     /// Start: past the intro for this invite, to the board or placement.
     /// Nothing is sent; the seat is claimed by the first move, as before.
-    /// If the selection moved on meanwhile, `route` drops the flag and shows
-    /// whatever is selected now.
-    private func startFromIntro(selection: URL?) {
+    /// In a game with a `clock`, this Start is the round's: it sets the
+    /// deadline, so the board opens with the letters up and the clock
+    /// running, and a second Start is never asked for. If the selection
+    /// moved on meanwhile, `route` drops the flag and shows whatever is
+    /// selected now.
+    private func startFromIntro(selection: URL?, clock: TurnClock?, clockBase: String?) {
         guard let conversation = activeConversation else { return }
+        if let clock, let clockBase, SavedTurns.deadline(base: clockBase) == nil {
+            SavedTurns.saveDeadline(Date().addingTimeInterval(clock.duration), base: clockBase)
+        }
         introStarted = selection
         route(conversation: conversation, style: presentationStyle)
     }
@@ -734,13 +821,16 @@ class MessagesViewController: MSMessagesAppViewController {
     /// `.sent` and `.finishingSend` show the payload as the one this
     /// extension just sent (the waiting overlay, or a finished game) instead
     /// of as an opened bubble. `base` is the key this turn's chain is saved
-    /// under (`savedTurnKey`); nil for a sent game.
+    /// under (`savedTurnKey`, or `roundKey` in a game of rounds); nil for a
+    /// sent game. `unsentRound` is `payload` when it shows my round from its
+    /// copy on a message that lacks it: Send my words sends it.
     private func showGame(gameType: GameType, snapshot: GameType.Snapshot,
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
-                          display: GameDisplay = .opened, base: String?) {
+                          display: GameDisplay = .opened, base: String?, unsentRound: GamePayload? = nil) {
         let gameVC: GameViewController
         let scores = gameType.scores(payload: payload, viewer: role.playerNumber)
+        let canPlay = role.playerNumber.map { gameType.canPlay(payload: payload, player: $0) } ?? false
         // My own sent turn isn't news: it shows statically (Phase 9 Part B).
         // Spectators and join candidates never moved, so theirs replays.
         let replaysEntrance: Bool
@@ -760,7 +850,7 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.replaysEntrance = replaysEntrance
             if display == .opened {
                 gameVC.update(moves: payload.m, role: role,
-                              currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                              currentPlayer: snapshot.currentPlayer, canPlay: canPlay, outcome: snapshot.outcome,
                               scores: scores)
             }
         } else {
@@ -774,24 +864,32 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.role = role
             gameVC.replaysEntrance = replaysEntrance
             gameVC.isTransitioning = isTransitioning
-            gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+            gameVC.setDisplay(currentPlayer: snapshot.currentPlayer, canPlay: canPlay, outcome: snapshot.outcome,
                               scores: scores)
             setChild(gameVC)
         }
         if display != .opened {
             gameVC.showSent(moves: payload.m, role: role,
-                            currentPlayer: snapshot.currentPlayer, outcome: snapshot.outcome,
+                            currentPlayer: snapshot.currentPlayer, canPlay: canPlay, outcome: snapshot.outcome,
                             scores: scores, finishingSend: display == .finishingSend)
         }
         displayedSession = session
+        gameVC.hasUnsentRound = display == .opened && unsentRound != nil
         // A re-route (a resize, a transition) rebuilt the board from the
-        // message, so the chain comes back from the store too.
-        if display == .opened, let base {
+        // message, so the chain, or the round in progress, comes back from
+        // the store too. After the display state, which the round's scores
+        // build on.
+        if gameType.playsRounds {
+            noteNewestRounds(payload)
+            gameVC.roundWords = display == .opened && canPlay
+                ? base.map { restoredRound(base: $0, gameType: gameType, payload: payload, role: role) } ?? []
+                : []
+        } else if display == .opened, let base {
             restoreSavedChain(base: base, gameType: gameType, payload: payload, gameVC: gameVC)
         }
-        // The turn clock's deadline is this turn's, saved with its chain.
-        // Set on every route, after the display state, which reschedules
-        // the time-up; a sent game has no turn of mine left to time.
+        // The clock's deadline is my round's, saved with its words. Set on
+        // every route, after the display state, which reschedules the
+        // time-up; a sent game has no round of mine left to time.
         if let clock = gameType.turnClock, display == .opened, let base {
             gameVC.turnDeadline = SavedTurns.deadline(base: base)
             gameVC.onStartClock = { [weak gameVC] in
@@ -826,6 +924,27 @@ class MessagesViewController: MSMessagesAppViewController {
         } else {
             gameVC.onChainChanged = nil
         }
+        // A round's words are final as they're found, and saved the same way.
+        if gameType.playsRounds, display == .opened, let base {
+            gameVC.onRoundChanged = { words in SavedTurns.save(moves: words, base: base) }
+            gameVC.onRoundFinished = { [weak self, weak gameVC] words in
+                guard let self, let gameVC else { return }
+                self.sendRound(words, gameType: gameType, opened: payload, session: session,
+                               conversation: conversation, gameVC: gameVC, base: base)
+            }
+        } else {
+            gameVC.onRoundChanged = nil
+            gameVC.onRoundFinished = nil
+        }
+        if let unsentRound, display == .opened {
+            gameVC.onSendRound = { [weak self, weak gameVC] in
+                guard let self, let gameVC else { return }
+                self.sendRepair(unsentRound, gameType: gameType, session: session,
+                                conversation: conversation, gameVC: gameVC)
+            }
+        } else {
+            gameVC.onSendRound = nil
+        }
         gameVC.onSpectatorTap = { [weak self] in
             self?.showToast(Self.notInGameToast)
         }
@@ -841,21 +960,15 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// Puts back the chain saved on `base` if replay still accepts it as
     /// mine on this message, with each link's scores from replay. Otherwise
-    /// the entry is stale (a reset identity, a tampered store): its moves
-    /// go, but a turn clock's deadline stays, so a stale chain can't
-    /// restart the clock. An entry with only a deadline (Start, no word
-    /// yet) has no chain to restore.
+    /// the entry is stale (a reset identity, a tampered store) and goes.
+    /// Not for a game of rounds, which has no chain (`restoredRound`).
     private func restoreSavedChain(base: String, gameType: GameType, payload: GamePayload,
                                    gameVC: GameViewController) {
         guard let saved = SavedTurns.moves(base: base), !saved.isEmpty else { return }
         guard let chain = gameType.restorableChain(payload: payload, token: PlayerIdentity.token, moves: saved)
         else {
             Self.log.notice("Dropped a saved turn that no longer holds: \(saved.count) moves")
-            if SavedTurns.deadline(base: base) != nil {
-                SavedTurns.save(moves: [], base: base)
-            } else {
-                SavedTurns.clear(base: base)
-            }
+            SavedTurns.clear(base: base)
             return
         }
         let viewer = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p).playerNumber
@@ -865,6 +978,92 @@ class MessagesViewController: MSMessagesAppViewController {
             links.append((move, gameType.scores(payload: after, viewer: viewer)))
         }
         gameVC.restoreChain(links)
+    }
+
+    /// `payload` becomes the newest message seen of its game, unless the
+    /// newest already continues it: a re-route on the tapped bubble mustn't
+    /// forget a round `didReceive` handed over meanwhile.
+    private func noteNewestRounds(_ payload: GamePayload) {
+        if let newest = newestRounds, newest.s == payload.s, payload.isStrictPrefix(of: newest) { return }
+        newestRounds = payload
+    }
+
+    /// The words saved for my round in progress under `base`, if they still
+    /// fit this message as my round (`addingRound`); otherwise none, and the
+    /// stale words go, but the deadline stays, so the clock can't restart.
+    private func restoredRound(base: String, gameType: GameType, payload: GamePayload,
+                               role: PlayerRole) -> [String] {
+        guard let saved = SavedTurns.moves(base: base), !saved.isEmpty, let player = role.playerNumber else { return [] }
+        let claimed = payload.claimingOpenSeat(for: PlayerIdentity.token)
+        guard gameType.addingRound(saved, seat: player - 1, to: claimed) != nil else {
+            Self.log.notice("Dropped a saved round that no longer holds: \(saved.count) words")
+            SavedTurns.save(moves: [], base: base)
+            return []
+        }
+        return saved
+    }
+
+    /// The round's clock ran out: the round goes out added to the newest
+    /// message of this game seen (`newestRounds`, else the one it was
+    /// opened on), on that game's session, which carries the other round
+    /// too if it's in. Before it goes, this device keeps a copy
+    /// (`FinishedRounds`) and the round in progress is cleared: from here
+    /// on the copy is the round, so a failed send, a stage the user deletes,
+    /// or the other round going out at the same moment can all be repaired.
+    private func sendRound(_ words: [String], gameType: GameType, opened: GamePayload, session: MSSession?,
+                           conversation: MSConversation, gameVC: GameViewController, base: String) {
+        let newest = newestRounds.flatMap { $0.s == opened.s ? $0 : nil } ?? opened
+        let claimed = newest.claimingOpenSeat(for: PlayerIdentity.token)
+        guard let player = PlayerRole.resolve(token: PlayerIdentity.token, seats: claimed.p).playerNumber,
+              let next = gameType.addingRound(words, seat: player - 1, to: claimed),
+              let snapshot = gameType.snapshot(payload: next) else {
+            // Someone else took the open seat in a message that arrived
+            // meanwhile (a group chat): there's no round left to play here.
+            Self.log.notice("A finished round had no seat to go in")
+            // It can never go out, so nothing of it is kept.
+            SavedTurns.clear(base: base)
+            showToast(Self.notInGameToast)
+            gameVC.revertToLive()
+            if let newestSnapshot = gameType.snapshot(payload: newest) {
+                showGame(gameType: gameType, snapshot: newestSnapshot, payload: newest,
+                         role: PlayerRole.resolve(token: PlayerIdentity.token, seats: newest.p),
+                         session: session, conversation: conversation, base: base)
+            }
+            return
+        }
+        guard let url = next.encodeToURL() else {
+            showToast("This game is too long to continue.")
+            gameVC.revertToLive()
+            return
+        }
+        FinishedRounds.save(words: words, game: base)
+        SavedTurns.clear(base: base)
+        let message = MessageComposer.makeMessage(
+            url: url,
+            session: session,                    // reuse so the bubble updates in place
+            caption: BubbleCaption.text(gameType: gameType, payload: next, outcome: snapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, payload: next, traits: staticImageTraits))
+        deliver(message, gameType: gameType, payload: next, snapshot: snapshot, in: conversation, gameVC: gameVC,
+                base: base, failureToast: Self.moveFailedToast)
+    }
+
+    /// Send my words: the message shown with my round from its copy goes
+    /// out on the tapped message's session, so that bubble ends up whole.
+    private func sendRepair(_ repaired: GamePayload, gameType: GameType, session: MSSession?,
+                            conversation: MSConversation, gameVC: GameViewController) {
+        guard let url = repaired.encodeToURL(), let snapshot = gameType.snapshot(payload: repaired) else {
+            // `route` built it from a message that loaded, with a round that fits.
+            showToast("This game can't be loaded.")
+            gameVC.revertToLive()
+            return
+        }
+        let message = MessageComposer.makeMessage(
+            url: url,
+            session: session,
+            caption: BubbleCaption.text(gameType: gameType, payload: repaired, outcome: snapshot.outcome),
+            boardImage: BoardImage.make(gameType: gameType, payload: repaired, traits: staticImageTraits))
+        deliver(message, gameType: gameType, payload: repaired, snapshot: snapshot, in: conversation,
+                gameVC: gameVC, base: nil, failureToast: Self.moveFailedToast)
     }
 
     private func showWaitingToSendState() {
@@ -897,8 +1096,8 @@ class MessagesViewController: MSMessagesAppViewController {
             return nil
         }
 
-        // route() only shows a game whose snapshot exists, so nil isn't reachable here.
-        guard gameType.snapshot(payload: payload)?.currentPlayer == myNumber else {
+        // route() only shows a game whose snapshot exists, so a false is the turn.
+        guard gameType.canPlay(payload: payload, player: myNumber) else {
             showToast("It's not your turn.")
             return nil
         }
@@ -1026,7 +1225,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// it; only if that fails too does the board revert, or, with no board
     /// (a fleet or a room change), the screen re-route, with `failureToast`.
     /// A fleet sent from Done was already `lastSent`, which neither fallback
-    /// may keep. A staged move keeps its saved chain (`base`): if the user
+    /// may keep. A round that fails both re-routes, which shows it from its
+    /// copy with Send my words. A staged move keeps its saved chain (`base`): if the user
     /// sends it from the field the bubble moves on and the entry expires, and
     /// if they delete it the chain comes back on the next open.
     private func deliver(_ message: MSMessage, gameType: GameType,
@@ -1050,6 +1250,12 @@ class MessagesViewController: MSMessagesAppViewController {
                     self?.showToast(failureToast)
                     if let gameVC {
                         gameVC.revertToLive()
+                        // A round's copy is the round now (`sendRound`), so
+                        // the board shows it as Send my words, as any
+                        // reopening would, rather than a clock past its deadline.
+                        if gameType.playsRounds, let self {
+                            self.route(conversation: conversation, style: self.presentationStyle)
+                        }
                     } else if let self {
                         // A fleet or a room change: replace the locked screen,
                         // or a board a re-route showed it on as sent, with the
@@ -1077,6 +1283,11 @@ class MessagesViewController: MSMessagesAppViewController {
                          in conversation: MSConversation, base: String?) {
         if let base { SavedTurns.clear(base: base) }
         SavedTurns.removeExpired()
+        // Every round is in: this device's copy has nothing left to repair.
+        if gameType.playsRounds, snapshot.outcome != .inProgress, let key = Self.roundKey(payload, in: conversation) {
+            FinishedRounds.clear(game: key)
+        }
+        FinishedRounds.removeExpired()
 
         // The spec's verify-first check: what Messages has selected right
         // after `send`, and whether its session compares equal.

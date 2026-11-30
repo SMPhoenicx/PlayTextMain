@@ -45,14 +45,19 @@
 //  (Phase 9 Part B): my own sent turn shows statically (`replaysEntrance`
 //  false), and a restored chain (`restoreChain`) replays only its last move.
 //
-//  Turn clock (Phase 14 Part D): a game with a `turnClock` (Anagrams) runs
-//  my turn against a wall-clock `turnDeadline` the owner keeps (in
+//  Rounds (Phase 14 Parts D–E): a game that `playsRounds` (Anagrams) has
+//  no moves and no turns. Whether I may play is the owner's `canPlay`
+//  (`GameType.canPlay(payload:player:)`), and my round is played in the
+//  scene against a wall-clock `turnDeadline` the owner keeps (in
 //  `SavedTurns`, so closing the extension doesn't stop it). The scene's
 //  Start reports up through `onStartClock`; the owner sets the deadline.
-//  When it passes on my turn, the clock's time-up move goes up through
-//  `onProposeMove` like a tap, with no tap: the owner sends it with the
-//  chain. A board opened after the deadline sends at once, after the
-//  rise-in.
+//  Each word found goes up through `onRoundChanged` only to be saved, and
+//  the header shows the round's running total. When the deadline passes,
+//  the round goes up through `onRoundFinished`, with no tap, and the owner
+//  sends it. A board opened after the deadline sends at once, after the
+//  rise-in. A round the owner shows from this device's copy but missing
+//  from the message (`hasUnsentRound`) has one button, Send my words,
+//  which reports up through `onSendRound`.
 //
 //  Rotate screen (Phase 11 Part G): in the wrong orientation a
 //  `RotateScreenView` covers everything. Showing it drops a preview or a
@@ -67,9 +72,12 @@ import PlayTextUI
 
 final class GameViewController: UIViewController {
 
-    /// What the chrome describes: whose turn, the outcome and the scores.
+    /// What the chrome describes: whose turn, whether I may play, the
+    /// outcome and the scores.
     private struct DisplayState {
-        var currentPlayer: Int?    // whose turn (1/2), nil if over
+        var currentPlayer: Int?    // whose turn (1/2), nil if over or in a game of rounds
+        /// `GameType.canPlay(payload:player:)` for my seat.
+        var canPlay: Bool
         var outcome: GameOutcome
         var scores: Scores?
     }
@@ -141,7 +149,7 @@ final class GameViewController: UIViewController {
     /// The scene's Start, in a game with a `turnClock` → owner saves the
     /// deadline and sets `turnDeadline`.
     var onStartClock: (() -> Void)?
-    /// When my turn's clock runs out, in a game with a `turnClock`; nil
+    /// When my round's clock runs out, in a game with a `turnClock`; nil
     /// before Start. The owner sets it on every route, which reschedules
     /// the time-up.
     var turnDeadline: Date? {
@@ -150,10 +158,31 @@ final class GameViewController: UIViewController {
             scheduleTimeUp()
         }
     }
+    /// My round in progress, in a game that `playsRounds`: the words found
+    /// so far. The scene adds to it; the owner puts a saved one back after
+    /// a re-route, once the display state is set.
+    var roundWords: [String] = [] {
+        didSet {
+            configureScene()
+            showRoundScores()
+        }
+    }
+    /// A word joined my round → owner saves the round, so it survives
+    /// swiping out until it's sent.
+    var onRoundChanged: (([String]) -> Void)?
+    /// My round's clock ran out → owner sends the round, then calls `showSent`.
+    var onRoundFinished: (([String]) -> Void)?
+    /// The owner shows my finished round from this device's copy, but the
+    /// message lacks it: the one button is Send my words.
+    var hasUnsentRound = false {
+        didSet { if isViewLoaded { refreshChrome() } }
+    }
+    /// Send my words → owner sends the repaired message, then calls `showSent`.
+    var onSendRound: (() -> Void)?
 
     private(set) var mode: BoardMode = .live
     /// The real, last-sent state.
-    private var display = DisplayState(currentPlayer: nil, outcome: .inProgress, scores: nil)
+    private var display = DisplayState(currentPlayer: nil, canPlay: false, outcome: .inProgress, scores: nil)
     /// The would-be state while a move is in flight: the preview's scores, and
     /// for a winning tap its outcome too. nil once the mode is live, chaining
     /// or sent again. Kept apart from `display` so a failed send can still revert.
@@ -172,7 +201,7 @@ final class GameViewController: UIViewController {
     /// The state a preview or the next chained move builds on.
     private var turnBase: DisplayState {
         guard let last = links.last else { return display }
-        return DisplayState(currentPlayer: display.currentPlayer, outcome: display.outcome,
+        return DisplayState(currentPlayer: display.currentPlayer, canPlay: display.canPlay, outcome: display.outcome,
                             scores: last.scores)
     }
 
@@ -237,9 +266,6 @@ final class GameViewController: UIViewController {
     private static let riseInDelay: TimeInterval = 0.45
     /// How long a replay waits for `didTransition` before playing anyway.
     private static let entranceFallbackDelay: TimeInterval = 1.0
-    /// After a time-up whose send failed (and couldn't stage), the next
-    /// try waits this long, so a refusing Messages isn't hammered.
-    private static let timeUpRetryDelay: TimeInterval = 5
     /// The newest time-up timer's; rescheduling or leaving voids older ones.
     private var timeUpToken = 0
 
@@ -251,8 +277,8 @@ final class GameViewController: UIViewController {
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
     /// Owner sets the display info (turn/outcome/scores) it computed from the engine.
-    func setDisplay(currentPlayer: Int?, outcome: GameOutcome, scores: Scores?) {
-        display = DisplayState(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
+    func setDisplay(currentPlayer: Int?, canPlay: Bool, outcome: GameOutcome, scores: Scores?) {
+        display = DisplayState(currentPlayer: currentPlayer, canPlay: canPlay, outcome: outcome, scores: scores)
     }
 
     override func viewDidLoad() {
@@ -493,9 +519,29 @@ final class GameViewController: UIViewController {
         }
         if let anagrams = scene as? AnagramsScene {
             anagrams.deadline = turnDeadline
+            anagrams.roundWords = roundWords
             anagrams.onStart = { [weak self] in self?.startTapped() }
             anagrams.onCompose = { [weak self] in self?.selectionFeedback() }
+            anagrams.onRoundChanged = { [weak self] words in self?.roundChanged(words) }
         }
+    }
+
+    /// The scene found a word: final, like a chained move, so it's saved at once.
+    private func roundChanged(_ words: [String]) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        SoundPlayer.shared.play(.move)
+        roundWords = words
+        onRoundChanged?(words)
+    }
+
+    /// The header follows my round while I play it: its running total, and
+    /// "?" for the other seat. Once the round is in, the payload's scores
+    /// the owner set stand.
+    private func showRoundScores() {
+        guard gameType.playsRounds, isMyTurn, let myNumber,
+              let scores = gameType.roundScores(viewer: myNumber, round: roundWords) else { return }
+        display.scores = scores
+        if isViewLoaded { refreshChrome() }
     }
 
     /// A selection's feedback (UIUX §8): Start, or a letter in or out of
@@ -505,8 +551,8 @@ final class GameViewController: UIViewController {
         SoundPlayer.shared.play(.move)
     }
 
-    /// The scene's Start: only on my turn, with nothing going out and no
-    /// clock running yet.
+    /// The scene's Start: only while my round is still to play, with
+    /// nothing going out and no clock running yet.
     private func startTapped() {
         guard gameType.turnClock != nil, turnDeadline == nil, isMyTurn,
               mode == .live || mode == .chaining else { return }
@@ -520,13 +566,13 @@ final class GameViewController: UIViewController {
     /// deadline, `suspendTurnClock`, or leaving the game voids it.
     private func scheduleTimeUp(atLeast minimum: TimeInterval = 0) {
         timeUpToken += 1
-        guard let clock = gameType.turnClock, let turnDeadline, isMyTurn else { return }
+        guard gameType.turnClock != nil, let turnDeadline, isMyTurn else { return }
         let token = timeUpToken
         let notBefore = hasRevealedBoard ? replayNotBefore - CACurrentMediaTime() : Self.riseInDelay
         let delay = max(turnDeadline.timeIntervalSinceNow, notBefore, minimum, 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.timeUpToken == token else { return }
-            self.timeUp(clock)
+            self.timeUp()
         }
     }
 
@@ -538,17 +584,22 @@ final class GameViewController: UIViewController {
         timeUpToken += 1
     }
 
-    /// The clock ran out: the turn passes with the words found so far. A
-    /// board not on screen yet, or behind the rotate screen, tries again
-    /// after a beat. A send in flight carries the turn already.
-    private func timeUp(_ clock: TurnClock) {
+    /// The clock ran out: the round goes out with the words found so far,
+    /// under the double-send guard, as from a sending tap. A board not on
+    /// screen yet, or behind the rotate screen, tries again after a beat. A
+    /// send in flight carries the round already.
+    private func timeUp() {
         guard isMyTurn, mode == .live || mode == .chaining else { return }
         guard view.window != nil, !rotateScreen.isShown else {
             scheduleTimeUp(atLeast: Self.riseInDelay)
             return
         }
         catchUpBoard()
-        onProposeMove?(clock.timeUpMove)
+        mode = .sending
+        refreshChrome()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        SoundPlayer.shared.play(.confirm)
+        onRoundFinished?(roundWords)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -705,9 +756,10 @@ final class GameViewController: UIViewController {
         }
     }
 
+    /// Whether I may play now: my turn, or in a game of rounds my round
+    /// still to play.
     private var isMyTurn: Bool {
-        guard let myNumber else { return false }
-        return display.outcome == .inProgress && display.currentPlayer == myNumber
+        myNumber != nil && display.outcome == .inProgress && display.canPlay
     }
 
     /// The local player's result: the celebration on a win, `lose` on a loss or a draw.
@@ -756,14 +808,14 @@ final class GameViewController: UIViewController {
     /// message, so a dropped preview is correct and free, and the owner puts
     /// a saved chain back with `restoreChain`. New moves in the history get
     /// the entrance animation.
-    func update(moves: [String], role: PlayerRole, currentPlayer: Int?,
+    func update(moves: [String], role: PlayerRole, currentPlayer: Int?, canPlay: Bool,
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
         lastUpdateChangedMoves = movesChanged
         chainEntrancePending = false
         self.moves = moves
         self.role = role
-        setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
+        setDisplay(currentPlayer: currentPlayer, canPlay: canPlay, outcome: outcome, scores: scores)
         // A send in flight is not disposable like a preview: keep its board and
         // the tap/button guard until it succeeds (showSent) or fails
         // (revertToLive), or a re-route mid-send would let a second move go out.
@@ -846,7 +898,7 @@ final class GameViewController: UIViewController {
     func showPreview(move: String, scores: Scores?) {
         mode = .previewing(move: move)
         let base = turnBase
-        pending = DisplayState(currentPlayer: base.currentPlayer, outcome: base.outcome,
+        pending = DisplayState(currentPlayer: base.currentPlayer, canPlay: base.canPlay, outcome: base.outcome,
                                scores: scores)
         scene?.renderPreview(realMoves: boardMoves, previewMove: move, animated: !reduceMotion)
         refreshChrome()
@@ -865,7 +917,7 @@ final class GameViewController: UIViewController {
                          then send: @escaping @MainActor () -> Void) {
         // The double-send guard from the tap: no buttons, board taps ignored.
         mode = .sending
-        pending = DisplayState(currentPlayer: nil, outcome: outcome, scores: scores)
+        pending = DisplayState(currentPlayer: nil, canPlay: false, outcome: outcome, scores: scores)
         // Before the chrome: the accessibility note reads the outgoing moves.
         renderOutgoing(newMoves)
         refreshChrome()
@@ -885,7 +937,7 @@ final class GameViewController: UIViewController {
         // The double-send guard, as after the Send button.
         mode = .sending
         let base = turnBase
-        pending = DisplayState(currentPlayer: base.currentPlayer, outcome: base.outcome,
+        pending = DisplayState(currentPlayer: base.currentPlayer, canPlay: base.canPlay, outcome: base.outcome,
                                scores: scores)
         // Before the chrome: the accessibility note reads the outgoing moves.
         renderOutgoing(boardMoves + [move])
@@ -912,15 +964,15 @@ final class GameViewController: UIViewController {
     /// it settles, then shows the static board and the overlay.
     /// No entrance or celebration: the user just watched this move land. A
     /// move that loses or draws still gets its `lose` sound once it settles.
-    func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?,
+    func showSent(moves: [String], role: PlayerRole, currentPlayer: Int?, canPlay: Bool,
                   outcome: GameOutcome, scores: Scores?, finishingSend: Bool) {
         self.moves = moves
         self.role = role
-        setDisplay(currentPlayer: currentPlayer, outcome: outcome, scores: scores)
+        setDisplay(currentPlayer: currentPlayer, canPlay: canPlay, outcome: outcome, scores: scores)
         guard finishingSend || mode != .sending else { return }
         hasPlayedEntrance = true
         cancelWaitingReplay()
-        let opponentToMove = outcome == .inProgress && currentPlayer != myNumber
+        let opponentToMove = outcome == .inProgress && !canPlay
         let remaining = outgoingSettles - CACurrentMediaTime()
         guard remaining > 0 else {
             settleSent(moves: moves, opponentToMove: opponentToMove)
@@ -946,7 +998,9 @@ final class GameViewController: UIViewController {
         links = []
         scene?.render(moves: moves)
         refreshChrome()
-        // Not the celebration: a winning move celebrated from its tap.
+        // A winning move celebrated from its tap; a round that wins went out
+        // from its clock, with no tap, so it celebrates now.
+        if gameType.playsRounds { celebrateIfNeeded() }
         loseIfNeeded()
     }
 
@@ -958,11 +1012,6 @@ final class GameViewController: UIViewController {
         outgoingSettles = 0
         scene?.clearSelection()
         showBoardWithoutPreview()
-        // A failed time-up leaves a board that takes no input past its
-        // deadline and has no Send: only the clock can send it again.
-        if gameType.turnClock != nil, let turnDeadline, turnDeadline <= Date() {
-            scheduleTimeUp(atLeast: Self.timeUpRetryDelay)
-        }
     }
 
     /// The real history plus the chain, live or chaining by whether a chain is left.
@@ -1113,6 +1162,15 @@ final class GameViewController: UIViewController {
     }
 
     @objc private func sendTapped() {
+        if hasUnsentRound, mode == .live {
+            // Send my words: the owner sends the repaired message.
+            mode = .sending
+            refreshChrome()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            SoundPlayer.shared.play(.confirm)
+            onSendRound?()
+            return
+        }
         guard case .previewing(let move) = mode else { return }
         guard gameType.previewsConsequences else {
             // Fire: the owner reveals the shot and answers at once with the
@@ -1158,7 +1216,8 @@ final class GameViewController: UIViewController {
         // Only `m` and `c` matter to the note; seats don't change what the board shows.
         let board = GamePayload(g: gameType.rawValue, p: [], m: shownMoves, c: config)
         let chrome = ChromeModel.chrome(mode: mode, outcome: shown.outcome, role: role,
-                                        currentPlayer: shown.currentPlayer, scores: shown.scores,
+                                        currentPlayer: shown.currentPlayer, canPlay: shown.canPlay,
+                                        unsentRound: hasUnsentRound, scores: shown.scores,
                                         accessibilityNote: gameType.accessibilityNote(payload: board),
                                         seatCount: seatCount, game: gameType,
                                         variant: gameType.variantName(payload: board))

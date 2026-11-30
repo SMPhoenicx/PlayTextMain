@@ -43,16 +43,19 @@ struct BoardImageTests {
         (.darts, ["0,605", "0,0", "0,-1500"]),
         // P1 misses all 9 and P2 hits 9 inner bulls: the newest turn is P2's last.
         (.darts, (0..<3).flatMap { _ in Array(repeating: "0,-1500", count: 3) + Array(repeating: "0,0", count: 3) }),
-        // Face down mid-game, then face up with both totals and the winner's ring.
-        (.anagrams, ["cat", "."]),
-        (.anagrams, ["cat", ".", "star", "."]),
+        // Face down mid-game, then face up with both totals and the winner's
+        // ring. Anagrams has no moves: these are its rounds, in seat order.
+        (.anagrams, ["cat"]),
+        (.anagrams, ["cat", "star"]),
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,
     /// with both fixture fleets, and Crazy 8's room has dealt, on seed 18.
+    /// For Anagrams, `moves` are the rounds played, in seat order.
     static func payload(_ gameType: GameType, _ moves: [String]) -> GamePayload {
-        if gameType == .anagrams {
-            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves, c: "l=rtseac")
+        if gameType.playsRounds {
+            let rounds = (0..<2).map { moves.indices.contains($0) ? moves[$0] : nil }
+            return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: [], s: 42, su: rounds, c: "l=rtseac")
         }
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,

@@ -231,13 +231,14 @@ struct GameLoadTests {
         // real list's richest, with every word found by both players.
         let list = try WordList.bundled()
         let rack = "aeprst"
+        let engine = try #require(AnagramsEngine(setup: .init(letters: rack, rounds: [nil, nil])))
         let found = list.words.filter { word in
-            guard let engine = AnagramsEngine(setup: .init(letters: rack)),
-                  case .valid = engine.check(word, words: list) else { return false }
+            guard case .valid = engine.check(word, after: [], words: list) else { return false }
             return true
         }.sorted()
+        let round = AnagramsEngine.encodeRound(found)
         let tokens = [String(repeating: "A", count: 36), String(repeating: "B", count: 36)]
-        let payload = GamePayload(g: "ana", p: tokens, m: found + ["."] + found + ["."], c: "l=\(rack)")
+        let payload = GamePayload(g: "ana", p: tokens, m: [], s: .max, su: [round, round], c: "l=\(rack)")
 
         let url = try #require(payload.encodeToURL())
 
@@ -249,10 +250,11 @@ struct GameLoadTests {
         #expect(found.count == 139)
     }
 
-    @Test("An Anagrams word the letters can't build can't be loaded")
-    func anagramsTamperedWord() throws {
-        let payload = GamePayload(g: "ana", p: ["alice", "bob"], m: ["zzz"], c: "l=rtseac")
-
+    @Test("An Anagrams round the letters can't build, or any move, can't be loaded", arguments: [
+        GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: ["zzz", nil], c: "l=rtseac"),
+        GamePayload(g: "ana", p: ["alice", "bob"], m: ["cat"], s: 42, su: [nil, nil], c: "l=rtseac"),
+    ])
+    func anagramsTamperedRound(payload: GamePayload) throws {
         #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 }

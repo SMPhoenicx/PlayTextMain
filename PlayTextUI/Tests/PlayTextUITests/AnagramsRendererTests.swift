@@ -16,34 +16,35 @@ import UIKit
 @MainActor
 struct AnagramsRendererTests {
 
-    private static func png(_ moves: [String], letters: String = "rtseac") -> Data? {
-        let payload = GamePayload(g: "ana", p: ["alice", "bob"], m: moves, c: "l=\(letters)")
+    /// Both seats claimed, with `rounds` in `su`.
+    private static func png(_ rounds: [String?], letters: String = "rtseac") -> Data? {
+        let payload = GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: rounds, c: "l=\(letters)")
         return BoardImage.make(gameType: .anagrams, payload: payload, traits: traits(.light, scale: 2)).pngData()
     }
 
     @Test("Until the game is over the bubble is the same whatever was found", arguments: [
-        ["cat"], ["cat", "."], ["caster", "recast", "."], ["cat", ".", "star"],
-    ])
-    func noSpoilers(moves: [String]) throws {
-        let invite = try #require(Self.png([]))
+        ["cat", nil], [nil, "cat"], ["caster,recast", nil], ["", nil],
+    ] as [[String?]])
+    func noSpoilers(rounds: [String?]) throws {
+        let invite = try #require(Self.png([nil, nil]))
 
-        #expect(Self.png(moves) == invite)
+        #expect(Self.png(rounds) == invite)
     }
 
     @Test("Before the game is over the bubble doesn't show the letters")
     func lettersHidden() throws {
-        let invite = try #require(Self.png([]))
+        let invite = try #require(Self.png([nil, nil]))
 
-        #expect(Self.png([], letters: "zzyyxx") == invite)
+        #expect(Self.png([nil, nil], letters: "zzyyxx") == invite)
     }
 
     @Test("Once the game is over the bubble shows more, and its totals depend on the words")
     func gameOverShows() throws {
-        let invite = try #require(Self.png([]))
-        let over = try #require(Self.png(["cat", ".", "star", "."]))
+        let invite = try #require(Self.png([nil, nil]))
+        let over = try #require(Self.png(["cat", "star"]))
 
         #expect(over != invite)
-        #expect(Self.png(["star", ".", "cat", "."]) != over)
+        #expect(Self.png(["star", "cat"]) != over)
     }
 
     @Test("Six square slots fit the row, in order, with equal gaps")
