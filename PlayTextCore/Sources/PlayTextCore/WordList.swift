@@ -68,15 +68,36 @@ public struct WordList: WordChecker {
         words.contains(word)
     }
 
-    /// A new game's letters, the `c` key `l`: a random six-letter word from
-    /// the list, shuffled. Dealing from a word guarantees one 6-letter answer.
-    /// It reshuffles while the letters spell any listed word ("caster" can
-    /// shuffle to "recast"), so the rack doesn't show an answer. Only the
-    /// creator's device deals, and the letters travel in `c`, so `rng` is the
-    /// system RNG in the app; replay never depends on it.
+    /// The share of deals whose letters include an S (Suman, Part H): S
+    /// makes plurals, so its racks hold more words (a median of 45, against
+    /// 31 without), but not every game should have one. Left to chance,
+    /// 44% of six-letter words have an S.
+    static let sDealShare = 0.6
+    /// The fewest words a dealt rack holds, the full anagram included:
+    /// about one deal in ten used to fall under it.
+    static let minRackWords = 20
+    /// How many seed words a deal tries before taking one anyway, so a
+    /// list with no rack that qualifies (a test fixture) still deals.
+    static let dealAttempts = 200
+
+    /// A new game's letters, the `c` key `l`: a six-letter word from the
+    /// list, shuffled. Dealing from a word guarantees one 6-letter answer,
+    /// as anagram games generally do. The word is picked at random among
+    /// those with an S (`sDealShare` of deals) or those without, holding at
+    /// least `minRackWords` words. It reshuffles while the letters spell any
+    /// listed word ("caster" can shuffle to "recast"), so the rack doesn't
+    /// show an answer. Only the creator's device deals, and the letters
+    /// travel in `c`, so `rng` is the system RNG in the app; replay never
+    /// depends on it.
     public func dealLetters(using rng: inout some RandomNumberGenerator) -> String {
         precondition(!sixLetterWords.isEmpty, "a word list with no six-letter words")
-        let word = sixLetterWords.randomElement(using: &rng)!
+        let wantsS = Double.random(in: 0..<1, using: &rng) < Self.sDealShare
+        var word = sixLetterWords.randomElement(using: &rng)!
+        // Rejection sampling: about one try in two passes.
+        for _ in 1..<Self.dealAttempts {
+            if word.contains("s") == wantsS, wordCount(buildableFrom: word) >= Self.minRackWords { break }
+            word = sixLetterWords.randomElement(using: &rng)!
+        }
         // With two different letters there are at least 6 orders, and no
         // real rack has every order listed, so the loop ends.
         precondition(Set(word).count > 1, "\(word) has only one order")
@@ -85,5 +106,20 @@ public struct WordList: WordChecker {
             letters = String(word.shuffled(using: &rng))
         }
         return letters
+    }
+
+    /// How many listed words `rack`'s letters spell, each letter used at
+    /// most as often as the rack has it.
+    func wordCount(buildableFrom rack: String) -> Int {
+        var counts = [Int](repeating: 0, count: 26)
+        for byte in rack.utf8 where (0x61...0x7A).contains(byte) { counts[Int(byte - 0x61)] += 1 }
+        return words.reduce(0) { total, word in
+            var left = counts
+            for byte in word.utf8 {
+                guard (0x61...0x7A).contains(byte), left[Int(byte - 0x61)] > 0 else { return total }
+                left[Int(byte - 0x61)] -= 1
+            }
+            return total + 1
+        }
     }
 }

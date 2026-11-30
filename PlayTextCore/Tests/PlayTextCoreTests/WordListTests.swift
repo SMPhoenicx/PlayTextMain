@@ -72,6 +72,26 @@ struct WordListTests {
         #expect(GeneratedKey.letters.isValid(letters))
     }
 
+    @Test("A rack's word count is every listed word its letters spell, repeats limited")
+    func rackWordCount() {
+        let list = WordList(contents: "abc\ncab\naab\nabcdef\nxyz\n")
+
+        #expect(list.wordCount(buildableFrom: "fedcba") == 3)
+        #expect(list.wordCount(buildableFrom: "aabcxy") == 3)
+    }
+
+    @Test("Deals favor racks with an S without always dealing one, and never a thin rack")
+    func dealFavorsS() throws {
+        let list = try WordList.bundled()
+        var rng = SplitMix64(seed: 3)
+
+        let deals = (0..<120).map { _ in list.dealLetters(using: &rng) }
+
+        let withS = Double(deals.filter { $0.contains("s") }.count) / Double(deals.count)
+        #expect((0.45...0.75).contains(withS))
+        #expect(deals.allSatisfy { list.wordCount(buildableFrom: $0) >= WordList.minRackWords })
+    }
+
     @Test("Two deals in a row give different letters")
     func dealsDiffer() throws {
         let list = try WordList.bundled()
