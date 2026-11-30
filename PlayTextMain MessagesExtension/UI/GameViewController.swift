@@ -167,11 +167,14 @@ final class GameViewController: UIViewController {
             configureScene()
             scheduleTimeUp()
             // Every way into a running round (Start, the intro's Start, a
-            // reopen) passes here: the word haptics get ready before the first word.
+            // reopen) passes here: the word haptics and sounds get ready
+            // before the first letter. Loading a sound on its first play
+            // hitched that tile's move.
             if turnDeadline != nil {
                 wordFoundHaptic.prepare()
                 wordRejectedHaptic.prepare()
                 fullAnagramHaptic.prepare()
+                SoundPlayer.shared.preload([.move, .confirm])
             }
         }
     }
@@ -244,6 +247,8 @@ final class GameViewController: UIViewController {
     private let wordRejectedHaptic = UIImpactFeedbackGenerator(style: .rigid)
     private let fullAnagramHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private static let rejectedIntensity: CGFloat = 0.5
+    /// The scenes' frame rate: ProMotion's top rate.
+    private static let sceneFrameRate = 120
     /// How long a round sent from its clock keeps the board, with "Time's
     /// up!", before the results (Suman, Part H: they arrived with no pause).
     private static let resultsHold: TimeInterval = 1.5
@@ -384,6 +389,10 @@ final class GameViewController: UIViewController {
         skView.translatesAutoresizingMaskIntoConstraints = false
         skView.backgroundColor = .clear
         skView.allowsTransparency = true
+        // SpriteKit's default is 60 even on a 120 Hz ProMotion screen, where
+        // the moves then look stepped next to UIKit's. A 60 Hz phone caps it.
+        // Needs `CADisableMinimumFrameDurationOnPhone` in Info.plist.
+        skView.preferredFramesPerSecond = Self.sceneFrameRate
         skView.isAccessibilityElement = true
         view.addSubview(skView)
 

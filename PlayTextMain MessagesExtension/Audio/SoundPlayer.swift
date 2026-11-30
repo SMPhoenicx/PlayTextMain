@@ -42,6 +42,14 @@ final class SoundPlayer {
     }
 
     /// Drop the loaded players; the next `play` reloads its file.
+    /// Loads `events` now, so their first play doesn't open a file on the
+    /// main thread mid-animation.
+    func preload(_ events: [Event]) {
+        guard AppSettings.isSoundOn else { return }
+        configureSessionIfNeeded()
+        for event in events { _ = player(for: event) }
+    }
+
     func purge() {
         players.removeAll()
     }

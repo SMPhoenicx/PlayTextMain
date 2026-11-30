@@ -818,7 +818,10 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// isn't a game's result (UIUX §2). The pulse is a fade, so Reduce
     /// Motion keeps it.
     private func showFullAnagram() {
-        let rings = SKNode()
+        // Rasterized once: a shape's glow is redrawn every frame otherwise,
+        // and the pulse would stutter.
+        let rings = SKEffectNode()
+        rings.shouldRasterize = true
         rings.addChild(BoardNodes.winRings(around: [slabRect], cornerRadius: Theme.current.radius.board,
                                            lost: false, traits: traits))
         rings.addChild(BoardNodes.winRings(around: rackSlots,
