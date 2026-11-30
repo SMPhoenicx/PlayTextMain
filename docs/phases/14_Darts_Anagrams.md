@@ -421,10 +421,10 @@ Two commits: H1 (the word list, Core) and H2 (the UI).
 **Built (H1, the word list):**
 - `Resources/wordlist.txt` is now Wordnik's open word list for word games (wordlist-20210729, MIT). Its notice ships beside it as `wordlist-LICENSE.txt`, a second `.copy` resource.
   - It's filtered to `^[a-z]{3,6}$`, like before, and holds every word of the old ENABLE list plus 8,200 rarer ones (kvell, mimsy, ettin, vraic).
-  - That's 36,873 words: 18,166 of them six-letter (was 15,214), and a median of 36 words per rack (was 27).
+  - That's 36,874 words, TREMAS added after Suman compared GamePigeon's revealed lists: 18,167 of them six-letter (was 15,214), and a median of 36 words per rack (was 27).
   - GamePigeon's list isn't published, and Collins and TWL are proprietary. dwyl's larger list is full of non-words (tumli, utum).
 - **Filtered:** the 70 removed words stay removed, and 37 more from Wordnik's additions join them, by the same rule (slurs, profanities and explicit sexual slang; ordinary words like cocket, cumbia or buttle stay). The 37, for Suman to review: arsed, arsey, clit(s), cums, gypo(s), gyppo(s), jap(s), jizz(es), lesbo(s), minge, minger, mong, munter, negro, niger, pikey, pissy, quim(s), shite(s), skank(s), skanky, spazz, tranny, wank(s), wanked, wanker, wanky.
-- **Pins:** `WordListTests` counts (36,873 and 18,166). The richest rack is still `aeprst`, now with 167 words, at 2,514 URL characters when both players find all of them (`AnagramsEngineTests`, `GameLoadTests`, `AnagramsResultsTests`). The list isn't wire data (PAYLOAD_POLICY rule 6), so no golden changed.
+- **Pins:** `WordListTests` counts (36,874 and 18,167). The richest rack is still `aeprst`, now with 167 words, at 2,514 URL characters when both players find all of them (`AnagramsEngineTests`, `GameLoadTests`, `AnagramsResultsTests`). The list isn't wire data (PAYLOAD_POLICY rule 6), so no golden changed.
 
 **Built (H2, the UI):**
 - **Scene:** the top row is pinned to the top of the felt, inside the 16 pt chrome margin, and the slab to the bottom, over its drop shadow's reach (`BoardNodes.shadowBelowLedge`, so the view's edge doesn't cut it). The slab holds only the word's row and the rack, at 0.98 of the width with 0.2-slot padding, so the tiles grow by about a tenth. Start or Submit sits above the slab with the result label's line under it, on the felt, where its red reads better than on the slab. Shuffle is white (`markCream`, `markDark` icon). The found-words list is gone. Every fraction is a named constant.

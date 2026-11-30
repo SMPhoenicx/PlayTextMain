@@ -19,7 +19,7 @@ struct WordListTests {
     func bundledLoads() throws {
         let list = try WordList.bundled()
 
-        #expect(list.words.count == 36_873)
+        #expect(list.words.count == 36_874)
         #expect(list.contains("cat"))
         #expect(!list.contains("Cat"))
     }
@@ -38,7 +38,7 @@ struct WordListTests {
     func sixLetterWords() throws {
         let list = try WordList.bundled()
 
-        #expect(list.sixLetterWords.count == 18_166)
+        #expect(list.sixLetterWords.count == 18_167)
         #expect(list.sixLetterWords.allSatisfy { $0.utf8.count == 6 && list.contains($0) })
         #expect(list.sixLetterWords == list.sixLetterWords.sorted())
     }

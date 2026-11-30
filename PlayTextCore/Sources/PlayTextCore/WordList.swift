@@ -10,9 +10,10 @@
 //  mimsy, ettin). Minus 107 slurs, profanities and explicit sexual slang:
 //  the LDNOOBW English list's matches plus their inflections and slurs it
 //  misses; words with ordinary meanings, like "cock" or "spicy", stay.
-//  Lowercase, one word per line, sorted, 36,873 words. A removed word can't
-//  be played or dealt. The file has no header because any line in it is a
-//  word.
+//  Plus TREMAS: Wordnik has TREMA but not its plural, which GamePigeon
+//  accepts. Lowercase, one word per line, sorted, 36,874 words. A removed
+//  word can't be played or dealt. The file has no header because any line
+//  in it is a word.
 //
 //  Replay doesn't depend on it: only the player's own device checks a word
 //  against the list before sending it, and the receiver trusts the words
