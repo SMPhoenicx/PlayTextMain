@@ -198,6 +198,168 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 3. Before Start, the letters show nowhere: not on the board, the intro screen or the bubble.
 4. Rematch deals new letters.
 
+## Anagrams rework (Parts E–G, from Suman's first phone test, 2026-11-29)
+
+Suman's three changes, after playing Part D and comparing it with a GamePigeon recording:
+1. **No waiting for a turn.** The invite goes out unplayed, with the creator in their seat. Either player plays whenever they like. Each finished round is recorded in the game, and once both are in, both players see the results.
+2. **The finish screen is just the word lists:** scrollable and clearly divided, with no board.
+3. **The round must feel fluid and fast,** so players can score high and get better. Tap a placed letter to remove it. Every Submit sends the letters back to their places. There's a Shuffle button. Nothing waits on an animation.
+
+Do the Parts in order (E, F, G), one per session, each with the reviewer.
+
+### Part E — Rounds in any order
+
+**How the rounds combine.** Each message carries only what its sender's phone knew. Messages keeps a game's messages in one session and shows only the newest bubble, and an open extension is handed new messages in its session (`didReceive`). So:
+- **A finished round is added to the newest message of this game that the phone has seen.** That's the tapped bubble, or one that arrived while the round was being played (`didReceive`, same session).
+- If the other player's round is already in that message, the send carries both rounds and the game is over.
+- **The one race:** both players finish within seconds, before either message reaches the other phone. Each bubble then holds one round. To repair it, each phone keeps a copy of its own finished round until the game is over (`FinishedRounds`, below).
+  - Whenever a phone shows a message of this game that lacks its own round but has the copy, it shows that round as played.
+  - It also offers one primary button, **Send my words**, which adds the copy to that message and sends it, so both bubbles end up complete.
+  - The same button repairs a staged round that the user deleted from the compose field.
+
+**Wire format** (pre-1.0, so it's free to change):
+- The invite is as before: `p = [nil, creator]`, `c = l=…`, `m = []`, `su` absent.
+  - `s` is set (`usesSeed` true) but is used only as the game's identity for the local keys below, never for randomness.
+- A finished round is `su[seat]`: that seat's words in the order found, joined by `,`.
+  - `""` means played with no words; `nil` means not played yet.
+  - It is set once (like Sea Battle's placement) and carried by every later message.
+- A joiner's round claims seat 0 as before (`claimingOpenSeat`). `m` stays empty for Anagrams: any move in `m` is tampering.
+- **Replay** checks each round:
+  - every word is 3–6 a–z, built from the rack, and not a repeat within that round;
+  - `su` has exactly `p.count` entries;
+  - a round that comes back changed is tampering.
+  - It doesn't check the word list (PAYLOAD_POLICY rule 6).
+- **Outcome:** in progress until every seat's round is in, then the higher total wins and equal totals draw.
+- The `"."` time-up move and Anagrams' chained moves go away.
+
+**Core:**
+- `AnagramsEngine`:
+  - replays from the letters and the rounds;
+  - exposes `round(for:)` (nil if not played), `foundWords(by:)`, `score(for:)` and `outcome`.
+  - Remove the turn order (`playerToMove`, `.timeUp`).
+- `GameType` gets an exhaustive, registry-style way to ask who may play:
+  - `canPlay(payload:player:)`: every other game answers "it's this player's turn"; Anagrams answers "this seat hasn't played".
+  - `Snapshot.currentPlayer` is nil for Anagrams.
+  - `restorableChain`, `turnStep` and `lastMover` must still behave for every other game.
+- `GameType.addingRound(_ words: [String], seat:, to payload:) -> GamePayload?` is the one builder the send and the repair use. It returns nil if the seat already played.
+- **Local keys move from the bubble's URL to the game:** `"<participant> ana:<s>"`. The newest bubble can change mid-round, so a round in progress must survive that.
+  - `SavedTurns` keeps the round in progress (its words and the deadline) under that key.
+  - `FinishedRounds` (new, App Group, 30-day expiry like `SavedTurns`) keeps my sent round under it until a message with both rounds is shown.
+- Tests:
+  - the rounds codec: malformed strings, an empty round, separators;
+  - replay in both orders;
+  - tampering: an unbuildable word, a repeat, a non-empty `m`, the wrong `su` count, a round changed between messages;
+  - the outcome only once both rounds are in;
+  - `addingRound` onto either order, and refusing a played seat;
+  - the merge of a finished-round copy;
+  - `FinishedRounds` round trip and expiry;
+  - worst-case payload: both seats find all 139 words of `aeprst`, in `su`.
+
+**App:**
+- **The round is played in the scene without a per-word trip through the owner.**
+  - Each found word reports up (`onRoundChanged(words)`) only so that it is saved.
+  - Time-up reports `onRoundFinished(words)`. `MessagesViewController` builds the message with `addingRound` on the newest payload of this game it has seen, then sends or stages as before, and writes `FinishedRounds`.
+- **`didReceive`:** a message in the displayed session updates the newest payload, so a round finishing now builds on it. It doesn't reset a round in progress.
+- **Who sees what:**
+  - A player who hasn't played sees the face-down rack and Start, never the other round or score.
+  - A player whose round is in, while the other's isn't, sees their own words, total and the waiting overlay ("Waiting…" title, `Waiting for the other player…`).
+  - Both rounds in: the results (Part F; until then, Part D's game-over lists).
+  - The creator's own invite is now playable (no "Their turn" overlay before anyone joins).
+- **One Start:** the joiner's intro Start starts the clock directly. The board's Start is only for the creator and for a reopened invite.
+- Bubble and caption are as in Part D: face down and "Anagrams" until both rounds are in.
+- **Docs:**
+  - PAYLOAD_POLICY: the `ana` row; rule 6 gains the finished-round copy.
+  - CLAUDE.md invariants:
+    - 1: the finished-round copy and the game-keyed round;
+    - 6: a round sends from its time-up;
+    - 7 and 8: Anagrams has no turn order, and any open seat may play.
+  - UIUX §6 and §13.
+- **Allowed changes:**
+  - Core: `AnagramsEngine`, `GameType`, `GameConfig`, `SavedTurns`, a new `FinishedRounds`, `GameLoad` (if `su` checks need it), and their tests.
+  - App: `MessagesViewController`, `GameViewController`, `ChromeModel` (the waiting title and the header without a turn), `AnagramsScene` (only enough to play a local round; Part G rebuilds it).
+  - Docs: the docs above.
+- **Phone checks:**
+  - both play at the same time from the invite;
+  - the creator plays first, then the joiner;
+  - the joiner plays first, then the creator;
+  - both finish within a couple of seconds of each other (the race), then each phone opens the game: Send my words appears and completes it;
+  - swipe out mid-round while the other's round arrives: reopening resumes with the time left.
+
+### Part F — The results screen
+
+When both rounds are in, the scene gives way to a SwiftUI results screen (`AnagramsResultsView`, hosted by `GameViewController` in the scene's place). There's no board. Header and Rematch stay as they are.
+- **Top:** both totals and word counts, "You" and "Them" (or "Player 1" / "Player 2" for a spectator), with the winner's total in a gold capsule (the result color; red on a loser's screen, as `BoardNodes.resultColor`).
+- **Below:** one vertical `ScrollView`, divided into sections by length: 6, 5, 4 and 3 letters, each headed with its points per word ("6 letters · 2000").
+  - Each section has two columns, the viewer's (or player 1's) on the left. Each column lists that player's words of that length alphabetically, with a count per column.
+  - A word only one player found reads in `ink` with a dot in their mark color; a word both found reads in `inkMuted` in both columns.
+  - An empty column shows "—". Sections nobody scored in are left out.
+- **Waiting** (my round in, theirs not): the same screen with only my column and the waiting card over the empty side. Never their words or total.
+- The data is a pure model, `AnagramsResults` in PlayTextUI, built from the payload and the viewer. It holds the sections, the columns, unique flags and totals. Its tests go in `PlayTextUITests`.
+  - Every color comes from `Theme`, and fonts are the `Font+Theme` ramps.
+  - Large word lists (139 words a side) must scroll smoothly: use `LazyVStack`.
+- **Allowed changes:**
+  - `AnagramsResultsView.swift` (new, extension), `AnagramsResults.swift` (new, PlayTextUI) and its tests;
+  - `GameViewController` (hosting it); `AnagramsScene` (dropping its game-over lists);
+  - UIUX §6 and §13.
+- **Phone checks:**
+  - a long game scrolls smoothly;
+  - unique and shared words read at a glance;
+  - spectator, winner, loser and draw.
+
+### Part G — The feel
+
+The reference is the GamePigeon recording, `docs/design/anagrams_reference_frames/` (keep a few frames there; not the video). Copy the behavior and timing, not its art: the look stays Game Night (`Theme`, `PieceArt.letterTile`, wells on the colored slab).
+
+**What the recording shows** (measured at 15 fps):
+- A tapped rack tile hops to the next empty slot in about 0.15 s, eased out with a slight arc. Its rack well stays empty.
+- Taps are never blocked: the next letter goes up while the last word's label is still fading.
+- Enter lights up whenever 3 or more letters are placed, valid or not.
+- On Enter, every placed tile flies back to its own rack slot together (about 0.2 s), whatever the result. In the same frame, a label appears just above the word row, rises a little and fades over about 1 s:
+  - "TEA (+100)" in light text;
+  - "TEA (Already used)" or "TAIC (Not in the vocabulary)" in red, with the row's six slots flashing red.
+- The score counts up to its new total over a fraction of a second, with a word count beside it.
+- Tapping a placed letter removes it (it flies home), not just the last one.
+- Shuffle reorders the rack's tiles, sliding them to their new places.
+- The timer is a small pill counting down ("00:42").
+
+**Build:**
+- **State first, animation second.** A pure round model, `AnagramsRound` in Core, holds:
+  - the rack order, the placed letters and the found words;
+  - its operations: `place(rackSlot)`, `remove(at:)`, `shuffle(using:)` (system RNG: this stays on the device), `submit(words:) -> SubmitResult`.
+  - Each tap changes the model at once. The scene then animates persistent nodes toward where the model says they are.
+  - Tests in Core: placing, removing from the middle, shuffling keeps placed letters, submit returns everything home in every case, repeat and invalid results, the score.
+- **Six persistent tile sprites,** made once per layout. No `redraw()` on a tap or a Submit.
+  - Each move cancels that tile's running move (`removeAction(forKey:)`) and starts from where the tile is now, so fast taps never queue or jump.
+  - Placed tiles to the right of a removed one slide left (0.1 s).
+- **Feedback:**
+  - the result label and the slot flash, as recorded;
+  - the score card (words and score) in the scene, counting up (about 0.35 s);
+  - the timer pill top right, `danger` in the last 10 s;
+  - the Shuffle button top left, an in-scene icon pill.
+- **Haptics and sound** (UIUX §8 gains rows):
+  - a tile tap: a selection tick (`UISelectionFeedbackGenerator`, prepared ahead) with `move`;
+  - a valid word: `.medium` and `confirm`;
+  - a rejected word: `.rigid` (light), with no sound.
+- **Input on touch-down** (needs Suman's OK first: it changes CLAUDE.md's "Scene input" rule).
+  - A tap recognizer fires on lift and can drop very fast taps. Anagrams' scene would use a zero-delay press recognizer instead (`UILongPressGestureRecognizer`, `minimumPressDuration = 0`), acting on touch-down.
+  - If Suman says no, keep the tap recognizer and tune it (no require-to-fail, `cancelsTouchesInView = false`).
+- **Load the word list off the main thread** when the scene is made (`WordList` is `Sendable`), so Start and the first Enter never hitch.
+- **Reduce Motion:** tiles move instantly, and labels fade without rising. The bar, the counter and the flash stay.
+- Every duration and size is a named constant for tuning from screenshots.
+- **Allowed changes:**
+  - `AnagramsScene` (rebuilt);
+  - `AnagramsRound` (new, Core) and its tests;
+  - `GameViewController` (the recognizer, the haptics);
+  - `PieceArt` (only if the tile needs a pressed state);
+  - UIUX §6, §7 (the motion rows) and §8; CLAUDE.md "Scene input" if approved.
+- **Phone checks:**
+  - tap as fast as possible: every tap lands, nothing stutters;
+  - remove a middle letter;
+  - Submit valid, invalid and repeat words: the letters always go home;
+  - Shuffle mid-word;
+  - Reduce Motion;
+  - compare side by side with the GamePigeon recording.
+
 ## Acceptance
 
 - Geometry, both engines and the fuzz tests are green, and so is every earlier suite (`swift test`).
