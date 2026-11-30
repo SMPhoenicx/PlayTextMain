@@ -22,8 +22,8 @@
 //  a new order; Submit, lit from three letters, sends every letter home
 //  whatever the verdict, and a label rises and fades above the slab: "TEA
 //  (+100)", or in red "TEA (Already used)" / "TAIC (Not in the vocabulary)"
-//  with the row's wells flashing red. A full anagram (all six letters)
-//  says so in a larger gold label, and gold rings pulse around the rack.
+//  with the row's wells flashing red. A full anagram (all six letters) has
+//  no label: gold rings glow and pulse around the slab and the rack.
 //  The score card counts up to its new total. Nothing redraws on a tap or a
 //  Submit; `redraw()` runs only on a layout or state change.
 //
@@ -226,11 +226,10 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private static let flashOut: TimeInterval = 0.4
     /// The score card's count-up.
     private static let countDuration: TimeInterval = 0.35
-    /// A full anagram: its label's text height (slot sides) and hold, and
-    /// the gold rings around the rack, pulsing `glowPulses` times, each a
+    /// A full anagram: the gold rings around the slab and the rack wells,
+    /// their glow's width in slot sides, pulsing `glowPulses` times, each a
     /// rise and a fall, after the tiles land home.
-    private static let fullText: CGFloat = 0.4
-    private static let fullHold: TimeInterval = 1.0
+    private static let glowWidth: CGFloat = 0.08
     private static let glowPulses = 2
     private static let glowIn: TimeInterval = 0.18
     private static let glowOut: TimeInterval = 0.3
@@ -427,7 +426,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         switch result {
         case .found(let word, let points):
             if word.utf8.count == round.letters.count {
-                showFullAnagram("FULL ANAGRAM · \(word.uppercased()) (+\(points))")
+                showFullAnagram()
             } else {
                 showResult("\(word.uppercased()) (+\(points))", refused: false)
             }
@@ -813,14 +812,19 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
                                   .fadeAlpha(to: 0, duration: Self.flashOut)]))
     }
 
-    /// A full anagram (Part H): a larger label in `win` gold, held longer,
-    /// and gold rings pulsing around the rack once the tiles land home.
-    /// The one gold that isn't a game's result (UIUX §2). The pulse is a
-    /// fade, so Reduce Motion keeps it and drops only the label's rise.
-    private func showFullAnagram(_ message: String) {
-        riseAndFade(resultLabel(message, size: slot * Self.fullText, color: Theme.current.win), hold: Self.fullHold)
-        let rings = BoardNodes.winRings(around: rackSlots, cornerRadius: rackSlots[0].width * AnagramsDrawing.wellCorner,
-                                        lost: false, traits: traits)
+    /// A full anagram (Part H): no words (Suman: the owner's heavy haptic
+    /// and a glow are enough), just gold rings glowing around the slab and
+    /// each rack well, pulsing once the tiles land home. The one gold that
+    /// isn't a game's result (UIUX §2). The pulse is a fade, so Reduce
+    /// Motion keeps it.
+    private func showFullAnagram() {
+        let rings = SKNode()
+        rings.addChild(BoardNodes.winRings(around: [slabRect], cornerRadius: Theme.current.radius.board,
+                                           lost: false, traits: traits))
+        rings.addChild(BoardNodes.winRings(around: rackSlots,
+                                           cornerRadius: rackSlots[0].width * AnagramsDrawing.wellCorner,
+                                           lost: false, traits: traits))
+        for case let ring as SKShapeNode in rings.children.flatMap(\.children) { ring.glowWidth = slot * Self.glowWidth }
         rings.alpha = 0
         labelLayer.addChild(rings)
         let pulse = SKAction.sequence([.fadeIn(withDuration: Self.glowIn), .fadeOut(withDuration: Self.glowOut)])
