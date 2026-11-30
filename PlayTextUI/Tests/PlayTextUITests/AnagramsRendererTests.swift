@@ -47,6 +47,17 @@ struct AnagramsRendererTests {
         #expect(Self.png(["star", "cat"]) != over)
     }
 
+    @Test("The bubble is the same 300 pt square before and after the game ends", arguments: [
+        [nil, nil], ["cat", nil], ["cat", "star"],
+    ] as [[String?]])
+    func constantSquare(rounds: [String?]) {
+        let payload = GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: rounds, c: "l=rtseac")
+
+        let image = BoardImage.make(gameType: .anagrams, payload: payload, traits: traits(.light, scale: 2))
+
+        #expect(image.size == CGSize(width: 300, height: 300))
+    }
+
     @Test("Six square slots fit the row, in order, with equal gaps")
     func slotLayout() {
         let row = CGRect(x: 10, y: 20, width: 300, height: 100)

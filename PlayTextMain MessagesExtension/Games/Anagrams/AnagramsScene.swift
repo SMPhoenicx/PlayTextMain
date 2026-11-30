@@ -2,26 +2,33 @@
 //  AnagramsScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Anagrams (Phase 14 Parts D–G). Top to bottom: a
-//  row on the felt with Shuffle (left), the score card (words and score)
-//  and the timer pill (right); then the colored slab with the word's row
-//  of six wells, the rack of six letter tiles in their wells
-//  (`AnagramsDrawing`, shared with the bubble) and a pill, Start before the
-//  clock runs and Submit while it does; under the slab, the words found.
+//  SpriteKit rendering of Anagrams (Phase 14 Parts D–H). Top to bottom
+//  (Part H, Suman: controls at the top, bigger tiles near the bottom): a
+//  row pinned to the top of the felt with Shuffle (left, white), the score
+//  card (words and score) and the timer pill (right); felt; a pill, Start
+//  before the clock runs and Submit while it does, with the result label's
+//  room under it; and pinned to the bottom, the colored slab with the
+//  word's row of six wells over the rack of six letter tiles in their wells
+//  (`AnagramsDrawing`, shared with the bubble). No list of the words found:
+//  the score card counts them.
 //
 //  The feel (Part G): the round is an `AnagramsRound` (Core), which every
 //  touch changes at once; six persistent tile sprites then move toward
-//  where the round says they are, each move cancelling that tile's running
-//  one and starting from where it is, so fast taps never queue or wait.
-//  Input comes on touch-down (the owner's press recognizer). A rack tile
-//  hops to the end of the word; a placed letter flies home and the ones
-//  after it close up; Shuffle slides the rack into a new order; Submit, lit
-//  from three letters, sends every letter home whatever the verdict, and a
-//  label rises and fades above the word's row: "TEA (+100)", or in red
-//  "TEA (Already used)" / "TAIC (Not in the vocabulary)" with the row's
-//  wells flashing red. The score card counts up to its new total. Nothing
-//  redraws on a tap or a Submit; `redraw()` runs only on a layout or state
-//  change.
+//  where the round says they are, in straight lines, each move cancelling
+//  that tile's running one and starting from where it is, so fast taps
+//  never queue or wait. Input comes on touch-down (the owner's press
+//  recognizer). A rack tile slides to the end of the word; a placed letter
+//  flies home and the ones after it close up; Shuffle slides the rack into
+//  a new order; Submit, lit from three letters, sends every letter home
+//  whatever the verdict, and a label rises and fades above the slab: "TEA
+//  (+100)", or in red "TEA (Already used)" / "TAIC (Not in the vocabulary)"
+//  with the row's wells flashing red. A full anagram (all six letters)
+//  says so in a larger gold label, and gold rings pulse around the rack.
+//  The score card counts up to its new total. Nothing redraws on a tap or a
+//  Submit; `redraw()` runs only on a layout or state change.
+//
+//  When the clock runs out, the owner calls `showTimeUp()`: "Time's up!"
+//  over the felt, which the owner holds on screen before the results.
 //
 //  The round is played here, with no move going up (Part E): the replayed
 //  engine holds the rounds already in the payload (`setup`, its `su`), and
@@ -77,6 +84,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     var deadline: Date? {
         didSet {
             guard deadline != oldValue else { return }
+            showsTimeUp = false
             round.returnAll()
             if deadline != nil { loadWordList() }
             redraw()
@@ -122,8 +130,9 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private let boardLayer = SKNode()
     private let flashLayer = SKNode()
     private let tileLayer = SKNode()
-    private let listLayer = SKNode()
     private let labelLayer = SKNode()
+    /// "Time's up!" is showing, so a redraw keeps it.
+    private var showsTimeUp = false
     /// The six tiles, by tile index: made once per `redraw`, then only moved.
     private var tiles: [SKSpriteNode] = []
     private var submitPill: SKNode?
@@ -149,27 +158,31 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     // MARK: - Tuning (fractions, tuned from phone screenshots)
 
-    /// The slab's width as a fraction of the scene's, at most.
-    private static let slabWidthFraction: CGFloat = 0.92
-    /// Inside the slab, in slot sides: the padding, the room for the result
-    /// label above the word's row, the gap between the rows, the gap above
-    /// the pill and the pill's height.
-    private static let slabPadding: CGFloat = 0.35
-    private static let labelRoom: CGFloat = 0.6
+    /// The slab's width as a fraction of the scene's, at most: nearly all
+    /// of it, so the tiles are as big as the width allows (Part H).
+    private static let slabWidthFraction: CGFloat = 0.98
+    /// Inside the slab, in slot sides: the padding and the gap between the
+    /// word's row and the rack.
+    private static let slabPadding: CGFloat = 0.2
     private static let rowGap: CGFloat = 0.28
-    private static let pillGap: CGFloat = 0.32
+    /// Over the felt, in slot sides: above the top row, the least felt
+    /// between the top row and the pill (room for "Time's up!"), the pill's
+    /// height, and the result label's room between the pill and the slab.
+    /// Under the slab's ledge, its drop shadow's reach, in points.
+    private static let topInset: CGFloat = 0.25
+    private static let minMiddle: CGFloat = 0.8
     private static let pillHeight: CGFloat = 0.8
+    private static let labelRoom: CGFloat = 0.9
     /// The pill's width, as a fraction of the rack's.
     private static let pillWidth: CGFloat = 0.5
     /// The pill's text, as a fraction of its height.
     private static let pillText: CGFloat = 0.42
     /// Submit with fewer than three letters, and Shuffle before Start, show dimmed.
     private static let dimmedAlpha: CGFloat = 0.45
-    /// The top row, in slot sides: its height (the score card's), the gap
-    /// under it, Shuffle's and the timer's height, Shuffle's width, the
-    /// timer's width and the score card's width.
+    /// The top row, in slot sides: its height (the score card's),
+    /// Shuffle's and the timer's height, Shuffle's width, the timer's width
+    /// and the score card's width.
     private static let topRowHeight: CGFloat = 1.0
-    private static let topRowGap: CGFloat = 0.3
     private static let topPillHeight: CGFloat = 0.7
     private static let shuffleWidth: CGFloat = 1.0
     private static let timerWidth: CGFloat = 1.6
@@ -188,30 +201,22 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private static let shuffleIcon: CGFloat = 0.36
     /// The timer turns `danger` with this many seconds left.
     private static let dangerSeconds: TimeInterval = 10
-    /// The list under the slab, in slot sides: the gap above it, a row's
-    /// height (at most; a long list shrinks to fit), and a word's text
-    /// height as a fraction of its row.
-    private static let listGap: CGFloat = 0.4
-    private static let listRowHeight: CGFloat = 0.46
-    private static let listText: CGFloat = 0.7
-    /// The smallest list the layout leaves room for, in rows.
-    private static let minListRows: CGFloat = 4
-    private static let listColumns = 3
     /// The extra reach around a pill's tap target, in slot sides.
     private static let pillSlop: CGFloat = 0.1
-    /// Motion (UIUX §7, from the GamePigeon recording): a tile's hop into
-    /// the word and its arc's height in slot sides; a letter's trip home;
-    /// the close-up after a removal; Submit's flight home; Shuffle's slide.
+    /// Motion (UIUX §7, from the GamePigeon recording), all in straight
+    /// lines (Suman, Part H: the hop's arc read as a curve): a tile's slide
+    /// into the word; a letter's trip home; the close-up after a removal;
+    /// Submit's flight home; Shuffle's slide.
     private static let hopDuration: TimeInterval = 0.15
-    private static let hopArc: CGFloat = 0.25
     private static let homeDuration: TimeInterval = 0.15
     private static let closeUpDuration: TimeInterval = 0.1
     private static let submitDuration: TimeInterval = 0.2
     private static let shuffleDuration: TimeInterval = 0.2
     /// The result label: its text height in slot sides, how far it rises
-    /// (slot sides), how long it holds before fading, and the fade.
+    /// (slot sides; it stays under the pill), how long it holds before
+    /// fading, and the fade.
     private static let resultText: CGFloat = 0.3
-    private static let resultRise: CGFloat = 0.3
+    private static let resultRise: CGFloat = 0.15
     private static let resultHold: TimeInterval = 0.5
     private static let resultFade: TimeInterval = 0.5
     /// The refused word's red flash over the row's wells: its peak alpha,
@@ -221,6 +226,16 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private static let flashOut: TimeInterval = 0.4
     /// The score card's count-up.
     private static let countDuration: TimeInterval = 0.35
+    /// A full anagram: its label's text height (slot sides) and hold, and
+    /// the gold rings around the rack, pulsing `glowPulses` times, each a
+    /// rise and a fall, after the tiles land home.
+    private static let fullText: CGFloat = 0.4
+    private static let fullHold: TimeInterval = 1.0
+    private static let glowPulses = 2
+    private static let glowIn: TimeInterval = 0.18
+    private static let glowOut: TimeInterval = 0.3
+    /// "Time's up!": its text height, in slot sides.
+    private static let timeUpText: CGFloat = 0.6
     private static let moveKey = "move"
 
     // MARK: - Lifecycle
@@ -228,7 +243,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     override func didMove(to view: SKView) {
         backgroundColor = .clear
         scaleMode = .resizeFill
-        for layer in [boardLayer, flashLayer, tileLayer, listLayer, labelLayer] { addChild(layer) }
+        for layer in [boardLayer, flashLayer, tileLayer, labelLayer] { addChild(layer) }
         // Loaded now, so Start and the first Submit never hitch.
         if roundIsOpen { loadWordList() }
         redraw()
@@ -318,8 +333,20 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         guard !round.placed.isEmpty else { return }
         let placed = round.placed
         round.returnAll()
-        for tile in placed { moveTile(tile, duration: Self.homeDuration, arc: 0) }
+        for tile in placed { moveTile(tile, duration: Self.homeDuration) }
         refreshSubmit()
+    }
+
+    /// The clock ran out (the owner's call, as the round goes out): "Time's
+    /// up!" over the felt, popping in, until the deadline changes.
+    func showTimeUp() {
+        guard !showsTimeUp else { return }
+        showsTimeUp = true
+        round.returnAll()
+        for tile in round.letters.indices { moveTile(tile, duration: Self.homeDuration) }
+        refreshSubmit()
+        guard let label = drawTimeUp() else { return }
+        if !UIAccessibility.isReduceMotionEnabled { BoardNodes.landingPop(label) }
     }
 
     /// Start, on the lift inside it: starting the clock can't be undone,
@@ -355,7 +382,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private func place(rackSlot: Int) {
         guard round.place(rackSlot: rackSlot), let tile = round.placed.last else { return }
         onCompose?()
-        moveTile(tile, duration: Self.hopDuration, arc: Self.hopArc)
+        moveTile(tile, duration: Self.hopDuration)
         refreshSubmit()
     }
 
@@ -366,8 +393,8 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         let after = Array(round.placed[(position + 1)...])
         round.remove(at: position)
         onCompose?()
-        moveTile(tile, duration: Self.homeDuration, arc: Self.hopArc)
-        for later in after { moveTile(later, duration: Self.closeUpDuration, arc: 0) }
+        moveTile(tile, duration: Self.homeDuration)
+        for later in after { moveTile(later, duration: Self.closeUpDuration) }
         refreshSubmit()
     }
 
@@ -380,7 +407,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         var rng = SystemRandomNumberGenerator()
         round.shuffle(using: &rng)
         onCompose?()
-        for tile in home { moveTile(tile, duration: Self.shuffleDuration, arc: 0) }
+        for tile in home { moveTile(tile, duration: Self.shuffleDuration) }
     }
 
     /// Judges the word; every letter flies home together, whatever the
@@ -395,16 +422,19 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         }
         let placed = round.placed
         let result = round.submit(words: wordList)
-        for tile in placed { moveTile(tile, duration: Self.submitDuration, arc: 0) }
+        for tile in placed { moveTile(tile, duration: Self.submitDuration) }
         refreshSubmit()
         switch result {
         case .found(let word, let points):
-            showResult("\(word.uppercased()) (+\(points))", refused: false)
+            if word.utf8.count == round.letters.count {
+                showFullAnagram("FULL ANAGRAM · \(word.uppercased()) (+\(points))")
+            } else {
+                showResult("\(word.uppercased()) (+\(points))", refused: false)
+            }
             countFrom = shownCount
             countTo = round.score
             countStart = .pending
             wordsLabel?.attributedText = wordsText()
-            drawList(popping: word)
             onRoundChanged?(round.words)
         case .alreadyFound(let word):
             showResult("\(word.uppercased()) (Already used)", refused: true)
@@ -451,25 +481,28 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    /// The slab's content in slot sides: the padding, the label's room,
-    /// the two rows and the pill.
+    /// The slab's content in slot sides: the padding and the two rows.
     private static var slabUnits: CGFloat {
-        2 * slabPadding + labelRoom + 1 + rowGap + 1 + pillGap + pillHeight
+        2 * slabPadding + 1 + rowGap + 1
     }
 
-    /// The top row and the slab, in slot sides.
-    private static var stackUnits: CGFloat { topRowHeight + topRowGap + slabUnits }
+    /// Everything stacked, in slot sides, with the least felt in the middle.
+    private static var stackUnits: CGFloat {
+        topInset + topRowHeight + minMiddle + pillHeight + labelRoom + slabUnits
+    }
+
+    /// Under the slab: its ledge and its shadow, in points.
+    private var slabBottom: CGFloat {
+        Theme.current.metrics.boardLedge + BoardNodes.shadowBelowLedge
+    }
 
     private var slabWidth: CGFloat { size.width * Self.slabWidthFraction }
 
-    /// A slot's side: as wide as the slab allows, short enough to leave the
-    /// list its rows.
+    /// A slot's side: as wide as the slab allows, short enough for the stack.
     private var slot: CGFloat {
-        let ledge = Theme.current.metrics.boardLedge
         let byWidth = AnagramsDrawing.slotSide(fitting: CGRect(x: 0, y: 0, width: rackWidth(for: slabWidth),
                                                                height: .greatestFiniteMagnitude))
-        let byHeight = (size.height - ledge)
-            / (Self.stackUnits + Self.listGap + Self.minListRows * Self.listRowHeight)
+        let byHeight = (size.height - slabBottom) / Self.stackUnits
         return max(min(byWidth, byHeight), 0)
     }
 
@@ -482,27 +515,22 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         return side * perSide
     }
 
-    /// The top row's top edge: the stack is centered when the list is short.
-    private var stackTop: CGFloat {
-        let ledge = Theme.current.metrics.boardLedge
-        let stack = slot * (Self.stackUnits + Self.listGap + Self.minListRows * Self.listRowHeight) + ledge
-        return size.height - max((size.height - stack) / 2, 0)
-    }
-
+    /// Pinned to the bottom, over its ledge and shadow.
     private var slabRect: CGRect {
         let side = slot
-        let height = side * Self.slabUnits
         let width = min(slabWidth, side * (CGFloat(AnagramsDrawing.slotCount)
             + CGFloat(AnagramsDrawing.slotCount - 1) * AnagramsDrawing.slotGap + 2 * Self.slabPadding))
-        let top = stackTop - side * (Self.topRowHeight + Self.topRowGap)
-        return CGRect(x: (size.width - width) / 2, y: top - height, width: width, height: height)
+        return CGRect(x: (size.width - width) / 2, y: slabBottom, width: width, height: side * Self.slabUnits)
     }
 
-    /// The top row, as wide as the slab.
+    /// The top row, pinned to the top, as wide as the slab but inside the
+    /// chrome's margin (UIUX §1), so Shuffle and the timer line up with
+    /// the header.
     private var topRowRect: CGRect {
-        let slab = slabRect
+        let inset = max(slabRect.minX, Theme.current.metrics.margin)
         let height = slot * Self.topRowHeight
-        return CGRect(x: slab.minX, y: stackTop - height, width: slab.width, height: height)
+        return CGRect(x: inset, y: size.height - slot * Self.topInset - height, width: size.width - 2 * inset,
+                      height: height)
     }
 
     private var shuffleRect: CGRect {
@@ -533,26 +561,21 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         return AnagramsDrawing.slotRects(in: row)
     }
 
-    private var wordSlots: [CGRect] { slots(fromTop: Self.slabPadding + Self.labelRoom) }
-    private var rackSlots: [CGRect] { slots(fromTop: Self.slabPadding + Self.labelRoom + 1 + Self.rowGap) }
-
-    private var wordRowRect: CGRect {
-        wordSlots.reduce(CGRect.null) { $0.union($1) }
-    }
+    private var wordSlots: [CGRect] { slots(fromTop: Self.slabPadding) }
+    private var rackSlots: [CGRect] { slots(fromTop: Self.slabPadding + 1 + Self.rowGap) }
 
     private var pillRect: CGRect {
         let slab = slabRect
         let side = slot
         let width = (slab.width - 2 * side * Self.slabPadding) * Self.pillWidth
-        return CGRect(x: slab.midX - width / 2, y: slab.minY + side * Self.slabPadding,
+        return CGRect(x: slab.midX - width / 2, y: slab.maxY + side * Self.labelRoom,
                       width: width, height: side * Self.pillHeight)
     }
 
-    /// The felt under the slab's ledge, down to the scene's bottom.
-    private var listRect: CGRect {
+    /// The result label's line: in its room between the slab and the pill.
+    private var resultCenter: CGPoint {
         let slab = slabRect
-        let top = slab.minY - Theme.current.metrics.boardLedge - slot * Self.listGap
-        return CGRect(x: slab.minX, y: 0, width: slab.width, height: max(top, 0))
+        return CGPoint(x: slab.midX, y: slab.maxY + slot * Self.labelRoom / 2)
     }
 
     /// Where the round says `tile` sits: its place in the word, or its home.
@@ -571,7 +594,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// Everything, for the current layout and state; never on a tap or a
     /// Submit. The tiles are made here, once, at the round's positions.
     private func redraw() {
-        for layer in [boardLayer, flashLayer, tileLayer, listLayer, labelLayer] {
+        for layer in [boardLayer, flashLayer, tileLayer, labelLayer] {
             layer.removeAllChildren()
             layer.removeAllActions()
         }
@@ -603,7 +626,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
             refreshSubmit()
         }
         drawTiles()
-        drawList(popping: nil)
+        if showsTimeUp { drawTimeUp() }
     }
 
     /// The six tiles (the one tile factory), face up only while my clock runs.
@@ -634,7 +657,8 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private func drawTopRow() {
         let theme = Theme.current
         let shuffle = topPill(shuffleRect)
-        shuffle.fillColor = theme.surface.resolvedColor(with: traits)
+        // White, like a tile (Suman, Part H).
+        shuffle.fillColor = theme.markCream.resolvedColor(with: traits)
         if let icon = shuffleIcon() { shuffle.addChild(icon) }
         // Before Start there's nothing to shuffle.
         if !clockRuns { shuffle.alpha = Self.dimmedAlpha }
@@ -682,11 +706,11 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         pill.fillColor = (danger ? theme.danger : theme.surface).resolvedColor(with: traits)
     }
 
-    /// The SF Symbol in `ink`, centered on Shuffle.
+    /// The SF Symbol in `markDark`, centered on Shuffle.
     private func shuffleIcon() -> SKSpriteNode? {
         let configuration = UIImage.SymbolConfiguration(pointSize: max(slot * Self.shuffleIcon, 1), weight: .bold)
         guard let symbol = UIImage(systemName: "shuffle", withConfiguration: configuration)?
-            .withTintColor(Theme.current.ink.resolvedColor(with: traits), renderingMode: .alwaysOriginal) else {
+            .withTintColor(Theme.current.markDark.resolvedColor(with: traits), renderingMode: .alwaysOriginal) else {
             Self.log.error("The shuffle symbol is missing")
             return nil
         }
@@ -726,28 +750,6 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         return node
     }
 
-    /// The round in progress on the felt, in the order found; `found` pops
-    /// in. Only the list redraws when a word is found.
-    private func drawList(popping found: String?) {
-        listLayer.removeAllChildren()
-        guard clockRuns else { return }
-        let area = listRect
-        guard area.height > 0 else { return }
-        let words = round.words
-        let rows = CGFloat((words.count + Self.listColumns - 1) / Self.listColumns)
-        let rowHeight = rows > 0 ? min(slot * Self.listRowHeight, area.height / rows) : 0
-        guard rowHeight > 0 else { return }
-        let columnWidth = area.width / CGFloat(Self.listColumns)
-        for (index, word) in words.enumerated() {
-            let center = CGPoint(x: area.minX + columnWidth * (CGFloat(index % Self.listColumns) + 0.5),
-                                 y: area.maxY - rowHeight * (CGFloat(index / Self.listColumns) + 0.5))
-            let label = text(word.uppercased(), ramp: .body, size: rowHeight * Self.listText,
-                             color: Theme.current.ink, at: center)
-            listLayer.addChild(label)
-            if word == found, !UIAccessibility.isReduceMotionEnabled { BoardNodes.landingPop(label) }
-        }
-    }
-
     /// Attributed text: the theme's fallback system font has a private name
     /// that SpriteKit's `fontName` would resolve to Times.
     private func text(_ string: String, ramp: FontRamp, size: CGFloat, color: UIColor,
@@ -769,10 +771,10 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
 
     // MARK: - Animation
 
-    /// Sends `tile` toward where the round says it sits, from wherever it
-    /// is now, cancelling its running move. `arc` lifts the path's middle
-    /// (in slot sides). Reduce Motion puts it there at once.
-    private func moveTile(_ tile: Int, duration: TimeInterval, arc: CGFloat) {
+    /// Sends `tile` in a straight line toward where the round says it sits,
+    /// from wherever it is now, cancelling its running move. Reduce Motion
+    /// puts it there at once.
+    private func moveTile(_ tile: Int, duration: TimeInterval) {
         guard tiles.indices.contains(tile) else { return }
         let node = tiles[tile]
         let target = tileCenter(tile)
@@ -785,25 +787,16 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         let delta = CGVector(dx: target.x - node.position.x, dy: target.y - node.position.y)
         // Above the resting tiles while it travels.
         node.zPosition = 1
-        // Relative moves add up, so the arc rides on the straight path, and
-        // a move cut short leaves the next one starting from where it is.
+        // Relative, so a move cut short leaves the next one starting from
+        // where it is.
         let travel = SKAction.move(by: delta, duration: duration)
         travel.timingMode = .easeOut
-        var parts = [travel]
-        if arc > 0 {
-            let lift = slot * arc
-            let up = SKAction.moveBy(x: 0, y: lift, duration: duration / 2)
-            up.timingMode = .easeOut
-            let down = SKAction.moveBy(x: 0, y: -lift, duration: duration / 2)
-            down.timingMode = .easeIn
-            parts.append(.sequence([up, down]))
-        }
         // Lands exactly on the well, whatever rounding the steps left.
         let settle = SKAction.run { [weak node] in
             node?.position = target
             node?.zPosition = 0
         }
-        node.run(.sequence([.group(parts), settle]), withKey: Self.moveKey)
+        node.run(.sequence([travel, settle]), withKey: Self.moveKey)
     }
 
     /// The label above the word's row: it rises a little and fades, in
@@ -811,20 +804,57 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// a refused one. Reduce Motion fades it without the rise.
     private func showResult(_ message: String, refused: Bool) {
         let theme = Theme.current
-        let row = wordRowRect
-        let label = text(message, ramp: .pill, size: slot * Self.resultText,
-                         color: refused ? theme.danger : theme.markCream,
-                         at: CGPoint(x: row.midX, y: row.maxY + slot * Self.labelRoom / 2))
-        labelLayer.addChild(label)
-        let fade = SKAction.sequence([.wait(forDuration: Self.resultHold), .fadeOut(withDuration: Self.resultFade)])
-        let rise = SKAction.moveBy(x: 0, y: slot * Self.resultRise, duration: Self.resultHold + Self.resultFade)
-        rise.timingMode = .easeOut
-        let shown = UIAccessibility.isReduceMotionEnabled ? fade : .group([fade, rise])
-        label.run(.sequence([shown, .removeFromParent()]))
+        riseAndFade(resultLabel(message, size: slot * Self.resultText,
+                                color: refused ? theme.danger : theme.markCream), hold: Self.resultHold)
         guard refused else { return }
         flashLayer.removeAllActions()
         flashLayer.alpha = 0
         flashLayer.run(.sequence([.fadeAlpha(to: Self.flashAlpha, duration: Self.flashIn),
                                   .fadeAlpha(to: 0, duration: Self.flashOut)]))
+    }
+
+    /// A full anagram (Part H): a larger label in `win` gold, held longer,
+    /// and gold rings pulsing around the rack once the tiles land home.
+    /// The one gold that isn't a game's result (UIUX §2). The pulse is a
+    /// fade, so Reduce Motion keeps it and drops only the label's rise.
+    private func showFullAnagram(_ message: String) {
+        riseAndFade(resultLabel(message, size: slot * Self.fullText, color: Theme.current.win), hold: Self.fullHold)
+        let rings = BoardNodes.winRings(around: rackSlots, cornerRadius: rackSlots[0].width * AnagramsDrawing.wellCorner,
+                                        lost: false, traits: traits)
+        rings.alpha = 0
+        labelLayer.addChild(rings)
+        let pulse = SKAction.sequence([.fadeIn(withDuration: Self.glowIn), .fadeOut(withDuration: Self.glowOut)])
+        rings.run(.sequence([.wait(forDuration: Self.submitDuration), .repeat(pulse, count: Self.glowPulses),
+                             .removeFromParent()]))
+    }
+
+    /// The result label on its line, shrunk to the slab's width if long.
+    private func resultLabel(_ message: String, size: CGFloat, color: UIColor) -> SKLabelNode {
+        let label = text(message, ramp: .pill, size: size, color: color, at: resultCenter)
+        let room = slabRect.width
+        if label.frame.width > room { label.setScale(room / label.frame.width) }
+        labelLayer.addChild(label)
+        return label
+    }
+
+    /// Rises a little and fades after `hold`; Reduce Motion fades it in place.
+    private func riseAndFade(_ label: SKLabelNode, hold: TimeInterval) {
+        let fade = SKAction.sequence([.wait(forDuration: hold), .fadeOut(withDuration: Self.resultFade)])
+        let rise = SKAction.moveBy(x: 0, y: slot * Self.resultRise, duration: hold + Self.resultFade)
+        rise.timingMode = .easeOut
+        let shown = UIAccessibility.isReduceMotionEnabled ? fade : .group([fade, rise])
+        label.run(.sequence([shown, .removeFromParent()]))
+    }
+
+    /// "Time's up!" in the felt between the top row and the pill.
+    @discardableResult
+    private func drawTimeUp() -> SKLabelNode? {
+        guard slot > 0 else { return nil }
+        let top = roundIsOpen ? topRowRect.minY : size.height
+        let center = CGPoint(x: size.width / 2, y: (top + pillRect.maxY) / 2)
+        let label = text("Time's up!", ramp: .result, size: slot * Self.timeUpText, color: Theme.current.markCream,
+                         at: center)
+        labelLayer.addChild(label)
+        return label
     }
 }

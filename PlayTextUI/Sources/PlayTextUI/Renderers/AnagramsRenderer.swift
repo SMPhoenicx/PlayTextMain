@@ -9,6 +9,10 @@
 //  over, the letters turn face up and both totals show under the rack, the
 //  winner's ringed in gold. Never any words.
 //
+//  A constant square, like every board but Mancala's (Suman, Part H): the
+//  rack and the totals' row sit centered on the felt, the row's room kept
+//  even while it's empty, so the rack doesn't move when the game ends.
+//
 //  `AnagramsDrawing` holds the rack's layout, which the scene shares, so the
 //  rack looks the same on screen and in the bubble.
 //
@@ -55,10 +59,10 @@ public enum AnagramsDrawing {
 
 enum AnagramsRenderer {
 
-    /// The felt margin, the slab's padding around the rack and the totals
-    /// row's height, as fractions of the image's width, a slab's width and a
-    /// slot's side.
-    private static let margin: CGFloat = 0.03
+    /// The felt margin each side of the slab, the slab's padding around the
+    /// rack and the totals row's height, as fractions of the image's width,
+    /// a slab's width and a slot's side.
+    private static let margin: CGFloat = 0.1
     private static let slabPadding: CGFloat = 0.05
     private static let totalsHeight: CGFloat = 0.9
     /// The totals' text height as a fraction of their row, and the gap above
@@ -80,16 +84,17 @@ enum AnagramsRenderer {
         let inset = size * margin
         let slabWidth = size - 2 * inset
         let padding = slabWidth * slabPadding
-        let rackRow = CGRect(x: inset + padding, y: inset + padding, width: slabWidth - 2 * padding,
-                             height: slabWidth)
-        let side = AnagramsDrawing.slotSide(fitting: rackRow)
-        let slab = CGRect(x: inset, y: inset, width: slabWidth, height: side + 2 * padding)
-        let slots = AnagramsDrawing.slotRects(in: CGRect(x: rackRow.minX, y: slab.minY + padding,
-                                                         width: rackRow.width, height: side))
+        let side = AnagramsDrawing.slotSide(fitting: CGRect(x: 0, y: 0, width: slabWidth - 2 * padding,
+                                                            height: slabWidth))
+        let slabHeight = side + 2 * padding
+        // The slab, its ledge, the gap and the totals' row, centered.
+        let block = slabHeight + ledge + side * (totalsGap + totalsHeight)
+        let slab = CGRect(x: inset, y: ((size - block) / 2).rounded(), width: slabWidth, height: slabHeight)
+        let slots = AnagramsDrawing.slotRects(in: CGRect(x: slab.minX + padding, y: slab.minY + padding,
+                                                         width: slabWidth - 2 * padding, height: side))
         let totalsRow = CGRect(x: inset, y: slab.maxY + ledge + side * totalsGap,
                                width: slabWidth, height: side * totalsHeight)
-        let bottom = totals == nil ? slab.maxY + ledge : totalsRow.maxY
-        let canvas = CGSize(width: size, height: (bottom + inset).rounded(.up))
+        let canvas = CGSize(width: size, height: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
         let tileLetters = letters.map(Array.init)
 

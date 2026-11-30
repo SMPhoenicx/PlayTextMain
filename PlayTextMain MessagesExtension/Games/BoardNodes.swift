@@ -167,6 +167,10 @@ enum BoardNodes {
     private static let shadowReach: CGFloat = 3 * shadowBlur
     /// The texture's shape: just big enough that its corners and both sides'
     /// falloff fit, so the 9-slice stretches only a flat middle.
+    /// How far the drop shadow reaches below a slab's ledge: a scene that
+    /// pins its slab to the bottom keeps this much felt under it, or the
+    /// view's edge cuts the shadow off.
+    static let shadowBelowLedge: CGFloat = shadowDrop + shadowReach
     private static let shadowCore: CGFloat = 2 * shadowReach + 2
     private static var shadowTexture: SKTexture?
 

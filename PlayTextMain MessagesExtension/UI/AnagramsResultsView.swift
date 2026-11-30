@@ -6,8 +6,10 @@
 //  in the board's place once my round is in. No board: the two totals on
 //  top, then every word in one scrolling list, sectioned by length, the
 //  viewer's (or player 1's) column on the left. While the other round is
-//  still to play, the waiting card covers its side. The layout is all
-//  here; what shows comes from the pure `AnagramsResults`.
+//  still to play, the waiting card takes the other side's total, and my
+//  column runs the full width (Part H: the card used to cover the
+//  headings). The layout is all here; what shows comes from the pure
+//  `AnagramsResults`.
 //
 
 import SwiftUI
@@ -50,10 +52,9 @@ struct AnagramsResultsView: View {
     /// The result capsule's padding around the winner's total.
     private static let capsuleHorizontal: CGFloat = 14
     private static let capsuleVertical: CGFloat = 2
-    /// The waiting card: its top inset over the list, its padding, the
-    /// spacing of its lines, and the gap under the dots.
-    private static let waitingTop: CGFloat = 12
-    private static let waitingPadding: CGFloat = 16
+    /// The waiting card: its padding, the spacing of its lines, and the
+    /// gap under the dots.
+    private static let waitingPadding: CGFloat = 12
     private static let waitingSpacing: CGFloat = 6
     private static let dotsGap: CGFloat = 6
     /// Dynamic Type may shrink text this far before it wraps (UIUX §3).
@@ -63,10 +64,15 @@ struct AnagramsResultsView: View {
         VStack(spacing: Self.totalsGap) {
             HStack(alignment: .top, spacing: Self.columnSpacing) {
                 totals(results.left)
-                totals(results.right)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(summary)
+                if let card = waitingCard {
+                    waitingSide(title: card)
+                } else {
+                    totals(results.right)
+                        .accessibilityHidden(true)
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary)
             list
         }
         .padding(.horizontal, Theme.current.metrics.margin)
@@ -108,27 +114,35 @@ struct AnagramsResultsView: View {
         }
     }
 
+    /// The card's title while the other side is hidden; nil under Send my
+    /// words, where that side keeps its "?".
+    private var waitingCard: String? {
+        results.isWaiting ? waitingTitle : nil
+    }
+
     // MARK: - Words
 
-    /// Lazy row by row, so 167 words a side scroll smoothly.
+    /// Lazy row by row, so 167 words a side scroll smoothly. Every row's id
+    /// is unique across sections: plain indices repeated from one section
+    /// to the next, and the lazy stack then reused one section's rows for
+    /// another's, leaving words out (Suman's IMG_0161).
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: Self.rowSpacing) {
                 ForEach(results.sections, id: \.length) { section in
                     sectionHeader(section)
                     let rows = section.rows
-                    ForEach(rows.indices, id: \.self) { index in
+                    ForEach(rows.indices.map { RowID(length: section.length, index: $0) }, id: \.self) { id in
+                        let row = rows[id.index]
                         HStack(spacing: Self.columnSpacing) {
-                            cell(rows[index].left, player: results.left.player)
-                            cell(rows[index].right, player: results.right.player)
+                            cell(row.left, player: results.left.player)
+                            // While waiting, my column alone, at full width.
+                            if section.right != nil { cell(row.right, player: results.right.player) }
                         }
                     }
                 }
             }
             .padding(.bottom, Self.listBottom)
-        }
-        .overlay {
-            if results.isWaiting, let waitingTitle { waitingSide(title: waitingTitle) }
         }
     }
 
@@ -144,8 +158,8 @@ struct AnagramsResultsView: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: Self.columnSpacing) {
                 count(section.left.count)
-                // The hidden side has no count.
-                count(section.right?.count)
+                // The hidden side has no column.
+                if let right = section.right { count(right.count) }
             }
         }
         .lineLimit(1)
@@ -197,38 +211,38 @@ struct AnagramsResultsView: View {
 
     // MARK: - Waiting
 
-    /// The waiting card over the hidden side's half. Taps and drags pass
-    /// through, so the list still scrolls from anywhere.
+    /// The waiting card in the hidden side's place in the totals row.
     private func waitingSide(title: String) -> some View {
         let theme = Theme.current
-        return HStack(spacing: Self.columnSpacing) {
-            Color.clear
-            SurfaceCard {
-                VStack(spacing: Self.waitingSpacing) {
-                    WaitingDots(animated: !reduceMotion)
-                        .fixedSize()
-                        .padding(.bottom, Self.dotsGap)
-                    Text(title)
-                        .font(.theme(.result, dynamicTypeSize))
-                        .foregroundStyle(Color(uiColor: theme.ink))
-                        .lineLimit(1)
-                    Text("Waiting for the other player…")
-                        .font(.theme(.body, dynamicTypeSize))
-                        .foregroundStyle(Color(uiColor: theme.inkMuted))
-                        .multilineTextAlignment(.center)
-                }
-                .minimumScaleFactor(Self.minimumScale)
-                .padding(Self.waitingPadding)
-                .frame(maxWidth: .infinity)
+        return SurfaceCard {
+            VStack(spacing: Self.waitingSpacing) {
+                WaitingDots(animated: !reduceMotion)
+                    .fixedSize()
+                    .padding(.bottom, Self.dotsGap)
+                Text(title)
+                    .font(.theme(.result, dynamicTypeSize))
+                    .foregroundStyle(Color(uiColor: theme.ink))
+                    .lineLimit(1)
+                Text("Waiting for the other player…")
+                    .font(.theme(.caption, dynamicTypeSize))
+                    .foregroundStyle(Color(uiColor: theme.inkMuted))
+                    .multilineTextAlignment(.center)
             }
-            .accessibilityElement(children: .combine)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, Self.waitingTop)
+            .minimumScaleFactor(Self.minimumScale)
+            .padding(Self.waitingPadding)
+            .frame(maxWidth: .infinity)
         }
-        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Helpers
+
+    /// A row's identity in the one lazy stack: its section and its place.
+    private struct RowID: Hashable {
+        let length: Int
+        let index: Int
+    }
 
     private func markColor(_ player: Int) -> UIColor {
         let marks = GameType.anagrams.marks

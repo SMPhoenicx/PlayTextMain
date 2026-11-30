@@ -59,8 +59,13 @@
 //  from the message (`hasUnsentRound`) has one button, Send my words,
 //  which reports up through `onSendRound`. Once my round is in, the
 //  board gives way to the results screen (`AnagramsResultsView`, Part F):
-//  both lists at game over, or mine with the waiting card over the other
-//  side, which then stands in for the waiting overlay.
+//  both lists at game over, or mine with the waiting card in the other
+//  side's place, which then stands in for the waiting overlay. A round sent
+//  from its clock holds the board first (Part H): the scene says "Time's
+//  up!", and the board stays frozen as it was, with no overlay, for
+//  `resultsHold`, while the send goes out. Then the results slide up over
+//  the fading board, as on any change from the board to the results after
+//  the first layout.
 //
 //  Rotate screen (Phase 11 Part G): in the wrong orientation a
 //  `RotateScreenView` covers everything. Showing it drops a preview or a
@@ -166,6 +171,7 @@ final class GameViewController: UIViewController {
             if turnDeadline != nil {
                 wordFoundHaptic.prepare()
                 wordRejectedHaptic.prepare()
+                fullAnagramHaptic.prepare()
             }
         }
     }
@@ -236,7 +242,25 @@ final class GameViewController: UIViewController {
     /// Anagrams' word haptics (UIUX §8), made once so `prepare` keeps them warm.
     private let wordFoundHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let wordRejectedHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    private let fullAnagramHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private static let rejectedIntensity: CGFloat = 0.5
+    /// How long a round sent from its clock keeps the board, with "Time's
+    /// up!", before the results (Suman, Part H: they arrived with no pause).
+    private static let resultsHold: TimeInterval = 1.5
+    /// The results' slide in: how far below their place they start, and
+    /// the spring's length and damping. The board fades out meanwhile.
+    private static let resultsSlide: CGFloat = 30
+    private static let resultsSlideDuration: TimeInterval = 0.4
+    private static let resultsSlideDamping: CGFloat = 0.85
+    /// The Reduce Motion crossfade in its place.
+    private static let resultsFadeDuration: TimeInterval = 0.25
+    /// From the time-up until the sent round settles: the scene isn't
+    /// configured, so it keeps the board of the round just played, and the
+    /// results and the waiting overlay wait.
+    private var holdsResults = false
+    /// The results are sliding in over the fading board: a refresh
+    /// meanwhile leaves the board to its fade.
+    private var isSlidingResults = false
     /// Anagrams' results screen, in the board's frame once my round is in.
     /// Made on first need, and only for a game that `playsRounds`.
     private var resultsHost: UIHostingController<AnagramsResultsView>?
@@ -528,7 +552,9 @@ final class GameViewController: UIViewController {
     /// Crazy 8 shows a hand only to a seated player: a join candidate's
     /// viewpoint is the open seat, whose hand every tapper would see.
     private func configureScene() {
-        guard let scene else { return }
+        // The send from the clock changes the rounds, the deadline and the
+        // words; the board keeps the round just played until it settles.
+        guard let scene, !holdsResults else { return }
         scene.viewpoint = myNumber ?? 1
         scene.isPlayer = myNumber != nil
         scene.setup = setup
@@ -552,10 +578,12 @@ final class GameViewController: UIViewController {
         }
     }
 
-    /// The scene found a word: final, like a chained move, so it's saved at once.
+    /// The scene found a word: final, like a chained move, so it's saved at
+    /// once. A full anagram (every letter) knocks harder.
     private func roundChanged(_ words: [String]) {
-        wordFoundHaptic.impactOccurred()
-        wordFoundHaptic.prepare()
+        let haptic = words.last?.utf8.count == AnagramsEngine.maxWordLength ? fullAnagramHaptic : wordFoundHaptic
+        haptic.impactOccurred()
+        haptic.prepare()
         SoundPlayer.shared.play(.confirm)
         roundWords = words
         onRoundChanged?(words)
@@ -620,6 +648,12 @@ final class GameViewController: UIViewController {
     /// sends at once if it has passed.
     func suspendTurnClock() {
         timeUpToken += 1
+        // A round staged after a refused send closes the extension with no
+        // revert: the hold mustn't outlive it, or a reused board stays
+        // frozen on "Time's up!".
+        guard holdsResults else { return }
+        endResultsHold()
+        if isViewLoaded { refreshChrome() }
     }
 
     /// The clock ran out: the round goes out with the words found so far,
@@ -634,6 +668,10 @@ final class GameViewController: UIViewController {
         }
         catchUpBoard()
         mode = .sending
+        // The sent round settles (`showSent`) no sooner than the hold's end.
+        holdsResults = true
+        outgoingSettles = CACurrentMediaTime() + Self.resultsHold
+        (scene as? AnagramsScene)?.showTimeUp()
         refreshChrome()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         SoundPlayer.shared.play(.confirm)
@@ -871,6 +909,7 @@ final class GameViewController: UIViewController {
         guard mode != .sending || settlingSend != nil else { return }
         settlingSend = nil
         outgoingSettles = 0
+        endResultsHold()
         mode = .live
         pending = nil
         links = []
@@ -1040,6 +1079,7 @@ final class GameViewController: UIViewController {
     private func settleSent(moves: [String], opponentToMove: Bool) {
         settlingSend = nil
         outgoingSettles = 0
+        endResultsHold()
         mode = opponentToMove ? .sent : .live
         pending = nil
         // The sent payload carries the chain.
@@ -1052,12 +1092,25 @@ final class GameViewController: UIViewController {
         loseIfNeeded()
     }
 
+    /// The hold after a time-up is over: the scene catches up with the
+    /// rounds, the deadline and the words it was kept from. Paused first,
+    /// so the board fading out under the results keeps its last frame
+    /// rather than flipping its tiles; `refreshResults`, which every caller
+    /// reaches next, unpauses it if the board stays.
+    private func endResultsHold() {
+        guard holdsResults else { return }
+        holdsResults = false
+        skView.isPaused = true
+        configureScene()
+    }
+
     /// Drop the preview (or a failed send) and go back to the board before
     /// it: the last-sent state plus the chain, which stays. A send or
     /// validation failure lands here, so the turn so far isn't lost.
     func revertToLive() {
         pending = nil
         outgoingSettles = 0
+        endResultsHold()
         scene?.clearSelection()
         showBoardWithoutPreview()
     }
@@ -1311,17 +1364,27 @@ final class GameViewController: UIViewController {
 
     /// Shows the results screen in the board's place when my round is in
     /// (or for anyone at game over), and the board otherwise; true while
-    /// it shows. It reads the rounds the scene does (`setup`). A round sent
-    /// from its clock shows here once `showSent` brings it back in `setup`.
+    /// it shows, or while a time-up holds the board (no overlay then
+    /// either). It reads the rounds the scene does (`setup`). A round sent
+    /// from its clock shows here once `showSent` brings it back in `setup`
+    /// and the hold is over.
     private func refreshResults(waitingTitle: String?, summary: String) -> Bool {
         guard gameType.playsRounds else { return false }
         let payload = GamePayload(g: gameType.rawValue, p: [], m: [], su: setup, c: config)
-        guard let results = AnagramsResults(payload: payload, viewer: myNumber) else {
+        guard !holdsResults, let results = AnagramsResults(payload: payload, viewer: myNumber) else {
+            if isSlidingResults {
+                // Back to the board mid-slide: stop the fades where they are.
+                isSlidingResults = false
+                skView.layer.removeAllAnimations()
+                resultsHost?.view.layer.removeAllAnimations()
+            }
             resultsHost?.view.isHidden = true
             skView.isHidden = false
             skView.isPaused = false
-            return false
+            skView.alpha = 1
+            return holdsResults
         }
+        let wasShown = resultsHost.map { !$0.view.isHidden } ?? false
         // Under Send my words the chrome has no waiting title, and the view
         // shows no card: the other player is waiting on me, not I on them.
         let view = AnagramsResultsView(results: results, waitingTitle: waitingTitle, summary: summary)
@@ -1331,16 +1394,60 @@ final class GameViewController: UIViewController {
             installResults(view)
         }
         resultsHost?.view.isHidden = false
+        // On opening, the board's rise in brings them (`revealBoard`).
+        if !wasShown, hasRevealedBoard, let host = resultsHost?.view {
+            slideInResults(host)
+        } else if !isSlidingResults {
+            hideBoardBehindResults()
+        }
+        return true
+    }
+
+    /// The results slide up into place over the board as it fades; Reduce
+    /// Motion crossfades. A refresh mid-slide lets both carry on.
+    private func slideInResults(_ results: UIView) {
+        // A host made just now gets its frame here, before the transform.
+        view.layoutIfNeeded()
+        results.alpha = 0
+        isSlidingResults = true
+        let finish: (Bool) -> Void = { [weak self] _ in
+            guard let self, self.isSlidingResults else { return }
+            self.isSlidingResults = false
+            self.hideBoardBehindResults()
+        }
+        guard !reduceMotion else {
+            UIView.animate(withDuration: Self.resultsFadeDuration, delay: 0, options: [.allowUserInteraction],
+                           animations: {
+                results.alpha = 1
+                self.skView.alpha = 0
+            }, completion: finish)
+            return
+        }
+        results.transform = CGAffineTransform(translationX: 0, y: Self.resultsSlide)
+        UIView.animate(withDuration: Self.resultsSlideDuration, delay: 0,
+                       usingSpringWithDamping: Self.resultsSlideDamping, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction], animations: {
+            results.alpha = 1
+            results.transform = .identity
+            self.skView.alpha = 0
+        }, completion: finish)
+    }
+
+    private func hideBoardBehindResults() {
         skView.isHidden = true
+        skView.alpha = 1
         // Nothing to draw behind the screen.
         skView.isPaused = true
-        return true
     }
 
     /// The hosting child, pinned to the board's frame and under the
     /// waiting overlay, the rotate screen and the confetti.
     private func installResults(_ view: AnagramsResultsView) {
         let host = UIHostingController(rootView: view)
+        // The board's frame is the whole screen it has: a safe area the
+        // hosting view picks up in Messages' transitions would push the
+        // totals down (the empty band in Suman's IMG_0162).
+        host.safeAreaRegions = []
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(host)
