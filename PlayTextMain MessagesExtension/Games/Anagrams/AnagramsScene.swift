@@ -2,11 +2,11 @@
 //  AnagramsScene.swift
 //  PlayTextMain MessagesExtension
 //
-//  SpriteKit rendering of Anagrams (Phase 14 Parts D–E). On the colored
+//  SpriteKit rendering of Anagrams (Phase 14 Parts D–F). On the colored
 //  slab, top to bottom: the round's 60-second bar, the current word's row of
 //  wells, the rack of six letter tiles in their wells (`AnagramsDrawing`,
 //  shared with the bubble), and a pill: Start before the clock runs, Submit
-//  while it does. Under the slab, on the felt, the found words.
+//  while it does. Under the slab, on the felt, the words found so far.
 //
 //  Input is tap-compose (UIUX §6): a rack tile moves its letter to the end
 //  of the word, a tap on the word's row takes the last letter back, and
@@ -20,13 +20,10 @@
 //  neither joins. The list loads as the clock starts and goes with the
 //  scene. The word being built is a selection: any render drops it.
 //
-//  No spoilers: the letters show only to a player whose clock runs or whose
-//  own round is in, and to everyone once the game is over; otherwise the
-//  tiles are face down, spectators' too. In play, only the viewer's words
-//  show: the round in progress, or their round once it's in. At game over
-//  both lists show side by side (the viewer's, or player 1's, on the left),
-//  and a word only one player found gets a dot in their mark color; shared
-//  words are muted.
+//  No spoilers: the letters show only to a player whose clock runs; otherwise
+//  the tiles are face down, spectators' too. The list is only the round in
+//  progress: once the viewer's round is in, or the game is over, the
+//  results screen covers the board (`AnagramsResultsView`, Part F).
 //
 //  The clock is the owner's (`deadline`, from `SavedTurns`); the scene only
 //  draws it, and takes no input once it has passed. Animations are
@@ -141,18 +138,15 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// Submit with fewer letters than a word needs shows dimmed.
     private static let dimmedAlpha: CGFloat = 0.45
     /// The list under the slab, in slot sides: the gap above it, a row's
-    /// height (at most; a long list shrinks to fit), a word's text height
-    /// as a fraction of its row, and the unique-word dot's diameter as a
-    /// fraction of the row.
+    /// height (at most; a long list shrinks to fit), and a word's text
+    /// height as a fraction of its row.
     private static let listGap: CGFloat = 0.4
     private static let listRowHeight: CGFloat = 0.46
     private static let listText: CGFloat = 0.7
-    private static let uniqueDot: CGFloat = 0.26
     /// The smallest list the slab leaves room for, in rows.
     private static let minListRows: CGFloat = 4
-    /// Columns of words: in play (the viewer's alone), and per player at game over.
-    private static let playColumns = 3
-    private static let overColumns = 2
+    /// Columns of words.
+    private static let listColumns = 3
     /// The score pop above the word's row: its text height in slot sides,
     /// how long it holds, and its fade.
     private static let popText: CGFloat = 0.5
@@ -510,74 +504,21 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         return node
     }
 
-    /// The found words on the felt: in play the viewer's own, in the order
-    /// found; at game over both players', longest first, side by side.
+    /// The round in progress on the felt, in the order found.
     private func drawList() {
-        guard let engine else { return }
+        guard clockRuns else { return }
         let area = listRect
         guard area.height > 0 else { return }
-        if isOver {
-            let left = isPlayer ? viewpoint : 1
-            let right = left == 1 ? 2 : 1
-            let lists = [left, right].map { player in
-                engine.foundWords(by: player).sorted { ($0.count, $1) > ($1.count, $0) }
-            }
-            let half = area.width / 2
-            for (column, player) in [left, right].enumerated() {
-                let other = Set(lists[1 - column])
-                let rect = CGRect(x: area.minX + CGFloat(column) * half, y: area.minY, width: half, height: area.height)
-                drawWords(lists[column], heading: heading(for: player), headingColor: mark(for: player),
-                          columns: Self.overColumns, in: rect) { word in
-                    other.contains(word) ? nil : self.mark(for: player)
-                }
-            }
-        } else if isPlayer {
-            let words = viewerIsDone ? engine.foundWords(by: viewpoint) : clockRuns ? roundWords : []
-            drawWords(words, heading: nil, headingColor: nil, columns: Self.playColumns, in: area) { _ in nil }
-        }
-    }
-
-    private func heading(for player: Int) -> String {
-        guard isPlayer else { return "Player \(player)" }
-        return player == viewpoint ? "You" : "Them"
-    }
-
-    private func mark(for player: Int) -> UIColor {
-        player == 1 ? game.marks.p1 : game.marks.p2
-    }
-
-    /// `words` in `columns` down from `rect`'s top, under an optional
-    /// heading. `dot` gives a word's unique-word dot color, or nil: a
-    /// unique word reads in `ink` with the dot, the rest in `inkMuted`, and
-    /// in play (no dots at all) every word in `ink`.
-    private func drawWords(_ words: [String], heading: String?, headingColor: UIColor?, columns: Int,
-                           in rect: CGRect, dot: (String) -> UIColor?) {
-        let theme = Theme.current
-        let rows = CGFloat((words.count + columns - 1) / columns + (heading == nil ? 0 : 1))
-        let rowHeight = rows > 0 ? min(slot * Self.listRowHeight, rect.height / rows) : 0
+        let words = roundWords
+        let rows = CGFloat((words.count + Self.listColumns - 1) / Self.listColumns)
+        let rowHeight = rows > 0 ? min(slot * Self.listRowHeight, area.height / rows) : 0
         guard rowHeight > 0 else { return }
-        var top = rect.maxY
-        if let heading, let headingColor {
-            listLayer.addChild(text(heading, ramp: .pill, size: rowHeight * Self.listText, color: headingColor,
-                                    at: CGPoint(x: rect.midX, y: top - rowHeight / 2)))
-            top -= rowHeight
-        }
-        let marking = heading != nil
-        let columnWidth = rect.width / CGFloat(columns)
+        let columnWidth = area.width / CGFloat(Self.listColumns)
         for (index, word) in words.enumerated() {
-            let center = CGPoint(x: rect.minX + columnWidth * (CGFloat(index % columns) + 0.5),
-                                 y: top - rowHeight * (CGFloat(index / columns) + 0.5))
-            let dotColor = dot(word)
-            let color = !marking || dotColor != nil ? theme.ink : theme.inkMuted
-            let label = text(word.uppercased(), ramp: .body, size: rowHeight * Self.listText, color: color, at: center)
-            if let dotColor {
-                let diameter = rowHeight * Self.uniqueDot
-                let mark = SKShapeNode(circleOfRadius: diameter / 2)
-                mark.fillColor = dotColor.resolvedColor(with: traits)
-                mark.strokeColor = .clear
-                mark.position = CGPoint(x: -label.frame.width / 2 - diameter, y: 0)
-                label.addChild(mark)
-            }
+            let center = CGPoint(x: area.minX + columnWidth * (CGFloat(index % Self.listColumns) + 0.5),
+                                 y: area.maxY - rowHeight * (CGFloat(index / Self.listColumns) + 0.5))
+            let label = text(word.uppercased(), ramp: .body, size: rowHeight * Self.listText,
+                             color: Theme.current.ink, at: center)
             listLayer.addChild(label)
             wordLabels[word] = label
         }

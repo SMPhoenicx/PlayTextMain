@@ -57,7 +57,10 @@
 //  sends it. A board opened after the deadline sends at once, after the
 //  rise-in. A round the owner shows from this device's copy but missing
 //  from the message (`hasUnsentRound`) has one button, Send my words,
-//  which reports up through `onSendRound`.
+//  which reports up through `onSendRound`. Once my round is in, the
+//  board gives way to the results screen (`AnagramsResultsView`, Part F):
+//  both lists at game over, or mine with the waiting card over the other
+//  side, which then stands in for the waiting overlay.
 //
 //  Rotate screen (Phase 11 Part G): in the wrong orientation a
 //  `RotateScreenView` covers everything. Showing it drops a preview or a
@@ -67,6 +70,7 @@
 
 import UIKit
 import SpriteKit
+import SwiftUI
 import PlayTextCore
 import PlayTextUI
 
@@ -222,6 +226,9 @@ final class GameViewController: UIViewController {
     private let waitingDots = WaitingDotsView()
     /// Covers the screen in the wrong orientation; above everything else.
     private let rotateScreen = RotateScreenView()
+    /// Anagrams' results screen, in the board's frame once my round is in.
+    /// Made on first need, and only for a game that `playsRounds`.
+    private var resultsHost: UIHostingController<AnagramsResultsView>?
 
     // Entrance-animation bookkeeping (see header comment).
     private var hasPlayedEntrance = false
@@ -308,6 +315,7 @@ final class GameViewController: UIViewController {
                 #endif
             }
             scene = nil
+            removeResults()
             timeUpToken += 1
             PieceArt.purge()
             SoundPlayer.shared.purge()
@@ -652,12 +660,17 @@ final class GameViewController: UIViewController {
     private func revealBoard() {
         guard !reduceMotion else { return }
         replayNotBefore = CACurrentMediaTime() + Self.riseInDelay
-        skView.alpha = 0
-        skView.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+        let views: [UIView] = [skView] + [resultsHost?.view].compactMap { $0 }
+        for view in views {
+            view.alpha = 0
+            view.transform = CGAffineTransform(scaleX: 0.96, y: 0.96)
+        }
         UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0,
                        options: [.allowUserInteraction]) {
-            self.skView.alpha = 1
-            self.skView.transform = .identity
+            for view in views {
+                view.alpha = 1
+                view.transform = .identity
+            }
         }
     }
 
@@ -666,7 +679,12 @@ final class GameViewController: UIViewController {
     /// sent turn has no entrance at all: `setupScene` drew it statically.
     /// Reduce Motion renders the final board immediately, with no replay.
     private func playEntrance() {
-        guard !boardMoves.isEmpty, replaysEntrance else { return }
+        guard !boardMoves.isEmpty, replaysEntrance else {
+            // A game of rounds has no moves to replay, but a result I
+            // haven't seen yet still celebrates (or plays `lose`) on opening.
+            if gameType.playsRounds, replaysEntrance { concludeIfNeeded() }
+            return
+        }
         if reduceMotion {
             scene?.render(moves: boardMoves)
             chimeIfMyTurn(animated: false)
@@ -1228,7 +1246,63 @@ final class GameViewController: UIViewController {
         sendButton.setTitle(chrome.sendTitle)
         rematchButton.isHidden = !chrome.buttons.contains(.rematch)
         skView.accessibilityLabel = chrome.accessibilitySummary
-        refreshWaitingOverlay(title: chrome.waitingTitle)
+        // The results screen has its own waiting card.
+        let showsResults = refreshResults(waitingTitle: chrome.waitingTitle, summary: chrome.accessibilitySummary)
+        refreshWaitingOverlay(title: showsResults ? nil : chrome.waitingTitle)
+    }
+
+    /// Shows the results screen in the board's place when my round is in
+    /// (or for anyone at game over), and the board otherwise; true while
+    /// it shows. It reads the rounds the scene does (`setup`). A round sent
+    /// from its clock shows here once `showSent` brings it back in `setup`.
+    private func refreshResults(waitingTitle: String?, summary: String) -> Bool {
+        guard gameType.playsRounds else { return false }
+        let payload = GamePayload(g: gameType.rawValue, p: [], m: [], su: setup, c: config)
+        guard let results = AnagramsResults(payload: payload, viewer: myNumber) else {
+            resultsHost?.view.isHidden = true
+            skView.isHidden = false
+            skView.isPaused = false
+            return false
+        }
+        // Under Send my words the chrome has no waiting title, and the view
+        // shows no card: the other player is waiting on me, not I on them.
+        let view = AnagramsResultsView(results: results, waitingTitle: waitingTitle, summary: summary)
+        if let resultsHost {
+            resultsHost.rootView = view
+        } else {
+            installResults(view)
+        }
+        resultsHost?.view.isHidden = false
+        skView.isHidden = true
+        // Nothing to draw behind the screen.
+        skView.isPaused = true
+        return true
+    }
+
+    /// The hosting child, pinned to the board's frame and under the
+    /// waiting overlay, the rotate screen and the confetti.
+    private func installResults(_ view: AnagramsResultsView) {
+        let host = UIHostingController(rootView: view)
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(host)
+        self.view.insertSubview(host.view, aboveSubview: skView)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: skView.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: skView.bottomAnchor),
+            host.view.leadingAnchor.constraint(equalTo: skView.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: skView.trailingAnchor)
+        ])
+        host.didMove(toParent: self)
+        resultsHost = host
+    }
+
+    private func removeResults() {
+        guard let resultsHost else { return }
+        resultsHost.willMove(toParent: nil)
+        resultsHost.view.removeFromSuperview()
+        resultsHost.removeFromParent()
+        self.resultsHost = nil
     }
 
     /// The history the board shows: a preview adds its move, and a move

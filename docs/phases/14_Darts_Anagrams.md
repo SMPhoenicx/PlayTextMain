@@ -333,6 +333,16 @@ When both rounds are in, the scene gives way to a SwiftUI results screen (`Anagr
   - unique and shared words read at a glance;
   - spectator, winner, loser and draw.
 
+**Built (Part F):**
+- **Model.** `AnagramsResults(payload:viewer:)` is nil (the board stays) for another game, a payload that doesn't replay, or a game in progress for a spectator or a player whose round isn't in. Otherwise it holds the two `Side`s (label, total, word count; nil for the hidden side), `isWaiting`, `winner`, `viewerLost` and the `Section`s, whose `rows` pair the columns for the lazy list (a cell is a word, the first-row "—", or empty). A word's `Mark` is `unique`, `shared`, or `plain` while waiting, when there's nothing to compare against. It replays the rounds itself, as `GameType`'s private `anagramsEngine` does.
+- **Hosting.** `GameViewController.refreshResults`, called from `refreshChrome`, builds the model from `setup` and `config` and shows `AnagramsResultsView` (a child `UIHostingController`, made on first need, pinned to the board's frame) with the board hidden and paused. The rise-in animates it with the board. A finished game opened on a fresh board now celebrates (or plays `lose`): with no moves, the entrance used to skip that.
+- **Scene.** `AnagramsScene` lost the game-over lists and the finished-round list; its list is only the round in progress.
+- **Choices (Claude, for Suman's review):**
+  - the waiting card sits over the hidden half instead of the full scrim, so my words stay readable; `ChromeModel` is unchanged and `GameViewController` drops the overlay while the screen shows;
+  - no card under Send my words (the chrome has no waiting title then): the other player is waiting on me;
+  - the hidden side's total reads "?", as in the header;
+  - VoiceOver reads the chrome's summary for the totals, since the board that carried it is hidden.
+
 ### Part G — The feel
 
 The reference is the GamePigeon recording, `docs/design/anagrams_reference_frames/` (keep a few frames there; not the video). Copy the behavior and timing, not its art: the look stays Game Night (`Theme`, `PieceArt.letterTile`, wells on the colored slab).
