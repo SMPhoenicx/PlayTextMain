@@ -37,7 +37,7 @@ PlayText is a GamePigeon-style collection of games that runs entirely inside Mes
 - **Extension memory is tight.** Bubble images are Core Graphics, at most 300×300 pt. Preload nothing beyond the active game. Release word lists and scenes when leaving a game.
 - **Randomness that both devices must agree on** uses only `SplitMix64` and `deterministicallyShuffled(seed:)`, never the system RNG or `shuffled()`. Randomness that stays on one device (randomized placement, aim wobble) may use the system RNG.
 - **`SKPhysicsBody` never decides outcomes;** it isn't reproducible across devices. Physics games use `PlayTextCore/Physics` with recorded outcomes (Phase 15).
-- **Scene input:** one `UITapGestureRecognizer`. No `touchesBegan`. A pan recognizer only for scenes with `usesLocalRound`.
+- **Scene input:** one `UITapGestureRecognizer`. No `touchesBegan` in scenes. A pan recognizer only for scenes with `usesLocalRound`. The one exception is Anagrams, whose tiles act on touch-down: it gets `TouchDownGestureRecognizer` (in `GameViewController`) instead of the tap (Suman, Phase 14 Part G).
 - **Apple API facts:** Messages and SpriteKit are thinly documented online. Confirm signatures and availability with the Swift language server (diagnostics, jump to definition) instead of memory. If an API needs a newer iOS than the deployment target, guard it with `#available` and tell me.
 
 ## Code conventions

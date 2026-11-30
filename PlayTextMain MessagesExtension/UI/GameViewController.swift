@@ -2,8 +2,8 @@
 //  GameViewController.swift
 //  PlayTextMain MessagesExtension
 //
-//  Hosts any game's `GameSceneProtocol` scene, owns the tap gesture
-//  recognizer, and shows the chrome `ChromeModel` computes: the turn header,
+//  Hosts any game's `GameSceneProtocol` scene, owns its input recognizer
+//  (the tap; Anagrams' touch-down, Phase 14 Part G), and shows the chrome `ChromeModel` computes: the turn header,
 //  the conditional status line and the buttons (Undo / Send / Rematch). It
 //  holds NO authority over game rules: a tap is reported up via
 //  `onProposeMove`, and the owner (MessagesViewController) runs all
@@ -69,6 +69,7 @@
 //
 
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import SpriteKit
 import SwiftUI
 import PlayTextCore
@@ -160,6 +161,12 @@ final class GameViewController: UIViewController {
         didSet {
             configureScene()
             scheduleTimeUp()
+            // Every way into a running round (Start, the intro's Start, a
+            // reopen) passes here: the word haptics get ready before the first word.
+            if turnDeadline != nil {
+                wordFoundHaptic.prepare()
+                wordRejectedHaptic.prepare()
+            }
         }
     }
     /// My round in progress, in a game that `playsRounds`: the words found
@@ -226,6 +233,10 @@ final class GameViewController: UIViewController {
     private let waitingDots = WaitingDotsView()
     /// Covers the screen in the wrong orientation; above everything else.
     private let rotateScreen = RotateScreenView()
+    /// Anagrams' word haptics (UIUX §8), made once so `prepare` keeps them warm.
+    private let wordFoundHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let wordRejectedHaptic = UIImpactFeedbackGenerator(style: .rigid)
+    private static let rejectedIntensity: CGFloat = 0.5
     /// Anagrams' results screen, in the board's frame once my round is in.
     /// Made on first need, and only for a game that `playsRounds`.
     private var resultsHost: UIHostingController<AnagramsResultsView>?
@@ -394,12 +405,6 @@ final class GameViewController: UIViewController {
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
             buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
         ])
-
-        // ONE tap recognizer on the SKView (domain rule #9: never touchesBegan,
-        // and tap never conflicts with the Messages resize pan). A scene that
-        // `usesLocalRound` adds a pan too (`setupScene`).
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-        skView.addGestureRecognizer(tap)
     }
 
     /// The scrim over the board and the card centered on it. It holds no
@@ -474,8 +479,20 @@ final class GameViewController: UIViewController {
         self.scene = scene
         configureScene()
         skView.presentScene(scene)
-        // A pan only for a scene played by hand (Darts' throw); every other
-        // board keeps the one tap, which never fights Messages' resize drag.
+        // ONE input recognizer on the SKView (never touchesBegan in a scene).
+        // Anagrams' tiles act on touch-down, every finger its own tap, like
+        // GamePigeon: a tap recognizer waits for the lift and can drop
+        // overlapping taps (Phase 14 Part G). Every other board keeps the
+        // tap, which never fights Messages' resize drag.
+        if scene is AnagramsScene {
+            skView.isMultipleTouchEnabled = true
+            let touchDown = TouchDownGestureRecognizer(target: self, action: #selector(handleTouchDown(_:)))
+            touchDown.cancelsTouchesInView = false
+            skView.addGestureRecognizer(touchDown)
+        } else {
+            skView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
+        }
+        // A pan only for a scene played by hand (Darts' throw).
         if scene.usesLocalRound {
             skView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
         }
@@ -529,17 +546,31 @@ final class GameViewController: UIViewController {
             anagrams.deadline = turnDeadline
             anagrams.roundWords = roundWords
             anagrams.onStart = { [weak self] in self?.startTapped() }
-            anagrams.onCompose = { [weak self] in self?.selectionFeedback() }
+            anagrams.onCompose = { [weak self] in self?.composeFeedback() }
             anagrams.onRoundChanged = { [weak self] words in self?.roundChanged(words) }
+            anagrams.onWordRejected = { [weak self] in self?.wordRejected() }
         }
     }
 
     /// The scene found a word: final, like a chained move, so it's saved at once.
     private func roundChanged(_ words: [String]) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        SoundPlayer.shared.play(.move)
+        wordFoundHaptic.impactOccurred()
+        wordFoundHaptic.prepare()
+        SoundPlayer.shared.play(.confirm)
         roundWords = words
         onRoundChanged?(words)
+    }
+
+    /// A Submit that didn't play: a light knock, with no sound.
+    private func wordRejected() {
+        wordRejectedHaptic.impactOccurred(intensity: Self.rejectedIntensity)
+        wordRejectedHaptic.prepare()
+    }
+
+    /// A letter in or out of Anagrams' word, or a Shuffle: the sound alone.
+    /// A haptic on every letter buzzed through fast play (Suman, Part G).
+    private func composeFeedback() {
+        SoundPlayer.shared.play(.move)
     }
 
     /// The header follows my round while I play it: its running total, and
@@ -552,8 +583,7 @@ final class GameViewController: UIViewController {
         if isViewLoaded { refreshChrome() }
     }
 
-    /// A selection's feedback (UIUX §8): Start, or a letter in or out of
-    /// Anagrams' word.
+    /// A selection's feedback (UIUX §8): Anagrams' Start.
     private func selectionFeedback() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         SoundPlayer.shared.play(.move)
@@ -1081,6 +1111,35 @@ final class GameViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
+        tapBoard(at: recognizer.location(in: skView))
+    }
+
+    /// Anagrams' input: each finger that touched down is a tap, in order,
+    /// and a lift may press Start. A spectator's touch toasts once, however
+    /// many fingers.
+    @objc private func handleTouchDown(_ recognizer: TouchDownGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed, .ended:
+            let landed = myNumber == nil ? Array(recognizer.landed.prefix(1)) : recognizer.landed
+            for location in landed { tapBoard(at: location) }
+            for location in recognizer.lifted { liftOnBoard(at: location) }
+        case .possible, .cancelled, .failed:
+            return
+        @unknown default:
+            return
+        }
+    }
+
+    /// A lift on Anagrams' board: only Start acts on one, so a drag that
+    /// begins on it (Messages' resize) can't start the clock.
+    private func liftOnBoard(at viewPoint: CGPoint) {
+        guard let anagrams = scene as? AnagramsScene, mode != .sending, waitingOverlay.isHidden,
+              myNumber != nil else { return }
+        anagrams.lift(atScenePoint: anagrams.convertPoint(fromView: viewPoint))
+    }
+
+    /// A tap at `viewPoint` in the SKView, from either recognizer.
+    private func tapBoard(at viewPoint: CGPoint) {
         guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
         // In chess and checkers a preview locks the board: Undo is the only
         // way back, Send the only way forward.
@@ -1089,7 +1148,7 @@ final class GameViewController: UIViewController {
         // finished game has nothing to play, so no toast.
         guard myNumber != nil else {
             if let seaBattle = scene as? SeaBattleScene,
-               seaBattle.handleSwitchTap(atScenePoint: scene.convertPoint(fromView: recognizer.location(in: skView))) {
+               seaBattle.handleSwitchTap(atScenePoint: scene.convertPoint(fromView: viewPoint)) {
                 return
             }
             if display.outcome == .inProgress { onSpectatorTap?() }
@@ -1099,7 +1158,6 @@ final class GameViewController: UIViewController {
         // opponent's replay short.
         guard !scene.usesLocalRound else { return }
         catchUpBoard()
-        let viewPoint = recognizer.location(in: skView)
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }
         // Elsewhere another move replaces the preview; the same one again
@@ -1359,4 +1417,53 @@ final class GameViewController: UIViewController {
             self.statusLabel.transform = .identity
         }
     }
+}
+
+/// Anagrams' input (Phase 14 Part G): every finger that lands is a tap at
+/// once, with no wait for the lift and no slide-off cancel, even while
+/// another finger is held. Continuous, so later fingers arrive as changes
+/// of one gesture rather than depending on when UIKit resets a discrete
+/// one. It also reports lifts, for the one action that waits for one
+/// (Start). It never makes another recognizer fail, so a drag elsewhere
+/// still works; its owner also sets `cancelsTouchesInView` off.
+final class TouchDownGestureRecognizer: UIGestureRecognizer {
+    /// This update's new touches, in the view, in the order they landed.
+    private(set) var landed: [CGPoint] = []
+    /// This update's touches that lifted (not cancelled), in the view.
+    private(set) var lifted: [CGPoint] = []
+    private var touchesDown = 0
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        landed = touches.sorted { $0.timestamp < $1.timestamp }.map { $0.location(in: view) }
+        lifted = []
+        touchesDown += touches.count
+        state = state == .possible ? .began : .changed
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        landed = []
+        lifted = touches.map { $0.location(in: view) }
+        touchesDown -= touches.count
+        state = touchesDown <= 0 ? .ended : .changed
+    }
+
+    /// A touch Messages took over (a resize drag) lifts nothing.
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        landed = []
+        lifted = []
+        touchesDown -= touches.count
+        state = touchesDown <= 0 ? .cancelled : .changed
+    }
+
+    override func reset() {
+        super.reset()
+        landed = []
+        lifted = []
+        touchesDown = 0
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }

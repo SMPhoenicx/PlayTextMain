@@ -397,6 +397,13 @@ The reference is the GamePigeon recording, `docs/design/anagrams_reference_frame
   - Reduce Motion;
   - compare side by side with the GamePigeon recording.
 
+**Built (Part G):**
+- **Input:** Suman approved touch-down (2026-11-30): "it moves as soon as you touch and you can't slide off it", like GamePigeon. `TouchDownGestureRecognizer` (in `GameViewController`) replaces the tap for Anagrams only. It's continuous: the first finger begins it and each later one is a change carrying just the new touches, so every finger is its own tap even while another is held (`isMultipleTouchEnabled`), without depending on when UIKit resets a discrete recognizer. It never prevents another recognizer (`canPrevent` false, `cancelsTouchesInView` off). It reports lifts too, and Start acts on one inside it (reviewer: a resize drag beginning on Start would otherwise start the clock). A spectator's touch toasts once. The CLAUDE.md "Scene input" rule names the exception.
+- **Haptics:** Suman asked for no haptic on letter taps, so a letter in or out, and Shuffle, play `move` alone. A found word gets `.medium` and `confirm`; a refused one gets `.rigid` at half intensity, with no sound. Both generators are prepared whenever a deadline is set (Start, the intro's Start, a reopen) and after each use.
+- **Model:** `AnagramsRound` (Core) holds `letters` by tile, `rack` (each slot's tile), `placed` and `words`, with `place(rackSlot:)`, `remove(at:)`, `returnAll()`, `shuffle(using:)` (the rack never reads the same, unless every letter is the same) and `submit(words:) -> SubmitResult` (`found`, `alreadyFound`, `notAWord`, `tooShort`). Every case sends the tiles home.
+- **Scene:** the bar is gone; a top row holds Shuffle, the score card and the timer pill. Six tile sprites are made per `redraw` (layout or state changes only), and each move is a relative `move(by:)` with the arc added on top, under one action key, ending on the exact well. Only the found-words list redraws when a word plays. The word list loads in a detached task when the scene is made for an open round.
+- **Choices (Claude, for Suman's review):** the pill keeps the copy **Submit** (the recording says Enter); the found-words list stays under the slab; a Submit before the word list has loaded does nothing and keeps the word.
+
 ## Acceptance
 
 - Geometry, both engines and the fuzz tests are green, and so is every earlier suite (`swift test`).
