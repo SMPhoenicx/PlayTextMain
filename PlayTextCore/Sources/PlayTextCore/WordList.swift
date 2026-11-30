@@ -2,14 +2,17 @@
 //  WordList.swift
 //  PlayTextCore
 //
-//  Anagrams' dictionary (Phase 14). `Resources/wordlist.txt` is ENABLE
-//  (Enhanced North American Benchmark Lexicon, public domain), filtered to
-//  `^[a-z]{3,6}$`, minus 70 slurs, profanities and explicit sexual slang
-//  (the LDNOOBW English list's matches plus their inflections and a few
-//  slurs it misses; words with ordinary meanings, like "cock" or "spicy",
-//  stay). Lowercase, one word per line, sorted, 28,673 words. A removed word
-//  can't be played or dealt. The file has no header because any line in it
-//  is a word.
+//  Anagrams' dictionary (Phase 14). `Resources/wordlist.txt` is Wordnik's
+//  open word list for word games (wordlist-20210729, MIT: its notice ships
+//  beside it as `wordlist-LICENSE.txt`), filtered to `^[a-z]{3,6}$`. It
+//  holds all of ENABLE (public domain), which the list was until Part H,
+//  plus about 8,200 rarer words of the kind GamePigeon accepts (kvell,
+//  mimsy, ettin). Minus 107 slurs, profanities and explicit sexual slang:
+//  the LDNOOBW English list's matches plus their inflections and slurs it
+//  misses; words with ordinary meanings, like "cock" or "spicy", stay.
+//  Lowercase, one word per line, sorted, 36,873 words. A removed word can't
+//  be played or dealt. The file has no header because any line in it is a
+//  word.
 //
 //  Replay doesn't depend on it: only the player's own device checks a word
 //  against the list before sending it, and the receiver trusts the words

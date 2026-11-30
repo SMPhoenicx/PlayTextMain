@@ -110,7 +110,7 @@ struct AnagramsResultsView: View {
 
     // MARK: - Words
 
-    /// Lazy row by row, so 139 words a side scroll smoothly.
+    /// Lazy row by row, so 167 words a side scroll smoothly.
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: Self.rowSpacing) {

@@ -224,8 +224,8 @@ struct AnagramsResultsTests {
         let round = AnagramsEngine.encodeRound(found)
         let results = try #require(AnagramsResults(payload: Self.payload([round, round], letters: rack), viewer: 1))
 
-        #expect(found.count == 139)
-        #expect(results.sections.reduce(0) { $0 + $1.rows.count } == 139)
+        #expect(found.count == 167)
+        #expect(results.sections.reduce(0) { $0 + $1.rows.count } == 167)
         #expect(results.sections.flatMap(\.left).allSatisfy { $0.mark == .shared })
         #expect(results.winner == nil)
     }

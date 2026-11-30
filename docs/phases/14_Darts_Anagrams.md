@@ -155,7 +155,7 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
   - `check(_:words:)` returns `.valid(points:)`, `.notAWord` or `.alreadyFound`, for Part D's shake and flash, against a `WordChecker` (a `Sendable` protocol; tests use a fixture). `isLegal` checks everything but the list.
   - Accessors: `letters`, `foundWords(by:)`, `score(for:)`.
   - `decodeMove` takes `"."` or 3–6 bytes of `a`–`z` and nothing else.
-- **Worst case.** The richest rack in the list is `aeprst`, with 139 words. Both players finding every word comes to about 2,850 URL characters. The test finds that rack itself and pins it, so an appended word that raises the worst case shows up there.
+- **Worst case.** The richest rack in the list is `aeprst`, with 139 words (167 since Part H's list). Both players finding every word comes to 2,514 URL characters with Part H's list. The test finds that rack itself and pins it, so an appended word that raises the worst case shows up there.
 - **Filtered** (Suman, 2026-11-27): 70 words were removed before shipping, so they can't be played or dealt. The removed set is slurs, profanities and explicit sexual slang: the LDNOOBW English list's exact matches, their inflections, and a few slurs it misses. Words with ordinary meanings stay (cock, tit, dicker, spicy, ass), and so do clinical and sexual terms (sex, nude, penis, rape). Since Part D, further edits are free at any time.
 
 ### Allowed changes
@@ -253,7 +253,7 @@ Do the Parts in order (E, F, G), one per session, each with the reviewer.
   - `addingRound` onto either order, and refusing a played seat;
   - the merge of a finished-round copy;
   - `FinishedRounds` round trip and expiry;
-  - worst-case payload: both seats find all 139 words of `aeprst`, in `su`.
+  - worst-case payload: both seats find all 139 words of `aeprst` (167 since Part H), in `su`.
 
 **App:**
 - **The round is played in the scene without a per-word trip through the owner.**
@@ -323,7 +323,7 @@ When both rounds are in, the scene gives way to a SwiftUI results screen (`Anagr
 - **Waiting** (my round in, theirs not): the same screen with only my column and the waiting card over the empty side. Never their words or total.
 - The data is a pure model, `AnagramsResults` in PlayTextUI, built from the payload and the viewer. It holds the sections, the columns, unique flags and totals. Its tests go in `PlayTextUITests`.
   - Every color comes from `Theme`, and fonts are the `Font+Theme` ramps.
-  - Large word lists (139 words a side) must scroll smoothly: use `LazyVStack`.
+  - Large word lists (139 words a side, 167 since Part H) must scroll smoothly: use `LazyVStack`.
 - **Allowed changes:**
   - `AnagramsResultsView.swift` (new, extension), `AnagramsResults.swift` (new, PlayTextUI) and its tests;
   - `GameViewController` (hosting it); `AnagramsScene` (dropping its game-over lists);
@@ -403,6 +403,28 @@ The reference is the GamePigeon recording, `docs/design/anagrams_reference_frame
 - **Model:** `AnagramsRound` (Core) holds `letters` by tile, `rack` (each slot's tile), `placed` and `words`, with `place(rackSlot:)`, `remove(at:)`, `returnAll()`, `shuffle(using:)` (the rack never reads the same, unless every letter is the same) and `submit(words:) -> SubmitResult` (`found`, `alreadyFound`, `notAWord`, `tooShort`). Every case sends the tiles home.
 - **Scene:** the bar is gone; a top row holds Shuffle, the score card and the timer pill. Six tile sprites are made per `redraw` (layout or state changes only), and each move is a relative `move(by:)` with the arc added on top, under one action key, ending on the exact well. Only the found-words list redraws when a word plays. The word list loads in a detached task when the scene is made for an open round.
 - **Choices (Claude, for Suman's review):** the pill keeps the copy **Submit** (the recording says Enter); the found-words list stays under the slab; a Submit before the word list has loaded does nothing and keeps the word.
+
+## Part H — Phone feedback on Parts F and G (Suman, 2026-11-30)
+
+Suman's asks after playing F and G on two phones (screenshots IMG_0161 and IMG_0162, and a recording):
+- More words, more six-letter words, rarer ones, like GamePigeon.
+- A glow for a full anagram.
+- Straight tile moves, not curved.
+- A bigger UI, with the controls at the top and bigger tiles near the bottom. A white Shuffle.
+- Remove the found-words list, or move it to the top.
+- A pause before the results, then a slide in.
+- A bubble that's a constant rectangle, sized like the others'.
+- The results screen's bugs: missing words, the waiting card over the headings, and an empty band at the top.
+
+Two commits: H1 (the word list, Core) and H2 (the UI).
+
+**Built (H1, the word list):**
+- `Resources/wordlist.txt` is now Wordnik's open word list for word games (wordlist-20210729, MIT). Its notice ships beside it as `wordlist-LICENSE.txt`, a second `.copy` resource.
+  - It's filtered to `^[a-z]{3,6}$`, like before, and holds every word of the old ENABLE list plus 8,200 rarer ones (kvell, mimsy, ettin, vraic).
+  - That's 36,873 words: 18,166 of them six-letter (was 15,214), and a median of 36 words per rack (was 27).
+  - GamePigeon's list isn't published, and Collins and TWL are proprietary. dwyl's larger list is full of non-words (tumli, utum).
+- **Filtered:** the 70 removed words stay removed, and 37 more from Wordnik's additions join them, by the same rule (slurs, profanities and explicit sexual slang; ordinary words like cocket, cumbia or buttle stay). The 37, for Suman to review: arsed, arsey, clit(s), cums, gypo(s), gyppo(s), jap(s), jizz(es), lesbo(s), minge, minger, mong, munter, negro, niger, pikey, pissy, quim(s), shite(s), skank(s), skanky, spazz, tranny, wank(s), wanked, wanker, wanky.
+- **Pins:** `WordListTests` counts (36,873 and 18,166). The richest rack is still `aeprst`, now with 167 words, at 2,514 URL characters when both players find all of them (`AnagramsEngineTests`, `GameLoadTests`, `AnagramsResultsTests`). The list isn't wire data (PAYLOAD_POLICY rule 6), so no golden changed.
 
 ## Acceptance
 

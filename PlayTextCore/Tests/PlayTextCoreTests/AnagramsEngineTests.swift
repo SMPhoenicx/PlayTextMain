@@ -283,7 +283,7 @@ struct AnagramsEngineTests {
         // The real client only sends listed words, so this is its longest
         // game. Pins today's list; added words may raise it.
         #expect(richest.rack == Self.richRack)
-        #expect(richest.words == 139)
+        #expect(richest.words == 167)
         #expect(found.count == richest.words)
         #expect(engine.outcome == .draw)
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)

@@ -247,7 +247,7 @@ struct GameLoadTests {
             return
         }
         #expect(snapshot.outcome == .draw)
-        #expect(found.count == 139)
+        #expect(found.count == 167)
     }
 
     @Test("An Anagrams round the letters can't build, or any move, can't be loaded", arguments: [
