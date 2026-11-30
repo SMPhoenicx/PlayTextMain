@@ -73,7 +73,8 @@ struct GameLoadTests {
         // seats, not its missing seed or flags.
         func seats(_ count: Int) -> GamePayload {
             GamePayload(g: gameType.rawValue, p: (0..<count).map { "seat\($0)" }, m: [], s: 42,
-                        su: gameType.joinsBeforePlaying ? [String?](repeating: nil, count: count) : nil)
+                        su: gameType.joinsBeforePlaying ? [String?](repeating: nil, count: count) : nil,
+                        c: GameConfig.onTheWire(for: gameType).encoded)
         }
         let tooFew = seats(gameType.seatCount.lowerBound - 1)
         let tooMany = seats(gameType.seatCount.upperBound + 1)
@@ -162,7 +163,7 @@ struct GameLoadTests {
 
     @Test("Every game's invite loads with its replayed state", arguments: GameType.allCases)
     func inviteLoads(gameType: GameType) throws {
-        let payload = gameType.invitePayload(creatorToken: "bob", seed: 42)
+        let payload = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
         let snapshot = try #require(gameType.snapshot(payload: payload))
 
         #expect(GameLoad.load(url: try url(payload)) == .game(gameType, payload, snapshot))
@@ -222,5 +223,36 @@ struct GameLoadTests {
         #expect(json.map { Set($0.keys) } == ["v", "g", "p", "m"])
         let snapshot = try #require(GameType.ticTacToe.snapshot(payload: payload))
         #expect(GameLoad.load(url: try url(payload)) == .game(.ticTacToe, payload, snapshot))
+    }
+
+    @Test("The longest Anagrams game loads through the registry and fits the URL budget")
+    func anagramsWorstCaseLoads() throws {
+        // `AnagramsEngineTests.worstCasePayloadFits` finds this rack: the
+        // real list's richest, with every word found by both players.
+        let list = try WordList.bundled()
+        let rack = "aeprst"
+        let found = list.words.filter { word in
+            guard let engine = AnagramsEngine(setup: .init(letters: rack)),
+                  case .valid = engine.check(word, words: list) else { return false }
+            return true
+        }.sorted()
+        let tokens = [String(repeating: "A", count: 36), String(repeating: "B", count: 36)]
+        let payload = GamePayload(g: "ana", p: tokens, m: found + ["."] + found + ["."], c: "l=\(rack)")
+
+        let url = try #require(payload.encodeToURL())
+
+        guard case .game(.anagrams, _, let snapshot) = GameLoad.load(url: url) else {
+            Issue.record("Expected an Anagrams game")
+            return
+        }
+        #expect(snapshot.outcome == .draw)
+        #expect(found.count == 139)
+    }
+
+    @Test("An Anagrams word the letters can't build can't be loaded")
+    func anagramsTamperedWord() throws {
+        let payload = GamePayload(g: "ana", p: ["alice", "bob"], m: ["zzz"], c: "l=rtseac")
+
+        #expect(GameLoad.load(url: try url(payload)) == .corrupt)
     }
 }

@@ -145,18 +145,18 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
   - `WordList` is a value type with no global copy. It loads when its owner calls `bundled()` (which throws `LoadError.missing`) and is released when the owner drops it.
   - `sixLetterWords` keeps file order, so a seeded deal is reproducible.
   - `dealLetters(using:)` shuffles a random six-letter word with the caller's RNG and reshuffles while the letters spell any listed word.
-  - `WordListTests` pins a digest of the first 28,673 lines, so appending passes but an edit or removal fails.
+  - ~~`WordListTests` pins a digest of the first 28,673 lines.~~ Dropped in Part D: replay no longer reads the list, so it isn't wire data and may change freely.
 - **Generated key.** `GeneratedKey.letters` (`l`), with `GameType.generatedKeys` an exhaustive switch that is `[]` for every game until Part D adds `.anagrams: [.letters]`.
   - `GameConfig` holds generated values, nil until `setting(.letters, to:)`. `encoded` traps on an unset one.
   - Parse and encode go through static helpers that take the tables (`values(parsing:options:generated:)`, `encode(...)`), so the tests reach the key without a game.
   - **Part D:** `newInvite` must deal letters for both a new invite and a Rematch (`config.setting(.letters, to: list.dealLetters(using: &rng))`, system RNG). Today's `GameConfig(payload.c, for:) ?? GameConfig(defaultsFor:)` fallbacks (MessagesViewController, HomeMenuView's setup card) give Anagrams a config with no letters, and `encoded` / `value(for: GeneratedKey)` trap on that. Every send path has to go through the deal.
   - **Part D tests:** `GameConfig.parse("l=rtseac", for: .anagrams)` reads the letters, `setting` then `encoded` round-trips, and a Rematch encodes new letters. No `GameType` reaches those paths in Part C.
-- **Engine.** `AnagramsEngine` is a `SetupGameEngine` whose `Setup` is the letters plus `any WordChecker` (a `Sendable` protocol; tests use a fixture). `==` ignores the checker.
-  - `check(_:)` returns `.valid(points:)`, `.notAWord` or `.alreadyFound`, for Part D's shake and flash. `isLegal` goes through it.
+- **Engine.** `AnagramsEngine` is a `SetupGameEngine` whose `Setup` is the letters. (Part C's `Setup` also carried a `WordChecker`; Part D removed it, below.)
+  - `check(_:words:)` returns `.valid(points:)`, `.notAWord` or `.alreadyFound`, for Part D's shake and flash, against a `WordChecker` (a `Sendable` protocol; tests use a fixture). `isLegal` checks everything but the list.
   - Accessors: `letters`, `foundWords(by:)`, `score(for:)`.
   - `decodeMove` takes `"."` or 3–6 bytes of `a`–`z` and nothing else.
 - **Worst case.** The richest rack in the list is `aeprst`, with 139 words. Both players finding every word comes to about 2,850 URL characters. The test finds that rack itself and pins it, so an appended word that raises the worst case shows up there.
-- **Filtered** (Suman, 2026-11-27): 70 words were removed before shipping, so they can't be played or dealt. The removed set is slurs, profanities and explicit sexual slang: the LDNOOBW English list's exact matches, their inflections, and a few slurs it misses. Words with ordinary meanings stay (cock, tit, dicker, spicy, ass), and so do clinical and sexual terms (sex, nude, penis, rape). Further removals are free until 1.0, then impossible.
+- **Filtered** (Suman, 2026-11-27): 70 words were removed before shipping, so they can't be played or dealt. The removed set is slurs, profanities and explicit sexual slang: the LDNOOBW English list's exact matches, their inflections, and a few slurs it misses. Words with ordinary meanings stay (cock, tit, dicker, spicy, ass), and so do clinical and sexual terms (sex, nude, penis, rape). Since Part D, further edits are free at any time.
 
 ### Allowed changes
 `PlayTextCore` (`AnagramsEngine.swift`, `WordList.swift`, `GameConfig.swift`'s generated key, the bundled `wordlist.txt` as a package resource), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `l` row, the generated-key rule), this doc. Reviewer: **yes** (engine, wire format, config).
@@ -178,9 +178,16 @@ Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after
 
 **No spoilers:**
 - Until you've played your turn, you never see the opponent's words or score: not on the board, the header, the caption or the bubble.
-- **The bubble** shows six face-down tiles and no score until the game is over. Then it shows both totals. The caption is "Anagrams — your turn!" as usual.
+- **The bubble** shows six face-down tiles and no score until the game is over. Then it shows both totals. The caption is "Anagrams" in play, as for every game (UIUX §9: a caption never says whose turn it is).
 - **Header scores:** your own running total, and "?" for an opponent whose turn you haven't matched yet.
 - **Game over** shows both found lists side by side, with the words only one player found marked.
+
+**Built (Part D):**
+- **The receiver trusts the words** (Suman, 2026-11-27). Only the player's own phone checks a word against the list (the scene, before Submit returns it). Replay checks the rest: 3–6 a–z letters, built from the rack, no repeats, turn order. So the bubble and the other phone never load the list, an old game never depends on a newer list, and the list is free to change (PAYLOAD_POLICY rule 6; rule 2's word-list line is gone). This touched files outside Part D's list: `AnagramsEngine.swift` (`Setup` is the letters; `check(_:words:)`), `WordList.swift` (comments), their tests, and `GameConfig.swift`'s deal helper.
+- **The clock** is registry data: `GameType.turnClock` (60 s, `"."`), nil for every other game. `SavedTurns` entries carry an optional `deadline` (`saveDeadline(_:base:)`, `deadline(base:)`); `save(moves:base:)` keeps it, and a stale chain clears its moves but keeps it, so the clock can't restart. `GameViewController` arms the time-up from `turnDeadline` (set on every route) and proposes the time-up move like a tap; `MessagesViewController` saves the deadline on the scene's Start.
+- **The deal:** `GameConfig.dealingGeneratedKeys(using:)` fills every generated key (system RNG), and `newInvite` uses it for invites and Rematch alike. A word list that won't load toasts "Couldn't start the game. Try again."
+- **No spoilers:** `scores(payload:)` (caption, bubble) is nil until the game is over; `scores(payload:viewer:)` (header) shows the viewer's own total and "?" (`GameType.hiddenScore`).
+- **Scene and bubble:** `AnagramsScene` (UIUX §6), `PieceKind.letterTile(Character?)`, `AnagramsRenderer` with `AnagramsDrawing` (the shared rack layout), and a home-tile mini of "cat" over three face-down tiles.
 
 ### Allowed changes
 `MessagesViewController.swift` and `GameViewController.swift` (the deadline and the time-up send), `SavedTurns.swift` (the deadline), every `/add-game` registry site, `AnagramsScene.swift` (new), the Anagrams renderer (new), `PieceArt.swift` / `PieceKind.swift` (the letter tile), `Theme+Play.swift` (if needed), `GameType+Appearance.swift`, `PayloadSizeTests`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6 Start and the clock, §9 the face-down bubble, §13 states), `PAYLOAD_POLICY.md` (the `ana` moves), CLAUDE.md (invariant 1: the deadline; invariant 6: the time-up send), this doc. Reviewer: **yes** (move flow, local storage, Messages APIs).

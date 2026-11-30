@@ -118,11 +118,12 @@ struct PlayerRoleTests {
     @Test("Joining a two-seat invite matches Phase 2: joiner in seat 0 with the first move",
           arguments: GameType.allCases.filter { !$0.usesSeed })
     func joinMatchesPhase2(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
+        let config = GameConfig.onTheWire(for: gameType)
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: config)
 
         let joined = gameType.preparePayloadForAppend(
             payload: invite.claimingOpenSeat(for: "alice"), newMove: "0")
 
-        #expect(joined == GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: ["0"]))
+        #expect(joined == GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: ["0"], c: config.encoded))
     }
 }

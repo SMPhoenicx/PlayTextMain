@@ -10,12 +10,17 @@
 //
 //  A word is 3–6 letters, buildable from the six (each letter used no more
 //  often than the rack has it), in the word list, and not already played by
-//  that player. The real client never sends a word that fails these checks,
-//  so one in a history is tampering and replay returns nil.
+//  that player. Replay checks all of that except the word list: the
+//  player's own device checks each word against it (`check(_:words:)`)
+//  before sending, and the receiver trusts the words, as Darts trusts a
+//  dart's landing point. So no device but the player's needs the list, and
+//  an old game never depends on which words a newer list has. A word that
+//  doesn't fit the rack, or a repeat, in a history is tampering, and replay
+//  returns nil.
 //
-//  The engine can't verify the 60 seconds: the clock runs only on the
-//  player's device, so a modified client could take longer. Everything
-//  else is checked (docs/PAYLOAD_POLICY.md).
+//  The engine can't verify the 60 seconds either: the clock runs only on
+//  the player's device, so a modified client could take longer, or send
+//  words that aren't in the list (docs/PAYLOAD_POLICY.md).
 //
 
 import Foundation
@@ -25,11 +30,9 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
     public struct Setup: Sendable {
         /// The six letters from `c`'s `l`.
         public let letters: String
-        public let words: any WordChecker
 
-        public init(letters: String, words: any WordChecker) {
+        public init(letters: String) {
             self.letters = letters
-            self.words = words
         }
     }
 
@@ -65,7 +68,6 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
     }
 
     public let letters: String
-    private let words: any WordChecker
     /// How many of each letter a–z the rack has.
     private let letterCounts: [Int]
     /// Per seat, the words found, in the order played.
@@ -79,15 +81,7 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
     public init?(setup: Setup) {
         guard GeneratedKey.letters.isValid(setup.letters) else { return nil }
         letters = setup.letters
-        words = setup.words
         letterCounts = Self.counts(of: setup.letters)
-    }
-
-    /// The same game: same letters, same words found, same turn. The word
-    /// checker is a lookup, not state, so it isn't compared.
-    public static func == (lhs: AnagramsEngine, rhs: AnagramsEngine) -> Bool {
-        lhs.letters == rhs.letters && lhs.found == rhs.found && lhs.scores == rhs.scores
-            && lhs.outcome == rhs.outcome && lhs.playerToMove == rhs.playerToMove
     }
 
     public var currentPlayerNumber: Int? {
@@ -124,23 +118,33 @@ public struct AnagramsEngine: SetupGameEngine, Equatable {
 
     // MARK: - Rules
 
-    /// `word` judged for the player to move.
-    public func check(_ word: String) -> WordCheck {
+    /// `word` judged for the player to move, against `words`: what the
+    /// player's own device asks before sending a word.
+    public func check(_ word: String, words: some WordChecker) -> WordCheck {
+        let fit = fitsRack(word)
+        guard case .valid = fit else { return fit }
+        return words.contains(word) ? fit : .notAWord
+    }
+
+    /// Everything about `word` but the word list: 3–6 a–z letters, built
+    /// from the rack, and not yet played by the mover.
+    private func fitsRack(_ word: String) -> WordCheck {
         let length = word.utf8.count
         guard (Self.minWordLength...Self.maxWordLength).contains(length),
               word.utf8.allSatisfy({ (0x61...0x7A).contains($0) }),
-              isBuildable(word), words.contains(word) else { return .notAWord }
+              isBuildable(word) else { return .notAWord }
         guard !found[playerToMove - 1].contains(word) else { return .alreadyFound }
         return .valid(points: Self.points(forLength: length))
     }
 
+    /// Replay's check, which trusts the word list (see the header).
     public func isLegal(_ move: Move) -> Bool {
         guard outcome == .inProgress else { return false }
         switch move {
         case .timeUp:
             return true
         case .word(let word):
-            guard case .valid = check(word) else { return false }
+            guard case .valid = fitsRack(word) else { return false }
             return true
         }
     }

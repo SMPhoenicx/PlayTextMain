@@ -3,8 +3,10 @@
 //  PlayTextCoreTests
 //
 //  Anagrams' rules: words from the six letters, scoring, the time-up pass
-//  and the end of the game. Most tests use a tiny fixture dictionary; the
-//  fuzz and payload-size tests use the real bundled list.
+//  and the end of the game. Replay checks a word's shape, letters and
+//  repeats but trusts the dictionary (the sender's device checked it), so
+//  only `check(_:words:)` takes one. Most tests use a tiny fixture
+//  dictionary; the fuzz and payload-size tests use the real bundled list.
 //
 
 import Testing
@@ -27,10 +29,10 @@ struct AnagramsEngineTests {
         "crate", "trace",
         "caster", "recast",
     ])
-    private static let setup = AnagramsEngine.Setup(letters: letters, words: words)
+    private static let setup = AnagramsEngine.Setup(letters: letters)
 
     private func replay(_ moves: [String], letters: String = Self.letters) throws -> AnagramsEngine {
-        try #require(AnagramsEngine.replay(moves, setup: .init(letters: letters, words: Self.words)))
+        try #require(AnagramsEngine.replay(moves, setup: .init(letters: letters)))
     }
 
     // MARK: - Words
@@ -44,10 +46,9 @@ struct AnagramsEngineTests {
         #expect(engine.score(for: 1) == 100)
     }
 
-    @Test("Words that don't play", arguments: [
+    @Test("Words that don't fit the rack are neither words nor legal", arguments: [
         "ca",       // too short
         "casters",  // too long
-        "cart",     // buildable but not in the list
         "ana",      // in the list but needs letters the rack lacks
         "tat",      // in the list but needs two t's
         "CAT",      // not lowercase
@@ -56,15 +57,24 @@ struct AnagramsEngineTests {
     func notAWord(word: String) throws {
         let engine = try replay([])
 
-        #expect(engine.check(word) == .notAWord)
+        #expect(engine.check(word, words: Self.words) == .notAWord)
         #expect(AnagramsEngine.decodeMove(word).map(engine.isLegal) != true)
+    }
+
+    @Test("A buildable word outside the list isn't a word to the player, but replays: the receiver trusts it")
+    func unlistedWordIsTrusted() throws {
+        let engine = try replay([])
+
+        #expect(engine.check("cart", words: Self.words) == .notAWord)
+        #expect(engine.isLegal(.word("cart")))
+        #expect(try replay(["cart"]).score(for: 1) == 400)
     }
 
     @Test("A repeated letter plays when the rack has it twice")
     func letterMultiplicity() throws {
         let engine = try replay([], letters: "rttsea")
 
-        #expect(engine.check("tat") == .valid(points: 100))
+        #expect(engine.check("tat", words: Self.words) == .valid(points: 100))
         #expect(engine.isLegal(.word("tat")))
     }
 
@@ -72,7 +82,7 @@ struct AnagramsEngineTests {
     func repeatIsIllegal() throws {
         let engine = try replay(["cat"])
 
-        #expect(engine.check("cat") == .alreadyFound)
+        #expect(engine.check("cat", words: Self.words) == .alreadyFound)
         #expect(!engine.isLegal(.word("cat")))
     }
 
@@ -158,8 +168,8 @@ struct AnagramsEngineTests {
         "", "rtsea", "rtseacx", "RTSEAC", "rtsea1", "rts ac", "rtseaé",
     ])
     func badLetters(letters: String) {
-        #expect(AnagramsEngine(setup: .init(letters: letters, words: Self.words)) == nil)
-        #expect(AnagramsEngine.replay([], setup: .init(letters: letters, words: Self.words)) == nil)
+        #expect(AnagramsEngine(setup: .init(letters: letters)) == nil)
+        #expect(AnagramsEngine.replay([], setup: .init(letters: letters)) == nil)
     }
 
     // MARK: - Replay
@@ -172,7 +182,6 @@ struct AnagramsEngineTests {
     }
 
     @Test("Tampered histories don't replay", arguments: [
-        ["cart"],                 // not in the list
         ["ana"],                  // not buildable
         ["cat", "cat"],           // a repeat
         ["cat", ".", "tat"],      // not buildable for player 2 either
@@ -189,22 +198,27 @@ struct AnagramsEngineTests {
     /// The real list's richest rack (see `worstCasePayloadFits`).
     private static let richRack = "aeprst"
 
-    /// Whether `s` should play on `rack` for a fresh player 1, decided
-    /// without the engine: a–z only, 3–6 long, listed, and no letter used
-    /// more often than the rack has it.
-    private static func shouldPlay(_ s: String, rack: String, list: WordList) -> Bool {
-        guard (3...6).contains(s.count), s.allSatisfy({ ("a"..."z").contains($0) && $0.isASCII }),
-              list.contains(s) else { return false }
+    /// Whether `s` fits `rack` for a fresh player 1, decided without the
+    /// engine: a–z only, 3–6 long, and no letter used more often than the
+    /// rack has it.
+    private static func fits(_ s: String, rack: String) -> Bool {
+        guard (3...6).contains(s.count), s.allSatisfy({ ("a"..."z").contains($0) && $0.isASCII }) else { return false }
         return Set(s).allSatisfy { letter in s.filter { $0 == letter }.count <= rack.filter { $0 == letter }.count }
     }
 
-    @Test("Random strings play only when they're listed words from the letters", arguments: [
-        Array("abcdefghijklmnopqrstuvwxyzAEZ09 .,-é"),  // anything
-        Array(richRack),                                // the rack's own letters, so many are words
-    ])
+    /// Whether `s` should play: it fits the rack and it's listed.
+    private static func shouldPlay(_ s: String, rack: String, list: WordList) -> Bool {
+        fits(s, rack: rack) && list.contains(s)
+    }
+
+    @Test("Random strings are words only when they're listed and from the letters, and replay only when they fit",
+          arguments: [
+              Array("abcdefghijklmnopqrstuvwxyzAEZ09 .,-é"),  // anything
+              Array(richRack),                                // the rack's own letters, so many are words
+          ])
     func fuzz(alphabet: [Character]) throws {
         let list = try WordList.bundled()
-        let engine = try #require(AnagramsEngine(setup: .init(letters: Self.richRack, words: list)))
+        let engine = try #require(AnagramsEngine(setup: .init(letters: Self.richRack)))
         var rng = SplitMix64(seed: 0xA11A)
         var played = 0
 
@@ -213,10 +227,12 @@ struct AnagramsEngineTests {
             let s = String((0..<length).map { _ in alphabet.randomElement(using: &rng)! })
             guard s != "." else { continue }  // time-up, not a word
 
-            let plays = AnagramsEngine.decodeMove(s).map(engine.isLegal) ?? false
+            let isWord = if case .valid = engine.check(s, words: list) { true } else { false }
+            let isLegal = AnagramsEngine.decodeMove(s).map(engine.isLegal) ?? false
 
-            #expect(plays == Self.shouldPlay(s, rack: Self.richRack, list: list), "\(s)")
-            if plays { played += 1 }
+            #expect(isWord == Self.shouldPlay(s, rack: Self.richRack, list: list), "\(s)")
+            #expect(isLegal == Self.fits(s, rack: Self.richRack), "\(s)")
+            if isWord { played += 1 }
         }
         if alphabet.count == 6 { #expect(played > 0) }
     }
@@ -245,12 +261,13 @@ struct AnagramsEngineTests {
         }
         let found = list.words.filter { Self.shouldPlay($0, rack: richest.rack, list: list) }.sorted()
         let moves = found + ["."] + found + ["."]
-        let engine = try #require(AnagramsEngine.replay(moves, setup: .init(letters: richest.rack, words: list)))
+        let engine = try #require(AnagramsEngine.replay(moves, setup: .init(letters: richest.rack)))
         let payload = GamePayload(g: "ana", p: Self.fullSeats, m: moves, c: "l=\(richest.rack)")
 
         let url = try #require(payload.encodeToURL())
 
-        // Pins today's list; appending words may raise it.
+        // The real client only sends listed words, so this is its longest
+        // game. Pins today's list; added words may raise it.
         #expect(richest.rack == Self.richRack)
         #expect(richest.words == 139)
         #expect(found.count == richest.words)

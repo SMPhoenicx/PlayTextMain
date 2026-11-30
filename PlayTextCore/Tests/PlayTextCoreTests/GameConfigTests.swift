@@ -10,12 +10,29 @@
 import Testing
 @testable import PlayTextCore
 
+extension GameConfig {
+    /// The letters every test deals, one each of a, c, e, r, s, t.
+    static let fixtureLetters = "rtseac"
+
+    /// `gameType`'s defaults ready for the wire: every generated key set to
+    /// a fixed value, as an invite's deal would set it. Shared by the suites
+    /// whose `allCases` tests build invites and payloads.
+    static func onTheWire(for gameType: GameType) -> GameConfig {
+        gameType.generatedKeys.reduce(GameConfig(defaultsFor: gameType)) { config, key in
+            switch key {
+            case .letters: config.setting(.letters, to: fixtureLetters)
+            }
+        }
+    }
+}
+
 @Suite("GameConfig")
 struct GameConfigTests {
 
-    /// Every config a game can have: one choice per option, all combinations.
+    /// Every config a game can have: one choice per option, all combinations,
+    /// with its generated keys set.
     private static func allConfigs(for gameType: GameType) -> [GameConfig] {
-        gameType.options.reduce([GameConfig(defaultsFor: gameType)]) { configs, option in
+        gameType.options.reduce([GameConfig.onTheWire(for: gameType)]) { configs, option in
             configs.flatMap { config in option.choices.map { config.setting(option.key, to: $0.value) } }
         }
     }
@@ -143,7 +160,8 @@ struct GameConfigTests {
 
     // MARK: - Canonical form
 
-    @Test("nil parses to the defaults, and the defaults encode to nil", arguments: GameType.allCases)
+    @Test("nil parses to the defaults, and the defaults encode to nil",
+          arguments: GameType.allCases.filter(\.generatedKeys.isEmpty))
     func nilIsDefault(gameType: GameType) {
         let defaults = GameConfig(defaultsFor: gameType)
 
@@ -374,6 +392,63 @@ struct GameConfigTests {
     @Test("A game without generated keys still parses nil as its defaults")
     func nilWithoutGenerated() {
         #expect(GameConfig.values(parsing: nil, options: Self.twoKeys) == .valid(["1", "0"]))
+    }
+
+    // MARK: - Anagrams (Phase 14 Part D)
+
+    @Test("Anagrams' c reads the letters")
+    func anagramsParsesLetters() throws {
+        guard case .valid(let config) = GameConfig.parse("l=rtseac", for: .anagrams) else {
+            Issue.record("Expected the letters to parse")
+            return
+        }
+
+        #expect(config.value(for: .letters) == "rtseac")
+        #expect(config.encoded == "l=rtseac")
+    }
+
+    @Test("Anagrams with no c, or bad letters, is malformed", arguments: [nil, "l=rtsea", "l=RTSEAC", "m=hi"] as [String?])
+    func anagramsWithoutLetters(c: String?) {
+        let expected: ConfigParse = c == "m=hi" ? .unknown : .malformed
+
+        #expect(GameConfig.parse(c, for: .anagrams) == expected)
+    }
+
+    @Test("Setting the letters then encoding round-trips")
+    func anagramsSettingRoundTrips() {
+        let config = GameConfig(defaultsFor: .anagrams).setting(.letters, to: "zzyyxx")
+
+        #expect(GameConfig.parse(config.encoded, for: .anagrams) == .valid(config))
+    }
+
+    @Test("Dealing gives Anagrams six valid letters, which go on the wire")
+    func dealSetsLetters() throws {
+        var rng = SplitMix64(seed: 7)
+
+        let dealt = try GameConfig(defaultsFor: .anagrams).dealingGeneratedKeys(using: &rng)
+
+        #expect(GeneratedKey.letters.isValid(dealt.value(for: .letters)))
+        #expect(dealt.encoded == "l=\(dealt.value(for: .letters))")
+    }
+
+    @Test("A Rematch's deal replaces the letters with new ones")
+    func rematchDealsNewLetters() throws {
+        var rng = SplitMix64(seed: 7)
+        let first = try GameConfig(defaultsFor: .anagrams).dealingGeneratedKeys(using: &rng)
+
+        let rematch = try first.dealingGeneratedKeys(using: &rng)
+
+        #expect(rematch.value(for: .letters) != first.value(for: .letters))
+        #expect(rematch.encoded != first.encoded)
+    }
+
+    @Test("Dealing leaves a game without generated keys unchanged",
+          arguments: GameType.allCases.filter(\.generatedKeys.isEmpty))
+    func dealWithoutGeneratedKeys(gameType: GameType) throws {
+        var rng = SplitMix64(seed: 7)
+        let config = Self.allConfigs(for: gameType).last ?? GameConfig(defaultsFor: gameType)
+
+        #expect(try config.dealingGeneratedKeys(using: &rng) == config)
     }
 
     @Test("No game's option shares a key with a generated key", arguments: GameType.allCases)

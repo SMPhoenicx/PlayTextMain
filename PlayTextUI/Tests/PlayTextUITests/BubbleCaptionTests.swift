@@ -146,4 +146,19 @@ struct BubbleCaptionTests {
 
         #expect(text == "Dots & Boxes · 6×6 · 0 – 1")
     }
+
+    @Test("Anagrams' caption has no score until the game is over", arguments: [
+        ([String](), "Anagrams — tap to play!"),
+        (["cat", "."], "Anagrams"),
+        (["cat", ".", "star"], "Anagrams"),
+        (["cat", ".", "star", "."], "Anagrams — game over! · 100 – 400"),
+        (["cat", ".", "tea", "."], "Anagrams — it's a draw! · 100 – 100"),
+    ])
+    func anagramsHidesScores(moves: [String], expected: String) throws {
+        let seats: [String?] = moves.isEmpty ? [nil, "bob"] : ["alice", "bob"]
+        let payload = GamePayload(g: "ana", p: seats, m: moves, c: "l=rtseac")
+        let outcome = try #require(GameType.anagrams.snapshot(payload: payload)).outcome
+
+        #expect(BubbleCaption.text(gameType: .anagrams, payload: payload, outcome: outcome) == expected)
+    }
 }

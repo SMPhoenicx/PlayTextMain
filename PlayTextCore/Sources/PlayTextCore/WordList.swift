@@ -11,12 +11,14 @@
 //  can't be played or dealt. The file has no header because any line in it
 //  is a word.
 //
-//  Replay depends on it: a found word must be in the list. So once shipped
-//  it's append only (docs/PAYLOAD_POLICY.md). A removed word would make an
-//  older game that played it fail replay on a newer app.
+//  Replay doesn't depend on it: only the player's own device checks a word
+//  against the list before sending it, and the receiver trusts the words
+//  (Phase 14 Part D, `AnagramsEngine`). So the list may change between
+//  versions, words removed included, without breaking an older game.
 //
 //  Memory: there's no global copy. The list loads when its owner calls
-//  `bundled()` and goes when the owner lets it go (leaving Anagrams).
+//  `bundled()` (the Anagrams scene, an invite's deal) and goes when the
+//  owner lets it go. A bubble never loads it.
 //
 
 import Foundation

@@ -30,6 +30,9 @@ public extension GameType {
         case .seaBattle:    return 235
         case .crazy8:       return 20
         case .darts:        return 270
+        // A warm red, clear of its grid neighbours (Darts, Sea Battle, and
+        // Checkers above it in the menu). Tuned from screenshots.
+        case .anagrams:     return 0
         }
     }
 
@@ -53,7 +56,7 @@ public extension GameType {
             case .ultimate: return Self.ultimateHue
             }
         case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts:
+             .darts, .anagrams:
             return accentHue
         }
     }
@@ -74,7 +77,7 @@ public extension GameType {
             case .avalanche: return .colored(hue: Self.avalancheSlabHue, lift: Self.avalancheSlabLift)
             }
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts:
+             .darts, .anagrams:
             return boardStyle
         }
     }
@@ -87,7 +90,7 @@ public extension GameType {
         case .checkers:
             return 0.10
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle,
-             .crazy8, .darts:
+             .crazy8, .darts, .anagrams:
             return nil
         }
     }
@@ -103,6 +106,8 @@ public extension GameType {
         case .crazy8:                                        return .colored(hue: 20)
         // The cabinet the round board hangs on, in the tile's violet.
         case .darts:                                         return .colored(hue: 270)
+        // The tile rack's slab, in the tile's red, under cream letter tiles.
+        case .anagrams:                                      return .colored(hue: 0)
         case .chess, .checkers:                              return .squares
         }
     }
@@ -130,7 +135,8 @@ public extension GameType {
         case .chess:
             // White moves first.
             return (theme.markCream, theme.markDark)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
+             .anagrams:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -148,7 +154,7 @@ public extension GameType {
             // Crazy 8's seats have no colors, so every pill is the accent.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts, .anagrams:
             return marks
         }
     }
@@ -166,6 +172,8 @@ public extension GameType {
         case .checkers:             return .checker(king: false)
         case .crazy8:               return .cardBack
         case .darts:                return .dart(.stuck)
+        // The tiles are shared, so a seat's mark is only its color.
+        case .anagrams:             return .stone
         }
     }
 
@@ -177,7 +185,8 @@ public extension GameType {
         switch self {
         case .reversi, .chess:
             return true
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
+             .anagrams:
             return false
         }
     }
@@ -188,7 +197,7 @@ public extension GameType {
     func avatarKind(for player: Int) -> PieceKind {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts:
+             .seaBattle, .darts, .anagrams:
             return .stone
         case .crazy8:
             return .cardBack

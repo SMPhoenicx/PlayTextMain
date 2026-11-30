@@ -121,7 +121,7 @@ extension GameType {
                 .init(value: "301", label: "301",
                       summary: "Count down from 301 to exactly zero. Going under busts the round."),
             ])]
-        case .connectFour, .gomoku, .reversi, .chess, .crazy8:
+        case .connectFour, .gomoku, .reversi, .chess, .crazy8, .anagrams:
             return []
         }
     }
@@ -147,10 +147,31 @@ extension GameType {
     /// The game's generated keys, in `c`'s order after its options.
     public var generatedKeys: [GeneratedKey] {
         switch self {
+        case .anagrams:
+            return [.letters]
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers,
              .chess, .seaBattle, .crazy8, .darts:
             return []
         }
+    }
+}
+
+extension GameConfig {
+    /// This config with every generated key dealt afresh, for a new invite
+    /// or a Rematch, which mustn't replay the same puzzle. `rng` is the
+    /// system RNG in the app: the values travel in `c`, so replay never
+    /// depends on it. A game without generated keys comes back unchanged.
+    /// Throws only if a deal's data is missing from the bundle.
+    public func dealingGeneratedKeys(using rng: inout some RandomNumberGenerator) throws -> GameConfig {
+        var dealt = self
+        for key in gameType.generatedKeys {
+            switch key {
+            case .letters:
+                // Loaded for the deal only and dropped after (extension memory).
+                dealt = dealt.setting(.letters, to: try WordList.bundled().dealLetters(using: &rng))
+            }
+        }
+        return dealt
     }
 }
 

@@ -248,6 +248,8 @@ class MessagesViewController: MSMessagesAppViewController {
         placing = nil
         // Reopening the invite before moving shows the intro again.
         introStarted = nil
+        // A turn clock keeps its deadline, but no timer sends while closed.
+        (currentChild as? GameViewController)?.suspendTurnClock()
         presentedViewController?.dismiss(animated: false)
     }
 
@@ -347,8 +349,11 @@ class MessagesViewController: MSMessagesAppViewController {
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
 
         // A joiner opens an invite on its intro, until Start. Not a room:
-        // its screen has its own Join.
-        if case .joinCandidate = role, !gameType.joinsBeforePlaying, introStarted != selected.url {
+        // its screen has its own Join. A joiner with a turn under way on it
+        // (a saved chain, or a turn clock started) goes back to the board,
+        // where a clock that has run out sends at once.
+        if case .joinCandidate = role, !gameType.joinsBeforePlaying, introStarted != selected.url,
+           !hasSavedTurn(on: selected.url, in: conversation) {
             showIntro(gameType: gameType, payload: payload, selection: selected.url, session: selected.session)
             return
         }
@@ -389,6 +394,14 @@ class MessagesViewController: MSMessagesAppViewController {
     /// goes in a payload (invariant 3).
     private static func savedTurnKey(_ url: URL, in conversation: MSConversation) -> String {
         "\(conversation.localParticipantIdentifier.uuidString) \(url.absoluteString)"
+    }
+
+    /// Whether a turn built on `url` is under way: saved moves, or a turn
+    /// clock's deadline.
+    private func hasSavedTurn(on url: URL?, in conversation: MSConversation) -> Bool {
+        guard let url else { return false }
+        let base = Self.savedTurnKey(url, in: conversation)
+        return SavedTurns.deadline(base: base) != nil || !(SavedTurns.moves(base: base) ?? []).isEmpty
     }
 
     // MARK: - Live bubbles
@@ -505,8 +518,8 @@ class MessagesViewController: MSMessagesAppViewController {
     private func sendInvite(_ gameType: GameType, config: GameConfig) {
         guard let conversation = activeConversation,
               let menu = currentChild as? HomeMenuViewController, !menu.model.isSending else { return }
-        let payload = newInvite(gameType, config: config)
-        guard let message = inviteMessage(payload, gameType: gameType) else { return }
+        guard let payload = newInvite(gameType, config: config),
+              let message = inviteMessage(payload, gameType: gameType) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         SoundPlayer.shared.play(.confirm)
         menu.model.isSending = true
@@ -528,11 +541,22 @@ class MessagesViewController: MSMessagesAppViewController {
         }
     }
 
-    /// A fresh invite with the creator in the last seat. Only replay needs
-    /// the seed to be deterministic, so it comes from the system RNG.
-    private func newInvite(_ gameType: GameType, config: GameConfig) -> GamePayload {
-        gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max),
-                               config: config)
+    /// A fresh invite with the creator in the last seat, its generated
+    /// options (Anagrams' letters) dealt fresh, so a Rematch gets new ones.
+    /// Only replay needs the seed and the deal to be deterministic, so both
+    /// come from the system RNG. nil, with a toast, if the deal's word list
+    /// won't load.
+    private func newInvite(_ gameType: GameType, config: GameConfig) -> GamePayload? {
+        var rng = SystemRandomNumberGenerator()
+        do {
+            let dealt = try config.dealingGeneratedKeys(using: &rng)
+            return gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max),
+                                          config: dealt)
+        } catch {
+            Self.log.error("Dealing an invite failed: \(error.localizedDescription, privacy: .public)")
+            showToast("Couldn't start the game. Try again.")
+            return nil
+        }
     }
 
     /// A fresh game's invite message, in a fresh session; nil (with a
@@ -553,7 +577,8 @@ class MessagesViewController: MSMessagesAppViewController {
     /// user to send (they may add a note), then closes the extension so the
     /// staged bubble is in view, as a move staged after a failed send does.
     private func stageRematch(_ gameType: GameType, config: GameConfig, conversation: MSConversation) {
-        guard let message = inviteMessage(newInvite(gameType, config: config), gameType: gameType) else { return }
+        guard let payload = newInvite(gameType, config: config),
+              let message = inviteMessage(payload, gameType: gameType) else { return }
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             if let error {
                 Self.log.error("Staging a rematch failed: \(error.localizedDescription, privacy: .public)")
@@ -715,7 +740,7 @@ class MessagesViewController: MSMessagesAppViewController {
                           session: MSSession?, conversation: MSConversation,
                           display: GameDisplay = .opened, base: String?) {
         let gameVC: GameViewController
-        let scores = gameType.scores(payload: payload)
+        let scores = gameType.scores(payload: payload, viewer: role.playerNumber)
         // My own sent turn isn't news: it shows statically (Phase 9 Part B).
         // Spectators and join candidates never moved, so theirs replays.
         let replaysEntrance: Bool
@@ -764,6 +789,20 @@ class MessagesViewController: MSMessagesAppViewController {
         if display == .opened, let base {
             restoreSavedChain(base: base, gameType: gameType, payload: payload, gameVC: gameVC)
         }
+        // The turn clock's deadline is this turn's, saved with its chain.
+        // Set on every route, after the display state, which reschedules
+        // the time-up; a sent game has no turn of mine left to time.
+        if let clock = gameType.turnClock, display == .opened, let base {
+            gameVC.turnDeadline = SavedTurns.deadline(base: base)
+            gameVC.onStartClock = { [weak gameVC] in
+                let deadline = Date().addingTimeInterval(clock.duration)
+                SavedTurns.saveDeadline(deadline, base: base)
+                gameVC?.turnDeadline = deadline
+            }
+        } else {
+            gameVC.turnDeadline = nil
+            gameVC.onStartClock = nil
+        }
 
         // Re-wire callbacks every route: payload/session change each turn.
         gameVC.onProposeMove = { [weak self, weak gameVC] move in
@@ -802,20 +841,28 @@ class MessagesViewController: MSMessagesAppViewController {
 
     /// Puts back the chain saved on `base` if replay still accepts it as
     /// mine on this message, with each link's scores from replay. Otherwise
-    /// the entry is stale (a reset identity, a tampered store) and goes.
+    /// the entry is stale (a reset identity, a tampered store): its moves
+    /// go, but a turn clock's deadline stays, so a stale chain can't
+    /// restart the clock. An entry with only a deadline (Start, no word
+    /// yet) has no chain to restore.
     private func restoreSavedChain(base: String, gameType: GameType, payload: GamePayload,
                                    gameVC: GameViewController) {
-        guard let saved = SavedTurns.moves(base: base) else { return }
+        guard let saved = SavedTurns.moves(base: base), !saved.isEmpty else { return }
         guard let chain = gameType.restorableChain(payload: payload, token: PlayerIdentity.token, moves: saved)
         else {
             Self.log.notice("Dropped a saved turn that no longer holds: \(saved.count) moves")
-            SavedTurns.clear(base: base)
+            if SavedTurns.deadline(base: base) != nil {
+                SavedTurns.save(moves: [], base: base)
+            } else {
+                SavedTurns.clear(base: base)
+            }
             return
         }
+        let viewer = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p).playerNumber
         var links: [(move: String, scores: Scores?)] = []
         for (index, move) in chain.enumerated() {
             let after = turnPayload(payload, chain: Array(chain[...index]), gameType: gameType)
-            links.append((move, gameType.scores(payload: after)))
+            links.append((move, gameType.scores(payload: after, viewer: viewer)))
         }
         gameVC.restoreChain(links)
     }
@@ -894,8 +941,9 @@ class MessagesViewController: MSMessagesAppViewController {
             return
         }
         let scores = gameType.previewsConsequences || firing
-            ? gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move))
-            : gameType.scores(payload: turn)
+            ? gameType.scores(payload: gameType.preparePayloadForAppend(payload: turn, newMove: move),
+                              viewer: myNumber)
+            : gameType.scores(payload: turn, viewer: myNumber)
         switch firing ? gameType.revealPlay(for: step) : gameType.movePlay(for: step) {
         case .commit:
             gameVC.commitLocally(move: move, scores: scores)
@@ -956,7 +1004,7 @@ class MessagesViewController: MSMessagesAppViewController {
         }
         // Weak gameVC: if a re-route replaces it mid-celebration, the move still goes out.
         gameVC.playWinningMove(moves: newPayload.m, outcome: newSnapshot.outcome,
-                               scores: gameType.scores(payload: newPayload)) {
+                               scores: gameType.scores(payload: newPayload, viewer: myNumber)) {
             [weak self, weak gameVC] in
             self?.deliver(message, gameType: gameType, payload: newPayload, snapshot: newSnapshot,
                           in: conversation, gameVC: gameVC, base: base, failureToast: Self.moveFailedToast)

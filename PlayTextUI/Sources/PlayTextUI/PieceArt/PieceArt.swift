@@ -111,6 +111,8 @@ public enum PieceArt {
             case .held:  drawHeldDart(in: rect, base: base, ctx: ctx)
             case .stuck: drawStuckDart(in: rect, base: base, ctx: ctx, traits: traits)
             }
+        case .letterTile(let letter):
+            drawLetterTile(letter, in: rect, base: base, ctx: ctx, traits: traits)
         case .sounding(let count):
             let diameter = min(rect.width, rect.height / (1 + flatShadowDrop / 2))
             let drop = diameter / 2 * flatShadowDrop
@@ -122,6 +124,55 @@ public enum PieceArt {
             drawText(String(count), font: Theme.sceneFont(.score, size: digit.height),
                      color: Theme.current.markDark.resolvedColor(with: traits), in: digit, leading: false, ctx: ctx)
         }
+    }
+
+    // MARK: - Letter tiles
+
+    /// A letter tile, as fractions of the largest square in its rect: the
+    /// corner radius, how far the face sits above its edge (the tile's
+    /// thickness), and the contact shadow's drop below it.
+    private static let tileCorner: CGFloat = 0.18
+    private static let tileThickness: CGFloat = 0.08
+    private static let tileShadowDrop: CGFloat = 0.05
+    /// The letter's ink height on the face, and a face-down tile's inset
+    /// panel (in the edge color), both as fractions of the face.
+    private static let tileLetterHeight: CGFloat = 0.5
+    private static let tileBackPanel: CGFloat = 0.5
+
+    /// A raised tile (rule 4's chip, square): a contact shadow, the edge in
+    /// the base color at L −0.12, then the face lifted by the thickness, and
+    /// on it the letter, or a face-down panel.
+    private static func drawLetterTile(_ letter: Character?, in rect: CGRect, base: UIColor,
+                                       ctx: CGContext, traits: UITraitCollection) {
+        let side = min(rect.width, rect.height)
+        let thickness = side * tileThickness
+        let drop = side * tileShadowDrop
+        // The stack (face top to shadow bottom) is centered in the rect.
+        let body = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2,
+                          width: side, height: side - thickness - drop)
+        let radius = side * tileCorner
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+        func fill(_ rect: CGRect, _ color: UIColor) {
+            ctx.addPath(roundedPath(rect, radius: radius))
+            ctx.setFillColor(color.cgColor)
+            ctx.fillPath()
+        }
+        fill(body.offsetBy(dx: 0, dy: thickness + drop), Theme.current.contactShadow.resolvedColor(with: traits))
+        fill(body.offsetBy(dx: 0, dy: thickness), edge)
+        fill(body, base)
+
+        guard let letter else {
+            let panel = body.insetBy(dx: body.width * (1 - tileBackPanel) / 2,
+                                     dy: body.height * (1 - tileBackPanel) / 2)
+            ctx.addPath(roundedPath(panel, radius: radius * tileBackPanel))
+            ctx.setFillColor(edge.cgColor)
+            ctx.fillPath()
+            return
+        }
+        let ink = body.insetBy(dx: body.width * (1 - tileLetterHeight) / 2,
+                               dy: body.height * (1 - tileLetterHeight) / 2)
+        drawText(String(letter).uppercased(), font: Theme.sceneFont(.score, size: ink.height),
+                 color: Theme.current.markDark.resolvedColor(with: traits), in: ink, leading: false, ctx: ctx)
     }
 
     /// A mine's spikes: how many, and how far they reach as a fraction of
@@ -973,7 +1024,7 @@ public enum PieceArt {
             }
             return outline
         case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
-             .mine, .sounding, .dart:
+             .mine, .sounding, .dart, .letterTile:
             return nil
         }
     }

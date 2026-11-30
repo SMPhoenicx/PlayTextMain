@@ -108,6 +108,80 @@ struct SavedTurnsTests {
         }
     }
 
+    // MARK: - Turn deadline (Phase 14 Part D)
+
+    private static let deadline = start.addingTimeInterval(60)
+
+    @Test("A deadline saved before any move loads back, with an empty chain")
+    func deadlineRoundTrip() throws {
+        try withScratchDefaults { defaults in
+            SavedTurns.saveDeadline(Self.deadline, base: Self.baseA, in: defaults, now: Self.start)
+
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == Self.deadline)
+            #expect(SavedTurns.moves(base: Self.baseA, in: defaults) == [])
+        }
+    }
+
+    @Test("Saving the chain keeps the deadline, and saving the deadline keeps the chain")
+    func deadlineAndChainKeepEachOther() throws {
+        try withScratchDefaults { defaults in
+            SavedTurns.saveDeadline(Self.deadline, base: Self.baseA, in: defaults, now: Self.start)
+
+            SavedTurns.save(moves: ["cat"], base: Self.baseA, in: defaults, now: Self.start)
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == Self.deadline)
+
+            let later = Self.deadline.addingTimeInterval(5)
+            SavedTurns.saveDeadline(later, base: Self.baseA, in: defaults, now: Self.start)
+            #expect(SavedTurns.moves(base: Self.baseA, in: defaults) == ["cat"])
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == later)
+        }
+    }
+
+    @Test("A chain saved without a clock has no deadline, and another base's deadline isn't its")
+    func noDeadline() throws {
+        try withScratchDefaults { defaults in
+            SavedTurns.save(moves: ["21"], base: Self.baseA, in: defaults, now: Self.start)
+            SavedTurns.saveDeadline(Self.deadline, base: Self.baseB, in: defaults, now: Self.start)
+
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == nil)
+            #expect(SavedTurns.deadline(base: "https://example.com/g?d=other", in: defaults) == nil)
+        }
+    }
+
+    @Test("Clearing a base drops its deadline too")
+    func clearDropsDeadline() throws {
+        try withScratchDefaults { defaults in
+            SavedTurns.saveDeadline(Self.deadline, base: Self.baseA, in: defaults, now: Self.start)
+
+            SavedTurns.clear(base: Self.baseA, in: defaults)
+
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == nil)
+        }
+    }
+
+    @Test("A deadline expires with its entry after 30 days")
+    func deadlineExpires() throws {
+        try withScratchDefaults { defaults in
+            SavedTurns.saveDeadline(Self.deadline, base: Self.baseA, in: defaults, now: Self.start)
+
+            SavedTurns.removeExpired(in: defaults, now: Self.start.addingTimeInterval(SavedTurns.expiry + 1))
+
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == nil)
+        }
+    }
+
+    @Test("An entry an older build saved, with no deadline field, still loads")
+    func olderEntryLoads() throws {
+        try withScratchDefaults { defaults in
+            // Phase 9's shape; `savedAt` is a reference-date number, as JSONEncoder writes a Date.
+            let json = #"[{"base":"https://example.com/g?d=aaa","moves":["21"],"savedAt":800000000}]"#
+            defaults.set(Data(json.utf8), forKey: SavedTurns.key)
+
+            #expect(SavedTurns.moves(base: Self.baseA, in: defaults) == ["21"])
+            #expect(SavedTurns.deadline(base: Self.baseA, in: defaults) == nil)
+        }
+    }
+
     /// What an older build, or a bad write, might have left under the key.
     enum Blob: Sendable {
         case data(Data)

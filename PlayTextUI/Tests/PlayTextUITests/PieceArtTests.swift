@@ -181,7 +181,7 @@ struct PieceArtTests {
                       .checker(king: false), .checker(king: true),
                       .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
                       .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts),
-                      .dart(.held), .dart(.stuck)])
+                      .dart(.held), .dart(.stuck), .letterTile("a"), .letterTile("w"), .letterTile(nil)])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 
@@ -190,6 +190,25 @@ struct PieceArtTests {
                        (bitmap.width - 1, bitmap.height - 1)] {
             #expect(bitmap.pixel(x: x, y: y).a == 0, "corner (\(x), \(y))")
         }
+    }
+
+    @Test("A letter tile shows its letter: face down, and each letter, draw differently")
+    func letterTilesDiffer() throws {
+        let down = try #require(render(.letterTile(nil), color: theme.markCream).pngData())
+        let a = try #require(render(.letterTile("a"), color: theme.markCream).pngData())
+        let w = try #require(render(.letterTile("w"), color: theme.markCream).pngData())
+
+        #expect(down != a)
+        #expect(a != w)
+    }
+
+    @Test("Letter tiles are separate cache keys", arguments: [PieceKind.letterTile("a"), .letterTile(nil)])
+    func letterTileKeys(kind: PieceKind) {
+        let light = traits(.light, scale: 2)
+
+        let tile = PieceArt.texture(kind, color: theme.markCream, pointSize: 40, traits: light)
+
+        #expect(tile !== PieceArt.texture(.letterTile("b"), color: theme.markCream, pointSize: 40, traits: light))
     }
 
     // UIUX §11 rule 4 in a 60 pt rect: r = 60 / 2.168 ≈ 27.7. A ringed chip
@@ -343,6 +362,7 @@ struct PieceArtTests {
         #expect(PieceKind(ship: tee) == .shapedShip(.tee, rotation: .east))
         #expect(PieceArt.shipOutline(.ship(length: 2, vertical: false), in: CGRect(x: 0, y: 0, width: 50, height: 20)) != nil)
         #expect(PieceArt.shipOutline(.stone, in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
+        #expect(PieceArt.shipOutline(.letterTile("a"), in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
     }
 
     @Test("A ship's rect is its bounding box inset 12% of a cell")

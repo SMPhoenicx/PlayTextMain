@@ -23,6 +23,10 @@ struct GameTypeTests {
     /// A setup game's seats are both claimed, as its fleets must be, and
     /// Crazy 8's room has dealt: nobody moves before both seats are ready.
     private func payload(_ gameType: GameType, moves: [String]) -> GamePayload {
+        if !gameType.generatedKeys.isEmpty {
+            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves,
+                               c: GameConfig.onTheWire(for: gameType).encoded)
+        }
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
                                s: Crazy8EngineTests.twoSeats.seed, su: ["r", "r"])
@@ -751,9 +755,11 @@ struct GameTypeTests {
     @Test("A two-seat invite matches Phase 2: seat 0 open, creator in seat 1",
           arguments: GameType.allCases.filter { !$0.usesSeed })
     func inviteMatchesPhase2(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
+        let config = GameConfig.onTheWire(for: gameType)
 
-        #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: []))
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: config)
+
+        #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: [], c: config.encoded))
     }
 
     @Test("A Crazy 8 invite is a room holding only its creator, not yet ready, with the seed")
@@ -1143,12 +1149,20 @@ struct GameTypeTests {
         #expect(invite == GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=mis"))
     }
 
-    @Test("A default config leaves c out of the invite", arguments: GameType.allCases)
+    @Test("A default config leaves c out of the invite", arguments: GameType.allCases.filter(\.generatedKeys.isEmpty))
     func defaultInviteHasNoConfig(gameType: GameType) {
         let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: GameConfig(defaultsFor: gameType))
 
         #expect(invite.c == nil)
         #expect(invite == gameType.invitePayload(creatorToken: "bob", seed: 42))
+    }
+
+    @Test("An Anagrams invite always carries its letters")
+    func anagramsInviteCarriesLetters() {
+        let invite = GameType.anagrams.invitePayload(creatorToken: "bob", seed: 42,
+                                                     config: .onTheWire(for: .anagrams))
+
+        #expect(invite == GamePayload(g: "ana", p: [nil, "bob"], m: [], c: "l=rtseac"))
     }
 
     @Test("A rematch built from a finished game's config keeps it")
@@ -1160,5 +1174,118 @@ struct GameTypeTests {
 
         #expect(rematch.c == finished.c)
         #expect(rematch.m.isEmpty)
+    }
+}
+
+/// Anagrams through the registry (Phase 14 Part D): the letters from `c`,
+/// words chained, `"."` passing the turn, and scores nobody sees early.
+@Suite("GameType: Anagrams")
+struct GameTypeAnagramsTests {
+
+    /// The joiner (seat 0) has claimed; letters one each of a, c, e, r, s, t.
+    private func payload(_ moves: [String]) -> GamePayload {
+        GamePayload(g: "ana", p: ["alice", "bob"], m: moves, c: "l=\(GameConfig.fixtureLetters)")
+    }
+
+    @Test("Words keep the turn, and each player's time-up passes it on or ends the game", arguments: [
+        ([String](), "cat", TurnStep.keepsTurn, 1),
+        (["cat"], ".", .passesTurn, 1),
+        (["cat", "."], "star", .keepsTurn, 2),
+        (["cat", ".", "star"], ".", .winsForMover, 2),   // 400 beats 100
+        (["star", ".", "cat"], ".", .passesTurn, 2),     // a loss passes, as every game's does
+        (["cat", ".", "tea"], ".", .passesTurn, 2),      // a draw too
+    ])
+    func turnSteps(history: [String], move: String, step: TurnStep, player: Int) {
+        #expect(GameType.anagrams.turnStep(payload: payload(history), move: move, player: player) == step)
+    }
+
+    @Test("A buildable word outside the list loads: the receiver trusts the word list")
+    func unlistedWordLoads() throws {
+        let snapshot = try #require(GameType.anagrams.snapshot(payload: payload(["cart", "."])))
+
+        #expect(snapshot.currentPlayer == 2)
+    }
+
+    @Test("A word the letters can't build, or a repeat, doesn't load", arguments: [["ana"], ["cat", "cat"], ["CAT"]])
+    func tamperedWords(moves: [String]) {
+        #expect(GameType.anagrams.snapshot(payload: payload(moves)) == nil)
+        #expect(GameType.anagrams.scores(payload: payload(moves), viewer: 1) == nil)
+    }
+
+    @Test("Without its letters the game doesn't load", arguments: [nil, "l=rtsea"] as [String?])
+    func missingLetters(c: String?) {
+        let payload = GamePayload(g: "ana", p: [nil, "bob"], m: [], c: c)
+
+        #expect(GameType.anagrams.snapshot(payload: payload) == nil)
+    }
+
+    @Test("The caption's scores stay hidden until the game is over", arguments: [
+        ([String](), nil as Scores?),
+        (["cat"], nil),
+        (["cat", ".", "star"], nil),
+        (["cat", ".", "star", "."], Scores(p1: "100", p2: "400")),
+    ])
+    func publicScores(moves: [String], expected: Scores?) {
+        #expect(GameType.anagrams.scores(payload: payload(moves)) == expected)
+    }
+
+    @Test("Each viewer sees their own total and ? for the other until the game is over", arguments: [
+        ([String](), 1 as Int?, Scores(p1: "0", p2: "?")),
+        (["cat"], 1, Scores(p1: "100", p2: "?")),
+        (["cat"], 2, Scores(p1: "?", p2: "0")),
+        (["cat", ".", "star"], 2, Scores(p1: "?", p2: "400")),
+        (["cat", ".", "star"], 1, Scores(p1: "100", p2: "?")),
+        (["cat", ".", "star"], nil, Scores(p1: "?", p2: "?")),     // a spectator
+        (["cat", ".", "star", "."], 2, Scores(p1: "100", p2: "400")),
+        (["cat", ".", "star", "."], nil, Scores(p1: "100", p2: "400")),
+    ])
+    func viewerScores(moves: [String], viewer: Int?, expected: Scores) {
+        #expect(GameType.anagrams.scores(payload: payload(moves), viewer: viewer) == expected)
+    }
+
+    @Test("Every other game's header scores are its public ones",
+          arguments: GameType.allCases.filter { $0 != .anagrams && $0.generatedKeys.isEmpty }, [1, 2, nil] as [Int?])
+    func otherGamesDontHide(gameType: GameType, viewer: Int?) {
+        let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: [])
+
+        #expect(gameType.scores(payload: payload, viewer: viewer) == gameType.scores(payload: payload))
+    }
+
+    @Test("Only Anagrams plays against a clock: 60 seconds, then time-up")
+    func turnClock() {
+        #expect(GameType.anagrams.turnClock?.duration == 60)
+        #expect(GameType.anagrams.turnClock?.timeUpMove == ".")
+        #expect(GameType.allCases.filter { $0.turnClock != nil } == [.anagrams])
+    }
+
+    @Test("A saved chain of words restores for the joiner, and stops at time-up")
+    func restoresWords() {
+        let invite = GamePayload(g: "ana", p: [nil, "bob"], m: [], c: "l=rtseac")
+
+        #expect(GameType.anagrams.restorableChain(payload: invite, token: "alice", moves: ["cat", "star"])
+                == ["cat", "star"])
+        #expect(GameType.anagrams.restorableChain(payload: invite, token: "alice", moves: ["cat", "."]) == nil)
+        #expect(GameType.anagrams.restorableChain(payload: invite, token: "bob", moves: ["cat"]) == nil)
+    }
+
+    @Test("The newest turn's mover is the player whose time-up it was")
+    func lastMover() {
+        #expect(GameType.anagrams.lastMover(payload: payload(["cat", "."])) == 1)
+        #expect(GameType.anagrams.lastMover(payload: payload(["cat", ".", "star"])) == 2)
+    }
+
+    @Test("Anagrams has no options, deals its letters, and neither previews nor undoes")
+    func registry() {
+        #expect(GameType.anagrams.options.isEmpty)
+        #expect(GameType.anagrams.generatedKeys == [.letters])
+        #expect(!GameType.anagrams.previewsMoves)
+        #expect(!GameType.anagrams.hasUndo)
+        #expect(GameType.anagrams.seatCount == 2...2)
+    }
+
+    @Test("The bubble's caption has no score until the game is over")
+    func caption() {
+        #expect(GameType.anagrams.caption(for: .inProgress, payload: payload(["cat", "."])) == "Anagrams")
+        #expect(GameType.anagrams.accessibilityNote(payload: payload(["cat"])) == nil)
     }
 }

@@ -26,6 +26,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     case seaBattle    = "sea"
     case crazy8       = "c8x"
     case darts        = "drt"
+    case anagrams     = "ana"
 
     // Declared here, not in the extension: conforming an imported type to an
     // imported protocol is a compiler warning.
@@ -44,6 +45,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .seaBattle:    return "Sea Battle"
         case .crazy8:       return "Crazy 8"
         case .darts:        return "Darts"
+        case .anagrams:     return "Anagrams"
         }
     }
 
@@ -142,6 +144,16 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             count and it passes. After ten turns each, the lower score wins. \
             Equal scores draw.
             """
+        case .anagrams:
+            return """
+            Both players get the same six letters and one minute each. Tap \
+            Start to see them, then tap letters to spell a word of three to six \
+            letters and Submit it. Tap the word to take back its last letter. A \
+            letter can be used as often as it appears. Words score 100 for \
+            three letters, 400 for four, 1,200 for five and 2,000 for six. You \
+            can't play a word twice. Neither of you sees the other's words \
+            until both have played. The higher total wins; equal totals draw.
+            """
         }
     }
 
@@ -149,7 +161,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var seatCount: ClosedRange<Int> {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts:
+             .seaBattle, .darts, .anagrams:
             return 2...2
         case .crazy8:
             // A room may hold only its creator; the deal needs the engine's 2.
@@ -171,7 +183,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var usesSeed: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts:
+             .seaBattle, .darts, .anagrams:
             return false
         case .crazy8:
             return true
@@ -182,12 +194,13 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// Mancala: previewing every pit's sowing would work out the move for the
     /// player, so the tap sends. Nor in Crazy 8, which `playsLive`, nor in
     /// Darts, where a throw is a skill input, not a move to try: the round's
-    /// last dart sends from its throw.
+    /// last dart sends from its throw. Nor in Anagrams, whose turn ends when
+    /// its clock does: time-up sends with no tap (`turnClock`).
     public var previewsMoves: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle:
             return true
-        case .mancala, .crazy8, .darts:
+        case .mancala, .crazy8, .darts, .anagrams:
             return false
         }
     }
@@ -200,7 +213,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var playsLive: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts:
+             .seaBattle, .darts, .anagrams:
             return false
         case .crazy8:
             return true
@@ -214,7 +227,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var previewsConsequences: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .crazy8, .darts:
+             .crazy8, .darts, .anagrams:
             return true
         case .seaBattle:
             return false
@@ -232,7 +245,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .chess, .checkers:
             return true
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .seaBattle, .crazy8,
-             .darts:
+             .darts, .anagrams:
             return false
         }
     }
@@ -243,10 +256,24 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var hasSetupPhase: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .crazy8, .darts:
+             .crazy8, .darts, .anagrams:
             return false
         case .seaBattle:
             return true
+        }
+    }
+
+    /// The clock a turn is played against, or nil for a game without one.
+    /// Only Anagrams: Start sets a deadline on the player's device (saved
+    /// with the turn's chain, `SavedTurns`), and when it passes the turn
+    /// sends `timeUpMove` with no tap.
+    public var turnClock: TurnClock? {
+        switch self {
+        case .anagrams:
+            return TurnClock(duration: 60, timeUpMove: AnagramsEngine.encodeMove(.timeUp))
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return nil
         }
     }
 
@@ -324,6 +351,14 @@ public struct Scores: Equatable, Sendable {
         self.p1 = p1
         self.p2 = p2
     }
+}
+
+/// A turn played against the clock (`GameType.turnClock`).
+public struct TurnClock: Equatable, Sendable {
+    /// From Start to the end of the turn.
+    public let duration: TimeInterval
+    /// The move the turn sends when the clock runs out, which passes it.
+    public let timeUpMove: String
 }
 
 /// What a legal move does to the mover's turn. Together with the game's
@@ -426,6 +461,9 @@ extension GameType {
         case .darts:
             guard let engine = dartsEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .anagrams:
+            guard let engine = anagramsEngine(payload) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         }
     }
 
@@ -470,6 +508,13 @@ extension GameType {
         return DartsEngine.replay(payload.m, setup: .init(config: config))
     }
 
+    /// Anagrams' replay on the payload's letters. nil for a `c` that isn't
+    /// valid, like a tampered move. It trusts the word list, so it needs none.
+    private func anagramsEngine(_ payload: GamePayload) -> AnagramsEngine? {
+        guard let config = GameConfig(payload.c, for: .anagrams) else { return nil }
+        return AnagramsEngine.replay(payload.m, setup: .init(letters: config.value(for: .letters)))
+    }
+
     /// Crazy 8's replay: the deck is the seed's, dealt to `p.count` seats.
     /// nil without a seed, or before the room has dealt.
     private func crazy8Engine(_ payload: GamePayload) -> Crazy8Engine? {
@@ -477,9 +522,11 @@ extension GameType {
         return Crazy8Engine.replay(payload.m, setup: .init(seatCount: payload.p.count, seed: seed))
     }
 
-    /// Each seat's running score, shown in the header pills and as the
-    /// caption's "12 – 9" suffix. nil for games with no running score. Callers
-    /// only pass payloads whose snapshot exists.
+    /// Each seat's running score, as anyone may see it: the caption's
+    /// "12 – 9" suffix, and the header's through `scores(payload:viewer:)`.
+    /// nil for games with no running score, and for Anagrams until the game
+    /// is over, since a total would give away how the first player did.
+    /// Callers only pass payloads whose snapshot exists.
     public func scores(payload: GamePayload) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .chess, .checkers, .seaBattle, .crazy8:
@@ -497,8 +544,32 @@ extension GameType {
             // High score's totals, or what 301 has left.
             guard let engine = dartsEngine(payload) else { return nil }
             return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
+        case .anagrams:
+            guard let engine = anagramsEngine(payload), engine.outcome != .inProgress else { return nil }
+            return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
         }
     }
+
+    /// The scores the header shows `viewer` (a player number; nil for a
+    /// spectator). The same as `scores(payload:)`, except in Anagrams until
+    /// the game is over: the viewer's own running total, and
+    /// `hiddenScore` for the other seat, whose words they mustn't learn
+    /// before playing their own turn. A spectator sees neither.
+    public func scores(payload: GamePayload, viewer: Int?) -> Scores? {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts:
+            return scores(payload: payload)
+        case .anagrams:
+            guard let engine = anagramsEngine(payload) else { return nil }
+            guard engine.outcome == .inProgress else { return scores(payload: payload) }
+            let shown = { (player: Int) in viewer == player ? "\(engine.score(for: player))" : Self.hiddenScore }
+            return Scores(p1: shown(1), p2: shown(2))
+        }
+    }
+
+    /// A score the viewer may not see yet.
+    public static let hiddenScore = "?"
 
     /// A short sentence for the board's accessibility summary that the
     /// header can't carry: "Check." while the chess player to move is in
@@ -508,7 +579,10 @@ extension GameType {
     /// neutral, since the note has no viewpoint.
     public func accessibilityNote(payload: GamePayload) -> String? {
         switch self {
-        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .crazy8, .darts:
+        // Never Anagrams' letters or words: the note has no viewpoint, and
+        // they're hidden until Start and until both have played.
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .crazy8, .darts,
+             .anagrams:
             return nil
         case .seaBattle:
             guard let rules = seaBattleRules(payload),
@@ -574,6 +648,10 @@ extension GameType {
         case .darts:
             guard let decoded = DartsEngine.decodeMove(move),
                   let engine = dartsEngine(payload) else { return false }
+            return engine.isLegal(decoded)
+        case .anagrams:
+            guard let decoded = AnagramsEngine.decodeMove(move),
+                  let engine = anagramsEngine(payload) else { return false }
             return engine.isLegal(decoded)
         }
     }
@@ -657,7 +735,7 @@ extension GameType {
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .anagrams:
             var next = payload
             next.m.append(newMove)
             return next

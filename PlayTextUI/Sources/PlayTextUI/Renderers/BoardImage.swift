@@ -95,6 +95,20 @@ public enum BoardImage {
             let engine = DartsEngine.replay(moves, setup: rules) ?? DartsEngine(rules: rules)
             return DartsRenderer.image(for: engine, style: gameType.boardStyle(config: config), size: size,
                                        traits: traits)
+        case .anagrams:
+            // No spoilers: `scores(payload:)` is nil until the game is over,
+            // and the letters turn face up only then too.
+            let config = GameConfig(payload.c, for: gameType)
+            let totals = gameType.scores(payload: payload)
+            let winner: Int? = if case .won(let player) = gameType.snapshot(payload: payload)?.outcome {
+                player
+            } else {
+                nil
+            }
+            return AnagramsRenderer.image(letters: totals == nil ? nil : config?.value(for: .letters),
+                                          totals: totals, winner: winner,
+                                          style: config.map(gameType.boardStyle(config:)) ?? gameType.boardStyle,
+                                          size: size, traits: traits)
         }
     }
 

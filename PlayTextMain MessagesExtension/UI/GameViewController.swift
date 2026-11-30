@@ -45,6 +45,15 @@
 //  (Phase 9 Part B): my own sent turn shows statically (`replaysEntrance`
 //  false), and a restored chain (`restoreChain`) replays only its last move.
 //
+//  Turn clock (Phase 14 Part D): a game with a `turnClock` (Anagrams) runs
+//  my turn against a wall-clock `turnDeadline` the owner keeps (in
+//  `SavedTurns`, so closing the extension doesn't stop it). The scene's
+//  Start reports up through `onStartClock`; the owner sets the deadline.
+//  When it passes on my turn, the clock's time-up move goes up through
+//  `onProposeMove` like a tap, with no tap: the owner sends it with the
+//  chain. A board opened after the deadline sends at once, after the
+//  rise-in.
+//
 //  Rotate screen (Phase 11 Part G): in the wrong orientation a
 //  `RotateScreenView` covers everything. Showing it drops a preview or a
 //  selection (a send in flight carries on), and a replay waits until it has
@@ -129,6 +138,18 @@ final class GameViewController: UIViewController {
     /// A move joined the chain → owner saves the whole chain, so it survives
     /// swiping out until the turn is sent.
     var onChainChanged: (([String]) -> Void)?
+    /// The scene's Start, in a game with a `turnClock` → owner saves the
+    /// deadline and sets `turnDeadline`.
+    var onStartClock: (() -> Void)?
+    /// When my turn's clock runs out, in a game with a `turnClock`; nil
+    /// before Start. The owner sets it on every route, which reschedules
+    /// the time-up.
+    var turnDeadline: Date? {
+        didSet {
+            configureScene()
+            scheduleTimeUp()
+        }
+    }
 
     private(set) var mode: BoardMode = .live
     /// The real, last-sent state.
@@ -216,6 +237,11 @@ final class GameViewController: UIViewController {
     private static let riseInDelay: TimeInterval = 0.45
     /// How long a replay waits for `didTransition` before playing anyway.
     private static let entranceFallbackDelay: TimeInterval = 1.0
+    /// After a time-up whose send failed (and couldn't stage), the next
+    /// try waits this long, so a refusing Messages isn't hammered.
+    private static let timeUpRetryDelay: TimeInterval = 5
+    /// The newest time-up timer's; rescheduling or leaving voids older ones.
+    private var timeUpToken = 0
 
     /// Local player's number (seat index + 1), or nil for spectators. A join
     /// candidate counts as the seat it would claim.
@@ -256,6 +282,7 @@ final class GameViewController: UIViewController {
                 #endif
             }
             scene = nil
+            timeUpToken += 1
             PieceArt.purge()
             SoundPlayer.shared.purge()
         }
@@ -441,6 +468,7 @@ final class GameViewController: UIViewController {
         case .seaBattle:    return SeaBattleScene(size: size)
         case .crazy8:       return Crazy8Scene(size: size)
         case .darts:        return DartsScene(size: size)
+        case .anagrams:     return AnagramsScene(size: size)
         }
     }
 
@@ -463,6 +491,64 @@ final class GameViewController: UIViewController {
             let isSeated = if case .seated = role { true } else { false }
             crazy8.hidesHand = !isSeated
         }
+        if let anagrams = scene as? AnagramsScene {
+            anagrams.deadline = turnDeadline
+            anagrams.onStart = { [weak self] in self?.startTapped() }
+            anagrams.onCompose = { [weak self] in self?.selectionFeedback() }
+        }
+    }
+
+    /// A selection's feedback (UIUX §8): Start, or a letter in or out of
+    /// Anagrams' word.
+    private func selectionFeedback() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        SoundPlayer.shared.play(.move)
+    }
+
+    /// The scene's Start: only on my turn, with nothing going out and no
+    /// clock running yet.
+    private func startTapped() {
+        guard gameType.turnClock != nil, turnDeadline == nil, isMyTurn,
+              mode == .live || mode == .chaining else { return }
+        selectionFeedback()
+        onStartClock?()
+    }
+
+    /// Arms the time-up for my turn's deadline: at the deadline, or after
+    /// the rise-in for a board opened past it, so the send goes from a
+    /// board on screen, and never sooner than `atLeast`. Any newer
+    /// deadline, `suspendTurnClock`, or leaving the game voids it.
+    private func scheduleTimeUp(atLeast minimum: TimeInterval = 0) {
+        timeUpToken += 1
+        guard let clock = gameType.turnClock, let turnDeadline, isMyTurn else { return }
+        let token = timeUpToken
+        let notBefore = hasRevealedBoard ? replayNotBefore - CACurrentMediaTime() : Self.riseInDelay
+        let delay = max(turnDeadline.timeIntervalSinceNow, notBefore, minimum, 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.timeUpToken == token else { return }
+            self.timeUp(clock)
+        }
+    }
+
+    /// The owner calls this when the extension resigns active: a closed
+    /// extension mustn't send from a timer into a conversation that's no
+    /// longer on screen. The deadline stays; the next route re-arms it and
+    /// sends at once if it has passed.
+    func suspendTurnClock() {
+        timeUpToken += 1
+    }
+
+    /// The clock ran out: the turn passes with the words found so far. A
+    /// board not on screen yet, or behind the rotate screen, tries again
+    /// after a beat. A send in flight carries the turn already.
+    private func timeUp(_ clock: TurnClock) {
+        guard isMyTurn, mode == .live || mode == .chaining else { return }
+        guard view.window != nil, !rotateScreen.isShown else {
+            scheduleTimeUp(atLeast: Self.riseInDelay)
+            return
+        }
+        catchUpBoard()
+        onProposeMove?(clock.timeUpMove)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -872,6 +958,11 @@ final class GameViewController: UIViewController {
         outgoingSettles = 0
         scene?.clearSelection()
         showBoardWithoutPreview()
+        // A failed time-up leaves a board that takes no input past its
+        // deadline and has no Send: only the clock can send it again.
+        if gameType.turnClock != nil, let turnDeadline, turnDeadline <= Date() {
+            scheduleTimeUp(atLeast: Self.timeUpRetryDelay)
+        }
     }
 
     /// The real history plus the chain, live or chaining by whether a chain is left.

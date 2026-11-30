@@ -44,6 +44,10 @@ public enum PieceKind: Hashable, Sendable {
     case sounding(Int)
     /// A dart in the thrower's mark color, seen from the throwing line.
     case dart(DartView)
+    /// An Anagrams letter tile, a raised rounded square in `color` with its
+    /// letter (lowercase a–z, shown uppercase) in `markDark`; face down,
+    /// with no letter, when `letter` is nil.
+    case letterTile(Character?)
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the
     /// bubble and the placement screen share.

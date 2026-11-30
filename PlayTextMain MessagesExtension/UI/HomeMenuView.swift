@@ -670,6 +670,7 @@ private enum TileMini {
         case .seaBattle:    seaBattle(pen.inset(in: box, style: style), pen)
         case .crazy8:       crazy8(box.insetBy(dx: crazy8Inset, dy: crazy8Inset), pen, hue: game.accentHue)
         case .darts:        darts(pen.inset(in: box, style: style), pen)
+        case .anagrams:     anagrams(pen.inset(in: box, style: style), pen, style: style)
         }
     }
 
@@ -924,6 +925,29 @@ private enum TileMini {
             let tip = CGPoint(x: dart.x, y: dart.y).applying(toTile)
             pen.piece(.dart(.stuck), dart.isP1 ? theme.markP1 : theme.markP2,
                       in: CGRect(x: tip.x - side / 2, y: tip.y - side / 2, width: side, height: side))
+        }
+    }
+
+    /// Two rows of three tiles in their wells: "cat" face up over three face
+    /// down, the letters a game hides until Start. Mockup points: the
+    /// well's side and the gap between wells.
+    private static let anagramsWell: CGFloat = 22
+    private static let anagramsGap: CGFloat = 5
+    private static let anagramsWord: [Character] = ["c", "a", "t"]
+
+    private static func anagrams(_ m: Mini, _ pen: MiniPen, style: BoardStyle) {
+        let theme = Theme.current
+        let span = 3 * anagramsWell + 2 * anagramsGap
+        let left = (mockupWidth - span) / 2
+        let top = (mockupWidth - (2 * anagramsWell + anagramsGap)) / 2
+        for row in 0..<2 {
+            for col in 0..<3 {
+                let well = m.rect(left + CGFloat(col) * (anagramsWell + anagramsGap),
+                                  top + CGFloat(row) * (anagramsWell + anagramsGap), anagramsWell, anagramsWell)
+                pen.well(well, AnagramsDrawing.wellShape(for: well), on: style)
+                pen.piece(.letterTile(row == 0 ? anagramsWord[col] : nil), theme.markCream,
+                          in: AnagramsDrawing.tileRect(in: well))
+            }
         }
     }
 
