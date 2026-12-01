@@ -86,24 +86,29 @@ public enum PoolTable {
         p.x >= -ballRadius && p.x <= width + ballRadius && p.y >= -ballRadius && p.y <= height + ballRadius
     }
 
-    // MARK: Pockets (physics only)
+    // MARK: Cushions and pockets (physics only)
 
-    // Sized for the ball: each was scaled up with the radius (by 380/225)
-    // from the regulation table's.
+    // Shaped after Miniclip's and GamePigeon's tables (Suman, 2026-12-01):
+    // felt cushions a fixed depth deep, their ends cut into jaws that
+    // narrow to a throat, and each pocket's hole behind its throat, so a
+    // ball runs a short lane into it. The drawing uses these same points.
 
-    /// Each cushion stops this far from a corner, along both rails.
-    static let cornerMouth = 1080
-    /// Half a side pocket's mouth, along the rail.
-    static let sideMouth = 845
-    /// The corner jaws run from the cushion ends toward this throat, which
-    /// is narrower than the mouth, so they funnel a ball in. Given for the
-    /// bottom-left corner's bottom jaw; the others mirror it.
-    static let cornerThroat = PoolPoint(x: 613, y: -248)
-    /// The side jaws narrow toward this throat, for the bottom side pocket's left jaw.
-    static let sideThroat = PoolPoint(x: width / 2 - 676, y: -338)
-    /// The side pockets' capture centers sit this far past the nose line, so
-    /// a ball rolling along the rail past the mouth stays out of reach.
-    static let sidePocketDepth = 169
+    /// How deep a cushion is behind its nose: where the wood begins.
+    public static let cushionDepth = 600
+    /// Each long and short cushion's nose stops this far from a corner.
+    static let cornerMouth = 1200
+    /// A corner's jaws end on the cushion's back line this far along the
+    /// rail from the corner (the bottom-left corner's bottom jaw), for a
+    /// throat about 1.5 balls wide.
+    static let cornerThroat = 206
+    /// Half a side pocket's mouth along the nose, and half its throat on the back line.
+    static let sideMouth = 880
+    static let sideThroat = 608
+    /// A corner pocket's center sits this far out from the cloth's corner,
+    /// on both axes: the middle of its throat.
+    static let cornerPocketOffset = (cushionDepth - cornerThroat) / 2
+    /// A side pocket's center sits this far behind the nose: on its throat.
+    static let sidePocketDepth = cushionDepth
 
     /// The table's physics: `PhysicsTuning`'s defaults, which were sized
     /// for a 225 ball, with the pocket capture scaled up to this one. Low
@@ -112,7 +117,9 @@ public enum PoolTable {
     /// GamePigeon's feel). 250 units a tick at top speed stays under the radius.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
-        tuning.pocketCaptureRadius = 506
+        // Just over half the widest throat, so every throat is inside its
+        // pocket's capture and a ball in it always drops.
+        tuning.pocketCaptureRadius = 620
         tuning.friction = 0.9985
         tuning.rollingDecel = 2500
         tuning.maxBallSpeed = 60_000
@@ -121,45 +128,44 @@ public enum PoolTable {
 
     /// Capture centers, in the world's zone order: bottom-left, bottom side,
     /// bottom-right, top-right, top side, top-left.
-    public static let pockets: [PoolPoint] = [
-        PoolPoint(x: 0, y: 0), PoolPoint(x: width / 2, y: -sidePocketDepth), PoolPoint(x: width, y: 0),
-        PoolPoint(x: width, y: height), PoolPoint(x: width / 2, y: height + sidePocketDepth),
-        PoolPoint(x: 0, y: height),
-    ]
-
-    /// The cushions, then the jaws, then the six pockets. Strengths (capture
-    /// radius, bounce) come from `tuning`.
-    public static let world: PhysicsWorld = {
-        let w = width, h = height, c = cornerMouth, s = sideMouth
-        let cushions = [
-            (PoolPoint(x: c, y: 0), PoolPoint(x: w / 2 - s, y: 0)),
-            (PoolPoint(x: w / 2 + s, y: 0), PoolPoint(x: w - c, y: 0)),
-            (PoolPoint(x: w, y: c), PoolPoint(x: w, y: h - c)),
-            (PoolPoint(x: w - c, y: h), PoolPoint(x: w / 2 + s, y: h)),
-            (PoolPoint(x: w / 2 - s, y: h), PoolPoint(x: c, y: h)),
-            (PoolPoint(x: 0, y: h - c), PoolPoint(x: 0, y: c)),
+    public static let pockets: [PoolPoint] = {
+        let o = cornerPocketOffset
+        return [
+            PoolPoint(x: -o, y: -o), PoolPoint(x: width / 2, y: -sidePocketDepth), PoolPoint(x: width + o, y: -o),
+            PoolPoint(x: width + o, y: height + o), PoolPoint(x: width / 2, y: height + sidePocketDepth),
+            PoolPoint(x: -o, y: height + o),
         ]
-        // The bottom-left corner's two jaws (one is the other reflected in
-        // the diagonal) and the bottom side pocket's left jaw.
-        let corner = [(PoolPoint(x: c, y: 0), cornerThroat),
-                      (PoolPoint(x: 0, y: c), PoolPoint(x: cornerThroat.y, y: cornerThroat.x))]
-        let side = (PoolPoint(x: w / 2 - s, y: 0), sideThroat)
-        func mirrored(_ p: PoolPoint, x flipX: Bool, y flipY: Bool) -> PoolPoint {
-            PoolPoint(x: flipX ? w - p.x : p.x, y: flipY ? h - p.y : p.y)
-        }
-        var jaws: [(PoolPoint, PoolPoint)] = []
-        for (flipX, flipY) in [(false, false), (true, false), (true, true), (false, true)] {
-            for (a, b) in corner {
-                jaws.append((mirrored(a, x: flipX, y: flipY), mirrored(b, x: flipX, y: flipY)))
-            }
-        }
-        for (flipX, flipY) in [(false, false), (true, false), (false, true), (true, true)] {
-            jaws.append((mirrored(side.0, x: flipX, y: flipY), mirrored(side.1, x: flipX, y: flipY)))
-        }
+    }()
+
+    /// The six cushions, counterclockwise from the bottom-left long one:
+    /// each its nose's start and end (the cloth on its left), then its back
+    /// line's end and start, a `cushionDepth` behind. A nose and its two
+    /// jaws (end to back end, back start to start) are walls; the back
+    /// line lies against the wood, out of a ball's reach.
+    public static let cushions: [[PoolPoint]] = {
+        let w = width, h = height, d = cushionDepth
+        let c = cornerMouth, t = cornerThroat, s = sideMouth, u = sideThroat
+        func p(_ x: Int, _ y: Int) -> PoolPoint { PoolPoint(x: x, y: y) }
+        return [
+            [p(c, 0), p(w / 2 - s, 0), p(w / 2 - u, -d), p(t, -d)],
+            [p(w / 2 + s, 0), p(w - c, 0), p(w - t, -d), p(w / 2 + u, -d)],
+            [p(w, c), p(w, h - c), p(w + d, h - t), p(w + d, t)],
+            [p(w - c, h), p(w / 2 + s, h), p(w / 2 + u, h + d), p(w - t, h + d)],
+            [p(w / 2 - s, h), p(c, h), p(t, h + d), p(w / 2 - u, h + d)],
+            [p(0, h - c), p(0, c), p(-d, t), p(-d, h - t)],
+        ]
+    }()
+
+    /// Each cushion's nose and jaws, then the six pockets. Strengths
+    /// (capture radius, bounce) come from `tuning`.
+    public static let world: PhysicsWorld = {
         func vec(_ p: PoolPoint) -> Vec2 { Vec2(Double(p.x), Double(p.y)) }
+        let walls = cushions.flatMap { c in
+            [WallSegment(vec(c[0]), vec(c[1])), WallSegment(vec(c[1]), vec(c[2])), WallSegment(vec(c[3]), vec(c[0]))]
+        }
         return PhysicsWorld(
             ballRadius: Double(ballRadius),
-            walls: (cushions + jaws).map { WallSegment(vec($0.0), vec($0.1)) },
+            walls: walls,
             captureZones: pockets.map { CaptureZone(center: vec($0), kind: .pocket) })
     }()
 }

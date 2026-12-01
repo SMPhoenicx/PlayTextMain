@@ -124,4 +124,78 @@ struct PoolTableTests {
             }
         }
     }
+
+    // MARK: - Cushions
+
+    @Test("The world's walls are each cushion's nose and its two jaws, so the drawing is the physics")
+    func cushionsAreTheWalls() {
+        let expected = PoolTable.cushions.flatMap { c in
+            [(c[0], c[1]), (c[1], c[2]), (c[3], c[0])]
+        }.map { WallSegment(Self.vec($0.0), Self.vec($0.1)) }
+
+        #expect(PoolTable.cushions.count == 6)
+        #expect(PoolTable.cushions.allSatisfy { $0.count == 4 })
+        #expect(PoolTable.world.walls == expected)
+    }
+
+    @Test("Every cushion's back corner lies inside a pocket's capture, so no ball can stall in a throat")
+    func throatsInsideCapture() {
+        let radius = PoolTable.tuning.pocketCaptureRadius
+
+        for corner in PoolTable.cushions.flatMap({ [$0[2], $0[3]] }) {
+            let nearest = PoolTable.pockets.map { (Self.vec($0) - Self.vec(corner)).length }.min() ?? .infinity
+            #expect(nearest < radius, "\(corner) is \(nearest) from its pocket")
+        }
+    }
+
+    @Test("A cushion's back corners sit on its back line, a cushion depth behind its nose")
+    func cushionDepth() {
+        for c in PoolTable.cushions {
+            let nose = Self.vec(c[1]) - Self.vec(c[0])
+            let normal = Vec2(nose.y, -nose.x) / nose.length
+            for corner in [c[2], c[3]] {
+                let depth = (Self.vec(corner) - Self.vec(c[0])).dot(normal)
+                #expect(abs(depth - Double(PoolTable.cushionDepth)) < 1, "\(c)")
+            }
+        }
+    }
+
+    @Test("Slow and medium shots into every pocket's mouth drop or stop on the table", arguments: 0..<6)
+    func slowShotsIntoPockets(pocket: Int) {
+        let target = PoolTable.pockets[pocket]
+        // 3000 units out from the pocket, on the cloth.
+        let startX = target.x < 5000 ? 3000 : target.x > 15000 ? 17000 : 10000
+        let startY = target.y < 5000 ? 3000 : 7000
+        let base = atan2(Double(target.y - startY), Double(target.x - startX)) * 180 / .pi
+
+        for offset in stride(from: -8.0, through: 8.0, by: 2) {
+            for speed in stride(from: 1500.0, through: 15000, by: 1500) {
+                let hundredths = (Int(((base + offset) * 100).rounded()) % 36000 + 36000) % 36000
+                let ball = BallPosition(id: 0, position: Vec2(Double(startX), Double(startY)))
+                let result = simulate(PoolTable.world, balls: [ball],
+                                      shot: Shot(ball: 0, direction: Direction(angle: hundredths), speed: speed),
+                                      tuning: PoolTable.tuning)
+
+                for rest in result.finalPositions {
+                    let point = PoolPoint(x: Int(rest.position.x.rounded()), y: Int(rest.position.y.rounded()))
+                    #expect(PoolTable.isRestInBounds(point), "pocket \(pocket), \(offset)°, \(speed): \(point)")
+                }
+            }
+        }
+    }
+
+    @Test("A ball frozen on the rail, struck along it, runs on down the rail")
+    func frozenBallRunsAlongRail() {
+        let y = Double(PoolTable.ballRadius)
+        let balls = [BallPosition(id: 0, position: Vec2(11500, y)), BallPosition(id: 1, position: Vec2(13000, y))]
+
+        let result = simulate(PoolTable.world, balls: balls,
+                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 8000),
+                              tuning: PoolTable.tuning)
+
+        let struck = result.finalPositions.first { $0.id == 1 }?.position
+        #expect((struck?.x ?? 0) > 15000)
+    }
+
+    private static func vec(_ p: PoolPoint) -> Vec2 { Vec2(Double(p.x), Double(p.y)) }
 }
