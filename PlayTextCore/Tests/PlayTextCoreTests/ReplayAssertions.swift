@@ -14,12 +14,18 @@ import Testing
 /// Applies `moves` one at a time and, after every step, checks that replaying
 /// the prefix gives the same state, outcome and current player. `moves` must
 /// be a legal history.
+///
+/// `replayForm` is what a receiver gets for a prefix. It's the prefix itself,
+/// except in a game that strips its history before sending (8-Ball), where
+/// the sender applies full moves and the receiver replays the stripped ones.
 func assertReplayMatchesIncremental<E: GameEngine & Equatable>(
     _ type: E.Type,
     moves: [String],
+    replayForm: ([String]) -> [String]? = { $0 },
     sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
-    try assertReplayMatchesIncremental(type, setup: (), moves: moves, sourceLocation: sourceLocation)
+    try assertReplayMatchesIncremental(type, setup: (), moves: moves, replayForm: replayForm,
+                                       sourceLocation: sourceLocation)
 }
 
 /// The same check for an engine that replays from `setup` as well as the moves.
@@ -27,6 +33,7 @@ func assertReplayMatchesIncremental<E: SetupGameEngine & Equatable>(
     _ type: E.Type,
     setup: E.Setup,
     moves: [String],
+    replayForm: ([String]) -> [String]? = { $0 },
     sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
     var incremental = try #require(E(setup: setup), "the setup is invalid",
@@ -39,7 +46,10 @@ func assertReplayMatchesIncremental<E: SetupGameEngine & Equatable>(
                      sourceLocation: sourceLocation)
         incremental.apply(move)
 
-        let replayed = try #require(E.replay(Array(moves.prefix(index + 1)), setup: setup),
+        let received = try #require(replayForm(Array(moves.prefix(index + 1))),
+                                    "the first \(index + 1) moves have no replay form",
+                                    sourceLocation: sourceLocation)
+        let replayed = try #require(E.replay(received, setup: setup),
                                     "replay rejected the first \(index + 1) moves",
                                     sourceLocation: sourceLocation)
         #expect(replayed == incremental, "state differs after move \(index)",

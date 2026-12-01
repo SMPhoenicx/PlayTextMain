@@ -138,7 +138,7 @@ The game should feel fair on a phone, so the simulator and the input forgive nea
 
 **Rules:**
 - **The break:** seat 0 breaks, with the cue in hand behind the head string. The break assigns no groups, and a scratch on it is a foul.
-- **The 8 on the break: ask Suman before this Part.** I recommend re-spotting it on the foot spot (or the nearest free point behind it), with the breaker continuing if they potted another ball.
+- **The 8 on the break** (Suman, 2026-11-30): it goes back to its rack position (the center of the rack), and the turn ends, even if the breaker potted other balls. If a resting ball covers that spot, it goes to the nearest free point on the line behind it, toward the foot cushion. A scratch on the same break is still a foul, so the opponent gets ball in hand.
 - **Open table:** it stays open until a legal shot after the break pots balls of exactly one group, and the shooter takes that group. Potting both groups leaves the table open, and the shooter continues.
 - **A legal shot** doesn't scratch, hits a ball, and hits a legal ball first:
   - on an open table, anything but the 8
@@ -167,7 +167,7 @@ The game should feel fair on a phone, so the simulator and the input forgive nea
 | the newest | everything | it's what the receiver snaps to |
 | the newest turn's other moves | `INPUT`, `POT`, `FC` | each is re-simulated from the previous shot's end |
 | the previous turn's last move | `POT`, `FC`, `POS` | where the newest turn started |
-| every older move | `POT`, `FC` (`"||3,11|5"`) | the rules need nothing else |
+| every older move | `POT`, `FC` (`"\|3,11\|5\|"`) | the rules need nothing else |
 
 - Each place in the history has exactly one spelling. A field present where it should be stripped, or missing where it's required, is malformed.
 - The stripping is a pure Core function (`EightBallEngine.stripped(_:)`); Part C1's `GameType` hook calls it.
@@ -198,6 +198,29 @@ Everything else (turn, groups, fouls, the winner) follows from `POT` and `FC`. A
   - a field in the wrong place is rejected
 - plausibility rejections: an overlap, a resurrected ball, out of bounds, a wrong ball count, a pot of a ball already down
 - worst case: `maxShots` shots at the longest spellings, ending in a 7-shot run-out
+
+**Built (Part B):**
+- **Files:** `Games/PoolTable.swift` (`PoolTable`, `PoolPoint`, `PoolBall`) and `Games/EightBallEngine.swift`. `maxShots` is 150: the worst-case test measures 2,456 characters, half the budget.
+- **Rack:** rows 390 apart (450·√3/2 rounded up), so no integer pair overlaps. The order is `1 / 10 2 / 3 8 11 / 12 4 13 5 / 6 14 7 15 9`, and the rack's center is (15780, 5000).
+- **Bounds:**
+  - A resting center may lie up to one ball radius past the cushion noses, because a ball can hang in a pocket's mouth past the nose line. "Inside the cushions" would reject real games.
+  - A placement lies wholly inside the noses. The head string counts as behind itself.
+- **The respot** is an integer search along +x from the rack's center, then −x. A ball within 450 covers a point.
+- **Stripping:** an older move is spelled `|POT|FC|`: four fields, always three `|`. The spec's `"||3,11|5"` was a typo. An empty `POS` counts as kept when no ball is left. `replay` rejects any history that isn't exactly `stripped(history)`.
+- **Equal end states:** the engine stores no history, only the newest and turn-start positions and the newest turn's shots (`newestTurn`). So the full moves applied incrementally and the stripped moves replayed end on equal state. `assertReplayMatchesIncremental` gained a `replayForm:` argument to check that.
+- **What C1 and C2 need from Core** (their allowed lists don't include Core), shipped now:
+  - `PoolTable.world` (cushions, funnel jaws, six pockets; physics only, so tunable) and `speed(power:tuning:)`
+  - `simulation(input:from:tuning:)`, `positions(after:isBreak:)` (rounded, with the 8 respotted) and `move(for:tuning:)`
+  - `isLegalPlacement`, `nearestLegalPlacement(to:within:)` (the scene supplies `placementSnap`) and `respotPoint(around:)`
+  - the accessors, plus `legalTargets`, `isOnTable` and `PlayedShot.foul`
+- **The pool preset** is `PhysicsTuning()`, whose defaults were already sized for radius 225. `Physics/` is unchanged.
+- **For C1:**
+  - `GameType.lastMover` replays `m` minus its newest move. On a stripped history that prefix doesn't replay, so 8-Ball's arm needs its own, from `newestTurn`.
+  - `preparePayloadForAppend` is `stripped(m + [move])`. It's nil only for a history replay rejects anyway.
+- **For C2:**
+  - The aim guide's raycast isn't in Core. The scene draws it from `PoolTable` and the positions.
+  - `simulation(input:from:)` and `move(for:)` return nil when there's no cue to strike. When replaying the newest turn, a receiver's local shot can drop a cue the sender's didn't (another version's tuning). Then the scene stops and snaps to `latestPositions`.
+  - `overlapTolerance` (2) is frozen while the physics isn't: rounding can cost 1.41, so settling must leave under about 0.6 of overlap. A seeded random-shot test guards a retune.
 
 ### Allowed changes
 `PlayTextCore` (`EightBallEngine.swift`, `PoolTable.swift`), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `8bl` move row, rule 2's table geometry, rule 7), this doc. Reviewer: **yes** (engine, wire format).

@@ -1,0 +1,514 @@
+//
+//  EightBallEngine.swift
+//  PlayTextCore
+//
+//  Pure-logic 8-Ball (Phase 15 Part B). A move is one shot with its recorded
+//  outcome, "INPUT|POT|FC|POS":
+//  - INPUT: "a,p", or "a,p,x,y" with ball in hand: the angle in hundredths of
+//    a degree, the power, and where the cue was placed
+//  - POT: the ids that dropped, ascending (0 is the cue)
+//  - FC: the first ball the cue touched, or empty
+//  - POS: "id:x,y" for every ball left, ascending, joined by ";"
+//
+//  The shooter's device simulates the shot and reports the outcome; replay
+//  never simulates. The rules follow from POT and FC alone. Positions are
+//  only checked for plausibility (the right balls, on the table, not
+//  overlapping), so the physics may be retuned without breaking games.
+//
+//  History is stripped by place (`stripped`): each move keeps only what a
+//  receiver needs, and each place has one spelling.
+//
+
+import Foundation
+
+public struct EightBallEngine: GameEngine, Equatable {
+    public enum Group: Equatable, Sendable {
+        case solids, stripes
+
+        public func contains(_ id: Int) -> Bool {
+            switch self {
+            case .solids:  (1...7).contains(id)
+            case .stripes: (9...15).contains(id)
+            }
+        }
+    }
+
+    public enum Foul: Equatable, Sendable {
+        case scratch, noContact, wrongBallFirst
+    }
+
+    /// What the shooter did: aim, power and, with ball in hand, where the cue went.
+    public struct Input: Equatable, Sendable {
+        /// Hundredths of a degree, counterclockwise from +x.
+        public var angle: Int
+        public var power: Int
+        public var placement: PoolPoint?
+
+        public init(angle: Int, power: Int, placement: PoolPoint?) {
+            self.angle = angle
+            self.power = power
+            self.placement = placement
+        }
+    }
+
+    /// One shot. Fields a place in the history doesn't keep are nil.
+    public struct Move: Equatable, Sendable {
+        public var input: Input?
+        public var potted: [Int]
+        public var firstContact: Int?
+        /// nil when stripped, and when no ball is left (both spell "").
+        public var positions: [PoolBall]?
+
+        public init(input: Input?, potted: [Int], firstContact: Int?, positions: [PoolBall]?) {
+            self.input = input
+            self.potted = potted
+            self.firstContact = firstContact
+            self.positions = positions
+        }
+    }
+
+    /// A shot of the newest turn, for the receiver's replay animation.
+    public struct PlayedShot: Equatable, Sendable {
+        public let player: Int
+        public let input: Input
+        public let potted: [Int]
+        public let firstContact: Int?
+        public let foul: Foul?
+        /// The game's first shot: an 8 that drops on it goes back to the rack's center.
+        public let isBreak: Bool
+    }
+
+    /// Ends the game when nobody has won by then, and bounds the worst-case
+    /// payload (the size test).
+    public static let maxShots = 150
+    public static let maxAngle = 35999
+    public static let maxPower = 1000
+    /// Resting balls may overlap by this much: each coordinate is rounded at rest.
+    public static let overlapTolerance = 2
+    /// Nearest-placement search step, in table units.
+    static let placementSearchStep = 5
+
+    public private(set) var outcome: GameOutcome = .inProgress
+    /// Whose turn it is, as stored state; `apply` hands the turn over.
+    private(set) var playerToMove = 1
+    public private(set) var shotCount = 0
+    /// The player who has solids; nil while the table is open.
+    private var solidsPlayer: Int?
+    /// The shooter may place the cue: on the break, and after a foul.
+    public private(set) var ballInHand = true
+    /// By id; the cue is off until the break places it.
+    private var onTable = [false] + [Bool](repeating: true, count: 15)
+    /// The newest resting positions. Unknown (nil) only partway through
+    /// replaying a stripped history: the newest move always carries them.
+    private var positions: [PoolBall]? = PoolTable.rack.sorted { $0.id < $1.id }
+    /// Where the newest move's turn began.
+    private var turnStart: [PoolBall]? = PoolTable.rack.sorted { $0.id < $1.id }
+    /// Who played the newest move.
+    private var lastShooter: Int?
+    /// The newest move's turn, shot by shot.
+    public private(set) var newestTurn: [PlayedShot] = []
+
+    public init() {}
+
+    public var currentPlayerNumber: Int? {
+        outcome == .inProgress ? playerToMove : nil
+    }
+
+    public var isBreak: Bool { shotCount == 0 }
+
+    public func isOnTable(_ id: Int) -> Bool {
+        onTable.indices.contains(id) && onTable[id]
+    }
+
+    public func group(of player: Int) -> Group? {
+        solidsPlayer.map { $0 == player ? .solids : .stripes }
+    }
+
+    /// Balls of `group` no longer on the table.
+    public func pottedCount(of group: Group) -> Int {
+        (1...15).filter { group.contains($0) && !onTable[$0] }.count
+    }
+
+    /// The balls the shooter may hit first.
+    public var legalTargets: [Int] { targets(for: playerToMove) }
+
+    /// Every ball on the table, by id. A replayed engine always knows them.
+    public var latestPositions: [PoolBall] { positions ?? [] }
+
+    /// Where the newest move's turn started: the receiver replays that turn's
+    /// shots from here (`newestTurn`), then snaps to `latestPositions`.
+    public var turnStartPositions: [PoolBall] { turnStart ?? [] }
+
+    // MARK: - Codec
+
+    public static func decodeMove(_ s: String) -> Move? {
+        let fields = s.split(separator: "|", omittingEmptySubsequences: false)
+        guard fields.count == 4 else { return nil }
+        var move = Move(input: nil, potted: [], firstContact: nil, positions: nil)
+
+        if !fields[0].isEmpty {
+            let numbers = fields[0].split(separator: ",", omittingEmptySubsequences: false).map { decodeNumber($0) }
+            guard numbers.count == 2 || numbers.count == 4,
+                  let values = allPresent(numbers), values.allSatisfy({ $0 >= 0 }) else { return nil }
+            move.input = Input(angle: values[0], power: values[1],
+                               placement: values.count == 4 ? PoolPoint(x: values[2], y: values[3]) : nil)
+        }
+        if !fields[1].isEmpty {
+            guard let ids = allPresent(fields[1].split(separator: ",", omittingEmptySubsequences: false)
+                    .map({ decodeNumber($0) })),
+                  ids.allSatisfy({ $0 >= 0 }), isStrictlyAscending(ids) else { return nil }
+            move.potted = ids
+        }
+        if !fields[2].isEmpty {
+            guard let id = decodeNumber(fields[2]), id >= 0 else { return nil }
+            move.firstContact = id
+        }
+        if !fields[3].isEmpty {
+            var balls: [PoolBall] = []
+            for entry in fields[3].split(separator: ";", omittingEmptySubsequences: false) {
+                let idAndPoint = entry.split(separator: ":", omittingEmptySubsequences: false)
+                guard idAndPoint.count == 2, let id = decodeNumber(idAndPoint[0]), id >= 0 else { return nil }
+                let xy = idAndPoint[1].split(separator: ",", omittingEmptySubsequences: false)
+                guard xy.count == 2, let x = decodeNumber(xy[0]), let y = decodeNumber(xy[1]) else { return nil }
+                balls.append(PoolBall(id: id, x: x, y: y))
+            }
+            guard isStrictlyAscending(balls.map(\.id)) else { return nil }
+            move.positions = balls
+        }
+        return move
+    }
+
+    public static func encodeMove(_ m: Move) -> String {
+        let input = m.input.map { input in
+            ([input.angle, input.power] + (input.placement.map { [$0.x, $0.y] } ?? []))
+                .map(String.init).joined(separator: ",")
+        } ?? ""
+        let potted = m.potted.map(String.init).joined(separator: ",")
+        let firstContact = m.firstContact.map(String.init) ?? ""
+        let positions = (m.positions ?? []).map { "\($0.id):\($0.x),\($0.y)" }.joined(separator: ";")
+        return [input, potted, firstContact, positions].joined(separator: "|")
+    }
+
+    /// A canonical decimal: an optional minus sign, no "+", "-0", leading
+    /// zeros or spaces, so every number has one spelling.
+    private static func decodeNumber(_ s: Substring) -> Int? {
+        guard let n = Int(s), String(n) == s else { return nil }
+        return n
+    }
+
+    private static func isStrictlyAscending(_ ids: [Int]) -> Bool {
+        zip(ids, ids.dropFirst()).allSatisfy { $0 < $1 }
+    }
+
+    // MARK: - Plausibility
+
+    /// Checks every field the move carries; stripped fields are the
+    /// history's business (`replay`). Positions are judged plausible, never
+    /// re-simulated: the shooter's device is trusted (PAYLOAD_POLICY rule 7).
+    public func isLegal(_ move: Move) -> Bool {
+        guard outcome == .inProgress else { return false }
+        if let input = move.input {
+            guard (0...Self.maxAngle).contains(input.angle), (1...Self.maxPower).contains(input.power),
+                  (input.placement != nil) == ballInHand else { return false }
+            // Unknown positions mean an older move, which may not carry an
+            // input at all; `replay` rejects it there.
+            if let placement = input.placement, positions != nil, !isLegalPlacement(placement) { return false }
+        }
+        // The cue is always on the table when a shot starts.
+        guard move.potted.allSatisfy({ $0 == 0 || isObjectBallOnTable($0) }) else { return false }
+        if let id = move.firstContact, !isObjectBallOnTable(id) { return false }
+        if let balls = move.positions {
+            guard balls.map(\.id) == idsLeft(after: move),
+                  balls.allSatisfy({ PoolTable.isRestInBounds($0.point) }),
+                  !Self.anyOverlap(balls) else { return false }
+            if respotsEight(move) {
+                let others = balls.filter { $0.id != 8 }
+                guard balls.first(where: { $0.id == 8 })?.point == Self.respotPoint(around: others) else { return false }
+            }
+        }
+        return true
+    }
+
+    /// A spot the cue may be placed on now: wholly inside the cushions,
+    /// touching no other ball (touching is fine), and on the break behind
+    /// the head string.
+    public func isLegalPlacement(_ p: PoolPoint) -> Bool {
+        guard PoolTable.isPlacementInBounds(p), !isBreak || p.x <= PoolTable.headStringX else { return false }
+        let diameter = 2 * PoolTable.ballRadius
+        return latestPositions.allSatisfy { ball in
+            ball.id == 0 || Self.distanceSquared(ball.point, p) >= diameter * diameter
+        }
+    }
+
+    /// The legal placement nearest `target`, no farther than `radius` from
+    /// it, or nil. Searches outward on a fine integer grid, so a drag onto a
+    /// ball or into a cushion snaps beside it instead of being refused.
+    public func nearestLegalPlacement(to target: PoolPoint, within radius: Int) -> PoolPoint? {
+        if isLegalPlacement(target) { return target }
+        let step = Self.placementSearchStep
+        let maxRing = radius / step
+        var best: PoolPoint?
+        var bestDistance2 = radius * radius + 1
+        var ring = 1
+        // A point on ring k is at least k steps away, so once a found point
+        // is closer than the next ring, nothing farther out can beat it.
+        while ring <= maxRing, ring * step * ring * step < bestDistance2 {
+            for i in -ring...ring {
+                for j in -ring...ring where max(abs(i), abs(j)) == ring {
+                    let p = PoolPoint(x: target.x + i * step, y: target.y + j * step)
+                    let d2 = Self.distanceSquared(p, target)
+                    if d2 < bestDistance2, isLegalPlacement(p) {
+                        best = p
+                        bestDistance2 = d2
+                    }
+                }
+            }
+            ring += 1
+        }
+        return best
+    }
+
+    /// Where an 8 that dropped on the break goes: the rack's center, or if a
+    /// resting ball covers it, the nearest free point on the line behind it
+    /// toward the foot cushion (then, if the whole line is covered, toward
+    /// the head). Integer math, so both devices agree.
+    public static func respotPoint(around others: [PoolBall]) -> PoolPoint {
+        let center = PoolTable.rackCenter
+        let diameter = 2 * PoolTable.ballRadius
+        func isFree(_ x: Int) -> Bool {
+            let p = PoolPoint(x: x, y: center.y)
+            return others.allSatisfy { distanceSquared($0.point, p) >= diameter * diameter }
+        }
+        let farthest = PoolTable.width - PoolTable.ballRadius
+        if let x = (center.x...farthest).first(where: isFree) { return PoolPoint(x: x, y: center.y) }
+        if let x = (PoolTable.ballRadius..<center.x).reversed().first(where: isFree) {
+            return PoolPoint(x: x, y: center.y)
+        }
+        // Fifteen balls can't cover the whole line.
+        return center
+    }
+
+    private func isObjectBallOnTable(_ id: Int) -> Bool {
+        (1...15).contains(id) && onTable[id]
+    }
+
+    private func respotsEight(_ move: Move) -> Bool {
+        isBreak && move.potted.contains(8)
+    }
+
+    /// The ids that must rest after `move`: the cue unless it dropped, and
+    /// every object ball still up (an 8 that dropped on the break comes back).
+    private func idsLeft(after move: Move) -> [Int] {
+        (0...15).filter { id in
+            if id == 0 { return !move.potted.contains(0) }
+            if id == 8, respotsEight(move) { return true }
+            return onTable[id] && !move.potted.contains(id)
+        }
+    }
+
+    private static func anyOverlap(_ balls: [PoolBall]) -> Bool {
+        let closest = 2 * PoolTable.ballRadius - overlapTolerance
+        for (i, a) in balls.enumerated() {
+            for b in balls[(i + 1)...] where distanceSquared(a.point, b.point) < closest * closest {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func distanceSquared(_ a: PoolPoint, _ b: PoolPoint) -> Int {
+        (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+    }
+
+    // MARK: - Rules
+
+    /// The shooter's group still up (on an open table, every object ball
+    /// but the 8), or the 8 once there are none.
+    private func targets(for player: Int) -> [Int] {
+        let group = group(of: player)
+        let ids = (1...15).filter { $0 != 8 && onTable[$0] && (group?.contains($0) ?? true) }
+        return ids.isEmpty ? [8] : ids
+    }
+
+    public mutating func apply(_ move: Move) {
+        let player = playerToMove
+        let opponent = player == 1 ? 2 : 1
+        let wasBreak = isBreak
+        let targets = targets(for: player)
+        let scratch = move.potted.contains(0)
+        let objects = move.potted.filter { $0 != 0 }
+        let foul: Foul? = if scratch {
+            .scratch
+        } else if let contact = move.firstContact {
+            targets.contains(contact) ? nil : .wrongBallFirst
+        } else {
+            .noContact
+        }
+
+        if lastShooter != player {
+            turnStart = positions
+            newestTurn = []
+            lastShooter = player
+        }
+        if let input = move.input {
+            newestTurn.append(PlayedShot(player: player, input: input, potted: move.potted,
+                                         firstContact: move.firstContact, foul: foul, isBreak: wasBreak))
+        }
+        let left = idsLeft(after: move)
+        positions = left.isEmpty ? [] : move.positions
+        onTable = (0...15).map(left.contains)
+        shotCount += 1
+
+        if objects.contains(8), !wasBreak {
+            outcome = foul == nil && targets == [8] ? .won(by: player) : .won(by: opponent)
+            return
+        }
+        var keepsTurn = false
+        if foul == nil, !(wasBreak && objects.contains(8)) {
+            if solidsPlayer == nil, !wasBreak {
+                let solids = objects.contains { Group.solids.contains($0) }
+                let stripes = objects.contains { Group.stripes.contains($0) }
+                if solids != stripes { solidsPlayer = solids ? player : opponent }
+            }
+            let group = group(of: player)
+            keepsTurn = objects.contains { group?.contains($0) ?? true }
+        }
+        ballInHand = foul != nil
+        if !keepsTurn { playerToMove = opponent }
+        if shotCount == Self.maxShots { outcome = capOutcome() }
+    }
+
+    /// Fewer of their group left wins; equal counts, or an open table, draw.
+    private func capOutcome() -> GameOutcome {
+        guard let solidsPlayer else { return .draw }
+        let solidsLeft = 7 - pottedCount(of: .solids), stripesLeft = 7 - pottedCount(of: .stripes)
+        guard solidsLeft != stripesLeft else { return .draw }
+        let stripesPlayer = solidsPlayer == 1 ? 2 : 1
+        return .won(by: solidsLeft < stripesLeft ? solidsPlayer : stripesPlayer)
+    }
+
+    // MARK: - Replay and stripping
+
+    /// The engine after `moves`, each move's shooter, and whether each left
+    /// the table empty. nil on the first illegal move.
+    private static func run(_ moves: [Move]) -> (engine: EightBallEngine, shooters: [Int], emptied: [Bool])? {
+        var engine = EightBallEngine()
+        var shooters: [Int] = [], emptied: [Bool] = []
+        for move in moves {
+            guard engine.isLegal(move) else { return nil }
+            shooters.append(engine.playerToMove)
+            engine.apply(move)
+            emptied.append(engine.positions == [])
+        }
+        return (engine, shooters, emptied)
+    }
+
+    /// `moves` cut to the fields each place keeps:
+    /// - the newest move: everything
+    /// - the newest turn's other moves: INPUT, POT and FC
+    /// - the previous turn's last move: POT, FC and POS
+    /// - every older move: POT and FC
+    /// nil if the history doesn't replay or lacks a field its place keeps.
+    /// The send path applies it to the history plus the new, full move.
+    public static func stripped(_ moves: [String]) -> [String]? {
+        guard let decoded = allPresent(moves.map(decodeMove)), let run = run(decoded) else { return nil }
+        return strippedForms(decoded, shooters: run.shooters, emptied: run.emptied)?.map(encodeMove)
+    }
+
+    /// Replays a stripped history: every move legal, and each in exactly its
+    /// place's form, so each place has one spelling.
+    public static func replay(_ moves: [String], setup: Void) -> EightBallEngine? {
+        guard let decoded = allPresent(moves.map(decodeMove)), let run = run(decoded),
+              let forms = strippedForms(decoded, shooters: run.shooters, emptied: run.emptied),
+              forms.map(encodeMove) == moves else { return nil }
+        return run.engine
+    }
+
+    private static func strippedForms(_ moves: [Move], shooters: [Int], emptied: [Bool]) -> [Move]? {
+        guard let newest = moves.indices.last else { return [] }
+        // Turns alternate, so a turn is a run of one shooter's moves.
+        var turnStart = newest
+        while turnStart > 0, shooters[turnStart - 1] == shooters[newest] { turnStart -= 1 }
+
+        var forms: [Move] = []
+        for (index, move) in moves.enumerated() {
+            let keepsInput = index >= turnStart
+            let keepsPositions = index == newest || index == turnStart - 1
+            if keepsInput, move.input == nil { return nil }
+            if keepsPositions, move.positions == nil, !emptied[index] { return nil }
+            forms.append(Move(input: keepsInput ? move.input : nil, potted: move.potted,
+                              firstContact: move.firstContact, positions: keepsPositions ? move.positions : nil))
+        }
+        return forms
+    }
+
+    // MARK: - Simulating a shot
+
+    /// The cue's launch speed for a power: linear up to `maxBallSpeed`.
+    public static func speed(power: Int, tuning: PhysicsTuning) -> Double {
+        Double(power) / Double(maxPower) * tuning.maxBallSpeed
+    }
+
+    /// The shot from `positions`, with the cue moved to the placement if
+    /// there is one: the shooter's device runs it to rest, and a receiver
+    /// steps a copy for each shot of the newest turn.
+    ///
+    /// nil when there's no cue to strike: neither in `positions` nor placed.
+    /// A receiver rebuilds each later shot's start by simulating the one
+    /// before, and its physics may differ from the sender's (another app
+    /// version's tuning), so its cue may have dropped where the sender's
+    /// didn't. The scene then snaps to `latestPositions` instead of crashing.
+    public static func simulation(input: Input, from positions: [PoolBall],
+                                  tuning: PhysicsTuning = PhysicsTuning()) -> Simulation? {
+        var balls = positions.filter { $0.id != 0 || input.placement == nil }
+        if let placement = input.placement {
+            balls.append(PoolBall(id: 0, x: placement.x, y: placement.y))
+        }
+        guard balls.contains(where: { $0.id == 0 }) else { return nil }
+        return Simulation(
+            world: PoolTable.world,
+            balls: balls.map { BallPosition(id: $0.id, position: Vec2(Double($0.x), Double($0.y))) },
+            shot: Shot(ball: 0, direction: Direction(angle: input.angle), speed: speed(power: input.power, tuning: tuning)),
+            tuning: tuning)
+    }
+
+    /// Where the balls rest after a shot: rounded to the integer grid, and
+    /// on the break an 8 that dropped is respotted. The next shot starts
+    /// from these, on every device.
+    public static func positions(after result: SimResult, isBreak: Bool) -> [PoolBall] {
+        var balls = roundedAtRest(result.finalPositions).map {
+            PoolBall(id: $0.id, x: Int($0.position.x), y: Int($0.position.y))
+        }
+        if isBreak, result.captured.contains(where: { $0.ball == 8 }) {
+            let spot = respotPoint(around: balls)
+            balls.append(PoolBall(id: 8, x: spot.x, y: spot.y))
+            balls.sort { $0.id < $1.id }
+        }
+        return balls
+    }
+
+    /// Simulates `input` from the newest positions and records it as the
+    /// full move the shooter sends. nil without a cue to strike, which a
+    /// legal input never lacks: ball in hand places it.
+    public func move(for input: Input, tuning: PhysicsTuning = PhysicsTuning()) -> (move: Move, result: SimResult)? {
+        guard var simulation = Self.simulation(input: input, from: latestPositions, tuning: tuning) else { return nil }
+        while !simulation.isAtRest {
+            simulation.step()
+        }
+        let result = simulation.result
+        let balls = Self.positions(after: result, isBreak: isBreak)
+        let move = Move(input: input, potted: result.captured.map(\.ball).sorted(),
+                        firstContact: result.firstContact, positions: balls.isEmpty ? nil : balls)
+        return (move, result)
+    }
+}
+
+/// The unwrapped elements, or nil if any is nil.
+private func allPresent<T>(_ elements: [T?]) -> [T]? {
+    var out: [T] = []
+    for element in elements {
+        guard let element else { return nil }
+        out.append(element)
+    }
+    return out
+}
