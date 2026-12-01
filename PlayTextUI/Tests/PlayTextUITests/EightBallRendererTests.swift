@@ -167,7 +167,10 @@ struct EightBallRendererTests {
         #expect(near(pixel(at: PoolPoint(x: 2000, y: 8000)), rgb(PoolTableDrawing.clothColor)))
         #expect(near(pixel(at: PoolPoint(x: 7000, y: 10300)), rgb(PoolTableDrawing.cushionColor(traits(.light, scale: scale)))))
         #expect(near(pixel(at: PoolPoint(x: 6000, y: 11000)), rgb(Theme.current.poolRail)))
-        #expect(near(pixel(at: PoolPoint(x: 10750, y: 10700)), rgb(Theme.current.bone)))
+        // Halfway across the top side cap's rim, beside its hole, off the bed.
+        let capX = PoolTable.width / 2 + Int(PoolTableDrawing.pocketRadiusUnits + PoolTableDrawing.capRimUnits / 2)
+        #expect(near(pixel(at: PoolPoint(x: capX, y: PoolTable.height + PoolTable.cushionDepth + 100)),
+                     rgb(Theme.current.bone)))
         #expect(near(pixel(at: PoolTable.pockets[1]), rgb(Theme.current.poolPocket)))
     }
 }

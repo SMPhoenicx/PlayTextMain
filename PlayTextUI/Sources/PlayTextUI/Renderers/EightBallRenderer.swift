@@ -39,9 +39,10 @@ public enum PoolTableDrawing {
     public static let grainAlpha: CGFloat = 0.6
     /// The sight dots, centered in the wood: three between each pair of pockets.
     public static let sightRadiusUnits: CGFloat = 80
-    /// A pocket's hole around its capture center (`PoolTable.pockets`): a
-    /// little wider than the capture, so a ball drops once it's well over it.
-    public static let pocketRadiusUnits: CGFloat = 700
+    /// A pocket's hole around its capture center (`PoolTable.pockets`):
+    /// just over the capture, so the side holes barely reach the cloth and a
+    /// ball rolling past along the rail never crosses black without dropping.
+    public static let pocketRadiusUnits: CGFloat = 640
     /// The bone cap's rim around a hole, its corners, and its darker edge's width.
     public static let capRimUnits: CGFloat = 130
     public static let capCornerUnits: CGFloat = 160

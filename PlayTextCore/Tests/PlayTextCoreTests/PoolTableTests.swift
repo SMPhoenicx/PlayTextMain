@@ -184,6 +184,27 @@ struct PoolTableTests {
         }
     }
 
+    @Test("A ball rolled along each rail into a corner drops into that corner")
+    func railRollIntoCorners() {
+        let r = PoolTable.ballRadius, w = PoolTable.width, h = PoolTable.height
+        // Start, heading (hundredths of a degree), pocket: along every rail, both ways.
+        let shots: [(PoolPoint, Int, Int)] = [
+            (PoolPoint(x: 4000, y: r), 18000, 0), (PoolPoint(x: 16000, y: r), 0, 2),
+            (PoolPoint(x: w - r, y: 4000), 27000, 2), (PoolPoint(x: w - r, y: 6000), 9000, 3),
+            (PoolPoint(x: 16000, y: h - r), 0, 3), (PoolPoint(x: 4000, y: h - r), 18000, 5),
+            (PoolPoint(x: r, y: 6000), 9000, 5), (PoolPoint(x: r, y: 4000), 27000, 0),
+        ]
+
+        for (start, angle, pocket) in shots {
+            let ball = BallPosition(id: 0, position: Self.vec(start))
+            let result = simulate(PoolTable.world, balls: [ball],
+                                  shot: Shot(ball: 0, direction: Direction(angle: angle), speed: 8000),
+                                  tuning: PoolTable.tuning)
+
+            #expect(result.captured.map(\.zone) == [pocket], "from \(start) at \(angle)")
+        }
+    }
+
     @Test("A ball frozen on the rail, struck along it, runs on down the rail")
     func frozenBallRunsAlongRail() {
         let y = Double(PoolTable.ballRadius)

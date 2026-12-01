@@ -195,6 +195,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             (0.885, 0.897, t.markCream), (0.965, 1, t.markDark),
         ]
     }
+    /// Each band runs this share past its end, under the next one, so the
+    /// antialiased edges between them don't leave a seam.
+    private static let cueSeam: CGFloat = 0.003
     /// A light stripe along one side of the shaft and butt, so the cue reads
     /// round: from and to, across the width (-1 to 1), and its alpha.
     private static let cueShine: (along: ClosedRange<CGFloat>, across: ClosedRange<CGFloat>, alpha: CGFloat)
@@ -597,6 +600,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let local = PoolTableDrawing.layout(fitting: CGRect(origin: .zero, size: outer.size),
                                             portrait: self.size.height > self.size.width)
         let format = UIGraphicsImageRendererFormat(for: traits)
+        // 8 bits a channel: a wide-gamut format would double a texture that
+        // is already the scene's largest.
+        format.preferredRange = .standard
         if traits.displayScale <= 0, let scale = view?.contentScaleFactor { format.scale = scale }
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             PoolTableDrawing.drawTable(local, ctx: context.cgContext, traits: traits)
@@ -725,7 +731,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                    height: cueLength * (along.upperBound - along.lowerBound))
         }
         for part in Self.cueBands {
-            let node = SKShapeNode(rect: band(part.from...part.to))
+            let node = SKShapeNode(rect: band(part.from...min(part.to + Self.cueSeam, 1)))
             node.fillColor = part.color.resolvedColor(with: traits)
             node.strokeColor = .clear
             bar.addChild(node)
@@ -936,7 +942,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         add(band(0...1), theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.guideShadowAlpha),
             drop: Self.stickShadowDrop)
         for part in Self.cueBands {
-            add(band(part.from...part.to), part.color.resolvedColor(with: traits))
+            add(band(part.from...min(part.to + Self.cueSeam, 1)), part.color.resolvedColor(with: traits))
         }
         add(band(Self.cueShine.along, Self.cueShine.across),
             theme.onAccent.resolvedColor(with: traits).withAlphaComponent(Self.cueShine.alpha))
