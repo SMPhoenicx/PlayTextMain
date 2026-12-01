@@ -132,6 +132,15 @@ public enum PoolTable {
         tuning.friction = 0.9998
         tuning.rollingDecel = 1200
         tuning.maxBallSpeed = 60_000
+        // Spin (Part C3), first guesses to tune from a Miniclip recording:
+        // full draw on a full hit brings the cue back at most of its speed,
+        // a second of rolling keeps about 60% of the spin, and full english
+        // bends a rail bounce by about a quarter of the launch speed.
+        tuning.spinGain = 0.8
+        tuning.spinDecay = 0.998
+        tuning.spinTransfer = 40_000
+        tuning.sideGain = 0.25
+        tuning.sideRetention = 0.5
         return tuning
     }()
 

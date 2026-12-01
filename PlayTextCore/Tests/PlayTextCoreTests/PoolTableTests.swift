@@ -234,4 +234,96 @@ struct PoolTableTests {
     }
 
     private static func vec(_ p: PoolPoint) -> Vec2 { Vec2(Double(p.x), Double(p.y)) }
+
+    // MARK: - Spin (Part C3)
+
+    /// The cue's rest after a full, straight hit on a ball 4000 ahead, soft
+    /// enough that the object ball stops short of the far cushion and never
+    /// comes back into the cue.
+    private static func fullHitCueRest(follow: Double) throws -> Vec2 {
+        let balls = [BallPosition(id: 0, position: Vec2(6000, 5000)), BallPosition(id: 1, position: Vec2(10000, 5000))]
+        let result = simulate(PoolTable.world, balls: balls,
+                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 4500,
+                                         spin: Spin(follow: follow, side: 0)),
+                              tuning: PoolTable.tuning)
+        return try #require(result.finalPositions.first { $0.id == 0 }).position
+    }
+
+    @Test("Without spin a full hit stops the cue near the contact, as before spin existed")
+    func fullHitStuns() throws {
+        let cue = try Self.fullHitCueRest(follow: 0)
+        // The contact is at 10000 - 760.
+        #expect(abs(cue.x - 9240) < 600)
+    }
+
+    @Test("Draw brings the cue back from a full hit, more than a ball's width")
+    func drawComesBack() throws {
+        #expect(try Self.fullHitCueRest(follow: -1).x < 9240 - 760)
+    }
+
+    @Test("Follow carries the cue on past where the object ball stood")
+    func followRollsOn() throws {
+        #expect(try Self.fullHitCueRest(follow: 1).x > 10000)
+    }
+
+    /// The cue's velocity on the tick it first bounces off the top
+    /// cushion, shot straight at it, and its speed the tick before.
+    private static func topCushionBounce(side: Double, tuning: PhysicsTuning = PoolTable.tuning) throws
+        -> (out: Vec2, speedBefore: Double) {
+        var simulation = Simulation(world: PoolTable.world, balls: [BallPosition(id: 0, position: Vec2(6000, 5000))],
+                                    shot: Shot(ball: 0, direction: Direction(angle: 9000), speed: 15000,
+                                               spin: Spin(follow: 0, side: side)),
+                                    tuning: tuning)
+        var before = 0.0
+        while !simulation.isAtRest {
+            before = try #require(simulation.balls.first).velocity.length
+            simulation.step()
+            if simulation.events.contains(where: { if case .ballBody = $0.kind { true } else { false } }) {
+                return (try #require(simulation.balls.first).velocity, before)
+            }
+        }
+        Issue.record("the cue never reached the cushion")
+        return (.zero, 0)
+    }
+
+    @Test("Right english runs the rebound to the shooter's right, left english to the left")
+    func englishBendsRebound() throws {
+        let plain = try Self.topCushionBounce(side: 0).out
+        #expect(abs(plain.x) < 1)
+        #expect(try Self.topCushionBounce(side: 1).out.x > 1000)
+        #expect(try Self.topCushionBounce(side: -1).out.x < -1000)
+    }
+
+    @Test("English never makes a bounce faster than the bounce loss allows", arguments: [-1.0, -0.5, 0.5, 1.0])
+    func englishKeepsBounceLoss(side: Double) throws {
+        let bounce = try Self.topCushionBounce(side: side)
+        #expect(bounce.out.length <= bounce.speedBefore * (1 - PoolTable.tuning.minBounceLoss) + 1e-6)
+    }
+
+    @Test("A tuning without spin knobs ignores spin, so Mini Golf is unchanged")
+    func spinNeedsItsTuning() {
+        var tuning = PoolTable.tuning
+        tuning.spinGain = 0
+        tuning.sideGain = 0
+        let balls = [BallPosition(id: 0, position: Vec2(6000, 5000)), BallPosition(id: 1, position: Vec2(10000, 5200))]
+        let plain = simulate(PoolTable.world, balls: balls,
+                             shot: Shot(ball: 0, direction: Direction(angle: 300), speed: 30000), tuning: tuning)
+        let spun = simulate(PoolTable.world, balls: balls,
+                            shot: Shot(ball: 0, direction: Direction(angle: 300), speed: 30000,
+                                       spin: Spin(follow: -0.8, side: 0.6)), tuning: tuning)
+        #expect(plain.finalPositions == spun.finalPositions)
+        #expect(plain.ticks == spun.ticks)
+    }
+
+    @Test("A spun break runs the same twice")
+    func spinIsDeterministic() {
+        let balls = PoolTable.rack.map { BallPosition(id: $0.id, position: Self.vec($0.point)) }
+            + [BallPosition(id: 0, position: Vec2(4000, 5200))]
+        func run() -> SimResult {
+            simulate(PoolTable.world, balls: balls,
+                     shot: Shot(ball: 0, direction: Direction(angle: 35950), speed: 60000,
+                                spin: Spin(follow: -0.7, side: 0.5)), tuning: PoolTable.tuning)
+        }
+        #expect(run() == run())
+    }
 }

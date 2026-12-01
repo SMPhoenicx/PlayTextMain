@@ -49,6 +49,25 @@ public struct PhysicsTuning: Sendable, Equatable {
     /// a grazing bounce can't keep a ball ping-ponging forever.
     public var minBounceLoss = 0.05
 
+    // MARK: Spin (8-Ball, Phase 15 Part C3; all 0 elsewhere, so spin does nothing)
+
+    /// Follow or draw becomes this share of its spin (`Spin.follow` × the
+    /// launch speed) as extra velocity along the cue's line, released at
+    /// its first contact: forward with follow, back with draw.
+    public var spinGain = 0.0
+    /// Spin is multiplied by this every tick until it's used (like
+    /// `friction`), so a long shot keeps less of it.
+    public var spinDecay = 1.0
+    /// Released follow or draw turns into velocity at this rate (units/s²),
+    /// so the cue's path curves after a contact instead of jumping. 0
+    /// releases it at once.
+    public var spinTransfer = 0.0
+    /// A cushion bounce adds this share of the english (`Spin.side` × the
+    /// launch speed) along the cushion, before the bounce loss.
+    public var sideGain = 0.0
+    /// The english kept after each cushion bounce.
+    public var sideRetention = 1.0
+
     // MARK: Obstacles (leniency)
 
     /// An obstacle's collision body is its drawn shape inset by this, so a

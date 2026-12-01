@@ -29,6 +29,14 @@ public struct Ball: Sendable, Equatable {
     var stallTicks = 0
     /// So a rest event fires once per stop, not every tick a slope re-nudges it.
     var isResting: Bool
+    /// Follow (+) or draw (−) not yet released, in units/s (`Spin`).
+    var follow = 0.0
+    /// Side spin, counterclockwise from above (right english) positive, in units/s.
+    var english = 0.0
+    /// Released follow or draw still turning into velocity.
+    var pendingSpin = Vec2.zero
+
+    var hasSpin: Bool { follow != 0 || english != 0 || pendingSpin != .zero }
 }
 
 /// A ball at rest, as a shot starts from and ends at.
@@ -48,11 +56,29 @@ public struct Shot: Sendable, Equatable {
     public var direction: Direction
     /// Units/s, finite and not negative, clamped to `PhysicsTuning.maxBallSpeed`.
     public var speed: Double
+    public var spin: Spin
 
-    public init(ball: Int, direction: Direction, speed: Double) {
+    public init(ball: Int, direction: Direction, speed: Double, spin: Spin = .zero) {
         self.ball = ball
         self.direction = direction
         self.speed = speed
+        self.spin = spin
+    }
+}
+
+/// Where the cue tip strikes the ball, as shares of the most there is
+/// (−1...1): `follow` above center (+, topspin) or below (−, draw),
+/// `side` right of center (+, right english) or left (−). What each does
+/// is up to the tuning's spin knobs.
+public struct Spin: Sendable, Equatable {
+    public var follow: Double
+    public var side: Double
+
+    public static let zero = Spin(follow: 0, side: 0)
+
+    public init(follow: Double, side: Double) {
+        self.follow = follow
+        self.side = side
     }
 }
 
@@ -119,6 +145,7 @@ public struct Simulation: Sendable {
         precondition(zip(sorted, sorted.dropFirst()).allSatisfy { $0.id != $1.id }, "duplicate ball ids")
         precondition(sorted.contains { $0.id == shot.ball }, "the shot's ball isn't in the world")
         precondition(shot.speed.isFinite && shot.speed >= 0, "a shot's speed must be finite and not negative")
+        precondition(shot.spin.follow.isFinite && shot.spin.side.isFinite, "a shot's spin must be finite")
         // Moving less than a radius per tick is what keeps a ball from
         // stepping through a wall.
         precondition(tuning.maxBallSpeed * Self.tick < world.ballRadius, "maxBallSpeed would let a ball tunnel")
@@ -126,9 +153,16 @@ public struct Simulation: Sendable {
         self.tuning = tuning
         self.shotBall = shot.ball
         let launch = Self.clamped(shot.direction.vector * shot.speed, to: tuning.maxBallSpeed)
+        let launchSpeed = launch.length
         self.balls = sorted.map {
-            let velocity = $0.id == shot.ball ? launch : .zero
-            return Ball(id: $0.id, position: $0.position, velocity: velocity, isResting: velocity == .zero)
+            let struck = $0.id == shot.ball
+            let velocity = struck ? launch : .zero
+            var ball = Ball(id: $0.id, position: $0.position, velocity: velocity, isResting: velocity == .zero)
+            if struck {
+                ball.follow = shot.spin.follow * launchSpeed
+                ball.english = shot.spin.side * launchSpeed
+            }
+            return ball
         }
         self.bodies = world.walls.enumerated().map { Body(core: [$1.a, $1.b], radius: 0, ref: .wall($0)) }
             + world.obstacles.enumerated().map { Body(core: $1.core, radius: $1.radius, ref: .obstacle($0)) }
@@ -157,6 +191,7 @@ public struct Simulation: Sendable {
             }
             balls[i].velocity = v
         }
+        spin()
         collideBalls()
         collideBodies()
         capture(from: starts)
@@ -188,6 +223,39 @@ public struct Simulation: Sendable {
         }
     }
 
+    /// Unused spin wears off, and released follow or draw turns into
+    /// velocity. A ball without spin is untouched, so spin-free shots run
+    /// exactly as they did before spin existed.
+    private mutating func spin() {
+        let transfer = tuning.spinTransfer * Self.tick
+        for i in balls.indices where balls[i].capturedBy == nil && balls[i].hasSpin {
+            balls[i].follow *= tuning.spinDecay
+            balls[i].english *= tuning.spinDecay
+            let pending = balls[i].pendingSpin
+            guard pending != .zero else { continue }
+            let length = pending.length
+            if transfer <= 0 || length <= transfer {
+                balls[i].velocity = balls[i].velocity + pending
+                balls[i].pendingSpin = .zero
+            } else {
+                let step = pending * (transfer / length)
+                balls[i].velocity = balls[i].velocity + step
+                balls[i].pendingSpin = pending - step
+            }
+        }
+    }
+
+    /// A ball's follow or draw goes into play at its first contact, along
+    /// the line it was rolling just before it.
+    private mutating func releaseFollow(_ i: Int, before velocity: Vec2) {
+        guard balls[i].follow != 0 else { return }
+        let speed = velocity.length
+        if speed > 0 {
+            balls[i].pendingSpin = balls[i].pendingSpin + velocity * (balls[i].follow * tuning.spinGain / speed)
+        }
+        balls[i].follow = 0
+    }
+
     private mutating func collideBalls() {
         let minDistance = 2 * world.ballRadius
         for i in balls.indices where balls[i].capturedBy == nil {
@@ -204,9 +272,12 @@ public struct Simulation: Sendable {
                 let approach = (balls[i].velocity - balls[j].velocity).dot(n)
                 // A rounding overlap between still balls is pushed apart, not a hit.
                 guard approach > 0 else { continue }
+                let before = (balls[i].velocity, balls[j].velocity)
                 let impulse = (1 + tuning.ballRestitution) / 2 * approach
                 balls[i].velocity = balls[i].velocity - n * impulse
                 balls[j].velocity = balls[j].velocity + n * impulse
+                releaseFollow(i, before: before.0)
+                releaseFollow(j, before: before.1)
                 if approach > tuning.restSpeed {
                     events.append(PhysicsEvent(tick: ticks, kind: .ballBall(balls[i].id, balls[j].id, speed: approach)))
                 }
@@ -231,6 +302,7 @@ public struct Simulation: Sendable {
                 let vn = v.dot(n)
                 guard vn < 0 else { continue }
                 let speedIn = v.length
+                releaseFollow(i, before: v)
                 v = v - n * ((1 + tuning.wallRestitution) * vn)
                 if case .kicker = body.ref {
                     // A ball that only leans on a kicker isn't kicked, or a slope
@@ -239,6 +311,11 @@ public struct Simulation: Sendable {
                         v = Self.clamped(v + n * tuning.kickerBoost, to: tuning.maxBallSpeed)
                     }
                 } else {
+                    // English grips the cushion and runs the ball along it.
+                    if balls[i].english != 0 {
+                        v = v + n.perpendicular * (balls[i].english * tuning.sideGain)
+                        balls[i].english *= tuning.sideRetention
+                    }
                     let maxOut = speedIn * (1 - tuning.minBounceLoss)
                     let out2 = v.lengthSquared
                     if out2 > maxOut * maxOut {
@@ -290,6 +367,9 @@ public struct Simulation: Sendable {
         balls[i].capturedBy = zone
         balls[i].velocity = .zero
         balls[i].lipZone = nil
+        balls[i].follow = 0
+        balls[i].english = 0
+        balls[i].pendingSpin = .zero
         captured.append(Capture(ball: balls[i].id, zone: zone, tick: ticks))
         events.append(PhysicsEvent(tick: ticks, kind: .capture(ball: balls[i].id, zone: zone)))
     }
@@ -325,7 +405,8 @@ public struct Simulation: Sendable {
             } else {
                 balls[i].stallAnchor = nil
                 balls[i].stallTicks = 0
-                if balls[i].velocity.lengthSquared < rest2 {
+                // Draw that just pulled a stopped cue back isn't rest.
+                if balls[i].velocity.lengthSquared < rest2, balls[i].pendingSpin == .zero {
                     stop(i)
                 } else {
                     balls[i].isResting = false
