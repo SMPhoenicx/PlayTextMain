@@ -440,7 +440,7 @@ Two commits: H1 (the word list, Core) and H2 (the UI).
 - **Leftover word:** at time's up, the word in the slots counts if it's a new word in the list, before the round goes out (`showTimeUp()` returns whether it scored, and its feedback replaces time's up's). A refused one goes home with no label. The receiver trusts the words anyway (rule 6), so nothing on the wire changes.
 - **Motion:** the trips home are quicker: a letter's 0.1 s (was 0.15), Submit's 0.12 s (was 0.2).
 - **Score card:** the score alone, larger (`scoreText` 0.5); the word count is gone. The results screen's totals count up from 0 over 0.6 s when they first show (`CountUpText`, at the final number's width so the capsule doesn't grow).
-- **Header:** Messages once gave the sheet a top inset of about 270 pt, which put the header mid-screen over the results. The header and the button row now pin to the view's edges with the safe area's insets capped at 64 pt top and 40 pt bottom (`applySafeArea`), and a capped inset is logged.
+- **Header:** on the results screen the header's chips sat mid-screen. Not the safe area (capping it changed nothing, and that change is reverted): the hosting view has an ideal height, shorter than the board's frame, and the header, the status line and the button row all hugged at the default 250, so Auto Layout gave the spare height to the header, whose stack centers its chips. The header and the status line now hug `.required` vertically, and the hosting view `.defaultLow - 1`, so the results stretch instead. Probably IMG_0162's empty band too.
 - **Word list:** TREMAS added; otherwise the list stays (it matched GamePigeon's revealed lists for two racks, 134 of 137 and 24 of 24).
 
 ## Acceptance

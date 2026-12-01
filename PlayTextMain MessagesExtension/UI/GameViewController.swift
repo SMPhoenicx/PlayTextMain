@@ -77,7 +77,6 @@ import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import SpriteKit
 import SwiftUI
-import os
 import PlayTextCore
 import PlayTextUI
 
@@ -248,15 +247,6 @@ final class GameViewController: UIViewController {
     private let wordRejectedHaptic = UIImpactFeedbackGenerator(style: .rigid)
     private let fullAnagramHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private static let rejectedIntensity: CGFloat = 0.5
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText", category: "game")
-    /// The header's gap under the safe area's top, and the buttons' above
-    /// its bottom.
-    private static let headerGap: CGFloat = 16
-    private static let buttonsGap: CGFloat = 22
-    /// The most of the safe area's insets the layout honors: a Dynamic
-    /// Island status bar's height and a home indicator's, with room to spare.
-    private static let maxTopInset: CGFloat = 64
-    private static let maxBottomInset: CGFloat = 40
     /// The scenes' frame rate: ProMotion's top rate.
     private static let sceneFrameRate = 120
     /// How long a round sent from its clock keeps the board, with "Time's
@@ -285,10 +275,6 @@ final class GameViewController: UIViewController {
     /// The board settles in once, on the first stable layout.
     private var hasRevealedBoard = false
     private var lastLayoutSize: CGSize = .zero
-    /// The header's and the button row's distance from the view's edges:
-    /// the safe area's insets, capped (`applySafeArea`).
-    private var headerTop: NSLayoutConstraint?
-    private var buttonsBottom: NSLayoutConstraint?
     private var didCelebrate = false
     private var didPlayLose = false
     /// The newest scheduled `yourTurnOpen`; a newer render cancels an older chime.
@@ -386,6 +372,12 @@ final class GameViewController: UIViewController {
     private func setupViews() {
         let theme = Theme.current
         headerView.translatesAutoresizingMaskIntoConstraints = false
+        // The header and the status line keep their own height, so the
+        // board's frame takes whatever height is left. Without this a
+        // shorter results screen (it has an ideal height; the SKView has
+        // none) handed the spare height to the header, which centers its
+        // chips: they sat mid-screen (Suman's screenshot, Part H).
+        headerView.setContentHuggingPriority(.required, for: .vertical)
         view.addSubview(headerView)
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -398,6 +390,7 @@ final class GameViewController: UIViewController {
         statusLabel.numberOfLines = 1
         // The board's accessibility summary already says it (UIUX §12).
         statusLabel.isAccessibilityElement = false
+        statusLabel.setContentHuggingPriority(.required, for: .vertical)
         view.addSubview(statusLabel)
 
         skView.translatesAutoresizingMaskIntoConstraints = false
@@ -428,13 +421,8 @@ final class GameViewController: UIViewController {
         let margin = theme.metrics.margin
         let buttonRowHeight = buttonStack.heightAnchor.constraint(equalToConstant: theme.metrics.buttonHeight)
         buttonRowHeight.priority = .defaultLow
-        let headerTop = headerView.topAnchor.constraint(equalTo: view.topAnchor)
-        let buttonsBottom = buttonStack.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        self.headerTop = headerTop
-        self.buttonsBottom = buttonsBottom
-        applySafeArea()
         NSLayoutConstraint.activate([
-            headerTop,
+            headerView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
             headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
 
@@ -455,27 +443,8 @@ final class GameViewController: UIViewController {
             buttonStack.topAnchor.constraint(equalTo: skView.bottomAnchor, constant: 8),
             buttonStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
-            buttonsBottom
+            buttonStack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
         ])
-    }
-
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        applySafeArea()
-    }
-
-    /// The header sits `headerGap` below the safe area's top, and the
-    /// buttons `buttonsGap` above its bottom, but neither inset counts past
-    /// a status bar's or a home indicator's height. Messages once gave the
-    /// sheet a top inset of about 270 pt, which pushed the header to the
-    /// middle of the screen (Suman's screenshot, Part H).
-    private func applySafeArea() {
-        let insets = view.safeAreaInsets
-        if insets.top > Self.maxTopInset || insets.bottom > Self.maxBottomInset {
-            Self.log.notice("Capped safe area: top \(insets.top, privacy: .public), bottom \(insets.bottom, privacy: .public)")
-        }
-        headerTop?.constant = min(insets.top, Self.maxTopInset) + Self.headerGap
-        buttonsBottom?.constant = -(min(insets.bottom, Self.maxBottomInset) + Self.buttonsGap)
     }
 
     /// The scrim over the board and the card centered on it. It holds no
@@ -1502,6 +1471,9 @@ final class GameViewController: UIViewController {
         host.safeAreaRegions = []
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
+        // Below the button row's height (`.defaultLow`): the results
+        // stretch to the board's frame rather than anything around it.
+        host.view.setContentHuggingPriority(.defaultLow - 1, for: .vertical)
         addChild(host)
         self.view.insertSubview(host.view, aboveSubview: skView)
         NSLayoutConstraint.activate([
