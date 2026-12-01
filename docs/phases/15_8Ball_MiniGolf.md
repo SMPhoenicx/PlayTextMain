@@ -355,23 +355,24 @@ The knobs, in `PoolTable.tuning` (Core) and `EightBallScene` (input). Replay nev
 | `spinTransfer` | `PoolTable.tuning` | 40 000 units/s² | How fast released follow or draw turns into velocity: lower curves the cue's path more gently. |
 | `sideGain` | `PoolTable.tuning` | 0.25 | How far english runs a cushion bounce along the rail. |
 | `sideRetention` | `PoolTable.tuning` | 0.5 | English kept after each cushion bounce. |
+| `sideGrip` | `PoolTable.tuning` | 0.5 | The most english can push along a cushion, per unit of the bounce's normal impulse. Lower keeps glancing rail touches from bending much. |
 
 ## Part C3 — Spin
 
 All spin, after Miniclip's: top (follow), back (draw) and side (english). Suman's calls (2026-12-01): Miniclip's big pad, and the guide ignores spin.
 - **Control:** a cue ball in the right column (`spinIconFraction` of the column wide, its top level with the table's) shows a `markP2` dot where the tip will strike (Miniclip's red; `danger` is reserved). A tap on it opens the big pad: the scene under a `scrim`, and a cue ball `spinPadFraction` of the table's shorter side centered on the table. On the pad a tap or a drag puts the dot under the finger, kept on the ball's face; a tap within `spinCenterSnap` of the middle centers it. A tap outside closes the pad. While it's up, aim and power wait. The spin goes back to center after every shot and each new history. The guide is unchanged.
 - **Physics (`PlayTextCore/Physics`):** `Shot.spin` (`Spin`, −1…1 each) starts the struck ball with follow and english of that share of its launch speed, both multiplied by `spinDecay` every tick.
-  - **Follow or draw** is released at the ball's first contact (a ball or a cushion) as `spinGain` of it along the line it was rolling, then fed into its velocity at `spinTransfer`, so its path curves: forward with follow, back with draw.
-  - **English** runs each cushion bounce along the cushion by `sideGain` of it (right english to the shooter's right off the far rail), before the bounce loss, so a bounce never gains speed. Each bounce keeps `sideRetention` of it.
+  - **Follow or draw** is released at the ball's first contact with another ball as `spinGain` of it along the line it was rolling, then fed into its velocity at `spinTransfer`, so its path curves: forward with follow, back with draw. A cushion before any ball wears it off (review: added on top of the rebound, draw beat the ball's own launch speed off a rail and follow pinned it there).
+  - **English** runs each cushion bounce along the cushion by `sideGain` of it, at most `sideGrip` of the bounce's normal impulse (as friction would, so a glancing touch can't kick the ball), and before the bounce loss, so a bounce never gains speed. Right english goes to the shooter's right off any rail. Each bounce keeps `sideRetention` of it.
   - Every knob defaults to no effect, so Mini Golf and spin-free shots run exactly as before.
 - **Wire:** INPUT gains `/f,s` (follow, side, in hundredths, inside the face `f² + s² ≤ 100²`) exactly when a shot has spin; `/0,0` is malformed. Replay never simulates, but the receiver's entrance re-simulates each shot, so the spin travels for that animation to match the recorded outcome. Stripped with INPUT. Pre-1.0, so no version bump; a tester on an older build sees "can't be loaded" for a spun shot.
-- **Tests:** draw brings the cue back from a full hit and follow carries it on, against the spin-free stun; english bends a far-rail rebound each way and never beats the bounce loss; a tuning without the spin knobs ignores spin; a spun break runs the same twice; the codec, including every malformed spelling and huge values; the face rule; stripping; replay against incremental application; the simulation uses the spin; the worst-case size with the longest spin on every kept input.
+- **Tests:** draw brings the cue back from a full hit (soft draw too, from an all-but-stopped cue) and follow carries it on, against the spin-free stun; a cushion first wears off follow and draw; english bends a far-rail rebound each way and never beats the bounce loss; the default tuning (Mini Golf's) ignores spin; a spun break runs the same twice; the codec, including every malformed spelling and huge values; the face rule; stripping; replay against incremental application; the simulation uses the spin; the worst-case size with the longest spin on every kept input.
 
 ### Allowed changes
 `PlayTextCore/Physics/`, `EightBallEngine.swift` (the spin field), `PoolTable.swift`, `EightBallScene.swift`, tests, `UIUX.md` §6, `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (engine and wire format).
 
 ### Phone checks
-1. The icon opens the pad; the dot follows a drag and a tap; a tap near the middle centers it; a tap outside closes it.
+1. The icon opens the pad; the dot follows a drag and a tap; a tap near the middle centers it; a tap outside closes it. A drag on the pad that Messages takes over (a resize) closes it, as any disposable selection.
 2. A full-ball draw comes back; follow rolls through; side off a rail bends the rebound the expected way.
 3. The opponent's replay of a spun shot matches what the shooter saw.
 4. The spin is back at center after each shot.

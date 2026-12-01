@@ -245,8 +245,8 @@ public struct Simulation: Sendable {
         }
     }
 
-    /// A ball's follow or draw goes into play at its first contact, along
-    /// the line it was rolling just before it.
+    /// A ball's follow or draw goes into play at its first contact with
+    /// another ball, along the line it was rolling just before it.
     private mutating func releaseFollow(_ i: Int, before velocity: Vec2) {
         guard balls[i].follow != 0 else { return }
         let speed = velocity.length
@@ -302,7 +302,10 @@ public struct Simulation: Sendable {
                 let vn = v.dot(n)
                 guard vn < 0 else { continue }
                 let speedIn = v.length
-                releaseFollow(i, before: v)
+                // A cushion before any ball wears off follow and draw: added
+                // on top of the rebound they'd beat its incoming speed (draw)
+                // or pin the ball to the rail (follow).
+                balls[i].follow = 0
                 v = v - n * ((1 + tuning.wallRestitution) * vn)
                 if case .kicker = body.ref {
                     // A ball that only leans on a kicker isn't kicked, or a slope
@@ -311,9 +314,13 @@ public struct Simulation: Sendable {
                         v = Self.clamped(v + n * tuning.kickerBoost, to: tuning.maxBallSpeed)
                     }
                 } else {
-                    // English grips the cushion and runs the ball along it.
+                    // English grips the cushion and runs the ball along it, as
+                    // friction does: no more than `sideGrip` of the bounce's
+                    // normal impulse, so a glancing touch can't kick it.
                     if balls[i].english != 0 {
-                        v = v + n.perpendicular * (balls[i].english * tuning.sideGain)
+                        let grip = tuning.sideGrip * (1 + tuning.wallRestitution) * -vn
+                        let along = min(max(balls[i].english * tuning.sideGain, -grip), grip)
+                        v = v + n.perpendicular * along
                         balls[i].english *= tuning.sideRetention
                     }
                     let maxOut = speedIn * (1 - tuning.minBounceLoss)

@@ -53,7 +53,8 @@ public struct PhysicsTuning: Sendable, Equatable {
 
     /// Follow or draw becomes this share of its spin (`Spin.follow` × the
     /// launch speed) as extra velocity along the cue's line, released at
-    /// its first contact: forward with follow, back with draw.
+    /// its first contact with a ball: forward with follow, back with draw.
+    /// A cushion before that wears it off.
     public var spinGain = 0.0
     /// Spin is multiplied by this every tick until it's used (like
     /// `friction`), so a long shot keeps less of it.
@@ -67,6 +68,9 @@ public struct PhysicsTuning: Sendable, Equatable {
     public var sideGain = 0.0
     /// The english kept after each cushion bounce.
     public var sideRetention = 1.0
+    /// English pushes along a cushion by at most this share of the bounce's
+    /// normal impulse, as friction would.
+    public var sideGrip = 0.0
 
     // MARK: Obstacles (leniency)
 

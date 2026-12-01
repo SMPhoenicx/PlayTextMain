@@ -237,13 +237,14 @@ struct PoolTableTests {
 
     // MARK: - Spin (Part C3)
 
-    /// The cue's rest after a full, straight hit on a ball 4000 ahead, soft
+    /// The cue's rest after a full, straight hit on a ball `gap` ahead, soft
     /// enough that the object ball stops short of the far cushion and never
     /// comes back into the cue.
-    private static func fullHitCueRest(follow: Double) throws -> Vec2 {
-        let balls = [BallPosition(id: 0, position: Vec2(6000, 5000)), BallPosition(id: 1, position: Vec2(10000, 5000))]
+    private static func fullHitCueRest(follow: Double, speed: Double = 4500, gap: Double = 4000) throws -> Vec2 {
+        let balls = [BallPosition(id: 0, position: Vec2(6000, 5000)),
+                     BallPosition(id: 1, position: Vec2(6000 + gap, 5000))]
         let result = simulate(PoolTable.world, balls: balls,
-                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 4500,
+                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: speed,
                                          spin: Spin(follow: follow, side: 0)),
                               tuning: PoolTable.tuning)
         return try #require(result.finalPositions.first { $0.id == 0 }).position
@@ -259,6 +260,27 @@ struct PoolTableTests {
     @Test("Draw brings the cue back from a full hit, more than a ball's width")
     func drawComesBack() throws {
         #expect(try Self.fullHitCueRest(follow: -1).x < 9240 - 760)
+    }
+
+    @Test("Soft draw still comes back, though the hit leaves the cue all but stopped")
+    func softDrawComesBack() throws {
+        let stunned = try Self.fullHitCueRest(follow: 0, speed: 1900, gap: 2000)
+        let drawn = try Self.fullHitCueRest(follow: -1, speed: 1900, gap: 2000)
+
+        #expect(drawn.x < stunned.x - 200)
+    }
+
+    @Test("A cushion before any ball wears off draw and follow: the rebound is the plain one",
+          arguments: [-1.0, 1.0])
+    func cushionWearsOffFollow(follow: Double) {
+        func rest(_ follow: Double) -> [BallPosition] {
+            simulate(PoolTable.world, balls: [BallPosition(id: 0, position: Vec2(6000, 8000))],
+                     shot: Shot(ball: 0, direction: Direction(angle: 9000), speed: 8000,
+                                spin: Spin(follow: follow, side: 0)),
+                     tuning: PoolTable.tuning).finalPositions
+        }
+
+        #expect(rest(follow) == rest(0))
     }
 
     @Test("Follow carries the cue on past where the object ball stood")
@@ -300,11 +322,9 @@ struct PoolTableTests {
         #expect(bounce.out.length <= bounce.speedBefore * (1 - PoolTable.tuning.minBounceLoss) + 1e-6)
     }
 
-    @Test("A tuning without spin knobs ignores spin, so Mini Golf is unchanged")
+    @Test("The default tuning (Mini Golf's) ignores spin")
     func spinNeedsItsTuning() {
-        var tuning = PoolTable.tuning
-        tuning.spinGain = 0
-        tuning.sideGain = 0
+        let tuning = PhysicsTuning()
         let balls = [BallPosition(id: 0, position: Vec2(6000, 5000)), BallPosition(id: 1, position: Vec2(10000, 5200))]
         let plain = simulate(PoolTable.world, balls: balls,
                              shot: Shot(ball: 0, direction: Direction(angle: 300), speed: 30000), tuning: tuning)
