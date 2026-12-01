@@ -253,6 +253,13 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// The table as the newest turn found it, so its shots are only ever
     /// seen arriving.
     func renderBeforeEntrance(moves: [String]) {
+        // With no shot yet (the break) there's nothing to replay, and the
+        // owner never calls the entrance's render: draw the live table now,
+        // or the cue and the controls would stay hidden.
+        guard !Self.engine(for: moves).newestTurn.isEmpty else {
+            render(moves: moves)
+            return
+        }
         engine = Self.engine(for: moves)
         shownMoves = moves
         armed = nil
