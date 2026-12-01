@@ -339,7 +339,7 @@ The knobs, in `PoolTable.tuning` (Core) and `EightBallScene` (input). Replay nev
 
 | Knob | Where | Now | What it does |
 |---|---|---|---|
-| `rollingDecel` | `PoolTable.tuning` | 1200 units/s² | Constant slowdown after friction: what stops a soft shot. Lower glides longer. With the power map below, straight down the table from the head rail, a 10% pull rolls about 6 balls in 2.8 s, 20% about 13 balls in 4 s, 45% about 60 balls in 7.4 s, and full about 190 balls (off the cushions) in 10.5 s. A full break rests in about 7.4 s. |
+| `rollingDecel` | `PoolTable.tuning` | 1260 units/s² (Suman, after the phone test) | Constant slowdown after friction: what stops a soft shot. Lower glides longer. With the power map below, straight down the table from the head rail, a 10% pull rolls about 6 balls in 2.8 s, 20% about 13 balls in 4 s, 45% about 60 balls in 7.4 s, and full about 190 balls (off the cushions) in 10.5 s. A full break rests in about 7.4 s. |
 | `friction` | `PoolTable.tuning` | 0.9998 per tick | Speed kept each 1/240 s tick: drag that grows with speed. Lower shortens hard shots far more than soft ones (0.9985 made a mid shot slow three times faster than Miniclip's). |
 | `maxBallSpeed` | `PoolTable.tuning` | 60 000 units/s | Full power's launch speed (power is linear up to it). It must stay under a radius per tick (91 200), or balls tunnel. |
 | `powerCurve`, `powerFloor` | `EightBallScene` | 2, 0.05 | Launch = floor + (1 − floor) · pull^curve, of `maxBallSpeed`. A bigger curve softens the low and middle pulls; the floor is the softest shot's speed. |
