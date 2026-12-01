@@ -270,8 +270,9 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 ## Part C2 — Aim, shoot, replay
 
 **Input** (`usesLocalRound`, one pan recognizer plus the tap; GamePigeon's and Miniclip's, decided by Suman 2026-12-01 after the first phone test, replacing the pull-back and Shoot):
-- **Aim:** on my turn the stick and the guide are always up. A drag on the table puts the stick at the finger and aims the shot the other way, through the cue ball (Suman, second phone test 2026-12-01), so the farther the finger, the finer the aim; within `minAimPoints` of the cue ball it holds. A tap on the table puts the stick there too. Each turn starts aimed at the rack (the break) or the nearest ball the shooter may hit first.
-- **Power bar:** a sunken track in a column left of the table, with a small cue inside. Dragging down pulls the cue and fills the track in `brand`; power = (pull share)^`powerCurve`. **Letting go shoots**, with no button; a pull under `minPowerShare` goes back unplayed. No hint text.
+- **Aim:** on my turn the stick and the guide are always up. A drag anywhere off the power bar turns the aim by the finger's swing around the cue ball, as if the stick or the guide were grabbed (Suman, fourth phone test 2026-12-01), so the farther the finger, the finer the turn; within `minAimPoints` of the cue ball it holds. A tap aims the shot at the tapped spot. Each turn starts aimed at the rack (the break) or the nearest ball the shooter may hit first.
+- **Layout:** the table is centered between two equal side columns: the power bar's on the left, and the spin control's on the right (Part C3; empty until then).
+- **Power bar:** a short sunken track holding only the power, and the small cue, tip up, whose tip marks the pull inside the track while its shaft runs out past the track's bottom, sliding further out as it's pulled. Dragging down pulls the cue and reveals a fixed gradient in the track from the top down: `poolYellow`, `brand`'s orange, then `danger`'s red at full power (Miniclip's). Power = (pull share)^`powerCurve`. **Letting go shoots**, with no button; a pull under `minPowerShare` goes back unplayed. No hint text.
 - **Guide:**
   - a line from the cue ball to its first contact, with a ghost ball there
   - short lines for where the object ball and the cue head off (one raycast plus the contact normal), each as long as its share of the hit
@@ -311,7 +312,7 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
 - **No tests:** the input mapping and the guide's raycast live in the scene (as the spec said); `swift test` can't reach them.
 - **Follow-up from the first phone test (Suman, 2026-12-01, with GamePigeon and Miniclip recordings):** the pull-back and Shoot became drag-to-aim plus the power bar (above), the header's text scores became the ball rows, and the stick and guide grew (stick 9000 units long, 230–500 wide; guide 120 units wide with a shadow). The pool's physics now run faster and stop crisply: `PhysicsTuning.rollingDecel` (new, default 0) is a constant rolling deceleration after the friction factor, and `PoolTable.tuning` is friction 0.9985, `rollingDecel` 2500, `maxBallSpeed` 60 000. Groups stay as built: the first legal pot of one color decides.
 - **Second review (2026-12-01):** VoiceOver gets the group counts from `accessibilityNote` ("Player 1 Yellows 3, Player 2 Purples 2.", or "Open table."), since the pills show none. The bar's cue stays inside its track, its fill following the tip. Empty slots are opaque `surfaceSunken` with a `line` edge. A known gap: the rows take the newest group, so on a turn that assigns it, the receiver's rows show it from the turn's start, before the deciding pot drops.
-- **Tuning to check on the phones:** `powerCurve` 1.5, `minPowerShare` 0.04, `barTravelFraction` 0.8, `minAimPoints` 24, and the physics preset above.
+- **Tuning to check on the phones:** `powerCurve`, `minPowerShare`, `barTravelFraction`, `minAimPoints` 24, and the physics preset ("Tuning the ball feel", below).
 - **Second phone test (Suman, 2026-12-01):** the aim is reversed (the stick at the finger, the shot the other way). The break jumped: frame by frame, the table froze about 0.45 s after the release (the shot simulated twice on the main thread, about 0.27 s each in a debug build), then the first frames skipped the strike and the rack's burst, because the playback ran on wall time. Now the shooter's shot is simulated once, the playback's clock advances at most `maxFrameStep` per frame, and the balls are drawn between ticks. A debug build's simulator is still slow, so judge the feel on a Release build. Graphics changes wait for later.
 - **Third phone test (Suman, 2026-12-01, matched to Miniclip's and GamePigeon's tables):**
   - **The walls are what's drawn.** `PoolTable.cushions` are six felt trapezoids `cushionDepth` (600) deep, cut into jaws:
@@ -323,6 +324,41 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
   - **Cushion color:** the cushions are the cloth a little darker, not its ledge. The dark band had read as a shadow.
   - **Cue:** a new cue after GamePigeon's, the same one on the power bar.
   - **The yellow ball that barely moved:** a new test shows a ball frozen on the rail and struck along it runs on, so it was most likely struck into the cushion, which takes most of its speed, as a real one does.
+
+- **Fourth phone test (Suman, 2026-12-01):**
+  - **Cushions thinned:** `cushionDepth` 400. The corner mouths start 1200 from the corner and narrow to a throat about 1.5 balls wide (a funnel: a 45° cut clipped the nose on shots from the table's middle), and the side mouths are 1760 wide, narrowing to 1300. Capture is `pocketCaptureRadius` 740. The holes (`pocketRadiusUnits` 780) are now drawn over the cushions' jaws, so the felt no longer runs into them.
+  - **Aim:** relative, as above, replacing the stick at the finger.
+  - **Feel:** a light pull rolled under a ball's width (`powerCurve` 1.5 with `rollingDecel` 2500), and Miniclip's balls roll about twice as long (a break about 7 s to ours 3.6 s, measured frame by frame from the two recordings). Now `powerCurve` 1 and `rollingDecel` 1400.
+  - **Layout and bar:** the table centered with the spin column, and the bar's gradient and cue, as above.
+
+### Tuning the ball feel
+
+The knobs, in `PoolTable.tuning` (Core; the physics only shapes the shooter's simulation, never replay, so they can be retuned freely) and `EightBallScene` (input). Distances are for a straight roll on open cloth; a ball is 760 units wide, the table 20 000 × 10 000.
+
+| Knob | Where | Now | What it does |
+|---|---|---|---|
+| `rollingDecel` | `PoolTable.tuning` | 1400 units/s² | Constant slowdown after friction. The main "how far does it roll" knob: lower rolls longer, and it's what makes a soft shot die. At 1400 a 10% pull rolls about 9 balls in 2.6 s, 50% about 79 balls in 6 s, full about 179 balls of travel, off the cushions, in 7.7 s. |
+| `friction` | `PoolTable.tuning` | 0.9985 per tick | Speed kept each 1/240 s tick: drag that's strongest at speed. Lower shortens hard shots far more than soft ones. |
+| `maxBallSpeed` | `PoolTable.tuning` | 60 000 units/s | Full power's launch speed (power is linear up to it). It must stay under a radius per tick (91 200), or balls tunnel. |
+| `powerCurve` | `EightBallScene` | 1 | Power = pull^curve. Above 1 gives the soft end finer control but a weaker light pull; below 1 the opposite. |
+| `minPowerShare` | `EightBallScene` | 0.04 | A release under this pull puts the cue back unplayed. |
+| `barTravelFraction` | `EightBallScene` | 1 | The finger's pull for full power, per track height. Under 1 reaches full power sooner. |
+| `ballRestitution` | `PhysicsTuning` | 0.95 | Ball-on-ball bounce. Lower makes the break and cut shots duller. |
+| `wallRestitution` | `PhysicsTuning` | 0.8 | Normal speed a cushion gives back. Lower deadens the rails. |
+| `minBounceLoss` | `PhysicsTuning` | 0.05 | Least share of speed every cushion hit takes, so grazing rail runs die. |
+| `pocketCaptureRadius` | `PoolTable.tuning` | 740 units | A ball whose center gets this close to a pocket's center drops. Bigger forgives more; it must stay short of the rail-roll line and of every legal cue placement (tests). |
+| `restSpeed` | `PhysicsTuning` | 40 units/s | Under this a ball stops; contacts slower than it make no click. |
+
+## Part C3 — Spin (draft, to settle with Suman)
+
+All spin, after Miniclip's: top (follow), back (draw) and side (english), set on a cue-ball pad in the right column.
+- **Control:** a cue ball drawn in the right column with a red dot for where the tip strikes. A tap or a drag on it moves the dot within a circle (`maxSpinRadius` of the ball); a double tap centers it. The guide shows the cue's path after contact bending with the spin, as Miniclip's does. Each turn starts centered.
+- **Physics (`PlayTextCore/Physics`):** the struck ball carries a spin vector `(follow, side)` that decays with time on the cloth. On its first ball contact, follow or draw adds a share of the remaining spin along the shot's line (forward or back), which then curves the cue's path as the spin converts to roll. Side spin changes the angle a cushion sends it off (and slowly wears down). Everything stays on the fixed 1/240 s tick with the simulator's deterministic math, so both phones agree.
+- **Wire:** spin changes the outcome a receiver's replay re-simulates, so it travels in INPUT. `"a,p"` and `"a,p,x,y"` already use 2 and 4 fields, so spin goes after its own separator, e.g. `"a,p,x,y/f,s"`, present exactly when the spin isn't centered, each from −100 to 100. Replay still only checks POT, FC and POS. Before 1.0 this needs no version bump (`PAYLOAD_POLICY.md`).
+- **Tests:** golden draw, follow and side shots; the spin codec, including malformed and out-of-range fields; replay equals incremental application with spin; the worst-case payload size with spin on every shot.
+
+### Allowed changes
+`PlayTextCore/Physics/`, `EightBallEngine.swift` (the spin field), `PoolTable.swift`, `EightBallScene.swift`, tests, `UIUX.md` §6, `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (engine and wire format).
 
 ## Part D1 — Course generator (Core only)
 
