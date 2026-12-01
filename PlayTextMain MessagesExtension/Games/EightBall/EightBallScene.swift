@@ -96,6 +96,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private var freshShot: (move: String, result: SimResult)?
     /// The shot animation in progress.
     private var playback: Playback?
+    /// The power fill's gradient at its last size (`barGradient`).
+    private var barGradientCache: (size: CGSize, texture: SKTexture)?
 
     private struct Shown {
         var turnStart: [PoolBall]
@@ -117,25 +119,31 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     /// The felt margin around the table, as a fraction of the scene's shorter side.
     private static let marginFraction: CGFloat = 0.04
-    /// The power bar's column, left of the table, as a fraction of the
-    /// scene's shorter side, at least a touch target (points).
+    /// The side columns, as a fraction of the scene's shorter side, at least
+    /// a touch target (points): the power bar's on the left, and the same
+    /// width on the right for the spin control (a later Part), so the table
+    /// sits centered between them.
     private static let barColumnFraction: CGFloat = 0.13
     private static let minBarColumnPoints: CGFloat = 44
-    /// The bar's track: its width per column and its height per the table's.
+    /// The bar's track, which holds only the power: its width per column and
+    /// its height per the table's.
     private static let trackWidthFraction: CGFloat = 0.42
-    private static let trackHeightFraction: CGFloat = 0.72
-    /// The bar's inner cue (`cueBands`, untapered): its width per track
-    /// width and its length per track height. It slides down inside the
-    /// track, the fill following its tip, and never leaves the track.
+    private static let trackHeightFraction: CGFloat = 0.42
+    /// The bar's cue (`cueBands`, untapered): its width per track width and
+    /// its length per the table's height. Its tip marks the power inside the
+    /// track and its shaft runs out past the track's bottom, sliding further
+    /// out as it's pulled (Suman, 2026-12-01).
     private static let barCueWidthFraction: CGFloat = 0.42
-    private static let barCueLengthFraction: CGFloat = 0.3
-    /// The finger's pull for full power, per track height.
-    private static let barTravelFraction: CGFloat = 0.8
+    private static let barCueLengthFraction: CGFloat = 0.5
+    /// The finger's pull for full power, per track height: 1 keeps the cue
+    /// under the finger.
+    private static let barTravelFraction: CGFloat = 1
     /// The fill's inset inside the track (points).
     private static let trackInset: CGFloat = 2
-    /// Power = (pull share)^powerCurve, so the soft end gets the finer
-    /// control. A release under `minPowerShare` puts the cue back unplayed.
-    private static let powerCurve: CGFloat = 1.5
+    /// Power = (pull share)^powerCurve. 1 is linear: the 1.5 it was left a
+    /// light pull rolling under a ball's width (Suman, 2026-12-01). A
+    /// release under `minPowerShare` puts the cue back unplayed.
+    private static let powerCurve: CGFloat = 1
     private static let minPowerShare: CGFloat = 0.04
 
     /// The ball rows' strip above the table, as a fraction of the scene's
@@ -349,7 +357,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         redraw()
     }
 
-    func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
+    func applyTheme(_ traits: UITraitCollection) {
+        self.traits = traits
+        barGradientCache = nil
+    }
 
     /// A history that doesn't replay draws the racked table.
     private static func engine(for moves: [String]) -> EightBallEngine {
@@ -552,8 +563,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     private var margin: CGFloat { min(size.width, size.height) * Self.marginFraction }
 
-    /// The power bar's column's width, reserved left of the table on every
-    /// turn, so the table doesn't jump when the turn arrives.
+    /// The side columns' width: the power bar's, left of the table, and the
+    /// spin control's, right of it. Reserved on every turn, so the table
+    /// doesn't jump when the turn arrives.
     private var barColumnWidth: CGFloat {
         max(min(size.width, size.height) * Self.barColumnFraction, Self.minBarColumnPoints)
     }
@@ -568,22 +580,25 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         min(max(min(size.width, size.height) * Self.rowsFraction, Self.minRowsPoints), Self.maxRowsPoints)
     }
 
-    /// The table, right of the bar's column and under the ball rows.
+    /// The table, centered between the bar's column and the spin column, under the ball rows.
     private var tableLayout: PoolTableDrawing.Layout? {
         let ledge = Theme.current.metrics.boardLedge
-        let left = margin + barColumnWidth
-        let box = CGRect(x: left, y: margin + ledge, width: size.width - margin - left,
+        let side = margin + barColumnWidth
+        let box = CGRect(x: side, y: margin + ledge, width: size.width - 2 * side,
                          height: size.height - 2 * margin - ledge - rowsHeight)
         guard box.width > 0, box.height > 0 else { return nil }
         return PoolTableDrawing.layout(fitting: box, portrait: size.height > size.width, yUp: true)
     }
 
-    /// The bar's track, centered in its column beside the table.
+    /// The bar's track, centered in its column, high enough that the cue
+    /// below it still fits beside the table at full pull.
     private func trackRect(_ layout: PoolTableDrawing.Layout) -> CGRect {
         let column = barColumn(layout)
         let width = column.width * Self.trackWidthFraction
         let height = layout.outer.height * Self.trackHeightFraction
-        return CGRect(x: column.midX - width / 2, y: layout.outer.midY - height / 2, width: width, height: height)
+        let reach = height + layout.outer.height * Self.barCueLengthFraction
+        let top = layout.outer.midY + reach / 2
+        return CGRect(x: column.midX - width / 2, y: top - height, width: width, height: height)
     }
 
     private func scenePoint(_ v: Vec2, _ layout: PoolTableDrawing.Layout) -> CGPoint {
@@ -717,8 +732,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         rows.addChild(node)
     }
 
-    /// The power bar: a sunken track with a `brand` fill down to the pull,
-    /// and a small cue that slides down with it.
+    /// The power bar: a sunken track holding only the power, its fill
+    /// revealing a fixed yellow-to-red gradient down to the pull
+    /// (Miniclip's), and the cue whose tip marks the pull, its shaft running
+    /// out past the track's bottom.
     private func drawPowerBar(_ layout: PoolTableDrawing.Layout) {
         let theme = Theme.current
         let track = trackRect(layout)
@@ -731,21 +748,22 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         bar.addChild(face)
 
         let inner = track.insetBy(dx: Self.trackInset, dy: Self.trackInset)
-        let cueWidth = track.width * Self.barCueWidthFraction
-        let cueLength = min(track.height * Self.barCueLengthFraction, inner.height)
-        // The cue's tip runs from the track's top to where the cue's butt
-        // meets the track's bottom; the fill reaches the tip.
-        let depth = (inner.height - cueLength) * pullShare
+        let depth = inner.height * pullShare
         let cueTop = inner.maxY - depth
-        if depth > 0 {
-            let fill = SKShapeNode(rect: CGRect(x: inner.minX, y: inner.maxY - depth, width: inner.width, height: depth),
-                                   cornerRadius: min(inner.width / 2, depth / 2))
-            fill.fillColor = theme.brand.resolvedColor(with: traits)
-            fill.strokeColor = .clear
+        if depth > 0, let gradient = barGradient(inner.size) {
+            let share = depth / inner.height
+            // The gradient's top `share`: SpriteKit's texture rects run up from the bottom.
+            let fill = SKSpriteNode(texture: SKTexture(rect: CGRect(x: 0, y: 1 - share, width: 1, height: share),
+                                                       in: gradient),
+                                    size: CGSize(width: inner.width, height: depth))
+            fill.anchorPoint = CGPoint(x: 0, y: 1)
+            fill.position = CGPoint(x: inner.minX, y: inner.maxY)
             bar.addChild(fill)
         }
 
         // The table's cue, tip up, untapered.
+        let cueWidth = track.width * Self.barCueWidthFraction
+        let cueLength = layout.outer.height * Self.barCueLengthFraction
         func band(_ along: ClosedRange<CGFloat>, _ across: ClosedRange<CGFloat> = -1...1) -> CGRect {
             CGRect(x: track.midX + cueWidth / 2 * across.lowerBound, y: cueTop - cueLength * along.upperBound,
                    width: cueWidth / 2 * (across.upperBound - across.lowerBound),
@@ -762,6 +780,29 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         shine.strokeColor = .clear
         bar.addChild(shine)
         controlsLayer.addChild(bar)
+    }
+
+    /// The power fill's gradient, top to bottom: `poolYellow`, `brand`'s
+    /// orange, `danger`'s red, in the track's rounded shape. Kept for its
+    /// size, since a drag redraws the bar every frame.
+    private func barGradient(_ size: CGSize) -> SKTexture? {
+        if let cached = barGradientCache, cached.size == size { return cached.texture }
+        let theme = Theme.current
+        let colors = [theme.poolYellow, theme.brand, theme.danger].map { $0.resolvedColor(with: traits).cgColor }
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
+                                        locations: [0, 0.5, 1]) else { return nil }
+        let format = UIGraphicsImageRendererFormat(for: traits)
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let rect = CGRect(origin: .zero, size: size)
+            context.cgContext.addPath(UIBezierPath(roundedRect: rect, cornerRadius: size.width / 2).cgPath)
+            context.cgContext.clip()
+            context.cgContext.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: size.height),
+                                                 options: [])
+        }
+        let texture = SKTexture(image: image)
+        barGradientCache = (size, texture)
+        return texture
     }
 
     // MARK: - Guide and stick
