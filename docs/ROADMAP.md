@@ -28,7 +28,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 15 | **8-Ball and Mini Golf:** project-owned physics, re-simulated then snapped to recorded outcomes; Mini Golf courses generated from the seed | `phases/15_8Ball_MiniGolf.md`, rewritten 2026-11-30. Runs before 13 |
+| 15 | **8-Ball and Mini Golf:** project-owned physics, re-simulated then snapped to recorded outcomes; Mini Golf courses generated from the seed | `phases/15_8Ball_MiniGolf.md`, rewritten 2026-11-30. Runs before 13. **8-Ball (Parts A–C3, spin included) done, verified on devices (2026-12-01)**; feel and graphics get another pass later. Mini Golf (D1–F) next |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
 | 17+ | Content: more games in existing families | |
