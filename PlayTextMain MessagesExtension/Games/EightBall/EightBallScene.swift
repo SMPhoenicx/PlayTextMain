@@ -23,7 +23,8 @@
 //  candidate move; the owner validates it like any tap.
 //
 //  A shot animates by stepping a copy of the project's simulator in
-//  `update(_:)` at real elapsed time (Phase 15 shared rules: SpriteKit
+//  `update(_:)` at the frames' time (each frame's step capped, so a stall
+//  pauses the roll rather than skipping it), drawn between ticks (Phase 15 shared rules: SpriteKit
 //  physics never decides anything). The receiver's entrance re-simulates
 //  each shot of the newest turn in order, each with a cue swing, then snaps
 //  to the recorded positions, which are authoritative. Any redraw settles
@@ -88,9 +89,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private var pullShare: CGFloat = 0
     /// The drag in progress.
     private var drag: Drag?
-    /// The move the power bar just returned, so its render skips the aim
-    /// hold: the player has watched the stick already.
-    private var freshShot: String?
+    /// The move the power bar just returned and its run to rest, so its
+    /// render skips the aim hold (the player has watched the stick already)
+    /// and doesn't simulate the shot a second time.
+    private var freshShot: (move: String, result: SimResult)?
     /// The shot animation in progress.
     private var playback: Playback?
 
@@ -202,9 +204,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let placementFade: TimeInterval = 0.15
     /// Added to the reported duration: the clock starts on the first frame.
     private static let settlePad: TimeInterval = 0.05
-    /// Simulator ticks per frame at most, so a stall slows the roll rather
-    /// than freezing the frame.
-    private static let maxStepsPerFrame = 60
+    /// The most a frame advances the playback (seconds): a longer frame (a
+    /// stall: the send, a debug build's simulator) pauses the roll there
+    /// rather than skipping ahead, which on the break jumped the rack apart.
+    private static let maxFrameStep: TimeInterval = 1.0 / 30
     /// Ball–ball contacts slower than this (units/s) make no click, and
     /// clicks come at most this often, so the break isn't a buzz.
     private static let clickMinSpeed = 800.0
@@ -245,7 +248,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             if aimAngle == nil { aimAngle = defaultAim }
         }
         lastAnimationDuration = 0
-        let fresh = freshShot.map { $0 == moves.last } ?? false
+        let fresh = freshShot.flatMap { $0.move == moves.last ? $0.result : nil }
         freshShot = nil
         let previous = shown
         shown = Shown(turnStart: engine.turnStartPositions, shots: engine.newestTurn.count,
@@ -259,7 +262,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let continues = previous.turnStart == engine.turnStartPositions && previous.shots < engine.newestTurn.count
         let first = continues ? previous.shots : 0
         let start = continues ? previous.positions : engine.turnStartPositions
-        let shots = plan(from: first, start: start, freshLast: fresh)
+        let shots = plan(from: first, start: start, fresh: fresh)
         guard !shots.isEmpty else {
             redraw()
             return
@@ -385,8 +388,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             let pulled = share(pulledFrom: startY, to: point.y, layout: layout)
             if pulled >= Self.minPowerShare, let input = shotInput(share: pulled),
                let shot = engine.move(for: input) {
-                move = EightBallEngine.encodeMove(shot.move)
-                freshShot = move
+                let encoded = EightBallEngine.encodeMove(shot.move)
+                move = encoded
+                freshShot = (encoded, shot.result)
             }
         case .place:
             place(at: point, snapping: true, layout: layout)
@@ -925,8 +929,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     // MARK: - Playback
 
-    /// A shot animation: each shot's starting simulation, stepped at real
-    /// time. A class so `update(_:)` steps it in place.
+    /// A shot animation: each shot's starting simulation, stepped at the
+    /// frames' time. A class so `update(_:)` steps it in place.
     private final class Playback {
         struct Shot {
             let input: EightBallEngine.Input
@@ -942,9 +946,14 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let shots: [Shot]
         var index = 0
         var simulation: Simulation
-        /// `update`'s time when the playback began, and the elapsed time
-        /// when the current shot began and came to rest.
-        var clock: TimeInterval?
+        /// The balls' positions one tick before `simulation`'s, by index, so
+        /// a frame between ticks draws them in between.
+        var previous: [Vec2]?
+        /// The playback's own time, advanced by each frame up to
+        /// `maxFrameStep`, and the last frame's `update` time.
+        var elapsed: TimeInterval = 0
+        var lastFrame: TimeInterval?
+        /// The playback's time when the current shot began and came to rest.
         var shotBegan: TimeInterval = 0
         var restedAt: TimeInterval?
         var eventCursor = 0
@@ -961,18 +970,26 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// the one before rests (rounded, the 8 respotted on the break), as both
     /// phones start every shot. Stops at a shot with no cue to strike (another
     /// version's physics dropped it): the snap then fixes the table.
-    private func plan(from first: Int, start: [PoolBall], freshLast: Bool) -> [Playback.Shot] {
+    /// `fresh` is the last shot's run when this phone just played it, from
+    /// the same start, so it isn't simulated again.
+    private func plan(from first: Int, start: [PoolBall], fresh: SimResult?) -> [Playback.Shot] {
         var positions = start
         var shots: [Playback.Shot] = []
         let turn = engine.newestTurn
         for index in first..<turn.count {
             let played = turn[index]
             guard let simulation = EightBallEngine.simulation(input: played.input, from: positions) else { break }
-            var run = simulation
-            while !run.isAtRest { run.step() }
-            let result = run.result
+            let isFresh = fresh != nil && index == turn.count - 1
+            let result: SimResult
+            if isFresh, let fresh {
+                result = fresh
+            } else {
+                var run = simulation
+                while !run.isAtRest { run.step() }
+                result = run.result
+            }
             shots.append(.init(input: played.input, start: simulation, ticks: result.ticks,
-                               pots: !result.captured.isEmpty, holds: !(freshLast && index == turn.count - 1)))
+                               pots: !result.captured.isEmpty, holds: !isFresh))
             positions = EightBallEngine.positions(after: result, isBreak: played.isBreak)
         }
         return shots
@@ -992,9 +1009,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     override func update(_ currentTime: TimeInterval) {
         guard let playback, !playback.finished, let layout = tableLayout else { return }
-        let clock = playback.clock ?? currentTime
-        playback.clock = clock
-        advance(playback, to: currentTime - clock, layout: layout)
+        if let last = playback.lastFrame {
+            playback.elapsed += min(max(currentTime - last, 0), Self.maxFrameStep)
+        }
+        playback.lastFrame = currentTime
+        advance(playback, to: playback.elapsed, layout: layout)
     }
 
     /// The balls where the current shot starts, the cue fading in at a
@@ -1039,13 +1058,16 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             }
             stickLayer.removeAllChildren()
             if playback.restedAt == nil {
-                let target = Int((t - hold - Self.swingDuration) / Simulation.tick)
-                var steps = 0
-                while !playback.simulation.isAtRest, playback.simulation.ticks < target, steps < Self.maxStepsPerFrame {
+                // Stepped to the tick at or past the frame's time, and drawn
+                // between it and the one before: whole ticks alone give a
+                // frame 2 or 3 ticks of travel by turns, a stutter at speed.
+                let target = (t - hold - Self.swingDuration) / Simulation.tick
+                while !playback.simulation.isAtRest, Double(playback.simulation.ticks) < target {
+                    playback.previous = playback.simulation.balls.map(\.position)
                     playback.simulation.step()
-                    steps += 1
                 }
-                moveBalls(playback.simulation, layout: layout)
+                let share = playback.simulation.isAtRest ? 1 : target - Double(playback.simulation.ticks - 1)
+                moveBalls(playback.simulation, previous: playback.previous, share: share, layout: layout)
                 playEvents(playback, at: elapsed, layout: layout)
                 guard playback.simulation.isAtRest else { return }
                 playback.restedAt = elapsed
@@ -1059,6 +1081,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             guard elapsed >= rested + tail + Self.shotGap else { return }
             playback.index += 1
             playback.simulation = playback.shots[playback.index].start
+            playback.previous = nil
             playback.shotBegan = elapsed
             playback.restedAt = nil
             playback.eventCursor = 0
@@ -1066,9 +1089,17 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
     }
 
-    private func moveBalls(_ simulation: Simulation, layout: PoolTableDrawing.Layout) {
-        for ball in simulation.balls where ball.capturedBy == nil {
-            ballSprites[ball.id]?.position = spritePosition(scenePoint(ball.position, layout), layout)
+    /// Each ball `share` of the way from its `previous` position to its
+    /// current one (by index: the simulator never reorders its balls).
+    private func moveBalls(_ simulation: Simulation, previous: [Vec2]?, share: Double,
+                           layout: PoolTableDrawing.Layout) {
+        let share = min(max(share, 0), 1)
+        for (index, ball) in simulation.balls.enumerated() where ball.capturedBy == nil {
+            var position = ball.position
+            if let previous, previous.indices.contains(index) {
+                position = previous[index] + (ball.position - previous[index]) * share
+            }
+            ballSprites[ball.id]?.position = spritePosition(scenePoint(position, layout), layout)
         }
     }
 
