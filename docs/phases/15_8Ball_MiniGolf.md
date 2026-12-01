@@ -269,16 +269,18 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 
 ## Part C2 — Aim, shoot, replay
 
-**Input** (`usesLocalRound`, one pan recognizer; where a drag starts decides what it does):
-- **Aim:** a drag on the table turns the cue around the cue ball to the finger's bearing from it. The farther away the finger, the finer the aim.
-- **Decided (Suman, 2026-12-01): a single pull-back, then a Shoot button.** This replaces the drag-to-aim and the power strip below it. Pulling back from the cue ball sets the angle (the pull's direction, reversed) and the power (how far it's pulled, with the dead zone and power curve). A Shoot button sends the shot, so the release no longer needs a filter. Rewrite this list before the Part.
+**Input** (`usesLocalRound`, one pan recognizer plus the tap; decided by Suman 2026-12-01: a single pull-back from anywhere, then a Shoot button):
+- **Pull back:** a drag that starts anywhere is a slingshot. The aim is the drag reversed (from where the finger went down to where it is), and the power is how far it's pulled: (pull / `maxPull`)^`powerCurve`, with the `minPull` dead zone. Pulls are in points, a gesture of the hand, as Darts' flick.
+- **Letting go arms the shot** and the guide stays up. Another pull re-aims; one inside the dead zone disarms. No release filter: nothing plays on release, and the guide shows exactly what Shoot sends.
+- **Shoot** is an in-scene `brand` pill under the table, dimmed until a shot is armed, with a hint beside it ("Pull back to aim.", "Place the cue, then pull back."). The control strip is reserved on every turn, so the table doesn't jump when the turn arrives. Its tap is the user's send (`GameViewController` passes a drag scene taps on my turn, without catching up a replay).
 - **Guide:**
   - a line from the cue ball to its first contact, with a ghost ball there
-  - short lines for where the object ball and the cue head off (one raycast plus the contact normal)
-- **Ball in hand:** drag the cue ball or tap to place it, snapping to the nearest legal spot. On the break, only behind the head string.
+  - short lines for where the object ball and the cue head off (one raycast plus the contact normal), each as long as its share of the hit
+  - the cue stick behind the ball, drawn back by the power
+- **Ball in hand:** a drag that starts on the cue ball moves it, over legal spots; a release or a tap on the cloth snaps it to the nearest legal spot within `placementSnap`. On the break, only behind the head string.
 
 **A shot:**
-1. Release simulates to rest at once (for the move).
+1. Shoot simulates to rest at once (for the move).
 2. A stepping copy animates in `update(_:)`.
 3. At rest it snaps (a no-op on the shooter's own phone).
 4. It commits or sends by the turn step.
@@ -290,7 +292,7 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
 **Small card:** Darts' flick works at the small card (verified 2026-11-30), so the pan should too. Check the aim and power drags there on the phones before adding any `.expanded` fallback, and ask Suman first.
 
 ### Allowed changes
-`EightBallScene.swift`, `UIUX.md` (§6 the aim and power input, §7 durations), CLAUDE.md (invariant 6: 8-Ball's turn-passing shot sends from its shot), this doc. Reviewer: **yes** (move flow).
+`EightBallScene.swift`, `GameViewController.swift` and `GameSceneProtocol.swift` (widened by Suman, 2026-12-01: the Shoot tap and the celebration's wait), `UIUX.md` (§6 the aim and power input, §7 durations), CLAUDE.md (invariant 6: 8-Ball's turn-passing shot sends from its shot), this doc. Reviewer: **yes** (move flow).
 
 ### Phone checks
 1. The break animates, and groups are assigned on the first legal pot.
@@ -298,6 +300,16 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
 3. Both 8-ball endings.
 4. The opponent's turn replays shot by shot and matches the recorded table exactly.
 5. Swipe out after a pot: on reopen the turn resumes.
+
+**Built (Part C2):**
+- **Allowed list widened (Suman's call):** `GameViewController.tapBoard` gives a `usesLocalRound` scene taps on my turn, asking the scene first and never catching the board up, so a tap still can't cut a replay short (Darts returns nil, unchanged). `celebrate()` waits the scene's new `celebrationDelay` (default 0.6 s, `GameSceneDefaults`); 8-Ball's is the longer of that and its roll, so confetti lands after the 8 drops. The send still goes 1.5 s after the tap.
+- **Which shots animate:** from `newestTurn`, not the shared `turnStart` helpers. The scene remembers what it shows (the turn's start, how many shots, where they rest); a render that extends the same turn animates only the new shots from there, and anything else replays the whole turn from `turnStartPositions`.
+- **Playback:** each shot is planned up front (simulated to rest, so `lastAnimationDuration` is known), then a copy is stepped in `update(_:)` at real time, capped at `maxStepsPerFrame`. A replayed shot holds the stick at its pull (`aimHold` 0.35 s), then swings (`swingDuration` 0.1 s); the shooter's own shot skips the hold. Pots shrink into the pocket (`potDuration` 0.2 s). Ball–ball clicks are throttled (`clickMinSpeed`, `clickSpacing`). After the last shot every ball slides to `latestPositions` (`snapDuration` 0.15 s), fading in or out where the run and the record disagree, then the static board. Any redraw stops it.
+- **Ball in hand:** the default spot (the cue's resting spot after a foul that left it up, else behind the head string) is searched once per history; drags only move over legal spots, and the snap's search runs on release or tap, since it's too slow for every frame.
+- **Reviewer follow-ups:** a waiting celebration is voided by a new history or a failed send (`celebrationToken`), so a long roll's confetti never lands on another board. A press on Shoot that drifts into a pan is ignored instead of disarming the shot. The guide treats a ball or cushion it starts touching (within the rounding) as hit at once, as the simulator does.
+- **Known gaps (later):** an outcome the engine rejects (an overlap past `overlapTolerance`) makes Shoot a silent no-op, since the scene has no toast; a Core follow-up should keep the simulator from producing one. A pan still catches up a waiting replay, as in Darts, so an early drag skips the opponent's turn.
+- **No tests:** the input mapping and the guide's raycast live in the scene (as the spec said); `swift test` can't reach them.
+- **Tuning to check on the phones:** `maxPullPoints` 150, `minPullPoints` 14, `powerCurve` 1.5. A short pull gives a coarse angle (at 30 pt, 1 pt is about 2°); if soft shots are hard to aim, a fine-aim gain is the next step.
 
 ## Part D1 — Course generator (Core only)
 

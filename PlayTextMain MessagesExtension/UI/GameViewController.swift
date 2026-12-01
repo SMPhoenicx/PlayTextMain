@@ -279,6 +279,9 @@ final class GameViewController: UIViewController {
     private var didPlayLose = false
     /// The newest scheduled `yourTurnOpen`; a newer render cancels an older chime.
     private var chimeCount = 0
+    /// Bumped by a new history or a failed send, so a waiting celebration
+    /// (8-Ball's waits out the roll) never lands on another board.
+    private var celebrationToken = 0
     /// When the animation of the move going out settles (media time).
     /// `showSent` waits it out, so "Sent" never cuts a sowing short.
     private var outgoingSettles: CFTimeInterval = 0
@@ -898,9 +901,14 @@ final class GameViewController: UIViewController {
 
     private func celebrate() {
         didCelebrate = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            // Not into a closing extension, as for the chime and `lose`.
-            guard let self, self.view.window != nil else { return }
+        // After the winning animation's beat: 8-Ball's waits for the roll,
+        // which may outlast the send at 1.5 s; the board stays open, so it still plays.
+        let delay = scene?.celebrationDelay ?? GameSceneDefaults.celebrationDelay
+        let token = celebrationToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            // Not into a closing extension, as for the chime and `lose`, nor
+            // over another board: a new history or a failed send voids it.
+            guard let self, self.celebrationToken == token, self.view.window != nil else { return }
             ConfettiView.burst(in: self.view, over: self.skView.frame)
             // A win that lands behind the rotate screen stays behind it.
             self.view.bringSubviewToFront(self.rotateScreen)
@@ -920,6 +928,7 @@ final class GameViewController: UIViewController {
                 outcome: GameOutcome, scores: Scores?) {
         let movesChanged = moves != self.moves
         lastUpdateChangedMoves = movesChanged
+        if movesChanged { celebrationToken += 1 }
         chainEntrancePending = false
         self.moves = moves
         self.role = role
@@ -1130,6 +1139,7 @@ final class GameViewController: UIViewController {
     /// it: the last-sent state plus the chain, which stays. A send or
     /// validation failure lands here, so the turn so far isn't lost.
     func revertToLive() {
+        celebrationToken += 1
         pending = nil
         outgoingSettles = 0
         endResultsHold()
@@ -1229,9 +1239,17 @@ final class GameViewController: UIViewController {
             if display.outcome == .inProgress { onSpectatorTap?() }
             return
         }
-        // A scene played by drag takes no taps: one mustn't cut the
-        // opponent's replay short.
-        guard !scene.usesLocalRound else { return }
+        // A scene played by drag takes a tap only for its own controls
+        // (8-Ball's Shoot, placing the cue), on my turn, and never catches
+        // the board up: a tap mustn't cut the opponent's replay short. The
+        // scene ignores taps while it replays.
+        if scene.usesLocalRound {
+            guard isMyTurn, let move = scene.move(atScenePoint: scene.convertPoint(fromView: viewPoint)) else {
+                return
+            }
+            onProposeMove?(move)
+            return
+        }
         catchUpBoard()
         let scenePoint = scene.convertPoint(fromView: viewPoint)
         guard let move = scene.move(atScenePoint: scenePoint) else { return }

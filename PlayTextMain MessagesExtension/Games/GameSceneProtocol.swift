@@ -73,11 +73,19 @@ protocol GameSceneProtocol: SKScene {
     /// the newest turn.
     func renderBeforeEntrance(moves: [String])
 
+    /// How long after a winning move's render the celebration plays: long
+    /// enough for the move to land. The default is
+    /// `GameSceneDefaults.celebrationDelay`; 8-Ball waits for its roll.
+    var celebrationDelay: TimeInterval { get }
+
     /// Hit-test a point in SCENE coordinates to a candidate move, or `nil`.
     /// Two-tap games (Phase 5) select first: a tap on one of the current
     /// player's pieces returns nil and draws the selection plus its legal
     /// destinations; a tap on one of those returns the full move; the selected
     /// piece again, or any other square, clears the selection and returns nil.
+    /// A scene that `usesLocalRound` gets taps only on my turn, for its own
+    /// controls (8-Ball's Shoot and cue placement; Darts takes none), and
+    /// must ignore them while it replays: the owner doesn't catch it up first.
     func move(atScenePoint point: CGPoint) -> String?
 
     /// Drop any in-progress selection. Selection is presentation-only, so any
@@ -85,10 +93,10 @@ protocol GameSceneProtocol: SKScene {
     /// that `usesLocalRound` puts its held dart back here too: a cancelled pan calls it.
     func clearSelection()
 
-    /// Whether the scene plays its turn by hand, with a drag (Darts' flick).
-    /// The owner attaches a pan recognizer only for such a scene (CLAUDE.md,
-    /// "Scene input"), and only calls the pan callbacks below on the local
-    /// player's turn. Default false.
+    /// Whether the scene plays its turn by hand, with a drag (Darts' flick,
+    /// 8-Ball's pull-back). The owner attaches a pan recognizer only for such
+    /// a scene (CLAUDE.md, "Scene input"), and only calls the pan callbacks
+    /// below on the local player's turn. Default false.
     var usesLocalRound: Bool { get }
 
     /// A drag began at a point in SCENE coordinates. Like a selection, the
@@ -131,10 +139,13 @@ extension GameSceneProtocol {
     }
 
     /// Only scenes whose animation can outlast a send report one: Mancala's
-    /// moves that pass the turn send from the tap, a Sea Battle streak can
+    /// moves that pass the turn send from the tap, an 8-Ball roll lasts
+    /// seconds, a Sea Battle streak can
     /// outlast the chime's floor, and Connect Four's and Gomoku's win line
     /// plus hops can outlast the winning tap's 1.5 s wait before sending.
     var lastAnimationDuration: TimeInterval { 0 }
+
+    var celebrationDelay: TimeInterval { GameSceneDefaults.celebrationDelay }
 
     /// Static render convenience.
     func render(moves: [String]) {
@@ -154,6 +165,11 @@ extension GameSceneProtocol {
     func panChanged(to point: CGPoint) {}
 
     func panEnded(at point: CGPoint, velocity: CGVector) -> String? { nil }
+}
+
+enum GameSceneDefaults {
+    /// Long enough for a drop, a win line and the first confetti.
+    static let celebrationDelay: TimeInterval = 0.6
 }
 
 // MARK: - Multi-move turns (D&B, Mancala, Sea Battle)
