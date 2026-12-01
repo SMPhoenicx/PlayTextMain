@@ -40,9 +40,10 @@ public enum PoolTableDrawing {
     /// The sight dots, centered in the wood: three between each pair of pockets.
     public static let sightRadiusUnits: CGFloat = 80
     /// A pocket's hole around its capture center (`PoolTable.pockets`):
-    /// just over the capture, so the side holes barely reach the cloth and a
-    /// ball rolling past along the rail never crosses black without dropping.
-    public static let pocketRadiusUnits: CGFloat = 640
+    /// just over the capture, so a ball rolling past along the rail never
+    /// crosses black without dropping. Drawn over the cushions, so each jaw
+    /// ends at the hole's rim (Suman, 2026-12-01).
+    public static let pocketRadiusUnits: CGFloat = 780
     /// The bone cap's rim around a hole, its corners, and its darker edge's width.
     public static let capRimUnits: CGFloat = 130
     public static let capCornerUnits: CGFloat = 160
@@ -191,8 +192,8 @@ public enum PoolTableDrawing {
 
     /// The whole table, outside in: the rail's ledge and wood with its
     /// bevels, grain and sights; the bone caps; the felt bed with its glow;
-    /// the holes; the cushions over them, their jaws reaching into the
-    /// holes; then the head string and foot spot. The ledge hangs
+    /// the cushions; the holes over the cushions' jaws, so each jaw ends at
+    /// its hole's rim; then the head string and foot spot. The ledge hangs
     /// `boardLedge` below `layout.outer`, so leave room.
     public static func drawTable(_ layout: Layout, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
@@ -225,10 +226,10 @@ public enum PoolTableDrawing {
         ctx.restoreGState()
 
         drawBed(layout, ctx: ctx, traits: traits)
+        drawCushions(layout, ctx: ctx, traits: traits)
         for pocket in layout.pocketRects {
             BoardDrawing.well(pocket, shape: .round, colors: pocketColors, ctx: ctx, traits: traits)
         }
-        drawCushions(layout, ctx: ctx, traits: traits)
 
         ctx.setFillColor(color(markingColor))
         ctx.fill(layout.headString)

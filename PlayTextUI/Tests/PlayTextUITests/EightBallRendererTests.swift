@@ -166,7 +166,8 @@ struct EightBallRendererTests {
         // beside its hole, and a pocket.
         #expect(near(pixel(at: PoolPoint(x: 2000, y: 8000)), rgb(PoolTableDrawing.clothColor)))
         #expect(near(pixel(at: PoolPoint(x: 7000, y: 10300)), rgb(PoolTableDrawing.cushionColor(traits(.light, scale: scale)))))
-        #expect(near(pixel(at: PoolPoint(x: 6000, y: 11000)), rgb(Theme.current.poolRail)))
+        // Between the grain lines at 0.64 and 0.8 of the wood (depths 1040 and 1200).
+        #expect(near(pixel(at: PoolPoint(x: 6000, y: PoolTable.height + 1120)), rgb(Theme.current.poolRail)))
         // Halfway across the top side cap's rim, beside its hole, off the bed.
         let capX = PoolTable.width / 2 + Int(PoolTableDrawing.pocketRadiusUnits + PoolTableDrawing.capRimUnits / 2)
         #expect(near(pixel(at: PoolPoint(x: capX, y: PoolTable.height + PoolTable.cushionDepth + 100)),

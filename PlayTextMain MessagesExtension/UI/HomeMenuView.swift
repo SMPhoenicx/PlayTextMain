@@ -956,7 +956,7 @@ private enum TileMini {
 
     /// The inset is the mahogany rail with bone caps at the pockets, the
     /// felt bed and the cushions with their jaws (`PoolTable.cushions`, as
-    /// on the table), six black holes, the head string with the cue behind
+    /// on the table), six black holes over the jaws' tips, the head string with the cue behind
     /// it, and a six-ball rack. No grain or sights: they'd be mush at this
     /// size. Mockup points: the rail's width (the cushion included), the
     /// ball's radius and the caps' rim. The holes are the table's, scaled.
@@ -1001,16 +1001,16 @@ private enum TileMini {
         let bed = CGRect(x: m.pt(e - d * kx, 0).x, y: m.pt(0, e - d * ky).y,
                          width: m.px(w - 2 * e + 2 * d * kx), height: m.px(h - 2 * e + 2 * d * ky))
         pen.fill(CGPath(rect: bed, transform: nil), PoolTableDrawing.clothColor)
-        for pocket in PoolTable.pockets {
-            let c = at(pocket)
-            BoardDrawing.well(CGRect(x: c.x - m.px(r), y: c.y - m.px(r), width: m.px(2 * r), height: m.px(2 * r)),
-                              shape: .round, colors: PoolTableDrawing.pocketColors, ctx: pen.ctx, traits: pen.traits)
-        }
         for cushion in PoolTable.cushions {
             let path = CGMutablePath()
             path.addLines(between: cushion.map(at))
             path.closeSubpath()
             pen.fill(path, PoolTableDrawing.cushionColor(pen.traits))
+        }
+        for pocket in PoolTable.pockets {
+            let c = at(pocket)
+            BoardDrawing.well(CGRect(x: c.x - m.px(r), y: c.y - m.px(r), width: m.px(2 * r), height: m.px(2 * r)),
+                              shape: .round, colors: PoolTableDrawing.pocketColors, ctx: pen.ctx, traits: pen.traits)
         }
         pen.ctx.restoreGState()
         let headX = e + (w - 2 * e) / 4
