@@ -14,12 +14,13 @@
 //
 //  Input (`usesLocalRound`; GamePigeon's and Miniclip's, Suman 2026-12-01):
 //  on my turn the stick and the guide are always up. A drag on the table
-//  aims: the cue points at the finger, so the farther the finger, the finer
-//  the aim. A drag on the power bar pulls its cue down for power, and
+//  aims: the stick follows the finger and the shot goes the other way,
+//  through the cue ball (Suman 2026-12-01), so the farther the finger, the
+//  finer the aim. A drag on the power bar pulls its cue down for power, and
 //  letting go shoots; a pull under `minPowerShare` puts it back. With ball
 //  in hand, a drag that starts on the cue ball moves it, and a tap on the
 //  cloth puts it there, both snapped to the nearest legal spot; any other
-//  tap on the table aims at it. The scene only draws and turns input into a
+//  tap on the table puts the stick there, as a drag would. The scene only draws and turns input into a
 //  candidate move; the owner validates it like any tap.
 //
 //  A shot animates by stepping a copy of the project's simulator in
@@ -304,7 +305,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     }
 
     /// Taps never play a shot: with ball in hand a tap on the cloth places
-    /// the cue; any other tap on the table aims at it. Nothing while a shot
+    /// the cue; any other tap on the table puts the stick there. Nothing while a shot
     /// plays or before the entrance.
     func move(atScenePoint point: CGPoint) -> String? {
         guard controlsShown, let layout = tableLayout, layout.outer.contains(point) else { return nil }
@@ -410,13 +411,14 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         return min(max((startY - y) / travel, 0), 1)
     }
 
-    /// The cue points at `point`, unless it's too near the cue ball to say where.
+    /// The stick goes to `point` and the shot away from it, through the cue
+    /// ball, unless the finger is too near the ball to say where.
     private func aim(at point: CGPoint, layout: PoolTableDrawing.Layout) {
         guard let cue = cuePoint else { return }
         let center = layout.point(cue)
         guard hypot(point.x - center.x, point.y - center.y) >= Self.minAimPoints else { return }
-        let target = point.applying(layout.toPoints.inverted())
-        aimAngle = Self.angle(from: CGPoint(x: cue.x, y: cue.y), to: target)
+        let finger = point.applying(layout.toPoints.inverted())
+        aimAngle = Self.angle(from: finger, to: CGPoint(x: cue.x, y: cue.y))
     }
 
     /// Ball in hand moved toward `point`. Mid-drag it follows the finger
