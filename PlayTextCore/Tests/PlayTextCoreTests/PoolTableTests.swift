@@ -148,6 +148,18 @@ struct PoolTableTests {
         }
     }
 
+    @Test("No legal cue placement lies inside a pocket's capture")
+    func placementsOutsideCapture() {
+        let r = Double(PoolTable.ballRadius)
+        let lo = Vec2(r, r), hi = Vec2(Double(PoolTable.width) - r, Double(PoolTable.height) - r)
+
+        for pocket in PoolTable.pockets {
+            let p = Self.vec(pocket)
+            let nearest = Vec2(min(max(p.x, lo.x), hi.x), min(max(p.y, lo.y), hi.y))
+            #expect((nearest - p).length > PoolTable.tuning.pocketCaptureRadius, "\(pocket)")
+        }
+    }
+
     @Test("A cushion's back corners sit on its back line, a cushion depth behind its nose")
     func cushionDepth() {
         for c in PoolTable.cushions {
@@ -214,8 +226,10 @@ struct PoolTableTests {
                               shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 8000),
                               tuning: PoolTable.tuning)
 
+        // Far down the rail, or all the way into the corner at its end.
         let struck = result.finalPositions.first { $0.id == 1 }?.position
-        #expect((struck?.x ?? 0) > 15000)
+        let dropped = result.captured.contains { $0.ball == 1 && $0.zone == 2 }
+        #expect(dropped || (struck?.x ?? 0) > 15000)
     }
 
     private static func vec(_ p: PoolPoint) -> Vec2 { Vec2(Double(p.x), Double(p.y)) }

@@ -89,39 +89,47 @@ public enum PoolTable {
     // MARK: Cushions and pockets (physics only)
 
     // Shaped after Miniclip's and GamePigeon's tables (Suman, 2026-12-01):
-    // felt cushions a fixed depth deep, their ends cut into jaws that
-    // narrow to a throat, and each pocket's hole behind its throat, so a
-    // ball runs a short lane into it. The drawing uses these same points.
+    // thin felt cushions whose ends are cut into jaws, and each pocket's
+    // hole behind them, drawn over the jaws' tips. The drawing uses these
+    // same points. Constraints the tests pin: every throat lies inside its
+    // pocket's capture, no legal cue placement does, a ball rolled along a
+    // rail into a corner drops, and one rolled past a side pocket doesn't.
 
     /// How deep a cushion is behind its nose: where the wood begins.
-    public static let cushionDepth = 600
+    public static let cushionDepth = 400
     /// Each long and short cushion's nose stops this far from a corner.
     static let cornerMouth = 1200
     /// A corner's jaws end on the cushion's back line this far along the
-    /// rail from the corner (the bottom-left corner's bottom jaw), for a
-    /// throat about 1.5 balls wide.
-    static let cornerThroat = 206
-    /// Half a side pocket's mouth along the nose, and half its throat on the back line.
+    /// rail from the corner (the bottom-left corner's bottom jaw): a funnel,
+    /// not a 45° cut, which with a ball this big would turn away any shot
+    /// that comes in along the rail rather than down the diagonal.
+    static let cornerThroat = 400
+    /// Half a side pocket's mouth along the nose, and half its throat on the
+    /// back line: jaws about 60° from the rail.
     static let sideMouth = 880
-    static let sideThroat = 608
-    /// A corner pocket's center sits this far out from the cloth's corner,
-    /// on both axes: the middle of its throat.
-    static let cornerPocketOffset = (cushionDepth - cornerThroat) / 2
-    /// A side pocket's center sits this far behind the nose: on its throat.
-    static let sidePocketDepth = cushionDepth
+    static let sideThroat = 650
+    /// A corner pocket's center sits this far out from the cloth's corner, on both axes.
+    static let cornerPocketOffset = 180
+    /// A side pocket's center sits this far behind the nose.
+    static let sidePocketDepth = 420
 
     /// The table's physics: `PhysicsTuning`'s defaults, which were sized
     /// for a 225 ball, with the pocket capture scaled up to this one. Low
     /// cloth friction with a constant rolling deceleration and a faster top
-    /// speed, so balls run far and stop crisply (Suman, 2026-12-01, from
-    /// GamePigeon's feel). 250 units a tick at top speed stays under the radius.
+    /// speed, so balls run far and stop cleanly (Suman, 2026-12-01, from
+    /// GamePigeon's and Miniclip's feel). 250 units a tick at top speed
+    /// stays under the radius. The knobs to tune feel, and what each does,
+    /// are listed in the Phase 15 spec ("Tuning the ball feel").
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
-        // Just over half the widest throat, so every throat is inside its
-        // pocket's capture and a ball in it always drops.
-        tuning.pocketCaptureRadius = 620
+        // Every throat inside it, so a ball there always drops; short of
+        // every legal cue placement and of a ball rolling along the rail.
+        tuning.pocketCaptureRadius = 740
         tuning.friction = 0.9985
-        tuning.rollingDecel = 2500
+        // Miniclip's balls roll about twice as long as 2500 gave (a break
+        // ~7 s, measured from Suman's recording, 2026-12-01), and a light
+        // shot still travels a few ball widths.
+        tuning.rollingDecel = 1400
         tuning.maxBallSpeed = 60_000
         return tuning
     }()
