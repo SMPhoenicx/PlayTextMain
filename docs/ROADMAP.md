@@ -69,6 +69,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 ## Later (known issues and ideas)
 - **Live updates for turn-based games (was Phase 8 G5).** G1's log shows `didReceive` fires on an open, expanded extension with the same session. An open game could play the opponent's move as it arrives instead of waiting for a bubble tap. Spec in `phases/08_Crazy8.md` G5; it applies to any game.
 - **A Skip button for replays.** Entrance replays and long sowings (an Avalanche move can run 10 s or more) should be skippable: a tap jumps straight to the static board, which every animation already settles into. Suman's idea, 2026-11-26.
+- **A tuning guide** (Suman's idea, 2026-11-30): a short doc listing the knobs for gameplay and feel in every game (named constants such as Darts' `sweetFlickSpeed`, `minFlickSpeed` and `flickRise`, Anagrams' tile durations, `sDealShare` and `minRackWords`, replay timings), each with its file and line, what it changes, its current value and a safe range, so Suman can tune on the phones without hunting through the code.
 - **Anagrams' results header sits mid-screen** (shelved 2026-11-30). Two fixes didn't work; the notes and the next step are under Part H in `phases/14_Darts_Anagrams.md`.
 - **Cleanup:** `Crazy8Scene`'s unreachable preview drawing; the "1 of 1 ready" caption for a creator who readies alone. Both go away with Phase 13.
 
