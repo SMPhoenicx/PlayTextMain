@@ -2,7 +2,7 @@
 
 **Ships:** Darts, in two modes (High score and 301), and Anagrams. These are the first games where a turn is played in real time on the device: thrown darts, or words found against a clock. Order: A → B → C → D. One Part per session, one commit per Part. The App Store release is Phase 16, after this.
 
-**Status (2026-11-30):** Anagrams (Parts C–H) and the tap games passed Suman's phone check. Left: Darts' Part B phone checks, after the longer-swipe tuning. One open Anagrams bug is shelved (Part H, Header).
+**Status: done, verified on devices (2026-11-30).** Anagrams (Parts C–H), the tap games and Darts' Part B phone checks (after the longer-swipe tuning, 90b0759) all passed. The throw works at the small card, so the `.expanded` fallback was never needed. One Anagrams bug is shelved (Part H, Header; ROADMAP Later).
 
 Rewritten 2026-11-26 from Suman's picks. Phase 13, live multiplayer, moves after this phase, so this phase adds no network code.
 - A turn **sends itself when it ends**: no summary with Undo and Send.

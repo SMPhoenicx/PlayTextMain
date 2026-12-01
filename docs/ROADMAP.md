@@ -22,14 +22,14 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe Misère and Ultimate, Mancala Avalanche, Dots & Boxes 6×6, Checkers house rules, Sea Battle fleets | Done, verified on devices (2026-11-26). Armada moved to Phase 11 |
 | 11 | **Sea Battle cleanup:** touching toggle, Armada (shaped ships), draggable ships, power-ups, replay timing and the rotate screen (every game), one grid at a time, the fleet list, the fleet-trust line | Done, verified on devices (2026-11-26). Still to check at the next phone session: the fleet list's grey-only sunk ships (2aa5c64) and VoiceOver reading the afloat counts |
 | 12 | **Chess:** piece silhouettes drawn in code, selection with capture rings, a promotion picker, check ring pulse and preview slides | Done, verified on devices (2026-11-26) |
+| 14 | **Darts** (High score and 301) and **Anagrams**: real-time turns played as chained moves, flick throw input, a word list | Done, verified on devices (2026-11-30). Ran before 13. The Anagrams results-header bug is shelved (Later) |
 
 ## Future
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 14 | **Darts** (High score and 301) and **Anagrams**: real-time turns played as chained moves, throw input, a word list | `phases/14_Darts_Anagrams.md`: all Parts built. Anagrams and the tap games verified on devices (2026-11-30); Darts' Part B phone checks left. Runs before 13 |
+| 15 | **8-Ball and Mini Golf:** project-owned physics, re-simulated then snapped to recorded outcomes; Mini Golf courses generated from the seed | `phases/15_8Ball_MiniGolf.md`, rewritten 2026-11-30. Runs before 13 |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
-| 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
 | 17+ | Content: more games in existing families | |
 
@@ -60,7 +60,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 ### 13 — Live server + Crazy 8
 - Live multiplayer games run on a room server (draft: Cloudflare Durable Objects as a relay; rules stay in the Swift engines and clients still replay). **There is no message fallback for them.** Turn-based games keep the message as the database.
 - Crazy 8 moves here, including its restyle and house rules. Today's message-based Crazy 8 stays in the code, hidden from the menu, until this phase replaces it.
-- Other live multiplayer games: list to come. Suman is still writing the full plan. Phase 14 runs first (Suman, 2026-11-26): the turn-based games before the server.
+- Other live multiplayer games: list to come. Suman is still writing the full plan. Phases 14 and 15 run first (Suman, 2026-11-26 and 2026-11-30): the turn-based games before the server.
 - Changes the release story: a network connection, a privacy label and a privacy policy (Phase 16).
 
 ## Tracks outside the phase order
@@ -89,7 +89,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 10 | Per-game config in `c`, validated by replay | House rules without new move formats. |
 | 13 | A room server for live games | Message delivery is too slow for live multiplayer. |
 | 14 | Real-time turns as chained moves (`usesLocalRound`, pan input, a saved turn deadline); generated config keys; bundled word list | Skill and score games. |
-| 15 | Project-owned 2D physics; recorded-outcome moves; `preparePayloadForAppend` history stripping | Physics can't be replayed identically on every device. |
+| 15 | Project-owned 2D physics; recorded-outcome moves, re-simulated then snapped; `preparePayloadForAppend` history stripping; a seeded course generator | Physics can't be guaranteed identical on every device, and a URL can't hold a long history. |
 
 ## Content backlog (after Phase 15; no new architecture)
 

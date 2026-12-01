@@ -1,116 +1,375 @@
 # Phase 15 — 8-Ball and Mini Golf (physics family)
 
-**Ships:** 8-Ball, then Mini Golf, as an App Store update.
+**Ships:** 8-Ball, then Mini Golf. Order: A → B → C1 → C2 → D1 → D2 → E → F. One Part per session, one commit per Part. Runs before Phase 13 (Suman, 2026-11-30): the server plan isn't finished. Phase 14 is done. The App Store release is Phase 16.
 
-**Allowed changes:**
-- a project-owned 2D physics simulator (`PlayTextCore/Physics/`)
-- recorded-outcome moves
-- the first non-identity `preparePayloadForAppend`
+Rewritten 2026-11-30 from Suman's picks. The 2026-11-25 spec came before Phases 9–14, so its Confirm/Undo shots, its one-move-per-hole golf and its hand-made course packs are gone.
+- **Outcomes are re-simulated, then snapped:** the receiver re-runs the shot and settles on the recorded result.
+- **8-Ball fouls:** a scratch, hitting nothing, and hitting the wrong ball first.
+- **Mini Golf plays a whole hole per turn.** Courses are generated from the seed and get harder hole by hole (from Suman's GamePigeon screenshots, IMG_0168–0174).
+- **Leniency is designed in** from the start, not patched in afterward.
 
-Nothing else.
+## Shared rules
 
----
+### Recorded outcomes, re-simulated then snapped
 
-## Part A — The determinism decision (read first)
+SpriteKit physics never decides anything: no `SKPhysicsBody` anywhere.
+1. The shooter's device runs the shot to rest with the project's simulator (Part A).
+2. The move carries the input and the outcome. In 8-Ball that's what was potted, the first ball hit and where the balls stopped. In Mini Golf it's where the ball stopped, or `in`.
+3. The receiver animates by running the same simulator on the same input from the same start, then **snaps to the recorded outcome**, which is authoritative.
 
-SpriteKit physics is not reproducible across devices, OS versions or runs. It never decides outcomes.
+**Why not re-simulation alone:**
+- A re-simulation-only design freezes the physics forever, and a desync between phones corrupts the game.
+- With recorded outcomes, the physics (friction, bounce, leniency) can be retuned after 1.0 without breaking games already in flight.
+- Replay never simulates, so physics constants aren't wire data.
+- Two things are wire data and are frozen once 1.0 ships: the pool table's geometry and the course generator (`PAYLOAD_POLICY.md` rule 2).
 
-Even a custom simulator replayed bit-for-bit on both ends is fragile: a compiler or OS difference desyncs games silently. So use **recorded outcomes**:
-1. The shooter's device simulates the shot.
-2. The move records both the input and the resulting state.
-3. The receiver animates the shot with the same simulator, then **snaps to the recorded state**, which is authoritative.
+### Determinism (so the snap is almost always zero)
 
-The worst case becomes a ball settling a hair off and then correcting, instead of a corrupted game.
+- **Fixed tick:** 1/240 s, never the frame rate. A scene advances a copy of the simulation by real elapsed time in `update(_:)`, so 60 Hz and 120 Hz phones show the same motion.
+- **Double, with only `+ − × ÷`, `sqrt` and comparisons.** IEEE 754 makes those exact on every iPhone. Nothing from the OS math library (`sin`, `cos`, `atan2`, `pow`, `exp`), whose results can change between iOS versions. An aim angle becomes a direction through the simulator's own polynomial (`Direction(angle:)`), pinned by golden tests.
+- **Fixed order:** balls by id, walls by index. No `Set` or `Dictionary` in the loop, and no randomness.
+- **Round at rest:** when a shot settles, every position is rounded to the wire's integer grid, and the next shot starts from those integers, on the shooter's device too. Both phones start every shot from identical numbers.
+- **Cap:** 30 simulated seconds. Anything still moving stops where it is.
 
-**Plausibility gate:** replay checks that a recorded outcome is reachable in structure, not that its trajectories are correct:
-- the ball count is conserved
-- positions are in bounds
-- no resting balls overlap
-- pocketed balls stay pocketed
+### The move flow (as Darts)
 
-## Part B — Simulator (Foundation only, tests first)
+- **Each shot or putt is a chained move** (CLAUDE.md invariant 6).
+  - A shot that keeps the turn commits when the balls stop and is final. It's saved (`SavedTurns`), so leaving mid-turn resumes.
+  - A shot that passes the turn sends from the shot, with no Send, once the balls stop ("Sent" waits out the roll, `lastAnimationDuration`).
+  - A win celebrates, then sends.
+- **No preview, no Undo** (`previewsMoves == false`, `hasUndo == false`): a re-shot would let practice solve the table.
+- **Trust bar:** the shooter's device reports the outcome. Replay checks that it's plausible, not that it's correct (Parts B and D2). Same reasoning as Darts.
+- **Seat 0, the joiner, breaks or tees off first** (invariant 8).
 
-- **Integration:** fixed 1/240 s timestep, `Double` throughout. Each step: position += velocity·dt, then apply a per-step friction factor, and stop a ball below a speed threshold.
-- **Collisions:**
-  - circle–circle: equal mass, elastic with a restitution constant
-  - circle–segment: cushions and walls, reflection with restitution
-  - circle–pocket or cup: the center inside the radius counts as in
-- **Order:** fixed iteration order, no randomness.
-- **Output:** run synchronously to rest, capped at 30 simulated seconds, and return `SimResult { finalPositions, pocketed, firstContact, events: [SimEvent] }`. Timestamped events drive the animation without re-simulating.
-- **Tests:**
-  - golden results for scripted shots (a head-on split, cushion angles, a pocket capture, rest detection, the 30-second cap)
-  - energy never increases
-  - two runs are identical
+### Leniency
 
-## Part C — 8-Ball (`8bl`)
+The game should feel fair on a phone, so the simulator and the input forgive near misses. Every knob is a named constant in one place, so it can be tuned from phone feel: `PhysicsTuning` for the simulator, each scene for its input.
+- Physics leniency changes outcomes, but it isn't wire data, so it may be retuned after shipping.
+- Input leniency acts before the move exists, so it never reaches the wire.
 
-**Rules (v1 subset):**
-- **Start:** standard rack.
-- **Groups:** solids or stripes are assigned on the first legal pot after the break.
-- **The 8:** it goes last. Potting it early, or scratching on it, loses.
-- **Fouls:** only a scratch or hitting nothing. A foul gives the opponent ball in hand anywhere on the table (GamePigeon-style).
-- **Turns:** potting your own ball legally keeps the turn.
+**Input** (both games, scene only):
+- **Release filter:** aim and power are read from the drag as it was `releaseLookback` (about 60 ms) before the finger lifts, so the wobble as it lifts doesn't jerk the shot.
+- **Dead zone:** a pull shorter than `minPull` puts the shot back with no stroke and no foul, as Darts' slow flick does.
+- **Power curve:** power = (pull / `maxPull`)^`powerCurve` (about 1.5), which gives fine control at the soft end. A pull past `maxPull` clamps to full power.
+- **An honest guide:** aim guides raycast through the simulator's own geometry, with the real ball radius, so what the guide promises is what the shot does.
 
-**Move:** `"s:[cx,cy|]angle,power|POCKETED|POSITIONS"`.
-- The optional `cx,cy` is a ball-in-hand placement.
-- `angle` is in hundredths of a degree (0–35999) and `power` is 0–1000.
-- `POCKETED` is the list of ball ids potted this shot.
-- `POSITIONS` is every remaining ball, as integers on a 20000×10000 table.
+**Physics** (`PhysicsTuning`, Part A):
+- **Bodies smaller than their sprites:**
+  - An obstacle's collision body is its drawn shape inset by `obstacleInset`, with convex corners rounded by `cornerRadius`. A ball that brushes a drawn corner glances off or slips past instead of kicking off at a wild angle.
+  - Outer walls aren't inset: the inner edge of the drawn wall is the body, so a ball never visibly enters the wall stroke.
+- **Cup capture:**
+  - The cup catches a ball within `cupCaptureRadius`, which is bigger than the drawn cup (`cupDrawRadius`).
+  - A slow ball within `cupPullRadius` is pulled gently toward the center (`cupPull`), so a putt that dies on the lip drops instead of resting there.
+  - A ball faster than `maxCaptureSpeed` lips out: it crosses with a small deflection, so a blasted putt doesn't drop through everything.
+- **Pocket capture (8-Ball):**
+  - A ball whose center enters `pocketCaptureRadius` drops.
+  - The cushions beside each pocket end in angled jaws (`jawAngle`) that funnel a ball in rather than rattle it out.
+- **Damped bounces:** walls bounce with `wallRestitution` below 1, and every bounce loses at least `minBounceLoss`, so a ball can't ping-pong forever.
+- **No tunneling:** speed is capped at `maxBallSpeed`, so a ball moves less than its radius per tick (a test pins this). A body still overlapping after a step is pushed out along the contact normal.
 
-**Budget:**
-- Full positions are about 220 characters, and a 60-shot game would be about 13 KB, which is over budget.
-- So `preparePayloadForAppend` strips `POSITIONS` from the previous latest move when appending a new one. Only the newest move carries positions.
-- That's about 220 + 59×30 ≈ 2 KB.
-- The replay gate checks:
-  - inputs are well formed
-  - pocketed lists are consistent turn to turn
-  - the latest positions pass the plausibility gate
+**8-Ball:** a ball-in-hand placement that overlaps a ball or a cushion snaps to the nearest legal spot within `placementSnap`, instead of being refused.
 
-**Engine tests:**
-- group assignment
-- extra turn on a legal pot
-- fouls lead to ball in hand
-- an early 8 loses; a final 8 wins; a scratch on the 8 loses
-- stripping round-trips
-- plausibility rejections (overlap, a resurrected ball, out of bounds)
-- a 60-shot worst-case size test
+**Mini Golf:** an 8-stroke cap. An eighth putt that doesn't drop picks the ball up.
 
-**Scene (2.5D placeholder):**
-- **Table:** a top-down table built from segment geometry. Felt is a Theme color from the game's accent (`// ASSET: table layout`). Balls are flat circles with number labels and a soft drop shadow, which gives depth without 3D.
-- **Aiming:** use `usesLocalRound` input. Drag from the cue ball to set the angle; drag distance is power. Show a guide ray with a first-contact preview (one raycast).
-- **Shooting:** release simulates locally. Your shot animates from its events, then the settled table appears as the preview. Confirm stages; Undo restores the position before the shot.
-- **Ball in hand:** tap to place, validated (on the table, no overlap).
-- **Entrance:** re-simulate the opponent's inputs for the animation, then snap to the recorded positions.
+## Part A — Simulator (Core only, tests first)
 
-**Scores:** ("Solids 3", "Stripes 5") in the pills; the caption suffix is "Solids 3 – Stripes 5".
+`PlayTextCore/Physics/`, Foundation only: the one exception to "no floating point in rule logic" (`.claude/rules/core-engines.md`).
 
-## Part D — Mini Golf (`mgf`)
+**World:**
+- circles (balls)
+- segments with rounded ends (cushions, walls)
+- convex polygons with rounded corners (obstacles, already inset)
+- capture zones (pockets, the cup, with the pull and the lip-out)
+- slope zones (a constant push across a rectangle)
+- kickers (round bumpers that add speed, `kickerBoost`)
 
-- **Course:** 9 holes from a course pack whose id is stored in `c` as the `k` key (for example `"k=v1"`; `docs/PAYLOAD_POLICY.md`, "The config string").
-  - Courses are plain data in `MiniGolfCourses.swift`: wall segments, start pad, cup and par.
-  - Placeholder layouts are rectangles with one or two obstacles (`// ASSET:`).
-  - **Packs are frozen once shipped.** Changing a course means a new id.
-- **Turns:** each player plays a whole hole in one turn (multiple putts), then sends. Order is P1 hole 1, P2 hole 1, P1 hole 2, and so on.
-- **Move:** `"h:3|a1,p1;a2,p2;a3,p3|4"`: the hole number, the putt inputs, then the recorded stroke count. Strokes are capped at 8 per hole (automatic pickup).
-- **Recorded outcome:** the stroke count. The putt inputs are kept so the opponent can watch a replay.
-- **Size:** about 1.1 KB for a full game, with no stripping. Add the size test.
-- **Winner:** lowest total after 9 holes; a tie is a draw.
-- **Tests:** rotation, scorecard math, the stroke cap, malformed putts, an unknown course pack giving nil, size.
-- **Scene:**
-  - a top-down course with shadows for depth
-  - drag-to-putt using the same aim input
-  - a local multi-putt hole, then confirm
-  - a scorecard overlay between holes
-  - the opponent's hole replays when opened
-- **Scores:** ("+2", "E") in the pills; "thru 4" goes in the accessibility summary.
+**Step**, in fixed order:
+1. integrate (position += velocity·dt)
+2. apply friction as a per-step factor
+3. resolve collisions:
+   - circle–circle: equal mass, elastic with `ballRestitution`
+   - circle–segment and circle–polygon: reflection with `wallRestitution`
+4. capture
+5. rest: a ball below `restSpeed` stops, except inside `cupPullRadius`, where the pull keeps it rolling in
+
+**API:**
+- `Simulation` is a steppable value type (`step()`), so a scene can advance it in real time.
+- `simulate(_:shot:)` steps to rest and returns `SimResult { finalPositions, captured, firstContact, events, ticks }`.
+- `events` are timestamped (ball–ball, ball–wall, capture, rest), for sounds and haptics.
+- `Direction(angle:)` takes hundredths of a degree.
+- `roundedAtRest(_:)` snaps to the integer grid.
+
+**Tests:**
+- **Golden scripted shots:**
+  - a head-on hit
+  - a cushion angle
+  - a pocket capture
+  - a cup capture, and a lip-out at speed
+  - a rounded-corner glance
+  - a slope push
+  - a kicker boost
+  - rest detection
+  - the 30-second cap
+- **Energy** never increases, except at a kicker.
+- **Two runs are bit-identical** (compared by `Double.bitPattern`).
+- **No tunneling** at `maxBallSpeed`.
+- **`Direction` golden values.**
+
+### Allowed changes
+`PlayTextCore/Physics/` (new), `PlayTextCoreTests`, this doc. Reviewer: **yes** (Core, outcomes).
+
+## Part B — 8-Ball engine (Core only, no `GameType` case)
+
+**Table** (`PoolTable`): 20000×10000 integer units, x right and y up, with the origin at the bottom-left cushion nose. `ballRadius` 225 (regulation, scaled). It defines the six pockets, the head string and the foot spot. Frozen once 1.0 ships.
+
+**Rack:** a fixed standard rack with no seed: the 1 at the apex on the foot spot, the 8 in the center, a solid and a stripe in the back corners, and the rest in a fixed order.
+
+**Rules:**
+- **The break:** seat 0 breaks, with the cue in hand behind the head string. The break assigns no groups, and a scratch on it is a foul.
+- **The 8 on the break: ask Suman before this Part.** I recommend re-spotting it on the foot spot (or the nearest free point behind it), with the breaker continuing if they potted another ball.
+- **Open table:** it stays open until a legal shot after the break pots balls of exactly one group, and the shooter takes that group. Potting both groups leaves the table open, and the shooter continues.
+- **A legal shot** doesn't scratch, hits a ball, and hits a legal ball first:
+  - on an open table, anything but the 8
+  - with groups, the shooter's own group
+  - once the shooter's group is cleared, the 8
+- **Fouls:** a scratch, hitting nothing, or the wrong ball first. The opponent gets ball in hand anywhere. Balls potted on a foul stay down.
+- **Keeping the turn:** a legal shot that pots at least one of the shooter's balls (any ball but the 8, on an open table).
+- **The 8:**
+  - potted on a legal shot with the shooter's group cleared: a win
+  - potted any other time (early, on a foul, with a scratch): a loss
+- **Shot cap:** `maxShots`, about 150, set by the size test. Whoever has fewer balls left wins; equal is a draw.
+
+**Move:** `INPUT|POT|FC|POS`, with every integer in its one canonical spelling.
+
+| Field | Contents |
+|---|---|
+| `INPUT` | `a,p`, or `a,p,x,y` with a ball-in-hand placement. `a` is the angle in hundredths of a degree (0–35999), `p` the power (1–1000), and `x,y` are table units. The placement is present exactly when the shooter has ball in hand, including the break |
+| `POT` | the ids potted this shot, ascending (`0` is the cue), possibly empty |
+| `FC` | the id of the first ball touched, or empty |
+| `POS` | `id:x,y` for every ball left on the table, ascending by id, joined by `;`. The cue is left out when it was potted |
+
+**Stripping** (`preparePayloadForAppend`, the first one that does more than append) keeps each field only where a receiver needs it:
+
+| Move | Keeps | Why |
+|---|---|---|
+| the newest | everything | it's what the receiver snaps to |
+| the newest turn's other moves | `INPUT`, `POT`, `FC` | each is re-simulated from the previous shot's end |
+| the previous turn's last move | `POT`, `FC`, `POS` | where the newest turn started |
+| every older move | `POT`, `FC` (`"||3,11|5"`) | the rules need nothing else |
+
+- Each place in the history has exactly one spelling. A field present where it should be stripped, or missing where it's required, is malformed.
+- The stripping is a pure Core function (`EightBallEngine.stripped(_:)`); Part C1's `GameType` hook calls it.
+- On the first turn there is no previous turn: it starts from the rack.
+
+**The replay gate checks:**
+- inputs are in range
+- `POT` ids were on the table and are never potted twice
+- `FC` was on the table
+- `POS` holds exactly the balls left: the table minus `POT`, with the cue back unless it was potted
+- every position is inside the cushions
+- no two resting balls overlap beyond `overlapTolerance` (2 units, for rounding)
+- a placement is legal whenever the positions it follows are present
+
+Everything else (turn, groups, fouls, the winner) follows from `POT` and `FC`. Add `PAYLOAD_POLICY.md` rule 7, "8-Ball and Mini Golf trust the shooter", in Darts' words.
+
+**Accessors:** the latest positions, the newest turn's start positions, groups, ball in hand, potted counts per group.
+
+**Tests** (the CLAUDE.md engine list, plus):
+- group assignment, and an open table where both groups are potted
+- the extra turn on a legal pot
+- each foul leads to ball in hand, and balls potted on a foul stay down
+- an early 8 loses, a final 8 wins, an 8 with a scratch loses, and the 8 on the break follows Suman's call
+- the shot cap's win and its draw
+- stripping:
+  - every place in the history gets its form
+  - a stripped history replays to the same state as the full one
+  - a field in the wrong place is rejected
+- plausibility rejections: an overlap, a resurrected ball, out of bounds, a wrong ball count, a pot of a ball already down
+- worst case: `maxShots` shots at the longest spellings, ending in a 7-shot run-out
+
+### Allowed changes
+`PlayTextCore` (`EightBallEngine.swift`, `PoolTable.swift`), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `8bl` move row, rule 2's table geometry, rule 7), this doc. Reviewer: **yes** (engine, wire format).
+
+## Part C1 — 8-Ball on the table (static)
+
+**Registry:** `GameType.eightBall = "8bl"` and every registry site, by the `/add-game` skill:
+- `previewsMoves` false, `hasUndo` false, no options
+- `preparePayloadForAppend` calls `stripped`
+- appearance, `BoardImage`, `makeScene` and the menu tile's mini
+
+**Table:**
+- the slab (`BoardNodes.slab`, its style from `GameType+Appearance`) with cushion rails and sunken-well pockets, drawn from `PoolTable`
+- every size a named fraction
+
+**Balls:** a new `PieceKind.ball` in `PieceArt`, each with a soft drop shadow:
+- solids: a disc in the ball's color, with a cream number spot
+- stripes: cream with a colored band
+- the cue: cream
+- the 8: `markDark`
+
+The seven ball colors are new tokens, in `Theme+Play.swift` only.
+
+**Header** (`scores(payload:)`): "Solids 3" and "Stripes 5" (potted counts), or "Open" before groups. The caption suffix is "Solids 3 – Stripes 5".
+
+**Bubble:** the table at the latest positions, from P1's perspective. Nothing is hidden in 8-Ball.
+
+### Allowed changes
+Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), the 8-Ball renderer (new), `PieceArt.swift` / `PieceKind.swift` (the ball), `Theme+Play.swift`, `GameType+Appearance.swift`, `PieceArtTests`, `BoardRendererTests`, `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (new files that only compile in Xcode).
+
+### Phone checks
+1. The rack and the table at the small card and full height.
+2. The bubble and the tile.
+
+## Part C2 — Aim, shoot, replay
+
+**Input** (`usesLocalRound`, one pan recognizer; where a drag starts decides what it does):
+- **Aim:** a drag on the table turns the cue around the cue ball to the finger's bearing from it. The farther away the finger, the finer the aim.
+- **Power:** a strip at the table's side. Pull it back and release to shoot, with the input leniency rules (release filter, dead zone, power curve). **Ask Suman before this Part:** this two-control scheme, or the old spec's single pull from the cue ball.
+- **Guide:**
+  - a line from the cue ball to its first contact, with a ghost ball there
+  - short lines for where the object ball and the cue head off (one raycast plus the contact normal)
+- **Ball in hand:** drag the cue ball or tap to place it, snapping to the nearest legal spot. On the break, only behind the head string.
+
+**A shot:**
+1. Release simulates to rest at once (for the move).
+2. A stepping copy animates in `update(_:)`.
+3. At rest it snaps (a no-op on the shooter's own phone).
+4. It commits or sends by the turn step.
+
+Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic and a click on ball–ball contact, a medium one on a pot.
+
+**Entrance:** the opponent's turn replays from the previous turn's recorded positions, each shot re-simulated in order with a cue swing, then snaps to the newest positions. If they're off, it slides there over `snapDuration` (0.15 s).
+
+**Small card:** Darts' flick works at the small card (verified 2026-11-30), so the pan should too. Check the aim and power drags there on the phones before adding any `.expanded` fallback, and ask Suman first.
+
+### Allowed changes
+`EightBallScene.swift`, `UIUX.md` (§6 the aim and power input, §7 durations), CLAUDE.md (invariant 6: 8-Ball's turn-passing shot sends from its shot), this doc. Reviewer: **yes** (move flow).
+
+### Phone checks
+1. The break animates, and groups are assigned on the first legal pot.
+2. Each foul (scratch, nothing hit, wrong ball first) gives ball in hand, and placement snaps.
+3. Both 8-ball endings.
+4. The opponent's turn replays shot by shot and matches the recorded table exactly.
+5. Swipe out after a pot: on reopen the turn resumes.
+
+## Part D1 — Course generator (Core only)
+
+**What Suman's GamePigeon screenshots show** (IMG_0168–0174):
+- courses are unions of square cells on a grid of about 5×7, with 45° cuts on some outer corners
+- the tee is at the bottom and the cup at the top
+- one-cell dead-end stubs, and walled islands where enclosed cells stayed empty
+- scattered obstacles: angled squares, triangles, bars, round bumpers, yellow kickers, slope strips and a spinner
+- hole 1 is short, often a hole in one; hole 9 is long and bouncy and can take up to 8 strokes
+
+**Seeded:** `MiniGolfCourse.hole(_:seed:)` takes the payload's `s` (Mini Golf `usesSeed`) mixed with the hole number through `SplitMix64`. No `c` key. Integer math only, and `SplitMix64` only. A cell is 1000 units, on a `gridColumns` × `gridRows` grid (5×7).
+
+**Steps:**
+1. **Tee and cup:** a tee cell in the bottom row and a cup cell in the top row.
+2. **Path:** a seeded random walk from the tee to the cup that never revisits a cell and leans upward. The hole's tier sets its length and turns. The walk is redrawn until it fits (bounded attempts, then a fixed fallback path).
+3. **Widen:** each neighbor of the path joins with the tier's `widenChance`, making fairways and dead-end stubs. Empty cells that filled cells enclose become islands.
+4. **Outline:** trace the filled cells into wall segments, the outer outline and each island's. A convex outer corner gets a 45° cut half a cell long, with `chamferChance`.
+5. **Obstacles,** from the tier's budget and allowed kinds: blocks, triangles, bars, round bumpers, kickers and slope strips (a cell-wide band pushing one of four ways, with arrows drawn). Each is turned to one of 24 angles (15° apart) from integer vertex tables, never `sin`/`cos`. Placement rules:
+   - nothing within `teeClearance` of the tee or `cupClearance` of the cup
+   - no overlaps
+   - every gap at least `minGap` (3 ball diameters) or none at all
+6. **Passable:** rasterize the course at ball resolution, block every cell within a ball radius of a wall or obstacle, and flood-fill from the tee. The cup must be reachable, or the obstacles are redrawn.
+7. **Par:** from the path's length and turns and the obstacle count, clamped to 2–5 (hole 1 is par 2).
+
+**Difficulty** (`HoleTier`, one row per hole, in one table): path cells, turns, `widenChance`, obstacle budget and allowed kinds.
+- Hole 1: straight or one turn, with a clear line a ball wide from tee to cup (checked), and 0–2 static obstacles.
+- Hole 9: the longest path, 3 or more turns, kickers and slopes, and the biggest budget.
+
+**The course model** holds the drawn shapes: walls, islands, obstacles, slopes, tee, cup and par. Part A's `PhysicsTuning` derives the collision bodies (inset, rounded) when the course becomes a `World`, so leniency stays tunable.
+
+**Frozen once 1.0 ships** (`PAYLOAD_POLICY.md` rule 2): a new generator gets a `k` key whose default (today's generator) is never written, so older apps show "needs a newer version". Before 1.0 it may change freely.
+
+**Tests:**
+- golden layouts (a digest of the course) for a few seeds and holes
+- validity over 10,000 seeds × 9 holes: passable, tee and cup inside, no overlaps, gaps kept, hole 1's line of sight, par in range
+- the same seed always gives the same course
+
+### Allowed changes
+`PlayTextCore` (`MiniGolfCourse.swift`, `CourseGenerator.swift`), `PlayTextCoreTests`, this doc. Reviewer: **yes** (wire data).
+
+## Part D2 — Mini Golf engine (Core only)
+
+**Turns:** seat 0's hole 1, seat 1's hole 1, seat 0's hole 2, and so on. A turn is a whole hole.
+
+**Move:** one putt, with integer course units:
+- `a,p|x,y`: the ball stopped at `x,y`
+- `a,p|in`: holed
+
+A putt keeps the turn unless it drops or is the eighth. An eighth putt that doesn't drop scores 8 (the pickup).
+
+**Stripping:** every turn before the newest collapses to its stroke count, `=n` (1–8). A receiver only needs the newest turn's putts, which start from the tee. One spelling: a finished turn before the newest must be collapsed, and the newest turn's putts must be full.
+
+**The replay gate checks:**
+- a resting point is inside the outline and not on an island
+- a resting point is not inside an obstacle's core: the drawn shape inset by `plausibilityMargin`, frozen and generous, so retuning the physics inset can't fail an old game
+
+**The winner** is the lowest total after 9 holes each; a tie is a draw.
+
+**Accessors:** the hole, strokes per hole per seat, the ball's position, the hole's course and par.
+
+**Tests** (the CLAUDE.md engine list, plus):
+- turn rotation
+- collapsing turns, and rejecting a collapse in the wrong place
+- scorecard math
+- the stroke cap and pickup
+- malformed putts
+- plausibility: outside the course, on an island, inside an obstacle
+- worst case: 17 collapsed turns plus one 8-putt hole at the longest spellings
+
+### Allowed changes
+`PlayTextCore` (`MiniGolfEngine.swift`), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `mgf` move row, rule 2's course generator in place of course packs), this doc. Reviewer: **yes** (engine, wire format).
+
+## Part E — Mini Golf on the course
+
+**Registry:** `GameType.miniGolf = "mgf"` by the `/add-game` skill: `usesSeed` true, `previewsMoves` false, `hasUndo` false, no options, and `preparePayloadForAppend` collapsing.
+
+**Course:**
+- the fairway as a slab in the game's hue, walls in `bone` with ledge shadows, and islands showing the felt through
+- obstacles in `bone`; kickers and slope strips in game hues from `GameType+Appearance`, never gold
+- the cup a sunken well with a flag, and the ball cream with a shadow (both `PieceArt`)
+- the opponent's ball is never drawn, since each player putts alone
+
+**Input:** pull back and release from anywhere ("Pull back and release."), with a fixed-length aim line (no bounce preview) and the input leniency rules.
+
+**A putt:** simulate → animate → at rest, commit or send.
+
+**Entrance:** the opponent's hole replays every putt in order, then the scorecard shows.
+
+**Scorecard:** an overlay between holes with nine columns, a par row, each seat's strokes and the totals.
+
+**Header:** each seat's total strokes in the pills; "thru 4" in the accessibility summary. The caption reads "Mini Golf · Hole 4".
+
+**Bubble:** the current hole with the newest ball position, from P1's perspective.
+
+**Small card:** as Darts.
+
+### Allowed changes
+Every `/add-game` registry site, `MiniGolfScene.swift` and the scorecard (new), the Mini Golf renderer (new), `PieceArt.swift` / `PieceKind.swift` (ball, cup, flag), `Theme+Play.swift`, `GameType+Appearance.swift`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6 pull-back, §7 durations), CLAUDE.md (invariant 6: Mini Golf's hole-ending putt sends from its putt), `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (move flow, new files that only compile in Xcode).
+
+### Phone checks
+1. A full 9-hole game between two phones, with a correct scorecard.
+2. Hole 1 feels easy and hole 9 hard; the leniency feels fair (lip drops, corner glances).
+3. The opponent's hole replays watchably.
+4. Swipe out mid-hole: on reopen the hole resumes with its strokes.
+
+## Part F — Spinner
+
+A rotating cross on hard holes (IMG_0170).
+- **Physics:** a set of segments rotating at `spinnerSpeed`, whose surface speed is added to a bounce.
+- **Wire:** the spinner's angle at release travels in the putt as `a,p,w|x,y` (`w` in degrees, 0–359), present exactly on a hole with a spinner. The arms' directions come from `Direction`.
+- **Generator:** tiers 6–9 may place one. It changes freely before 1.0.
+- **Tests:** a golden spinner bounce, and the `w` codec.
+
+### Allowed changes
+`PlayTextCore/Physics/`, `CourseGenerator.swift`, `MiniGolfEngine.swift` (the `w` field), `MiniGolfScene.swift`, the renderer, tests, `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes**.
 
 ## Acceptance
 
-- Simulator golden and determinism tests green. Engine suites green, including the 60-shot size test.
-- **Two phones, 8-Ball:**
-  - the break animates and groups are assigned
-  - fouls lead to ball in hand
-  - both 8-ball endings
-  - the opponent's shot replays and then matches the recorded state exactly
-- **Two phones, Mini Golf:** 9 holes, watchable replays, a correct scorecard.
+- Simulator golden and determinism tests are green. The engine suites are green, including both worst-case size tests. The generator's validity sweep is green.
+- **Two phones, 8-Ball:** C2's phone checks.
+- **Two phones, Mini Golf:** E's phone checks, then the spinner on a late hole.
 - No `SKPhysicsBody` anywhere in an outcome path. Every earlier suite is green.
