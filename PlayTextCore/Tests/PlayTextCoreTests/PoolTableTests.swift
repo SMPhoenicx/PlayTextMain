@@ -94,11 +94,12 @@ struct PoolTableTests {
 
     @Test("A ball rolling along the rail past a side pocket's mouth stays up", arguments: [380, 385, 9615, 9620])
     func railRollPassesSidePocket(y: Int) {
-        // Against the cushion (380, 9620) and just off it.
+        // Against the cushion (380, 9620) and just off it, fast enough to
+        // pass the side pocket and slow enough to rest short of the corner.
         let ball = BallPosition(id: 0, position: Vec2(6000, Double(y)))
 
         let result = simulate(PoolTable.world, balls: [ball],
-                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 8000),
+                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: 5000),
                               tuning: PoolTable.tuning)
 
         #expect(result.captured.isEmpty)

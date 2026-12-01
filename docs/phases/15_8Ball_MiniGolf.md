@@ -272,7 +272,7 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 **Input** (`usesLocalRound`, one pan recognizer plus the tap; GamePigeon's and Miniclip's, decided by Suman 2026-12-01 after the first phone test, replacing the pull-back and Shoot):
 - **Aim:** on my turn the stick and the guide are always up. A drag anywhere off the power bar turns the aim by the finger's swing around the cue ball, as if the stick or the guide were grabbed (Suman, fourth phone test 2026-12-01), so the farther the finger, the finer the turn; within `minAimPoints` of the cue ball it holds. A tap aims the shot at the tapped spot. Each turn starts aimed at the rack (the break) or the nearest ball the shooter may hit first.
 - **Layout:** the table is centered between two equal side columns: the power bar's on the left, and the spin control's on the right (Part C3; empty until then).
-- **Power bar:** a short sunken track holding only the power, and the small cue, tip up, whose tip marks the pull inside the track while its shaft runs out past the track's bottom, sliding further out as it's pulled. Dragging down pulls the cue and reveals a fixed gradient in the track from the top down: `poolYellow`, `brand`'s orange, then `danger`'s red at full power (Miniclip's). Power = (pull share)^`powerCurve`. **Letting go shoots**, with no button; a pull under `minPowerShare` goes back unplayed. No hint text.
+- **Power bar:** a short sunken track holding only the power, and the small cue, tip up, whose tip marks the pull inside the track while its shaft runs out past the track's bottom, sliding further out as it's pulled. Dragging down pulls the cue and reveals a fixed gradient in the track from the top down: `poolYellow`, `brand`'s orange, then `danger`'s red at full power (Miniclip's). Launch speed = `powerFloor` + (1 − `powerFloor`) · (pull share)^`powerCurve` (Miniclip's, "Tuning the ball feel"). **Letting go shoots**, with no button; a pull under `minPowerShare` goes back unplayed. No hint text.
 - **Guide:**
   - a line from the cue ball to its first contact, with a ghost ball there
   - short lines for where the object ball and the cue head off (one raycast plus the contact normal), each as long as its share of the hit
@@ -330,6 +330,7 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
   - **Aim:** relative, as above, replacing the stick at the finger.
   - **Feel:** a light pull rolled under a ball's width (`powerCurve` 1.5 with `rollingDecel` 2500), and Miniclip's balls roll about twice as long (a break about 7 s to ours 3.6 s, measured frame by frame from the two recordings). Now `powerCurve` 1 and `rollingDecel` 1400.
   - **Layout and bar:** the table centered with the spin column, and the bar's gradient and cue, as above. The empty right column costs the table about 16% of its width on a portrait phone until C3 fills it. The fill's yellow and red are an exception to UIUX §2's reserved colors.
+  - **Power, matched to Miniclip (fifth recording pair, 2026-12-01):** tracked frame by frame, Miniclip's cue launches at about 5% + 95% · pull² of full speed (a 20% pull ≈ 8 balls/s, 45% ≈ 17, full ≈ 80; ours launched twice as fast at 20–45%), then slows at a nearly constant 1.5–2.5 balls/s² (ours slowed at 1.8 + 0.36·v, three times faster at mid speed). Now the power map above with `friction` 0.9998 and `rollingDecel` 1200: a gentler launch and a long glide.
   - **Allowed list widened (Suman's feedback this round):** `PoolTable.swift` and `PoolTableTests` (cushions, capture, feel), `EightBallRenderer.swift` and its tests, the `HomeMenuView` 8-Ball tile, `GameSceneProtocol.swift`'s comment, and UIUX §2 and §11 (the table, the bar's colors).
 
 ### Tuning the ball feel
@@ -338,10 +339,10 @@ The knobs, in `PoolTable.tuning` (Core) and `EightBallScene` (input). Replay nev
 
 | Knob | Where | Now | What it does |
 |---|---|---|---|
-| `rollingDecel` | `PoolTable.tuning` | 1400 units/s² | Constant slowdown after friction. The main "how far does it roll" knob: lower rolls longer, and it's what makes a soft shot die. At 1400 a 10% pull rolls about 9 balls in 2.6 s, 50% about 79 balls in 6 s, full about 179 balls of travel, off the cushions, in 7.7 s. |
-| `friction` | `PoolTable.tuning` | 0.9985 per tick | Speed kept each 1/240 s tick: drag that's strongest at speed. Lower shortens hard shots far more than soft ones. |
+| `rollingDecel` | `PoolTable.tuning` | 1200 units/s² | Constant slowdown after friction: what stops a soft shot. Lower glides longer. With the power map below, straight down the table from the head rail, a 10% pull rolls about 6 balls in 2.8 s, 20% about 13 balls in 4 s, 45% about 60 balls in 7.4 s, and full about 190 balls (off the cushions) in 10.5 s. A full break rests in about 7.4 s. |
+| `friction` | `PoolTable.tuning` | 0.9998 per tick | Speed kept each 1/240 s tick: drag that grows with speed. Lower shortens hard shots far more than soft ones (0.9985 made a mid shot slow three times faster than Miniclip's). |
 | `maxBallSpeed` | `PoolTable.tuning` | 60 000 units/s | Full power's launch speed (power is linear up to it). It must stay under a radius per tick (91 200), or balls tunnel. |
-| `powerCurve` | `EightBallScene` | 1 | Power = pull^curve. Above 1 gives the soft end finer control but a weaker light pull; below 1 the opposite. |
+| `powerCurve`, `powerFloor` | `EightBallScene` | 2, 0.05 | Launch = floor + (1 − floor) · pull^curve, of `maxBallSpeed`. A bigger curve softens the low and middle pulls; the floor is the softest shot's speed. |
 | `minPowerShare` | `EightBallScene` | 0.04 | A release under this pull puts the cue back unplayed. |
 | `barTravelFraction` | `EightBallScene` | 1 | The finger's pull for full power, per track height. Under 1 reaches full power sooner. |
 | `ballRestitution` | `PhysicsTuning` | 0.95 | Ball-on-ball bounce. Lower makes the break and cut shots duller. |

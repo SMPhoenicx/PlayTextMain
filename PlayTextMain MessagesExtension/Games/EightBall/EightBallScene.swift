@@ -141,10 +141,13 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let barTravelFraction: CGFloat = 1
     /// The fill's inset inside the track (points).
     private static let trackInset: CGFloat = 2
-    /// Power = (pull share)^powerCurve. 1 is linear: the 1.5 it was left a
-    /// light pull rolling under a ball's width (Suman, 2026-12-01). A
+    /// Power = powerFloor + (1 - powerFloor) * (pull share)^powerCurve:
+    /// Miniclip's, measured from Suman's recording (2026-12-01), where a 20%
+    /// pull launches about a tenth of full speed and a 45% pull about a
+    /// quarter. Soft shots then glide on the cloth (`PoolTable.tuning`). A
     /// release under `minPowerShare` puts the cue back unplayed.
-    private static let powerCurve: CGFloat = 1
+    private static let powerCurve: CGFloat = 2
+    private static let powerFloor: CGFloat = 0.05
     private static let minPowerShare: CGFloat = 0.04
     /// Where the fill's gradient reaches `brand`'s orange, between its
     /// yellow top and red bottom.
@@ -495,14 +498,15 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     /// The power a pull share gives, through the power curve.
     private static func power(share: CGFloat) -> Int {
-        let curved = pow(min(max(share, 0), 1), powerCurve)
+        let curved = powerFloor + (1 - powerFloor) * pow(min(max(share, 0), 1), powerCurve)
         return min(max(Int((curved * CGFloat(EightBallEngine.maxPower)).rounded()), 1), EightBallEngine.maxPower)
     }
 
     /// The pull a power came from, 0...1, so a replayed stick sits where the
     /// shooter's bar put it.
     private static func share(forPower power: Int) -> CGFloat {
-        pow(CGFloat(power) / CGFloat(EightBallEngine.maxPower), 1 / powerCurve)
+        let launch = CGFloat(power) / CGFloat(EightBallEngine.maxPower)
+        return pow(max(launch - powerFloor, 0) / (1 - powerFloor), 1 / powerCurve)
     }
 
     /// The shot at this pull: the aim, plus the placement with ball in hand.
