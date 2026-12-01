@@ -36,6 +36,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - **Gold** (`win` / `lastMove`) is the one highlight: a win (line, rings, winner pill), the last move (a 3 pt ring outset 4, or chess's last-move squares at 55%), the Sea Battle aim reticle, checkers crowns, the Rematch button, and Anagrams' full anagram (the glowing rings that pulse around its slab and rack: the one gold that isn't a game's result, Phase 14 Part H). Nothing else is gold.
   - **The result highlight follows the viewer:** on screen, the line, rings, Mancala's store ring and Sea Battle's sunk fleet are gold for the winner and for spectators, and `danger` red on the loser's own screen, in every game (Misère included, where the line is the loser's), and so is Anagrams' results capsule around the winner's total. Bubbles are shared by both players, so theirs stay gold. The winner pill stays gold: it marks who won.
   - `danger` red: check, an invalid flash, or your loss (above)
+  - **The one exception to both:** 8-Ball's power bar fill runs from `poolYellow` (a ball color, gold's twin) through `brand` to `danger` as a power scale (§6, Suman 2026-12-01). It means only "how hard", and appears only inside the bar's track.
   - `surfaceActive` with a 2 pt inner ring in the mover's `pillColor`: the active-turn pill
 
 ## 3. Typography
@@ -216,8 +217,8 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
      - a mahogany rail (`poolRail`) on a `poolRailGrain` ledge, with `poolRailEdge` bevel lines, faint grain lines, and 18 `markCream` sight dots at the quarter points between pockets;
      - `bone` caps with a `boneLedge` edge around the six pockets;
      - the cloth (the `.colored` slab at hue 145), a little lighter in the middle, which also fills each pocket's lane;
-     - the holes, which are rule 3 wells in `poolPocket` / `poolPocketShadow`;
-     - the cushions over the holes: the cloth a little darker, with a lighter line along each nose, never the slab's dark ledge (that band read as a shadow).
+     - the cushions: the cloth a little darker, with a lighter line along each nose, never the slab's dark ledge (that band read as a shadow);
+     - the holes over the cushions' jaws, which are rule 3 wells in `poolPocket` / `poolPocketShadow`, exactly the capture radius, so a ball whose center is over black has dropped.
 
      The cushions are `PoolTable.cushions`, the same trapezoids whose noses and angled jaws are the physics walls, so what a ball hits is what is drawn. The cue is GamePigeon's: tip to butt, a `markDark` tip, a `markCream` ferrule, a `poolCueShaft` maple shaft, a `markCream` joint ring, and a `poolCueButt` butt with two cream rings and a `markDark` cap, with a light stripe down one side. Every size is a named table-unit constant.
 - **`// ASSET: <final art needed>` only where real art is still expected:** today, the app icon. Later phases add their own (sounds, card faces, dartboard, table layouts), collected in `docs/ASSET_MANIFEST.md`.
