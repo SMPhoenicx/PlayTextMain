@@ -718,10 +718,15 @@ final class GameViewController: UIViewController {
         // The sent round settles (`showSent`) no sooner than the hold's end.
         holdsResults = true
         outgoingSettles = CACurrentMediaTime() + Self.resultsHold
-        (scene as? AnagramsScene)?.showTimeUp()
+        // The word left in the slots may join the round first (through
+        // `roundChanged`, with its own haptic and sound), so the round goes
+        // out with it.
+        let leftoverScored = (scene as? AnagramsScene)?.showTimeUp() ?? false
         refreshChrome()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        SoundPlayer.shared.play(.confirm)
+        if !leftoverScored {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            SoundPlayer.shared.play(.confirm)
+        }
         onRoundFinished?(roundWords)
     }
 

@@ -435,6 +435,14 @@ Two commits: H1 (the word list, Core) and H2 (the UI).
 - **Deal:** Suman asked for more racks with an S (plurals make them richer) but not all. `dealLetters` now picks the seed word by rejection sampling: 60% of deals want an S (`sDealShare`; left to chance it was 44%), and every rack holds at least 20 words (`minRackWords`; about one deal in ten used to fall under). Racks with an S hold a median of 45 words, against 31 without. GamePigeon's method isn't published. Anagram games generally deal from a seed word of full length, which guarantees a full anagram, then filter by how many words the rack holds. Letter-frequency draws, like a Scrabble bag, suit Boggle-style grids, since a random six often has no six-letter word.
 - **Bubble:** a constant 300 × 300 square with a 10% felt margin each side, the slab and the totals' room centered, so the rack doesn't move when the game ends. `AnagramsRendererTests.constantSquare` checks the size.
 
+**Built (H3, Suman's second round of feedback, 2026-11-30):**
+- **Smoothness:** frame analysis of Suman's recording showed every letter tap freezing the board for 2–3 frames, with the next tile starting halfway. The tap path does nothing heavy but play the click, and `AVAudioPlayer.play()` blocks, so `SoundPlayer` now plays through an `AVAudioEngine` with one player node per sound, from buffers read when the round starts. The SKView asks for 120 fps (`CADisableMinimumFrameDurationOnPhone` in the extension's Info.plist). The full anagram's rings are rasterized once (`SKEffectNode`), since a shape's glow redraws every frame.
+- **Leftover word:** at time's up, the word in the slots counts if it's a new word in the list, before the round goes out (`showTimeUp()` returns whether it scored, and its feedback replaces time's up's). A refused one goes home with no label. The receiver trusts the words anyway (rule 6), so nothing on the wire changes.
+- **Motion:** the trips home are quicker: a letter's 0.1 s (was 0.15), Submit's 0.12 s (was 0.2).
+- **Score card:** the score alone, larger (`scoreText` 0.5); the word count is gone. The results screen's totals count up from 0 over 0.6 s when they first show (`CountUpText`, at the final number's width so the capsule doesn't grow).
+- **Header:** Messages once gave the sheet a top inset of about 270 pt, which put the header mid-screen over the results. The header and the button row now pin to the view's edges with the safe area's insets capped at 64 pt top and 40 pt bottom (`applySafeArea`), and a capped inset is logged.
+- **Word list:** TREMAS added; otherwise the list stays (it matched GamePigeon's revealed lists for two racks, 134 of 137 and 24 of 24).
+
 ## Acceptance
 
 - Geometry, both engines and the fuzz tests are green, and so is every earlier suite (`swift test`).

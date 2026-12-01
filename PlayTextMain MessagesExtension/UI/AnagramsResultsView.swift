@@ -59,6 +59,9 @@ struct AnagramsResultsView: View {
     private static let dotsGap: CGFloat = 6
     /// Dynamic Type may shrink text this far before it wraps (UIUX §3).
     private static let minimumScale: CGFloat = 0.7
+    /// A total counts up from 0 this fast when it first shows (Suman,
+    /// Part H: the final score should feel like it climbs).
+    private static let countUpDuration: TimeInterval = 0.6
 
     var body: some View {
         VStack(spacing: Self.totalsGap) {
@@ -98,10 +101,18 @@ struct AnagramsResultsView: View {
     }
 
     /// The total, in the result capsule for the winner: gold, or red on
-    /// the loser's own screen (UIUX §2). "?" while hidden.
+    /// the loser's own screen (UIUX §2). "?" while hidden; a number counts
+    /// up when it first shows, and Reduce Motion shows it at once.
     @ViewBuilder private func total(_ side: AnagramsResults.Side) -> some View {
         let theme = Theme.current
-        let text = Text(side.total.map(String.init) ?? "?").font(.theme(.result, dynamicTypeSize))
+        let text = Group {
+            if let total = side.total {
+                CountUpText(target: total, duration: reduceMotion ? 0 : Self.countUpDuration)
+            } else {
+                Text("?")
+            }
+        }
+        .font(.theme(.result, dynamicTypeSize))
         if results.winner == side.player {
             text
                 .foregroundStyle(Color(uiColor: results.viewerLost ? theme.onAccent : theme.markDark))
@@ -251,6 +262,56 @@ struct AnagramsResultsView: View {
 
     private static func wordCount(_ count: Int) -> String {
         count == 1 ? "1 word" : "\(count) words"
+    }
+}
+
+/// A number climbing from 0 to `target` over `duration`, easing out, from
+/// when it first shows; once it's over, a new `target` shows as is. It
+/// keeps the final number's width, so nothing around it shakes as it counts.
+private struct CountUpText: View {
+    let target: Int
+    let duration: TimeInterval
+
+    /// When the count began; nil until the view shows.
+    @State private var start: Date?
+    /// Set once the count is over, which stops the timeline.
+    @State private var isDone = false
+
+    var body: some View {
+        // The final number, hidden, holds the width (and the winner's
+        // capsule) steady while fewer digits count up inside it.
+        Text("\(target)")
+            .monospacedDigit()
+            .hidden()
+            .overlay {
+                TimelineView(.animation(paused: isDone)) { context in
+                    Text("\(shown(at: context.date))")
+                        .monospacedDigit()
+                }
+            }
+            .onAppear {
+                guard start == nil else { return }
+                start = Date()
+                isDone = duration <= 0
+            }
+            .task {
+                guard duration > 0 else { return }
+                do {
+                    try await Task.sleep(for: .seconds(duration))
+                } catch {
+                    // Cancelled: the view went before the count ended.
+                    return
+                }
+                isDone = true
+            }
+    }
+
+    private func shown(at date: Date) -> Int {
+        guard !isDone, duration > 0 else { return target }
+        guard let start else { return 0 }
+        let progress = min(max(date.timeIntervalSince(start) / duration, 0), 1)
+        let eased = 1 - (1 - progress) * (1 - progress)
+        return Int((Double(target) * eased).rounded())
     }
 }
 

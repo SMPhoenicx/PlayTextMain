@@ -141,7 +141,6 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// Whether the timer is drawn in `danger`, so a frame only recolors on a change.
     private var timerIsDanger = false
     private var scoreLabel: SKLabelNode?
-    private var wordsLabel: SKLabelNode?
     /// The score card's count-up: the total shown when it started, the
     /// round's total, and when it started (scene time; nil when settled,
     /// `.pending` until the next frame stamps it).
@@ -187,17 +186,13 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     private static let shuffleWidth: CGFloat = 1.0
     private static let timerWidth: CGFloat = 1.6
     private static let cardWidth: CGFloat = 3.0
-    /// The score card's corner radius, as a fraction of its height, and
-    /// its two lines' centers above and below its middle, as fractions of
-    /// its height.
+    /// The score card's corner radius, as a fraction of its height. It
+    /// shows the score alone (Suman, Part H: the word count went).
     private static let cardCorner: CGFloat = 0.25
-    private static let wordsLineOffset: CGFloat = 0.22
-    private static let scoreLineOffset: CGFloat = 0.14
-    /// Text heights, in slot sides: the timer's, the score's and the
-    /// words line's; and Shuffle's icon.
+    /// Text heights, in slot sides: the timer's and the score's; and
+    /// Shuffle's icon.
     private static let timerText: CGFloat = 0.32
-    private static let scoreText: CGFloat = 0.42
-    private static let wordsText: CGFloat = 0.24
+    private static let scoreText: CGFloat = 0.5
     private static let shuffleIcon: CGFloat = 0.36
     /// The timer turns `danger` with this many seconds left.
     private static let dangerSeconds: TimeInterval = 10
@@ -206,11 +201,12 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
     /// Motion (UIUX §7, from the GamePigeon recording), all in straight
     /// lines (Suman, Part H: the hop's arc read as a curve): a tile's slide
     /// into the word; a letter's trip home; the close-up after a removal;
-    /// Submit's flight home; Shuffle's slide.
+    /// Submit's flight home; Shuffle's slide. The trips home are quick
+    /// (Suman, Part H), so the rack is ready for the next word at once.
     private static let hopDuration: TimeInterval = 0.15
-    private static let homeDuration: TimeInterval = 0.15
+    private static let homeDuration: TimeInterval = 0.1
     private static let closeUpDuration: TimeInterval = 0.1
-    private static let submitDuration: TimeInterval = 0.2
+    private static let submitDuration: TimeInterval = 0.12
     private static let shuffleDuration: TimeInterval = 0.2
     /// The result label: its text height in slot sides, how far it rises
     /// (slot sides; it stays under the pill), how long it holds before
@@ -336,16 +332,28 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         refreshSubmit()
     }
 
-    /// The clock ran out (the owner's call, as the round goes out): "Time's
-    /// up!" over the felt, popping in, until the deadline changes.
-    func showTimeUp() {
-        guard !showsTimeUp else { return }
+    /// The clock ran out (the owner's call, before the round goes out):
+    /// the word left in the slots counts if it's a new word in the list,
+    /// so a rushed last word isn't lost (Suman, Part H). Then "Time's up!"
+    /// over the felt, popping in, until the deadline changes. True when the
+    /// leftover word scored: `onRoundChanged` has given the owner the round
+    /// with it, and played its feedback.
+    @discardableResult
+    func showTimeUp() -> Bool {
+        guard !showsTimeUp else { return false }
         showsTimeUp = true
+        var scored = false
+        // A refused leftover goes home quietly: no "Not in the vocabulary"
+        // once the clock is out.
+        if round.canSubmit, let wordList, case .found(let word, let points) = round.submit(words: wordList) {
+            showFound(word, points: points)
+            scored = true
+        }
         round.returnAll()
         for tile in round.letters.indices { moveTile(tile, duration: Self.homeDuration) }
         refreshSubmit()
-        guard let label = drawTimeUp() else { return }
-        if !UIAccessibility.isReduceMotionEnabled { BoardNodes.landingPop(label) }
+        if let label = drawTimeUp(), !UIAccessibility.isReduceMotionEnabled { BoardNodes.landingPop(label) }
+        return scored
     }
 
     /// Start, on the lift inside it: starting the clock can't be undone,
@@ -425,16 +433,7 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         refreshSubmit()
         switch result {
         case .found(let word, let points):
-            if word.utf8.count == round.letters.count {
-                showFullAnagram()
-            } else {
-                showResult("\(word.uppercased()) (+\(points))", refused: false)
-            }
-            countFrom = shownCount
-            countTo = round.score
-            countStart = .pending
-            wordsLabel?.attributedText = wordsText()
-            onRoundChanged?(round.words)
+            showFound(word, points: points)
         case .alreadyFound(let word):
             showResult("\(word.uppercased()) (Already used)", refused: true)
             onWordRejected?()
@@ -444,6 +443,20 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         case .tooShort:
             return
         }
+    }
+
+    /// A word joined my round: its label (or the full anagram's glow), the
+    /// card's count-up, and the owner's save and feedback.
+    private func showFound(_ word: String, points: Int) {
+        if word.utf8.count == round.letters.count {
+            showFullAnagram()
+        } else {
+            showResult("\(word.uppercased()) (+\(points))", refused: false)
+        }
+        countFrom = shownCount
+        countTo = round.score
+        countStart = .pending
+        onRoundChanged?(round.words)
     }
 
     /// Once per scene, off the main thread; a failure is logged, and the
@@ -602,7 +615,6 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         timerPill = nil
         timerLabel = nil
         scoreLabel = nil
-        wordsLabel = nil
         // A count-up cut short settles on the total.
         countStart = nil
         countFrom = countTo
@@ -669,14 +681,8 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         card.strokeColor = theme.line.resolvedColor(with: traits)
         card.lineWidth = 1
         boardLayer.addChild(card)
-        let words = SKLabelNode()
-        words.attributedText = wordsText()
-        words.verticalAlignmentMode = .center
-        words.position = CGPoint(x: rect.midX, y: rect.midY + rect.height * Self.wordsLineOffset)
-        boardLayer.addChild(words)
-        wordsLabel = words
         let score = text("\(countTo)", ramp: .score, size: slot * Self.scoreText, color: theme.ink,
-                         at: CGPoint(x: rect.midX, y: rect.midY - rect.height * Self.scoreLineOffset))
+                         at: CGPoint(x: rect.midX, y: rect.midY))
         boardLayer.addChild(score)
         scoreLabel = score
 
@@ -717,12 +723,6 @@ final class AnagramsScene: SKScene, GameSceneProtocol {
         node.size = symbol.size
         node.position = CGPoint(x: shuffleRect.midX, y: shuffleRect.midY)
         return node
-    }
-
-    private func wordsText() -> NSAttributedString {
-        let count = round.words.count
-        return attributed(count == 1 ? "1 word" : "\(count) words", ramp: .caption, size: slot * Self.wordsText,
-                          color: Theme.current.inkMuted)
     }
 
     /// Submit dims under three letters, and once time's up.
