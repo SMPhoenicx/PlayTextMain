@@ -19,6 +19,11 @@ public struct PhysicsTuning: Sendable, Equatable {
     /// Velocity is multiplied by this every tick (0.9965 per tick keeps
     /// about 43% of the speed after a second).
     public var friction = 0.9965
+    /// A constant rolling deceleration (units/s²), after `friction`. The
+    /// factor alone starts fast and crawls for a long time; this is how a
+    /// rolling ball really stops, so a low factor still ends crisply. It
+    /// never turns a ball around.
+    public var rollingDecel = 0.0
     /// Below this speed (units/s) a ball stops, unless a slope or the cup's
     /// pull is acting on it (see `stallDistance`). Contacts slower than this
     /// make no event.

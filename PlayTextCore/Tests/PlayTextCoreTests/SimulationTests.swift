@@ -341,6 +341,48 @@ struct SimulationTests {
         #expect(result.events.last?.kind == .rest(ball: 0))
     }
 
+    @Test("Rolling deceleration alone stops a lone ball at v²/2a, after about v/a")
+    func rollingDecelStops() {
+        var rolling = PhysicsTuning()
+        rolling.friction = 1
+        rolling.rollingDecel = 2000
+        let world = PhysicsWorld(ballRadius: radius)
+
+        let result = simulate(world, balls: [ball(0, 0, 5000)], shot: shot(0, 10000), tuning: rolling)
+
+        // It stops once under the rest speed, so a little short of the ideal.
+        let travelled = result.finalPositions[0].position.x
+        #expect(abs(travelled - 10000 * 10000 / (2 * 2000)) < 100)
+        #expect(abs(Double(result.ticks) * Simulation.tick - 10000 / 2000.0) < 0.05)
+    }
+
+    @Test("Rolling deceleration never turns a ball around")
+    func rollingDecelClamps() {
+        var rolling = PhysicsTuning()
+        rolling.rollingDecel = 1_000_000
+        let world = PhysicsWorld(ballRadius: radius)
+
+        let result = simulate(world, balls: [ball(0, 5000, 5000)], shot: shot(0, 1000), tuning: rolling)
+
+        #expect(result.finalPositions[0].position.x >= 5000)
+    }
+
+    @Test("Kinetic energy never increases with rolling deceleration")
+    func rollingDecelEnergy() {
+        var rolling = PhysicsTuning()
+        rolling.rollingDecel = 2500
+        let (world, balls) = rackWorld
+        var simulation = Simulation(world: world, balls: balls, shot: shot(0, 35000), tuning: rolling)
+        var previous = energy(simulation)
+
+        while !simulation.isAtRest {
+            simulation.step()
+            let now = energy(simulation)
+            #expect(now <= previous * (1 + 1e-12), "tick \(simulation.ticks)")
+            previous = now
+        }
+    }
+
     @Test("A shot that would never stop is stopped at 30 seconds")
     func cap() {
         var lossless = tuning

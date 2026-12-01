@@ -148,8 +148,14 @@ public struct Simulation: Sendable {
         // Under a slope or the cup's pull this tick.
         var forced = [Bool](repeating: false, count: balls.count)
         integrate(forced: &forced)
+        let rollingLoss = tuning.rollingDecel * Self.tick
         for i in balls.indices where balls[i].capturedBy == nil {
-            balls[i].velocity = balls[i].velocity * tuning.friction
+            var v = balls[i].velocity * tuning.friction
+            if rollingLoss > 0 {
+                let speed = v.length
+                v = speed > rollingLoss ? v * ((speed - rollingLoss) / speed) : .zero
+            }
+            balls[i].velocity = v
         }
         collideBalls()
         collideBodies()

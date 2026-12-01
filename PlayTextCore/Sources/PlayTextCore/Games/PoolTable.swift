@@ -106,10 +106,16 @@ public enum PoolTable {
     static let sidePocketDepth = 169
 
     /// The table's physics: `PhysicsTuning`'s defaults, which were sized
-    /// for a 225 ball, with the pocket capture scaled up to this one.
+    /// for a 225 ball, with the pocket capture scaled up to this one. Low
+    /// cloth friction with a constant rolling deceleration and a faster top
+    /// speed, so balls run far and stop crisply (Suman, 2026-12-01, from
+    /// GamePigeon's feel). 250 units a tick at top speed stays under the radius.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
         tuning.pocketCaptureRadius = 506
+        tuning.friction = 0.9985
+        tuning.rollingDecel = 2500
+        tuning.maxBallSpeed = 60_000
         return tuning
     }()
 
