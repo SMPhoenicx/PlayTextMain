@@ -98,6 +98,12 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private var playback: Playback?
     /// The power fill's gradient at its last size (`barGradient`).
     private var barGradientCache: (size: CGSize, texture: SKTexture)?
+    /// Where the tip strikes the cue ball on the next shot. Back to center
+    /// after every shot and each new history, as in Miniclip.
+    private var spin = EightBallEngine.ShotSpin.zero
+    /// The big spin pad is up over the table (Miniclip's): it takes every
+    /// tap and drag until a tap outside it closes it.
+    private var spinPadOpen = false
 
     private struct Shown {
         var turnStart: [PoolBall]
@@ -113,6 +119,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         case power(startY: CGFloat)
         /// Moving the cue ball in hand.
         case place
+        /// Moving the spin pad's dot.
+        case spin
     }
 
     // MARK: - Tuning (fractions, tuned from phone screenshots)
@@ -164,6 +172,23 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let slotSpacing: CGFloat = 1.25
     private static let slotBallFraction: CGFloat = 0.9
     private static let slotsPerRow = 7
+
+    /// The spin icon in the right column (Part C3): a cue ball whose width
+    /// is this share of the column, its top level with the table's, tappable
+    /// within `minSpinIconPoints` of its center.
+    private static let spinIconFraction: CGFloat = 0.7
+    private static let minSpinIconPoints: CGFloat = 22
+    /// The big pad's cue ball, as a share of the table's shorter side.
+    private static let spinPadFraction: CGFloat = 0.62
+    /// The dot's diameter per ball diameter, and how far toward the ball's
+    /// edge full spin puts its center (per radius).
+    private static let spinDotFraction: CGFloat = 0.16
+    private static let spinDotReach: CGFloat = 0.8
+    /// A tap this close to the pad's center (per reach) centers the spin.
+    private static let spinCenterSnap: CGFloat = 0.12
+    /// A drag that starts this far outside the pad (per pad radius) still
+    /// grabs the dot, so a finger at the edge isn't refused.
+    private static let spinGrabSlack: CGFloat = 1.25
 
     /// The finger must be at least this far (points) from the cue ball to
     /// aim, so one near it doesn't spin the stick.
@@ -267,7 +292,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         if moves != shownMoves {
             aimAngle = nil
             placement = nil
+            spin = .zero
         }
+        spinPadOpen = false
         drag = nil
         pullShare = 0
         engine = Self.engine(for: moves)
@@ -320,6 +347,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         shownMoves = moves
         aimAngle = nil
         placement = nil
+        spin = .zero
+        spinPadOpen = false
         drag = nil
         pullShare = 0
         freshShot = nil
@@ -339,7 +368,23 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// line running there (a quick way to pick a ball). Nothing while a
     /// shot plays or before the entrance.
     func move(atScenePoint point: CGPoint) -> String? {
-        guard controlsShown, let layout = tableLayout, layout.outer.contains(point) else { return nil }
+        guard controlsShown, let layout = tableLayout else { return nil }
+        if spinPadOpen {
+            // On the pad a tap sets the spin; anywhere else closes it.
+            if spinPadHit(point, layout: layout, slack: 1) {
+                setSpin(at: point, snapping: true, layout: layout)
+            } else {
+                spinPadOpen = false
+            }
+            drawStatic()
+            return nil
+        }
+        if spinIconHit(point, layout: layout) {
+            spinPadOpen = true
+            drawStatic()
+            return nil
+        }
+        guard layout.outer.contains(point) else { return nil }
         if engine.ballInHand, layout.cloth.contains(point) {
             place(at: point, snapping: true, layout: layout)
         } else {
@@ -349,10 +394,12 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         return nil
     }
 
-    /// A drag in progress goes; a pulled power bar goes back unplayed.
+    /// A drag in progress goes, and the spin pad closes; a pulled power bar
+    /// goes back unplayed.
     func clearSelection() {
-        guard drag != nil else { return }
+        guard drag != nil || spinPadOpen else { return }
         drag = nil
+        spinPadOpen = false
         pullShare = 0
         if playback == nil { drawStatic() }
     }
@@ -360,6 +407,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// A drag measured against the old layout goes (UIUX §6).
     func relayout() {
         drag = nil
+        spinPadOpen = false
         pullShare = 0
         redraw()
     }
@@ -376,10 +424,19 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     // MARK: - Input
 
-    /// Where the drag starts decides it: the power bar's column pulls, the
-    /// cue ball in hand moves, anything else aims.
+    /// Where the drag starts decides it: with the spin pad up, only the pad
+    /// takes it; otherwise the power bar's column pulls, the cue ball in
+    /// hand moves, and anything else but the spin icon aims.
     func panBegan(at point: CGPoint) {
         guard controlsShown, let layout = tableLayout else { return }
+        if spinPadOpen {
+            guard spinPadHit(point, layout: layout, slack: Self.spinGrabSlack) else { return }
+            drag = .spin
+            setSpin(at: point, snapping: false, layout: layout)
+            drawStatic()
+            return
+        }
+        if spinIconHit(point, layout: layout) { return }
         if point.x <= barColumn(layout).maxX {
             drag = .power(startY: point.y)
             return
@@ -404,6 +461,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             pullShare = share(pulledFrom: startY, to: point.y, layout: layout)
         case .place:
             place(at: point, snapping: false, layout: layout)
+        case .spin:
+            setSpin(at: point, snapping: false, layout: layout)
         }
         drawStatic()
     }
@@ -428,6 +487,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             }
         case .place:
             place(at: point, snapping: true, layout: layout)
+        case .spin:
+            // The pad stays up until a tap outside it.
+            setSpin(at: point, snapping: false, layout: layout)
         }
         // The bar goes back either way: an accepted shot's render swings the
         // stick from its power, and a refused one leaves the board at rest.
@@ -488,6 +550,30 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
     }
 
+    /// The spin at a point on the pad: its offset from the pad's center per
+    /// the dot's reach, kept on the ball's face. Rounded toward zero, so a
+    /// point on the edge never rounds outside the face. A tap near the
+    /// center (`snapping`) centers it.
+    private func setSpin(at point: CGPoint, snapping: Bool, layout: PoolTableDrawing.Layout) {
+        let pad = spinPadRect(layout)
+        let reach = pad.width / 2 * Self.spinDotReach
+        guard reach > 0 else { return }
+        var x = (point.x - pad.midX) / reach, y = (point.y - pad.midY) / reach
+        let length = hypot(x, y)
+        if length > 1 {
+            x /= length
+            y /= length
+        }
+        if snapping, length < Self.spinCenterSnap {
+            spin = .zero
+            return
+        }
+        let most = CGFloat(EightBallEngine.maxSpin)
+        // Up the pad is above center: follow.
+        spin = EightBallEngine.ShotSpin(follow: Int((y * most).rounded(.towardZero)),
+                                        side: Int((x * most).rounded(.towardZero)))
+    }
+
     /// The bearing from `a` to `b` in table units, as the wire's hundredths
     /// of a degree. Input, not wire math, so `atan2` is fine: the guide and
     /// the simulator both turn it back with `Direction`.
@@ -513,9 +599,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private func shotInput(share: CGFloat) -> EightBallEngine.Input? {
         guard let aimAngle else { return nil }
         let power = Self.power(share: share)
-        guard engine.ballInHand else { return .init(angle: aimAngle, power: power, placement: nil) }
+        guard engine.ballInHand else { return .init(angle: aimAngle, power: power, placement: nil, spin: spin) }
         guard let spot = placement else { return nil }
-        return .init(angle: aimAngle, power: power, placement: spot)
+        return .init(angle: aimAngle, power: power, placement: spot, spin: spin)
     }
 
     // MARK: - State
@@ -582,6 +668,36 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// centers the table, so it may sit right of the reserved space).
     private func barColumn(_ layout: PoolTableDrawing.Layout) -> CGRect {
         CGRect(x: layout.outer.minX - barColumnWidth, y: 0, width: barColumnWidth, height: size.height)
+    }
+
+    /// The spin icon's column, right of the table, as wide as the bar's.
+    private func spinColumn(_ layout: PoolTableDrawing.Layout) -> CGRect {
+        CGRect(x: layout.outer.maxX, y: 0, width: barColumnWidth, height: size.height)
+    }
+
+    /// The spin icon's ball, its top level with the table's.
+    private func spinIconRect(_ layout: PoolTableDrawing.Layout) -> CGRect {
+        let column = spinColumn(layout)
+        let side = column.width * Self.spinIconFraction
+        return CGRect(x: column.midX - side / 2, y: layout.outer.maxY - side, width: side, height: side)
+    }
+
+    private func spinIconHit(_ point: CGPoint, layout: PoolTableDrawing.Layout) -> Bool {
+        let icon = spinIconRect(layout)
+        let reach = max(icon.width / 2, Self.minSpinIconPoints)
+        return hypot(point.x - icon.midX, point.y - icon.midY) <= reach
+    }
+
+    /// The big pad's ball, centered on the table.
+    private func spinPadRect(_ layout: PoolTableDrawing.Layout) -> CGRect {
+        let side = min(layout.outer.width, layout.outer.height) * Self.spinPadFraction
+        return CGRect(x: layout.outer.midX - side / 2, y: layout.outer.midY - side / 2, width: side, height: side)
+    }
+
+    /// Within the pad's ball, its radius grown by `slack`.
+    private func spinPadHit(_ point: CGPoint, layout: PoolTableDrawing.Layout, slack: CGFloat) -> Bool {
+        let pad = spinPadRect(layout)
+        return hypot(point.x - pad.midX, point.y - pad.midY) <= pad.width / 2 * slack
     }
 
     private var rowsHeight: CGFloat {
@@ -673,6 +789,37 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             drawStick(angle: aimAngle, pull: pullShare, at: cue, layout: layout)
         }
         drawPowerBar(layout)
+        drawSpin(in: spinIconRect(layout), layout: layout)
+        if spinPadOpen { drawSpinPad(layout) }
+    }
+
+    /// The big pad: the scrim over the whole scene and the cue ball, large,
+    /// with the dot where the spin is.
+    private func drawSpinPad(_ layout: PoolTableDrawing.Layout) {
+        let scrim = SKShapeNode(rect: CGRect(origin: .zero, size: size))
+        scrim.fillColor = Theme.current.scrim.resolvedColor(with: traits)
+        scrim.strokeColor = .clear
+        scrim.zPosition = 1
+        controlsLayer.addChild(scrim)
+        drawSpin(in: spinPadRect(layout), layout: layout, zPosition: 2)
+    }
+
+    /// A cue ball in `rect` with Miniclip's red dot (`markP2`; `danger` is
+    /// reserved) where the tip will strike: up for follow, right for right english.
+    private func drawSpin(in rect: CGRect, layout: PoolTableDrawing.Layout, zPosition: CGFloat = 0) {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let ball = ballNode(0, center: center, layout: layout, diameter: rect.width)
+        ball.zPosition = zPosition
+        controlsLayer.addChild(ball)
+        let reach = rect.width / 2 * Self.spinDotReach
+        let most = CGFloat(EightBallEngine.maxSpin)
+        let dot = SKShapeNode(circleOfRadius: rect.width * Self.spinDotFraction / 2)
+        dot.position = CGPoint(x: center.x + CGFloat(spin.side) / most * reach,
+                               y: center.y + CGFloat(spin.follow) / most * reach)
+        dot.fillColor = Theme.current.markP2.resolvedColor(with: traits)
+        dot.strokeColor = .clear
+        dot.zPosition = zPosition + 1
+        controlsLayer.addChild(dot)
     }
 
     /// The balls, and the rows that count the ones not among them.
