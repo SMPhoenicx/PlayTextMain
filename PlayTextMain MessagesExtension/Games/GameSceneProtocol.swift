@@ -94,7 +94,7 @@ protocol GameSceneProtocol: SKScene {
     func clearSelection()
 
     /// Whether the scene plays its turn by hand, with a drag (Darts' flick,
-    /// 8-Ball's pull-back). The owner attaches a pan recognizer only for such
+    /// 8-Ball's aim and power bar). The owner attaches a pan recognizer only for such
     /// a scene (CLAUDE.md, "Scene input"), and only calls the pan callbacks
     /// below on the local player's turn. Default false.
     var usesLocalRound: Bool { get }

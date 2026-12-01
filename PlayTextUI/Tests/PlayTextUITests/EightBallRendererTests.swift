@@ -173,5 +173,8 @@ struct EightBallRendererTests {
         #expect(near(pixel(at: PoolPoint(x: capX, y: PoolTable.height + PoolTable.cushionDepth + 100)),
                      rgb(Theme.current.bone)))
         #expect(near(pixel(at: PoolTable.pockets[1]), rgb(Theme.current.poolPocket)))
+        // The holes draw over the cushions: a corner jaw's throat end is black.
+        let jawEnd = pixel(at: PoolTable.cushions[0][3])
+        #expect(near(jawEnd, rgb(Theme.current.poolPocket)) || near(jawEnd, rgb(Theme.current.poolPocketShadow)))
     }
 }

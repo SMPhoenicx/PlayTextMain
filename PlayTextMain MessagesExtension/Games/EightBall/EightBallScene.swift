@@ -130,7 +130,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let trackWidthFraction: CGFloat = 0.42
     private static let trackHeightFraction: CGFloat = 0.42
     /// The bar's cue (`cueBands`, untapered): its width per track width and
-    /// its length per the table's height. Its tip marks the power inside the
+    /// its length per the table's height. `trackHeightFraction` plus this
+    /// must stay at most 1, or a full pull runs the cue past the table's edge. Its tip marks the power inside the
     /// track and its shaft runs out past the track's bottom, sliding further
     /// out as it's pulled (Suman, 2026-12-01).
     private static let barCueWidthFraction: CGFloat = 0.42
@@ -145,6 +146,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// release under `minPowerShare` puts the cue back unplayed.
     private static let powerCurve: CGFloat = 1
     private static let minPowerShare: CGFloat = 0.04
+    /// Where the fill's gradient reaches `brand`'s orange, between its
+    /// yellow top and red bottom.
+    private static let barGradientMid: CGFloat = 0.5
 
     /// The ball rows' strip above the table, as a fraction of the scene's
     /// shorter side, kept between these points.
@@ -790,9 +794,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let theme = Theme.current
         let colors = [theme.poolYellow, theme.brand, theme.danger].map { $0.resolvedColor(with: traits).cgColor }
         guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
-                                        locations: [0, 0.5, 1]) else { return nil }
+                                        locations: [0, Self.barGradientMid, 1]) else { return nil }
         let format = UIGraphicsImageRendererFormat(for: traits)
         format.preferredRange = .standard
+        if traits.displayScale <= 0, let scale = view?.contentScaleFactor { format.scale = scale }
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let rect = CGRect(origin: .zero, size: size)
             context.cgContext.addPath(UIBezierPath(roundedRect: rect, cornerRadius: size.width / 2).cgPath)

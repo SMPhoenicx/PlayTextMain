@@ -23,7 +23,7 @@ public enum PoolTableDrawing {
 
     // Miniclip's and GamePigeon's table (Suman, 2026-12-01): felt cushions
     // from `PoolTable.cushions` with their jaws, a mahogany rail with sight
-    // dots, bone caps around the pockets, and the holes behind the jaws.
+    // dots, bone caps around the pockets, and the holes over the jaws' ends.
 
     /// The rail's width outside the cushion noses: the cushion
     /// (`PoolTable.cushionDepth`), then the wood.
@@ -40,10 +40,10 @@ public enum PoolTableDrawing {
     /// The sight dots, centered in the wood: three between each pair of pockets.
     public static let sightRadiusUnits: CGFloat = 80
     /// A pocket's hole around its capture center (`PoolTable.pockets`):
-    /// just over the capture, so a ball rolling past along the rail never
-    /// crosses black without dropping. Drawn over the cushions, so each jaw
-    /// ends at the hole's rim (Suman, 2026-12-01).
-    public static let pocketRadiusUnits: CGFloat = 780
+    /// exactly the capture, so a ball whose center is over black has
+    /// dropped, and no jaw a ball can hit hides under the black. Drawn over
+    /// the cushions, so each jaw ends at the hole's rim (Suman, 2026-12-01).
+    public static let pocketRadiusUnits = CGFloat(PoolTable.tuning.pocketCaptureRadius)
     /// The bone cap's rim around a hole, its corners, and its darker edge's width.
     public static let capRimUnits: CGFloat = 130
     public static let capCornerUnits: CGFloat = 160

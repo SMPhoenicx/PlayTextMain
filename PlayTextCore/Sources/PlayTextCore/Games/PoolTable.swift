@@ -100,9 +100,9 @@ public enum PoolTable {
     /// Each long and short cushion's nose stops this far from a corner.
     static let cornerMouth = 1200
     /// A corner's jaws end on the cushion's back line this far along the
-    /// rail from the corner (the bottom-left corner's bottom jaw): a funnel,
-    /// not a 45° cut, which with a ball this big would turn away any shot
-    /// that comes in along the rail rather than down the diagonal.
+    /// rail from the corner (the bottom-left corner's bottom jaw): a wide
+    /// funnel. A tighter, 45° cut clipped its nose on shots from the table's
+    /// middle (`everyPocketCaptures` failed).
     static let cornerThroat = 400
     /// Half a side pocket's mouth along the nose, and half its throat on the
     /// back line: jaws about 60° from the rail.
