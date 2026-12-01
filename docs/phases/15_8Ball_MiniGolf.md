@@ -115,6 +115,18 @@ The game should feel fair on a phone, so the simulator and the input forgive nea
 - **No tunneling** at `maxBallSpeed`.
 - **`Direction` golden values.**
 
+**Built (Part A):**
+- **Files:** `PlayTextCore/Sources/PlayTextCore/Physics/` (`Vec2`, `Direction`, `PhysicsTuning`, `PhysicsWorld`, `Simulation`). The world types are `PhysicsWorld`, `WallSegment`, `RoundedPolygon`, `Kicker`, `CaptureZone` (`.pocket`, `.cup`) and `SlopeZone`, prefixed so they can't collide with UI names. `simulate(_:balls:shot:tuning:)` takes the world, the resting balls and the `Shot` (ball, `Direction`, speed).
+- **The world is geometry only.** Every strength comes from `PhysicsTuning`: capture radii, pull, lip-out, kick, slope push. `PhysicsTuning`'s defaults are sized for ball radius 225. Parts B and D add each game's preset there.
+- **Collisions:** every static body is a convex core grown by a radius (1 point is a kicker, 2 a wall, 3 or more an obstacle).
+- **Obstacle bodies:** `RoundedPolygon(drawn:inset:cornerRadius:)` clips the drawn shape by its edges moved in by `inset + cornerRadius`. Short edges the inset swallows disappear. A shape exactly twice that thick becomes a capsule, and a thinner one is refused. That makes `2 × (obstacleInset + cornerRadius)` (180) the thinnest bar Part D may draw.
+- **Rest:** a ball under a slope or the cup's pull can be slow and still not settled, so it stops once it has stayed within `stallDistance` (10) of one spot for `stallTime` (0.25 s). That covers a ball pinned against a wall and one in a valley between two slopes, where the fixed step leaves a ±2-unit jitter. A ball at its apex still rolls back.
+- **Events:** contacts slower than `restSpeed` raise no event, and a rest event fires once per stop.
+- **`firstContact`:** counts only a hit with approach speed, so a rounding overlap isn't a contact. Two hits in one tick go to the lower id.
+- **Captures:** pocket and cup checks are swept along the tick's path.
+- **Preconditions:** `Simulation.init` requires unique ids, a shot ball that exists, a finite non-negative speed, and `maxBallSpeed × tick < ballRadius`. These are programmer errors, because engines validate moves before anything simulates them.
+- **Pinned results:** the physics goldens (head-on finals and the digest of a complex shot) pin behavior, not wire data. A deliberate retune updates them.
+
 ### Allowed changes
 `PlayTextCore/Physics/` (new), `PlayTextCoreTests`, this doc. Reviewer: **yes** (Core, outcomes).
 
