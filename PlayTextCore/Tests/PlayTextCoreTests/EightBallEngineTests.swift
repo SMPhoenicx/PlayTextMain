@@ -150,7 +150,8 @@ struct EightBallEngineTests {
 
     @Test("Spin must lie on the cue ball's face: each part at most 100, and inside the circle",
           arguments: [(100, 0, true), (0, -100, true), (60, 80, true), (-71, -70, true),
-                      (101, 0, false), (0, -101, false), (80, 80, false), (-71, -71, false)])
+                      (101, 0, false), (0, -101, false), (80, 80, false), (-71, -71, false),
+                      (Int.max, 0, false), (0, Int.min, false)])
     func spinOnTheBall(follow: Int, side: Int, legal: Bool) throws {
         var table = Table()
         let move = try #require(EightBallEngine.decodeMove(table.shot(place: Self.kitchen, spin: (follow, side), fc: 1)))

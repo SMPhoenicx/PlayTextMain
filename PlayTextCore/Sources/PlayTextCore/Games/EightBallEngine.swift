@@ -53,7 +53,10 @@ public struct EightBallEngine: GameEngine, Equatable {
         }
 
         public var isOnBall: Bool {
-            follow * follow + side * side <= EightBallEngine.maxSpin * EightBallEngine.maxSpin
+            let most = EightBallEngine.maxSpin
+            // The range first: squaring a received huge number would trap.
+            return (-most...most).contains(follow) && (-most...most).contains(side)
+                && follow * follow + side * side <= most * most
         }
     }
 
