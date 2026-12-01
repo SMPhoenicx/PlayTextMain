@@ -313,6 +313,16 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
 - **Second review (2026-12-01):** VoiceOver gets the group counts from `accessibilityNote` ("Player 1 Yellows 3, Player 2 Purples 2.", or "Open table."), since the pills show none. The bar's cue stays inside its track, its fill following the tip. Empty slots are opaque `surfaceSunken` with a `line` edge. A known gap: the rows take the newest group, so on a turn that assigns it, the receiver's rows show it from the turn's start, before the deciding pot drops.
 - **Tuning to check on the phones:** `powerCurve` 1.5, `minPowerShare` 0.04, `barTravelFraction` 0.8, `minAimPoints` 24, and the physics preset above.
 - **Second phone test (Suman, 2026-12-01):** the aim is reversed (the stick at the finger, the shot the other way). The break jumped: frame by frame, the table froze about 0.45 s after the release (the shot simulated twice on the main thread, about 0.27 s each in a debug build), then the first frames skipped the strike and the rack's burst, because the playback ran on wall time. Now the shooter's shot is simulated once, the playback's clock advances at most `maxFrameStep` per frame, and the balls are drawn between ticks. A debug build's simulator is still slow, so judge the feel on a Release build. Graphics changes wait for later.
+- **Third phone test (Suman, 2026-12-01, matched to Miniclip's and GamePigeon's tables):**
+  - **The walls are what's drawn.** `PoolTable.cushions` are six felt trapezoids `cushionDepth` (600) deep, cut into jaws:
+    - corner mouths start 1200 from the corner and narrow to a throat about 1.5 balls wide;
+    - side mouths are 1760 wide, narrowing to 1216.
+    - The world's walls are their noses and jaws.
+  - **Pockets:** each sits behind its throat, which lies inside its capture (`pocketCaptureRadius` 620). A ball runs a short lane in before it drops, and none can stall in a throat. The noses, bounds and rack are unchanged.
+  - **Drawing:** `PoolTableDrawing.drawTable` draws everything from those same points: the mahogany rail with its grain and sight dots, bone caps, the felt bed, the holes, then the cushions. The scene draws the table as one sprite of that drawing.
+  - **Cushion color:** the cushions are the cloth a little darker, not its ledge. The dark band had read as a shadow.
+  - **Cue:** a new cue after GamePigeon's, the same one on the power bar.
+  - **The yellow ball that barely moved:** a new test shows a ball frozen on the rail and struck along it runs on, so it was most likely struck into the cushion, which takes most of its speed, as a real one does.
 
 ## Part D1 — Course generator (Core only)
 

@@ -123,12 +123,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// The bar's track: its width per column and its height per the table's.
     private static let trackWidthFraction: CGFloat = 0.42
     private static let trackHeightFraction: CGFloat = 0.72
-    /// The bar's inner cue: its width per track width, its length per track
-    /// height, and its dark tip's length per its width. It slides down inside
-    /// the track, the fill following its tip, and never leaves the track.
+    /// The bar's inner cue (`cueBands`, untapered): its width per track
+    /// width and its length per track height. It slides down inside the
+    /// track, the fill following its tip, and never leaves the track.
     private static let barCueWidthFraction: CGFloat = 0.42
     private static let barCueLengthFraction: CGFloat = 0.3
-    private static let barTipFraction: CGFloat = 1.5
     /// The finger's pull for full power, per track height.
     private static let barTravelFraction: CGFloat = 0.8
     /// The fill's inset inside the track (points).
@@ -177,17 +176,29 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let maxGuideUnits: Double = 30000
 
     /// The cue stick, in table units: its length, widths at the tip and the
-    /// butt, the dark tip's length, the butt wrap's share of the length, the
-    /// gap to the ball at rest, and how much farther back it sits at full
-    /// power. Its shadow drops this far (points).
+    /// butt, the gap to the ball at rest, and how much farther back it sits
+    /// at full power. Its shadow drops this far (points).
     private static let stickLengthUnits: CGFloat = 9000
     private static let stickTipWidthUnits: CGFloat = 230
     private static let stickButtWidthUnits: CGFloat = 500
-    private static let stickTipLengthUnits: CGFloat = 300
-    private static let stickButtShare: CGFloat = 0.3
     private static let stickGapUnits: CGFloat = 120
     private static let stickPullUnits: CGFloat = 1800
     private static let stickShadowDrop: CGFloat = 2
+    /// GamePigeon's cue (Suman, 2026-12-01), tip to butt, as shares of its
+    /// length: a dark tip, a cream ferrule, the maple shaft, a cream joint
+    /// ring, the dark wooden butt with two cream rings, and a dark cap.
+    private static var cueBands: [(from: CGFloat, to: CGFloat, color: UIColor)] {
+        let t = Theme.current
+        return [
+            (0, 0.025, t.markDark), (0.025, 0.05, t.markCream), (0.05, 0.62, t.poolCueShaft),
+            (0.62, 0.635, t.markCream), (0.635, 0.965, t.poolCueButt), (0.7, 0.712, t.markCream),
+            (0.885, 0.897, t.markCream), (0.965, 1, t.markDark),
+        ]
+    }
+    /// A light stripe along one side of the shaft and butt, so the cue reads
+    /// round: from and to, across the width (-1 to 1), and its alpha.
+    private static let cueShine: (along: ClosedRange<CGFloat>, across: ClosedRange<CGFloat>, alpha: CGFloat)
+        = (0.05...0.965, 0.25...0.55, 0.25)
 
     /// A replayed shot: the stick holds at its pull, then swings to the ball.
     private static let aimHold: TimeInterval = 0.35
@@ -707,19 +718,22 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             bar.addChild(fill)
         }
 
-        let tipLength = min(cueWidth * Self.barTipFraction, cueLength / 2)
-        let shaft = SKShapeNode(rect: CGRect(x: track.midX - cueWidth / 2, y: cueTop - cueLength,
-                                             width: cueWidth, height: cueLength - tipLength),
-                                cornerRadius: cueWidth / 2)
-        shaft.fillColor = theme.bone.resolvedColor(with: traits)
-        shaft.strokeColor = .clear
-        bar.addChild(shaft)
-        let tip = SKShapeNode(rect: CGRect(x: track.midX - cueWidth / 2, y: cueTop - tipLength,
-                                           width: cueWidth, height: tipLength),
-                              cornerRadius: cueWidth / 2)
-        tip.fillColor = theme.markDark.resolvedColor(with: traits)
-        tip.strokeColor = .clear
-        bar.addChild(tip)
+        // The table's cue, tip up, untapered.
+        func band(_ along: ClosedRange<CGFloat>, _ across: ClosedRange<CGFloat> = -1...1) -> CGRect {
+            CGRect(x: track.midX + cueWidth / 2 * across.lowerBound, y: cueTop - cueLength * along.upperBound,
+                   width: cueWidth / 2 * (across.upperBound - across.lowerBound),
+                   height: cueLength * (along.upperBound - along.lowerBound))
+        }
+        for part in Self.cueBands {
+            let node = SKShapeNode(rect: band(part.from...part.to))
+            node.fillColor = part.color.resolvedColor(with: traits)
+            node.strokeColor = .clear
+            bar.addChild(node)
+        }
+        let shine = SKShapeNode(rect: band(Self.cueShine.along, Self.cueShine.across))
+        shine.fillColor = theme.onAccent.resolvedColor(with: traits).withAlphaComponent(Self.cueShine.alpha)
+        shine.strokeColor = .clear
+        bar.addChild(shine)
         controlsLayer.addChild(bar)
     }
 
@@ -884,50 +898,48 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     }
 
     /// The cue stick behind the ball at `cue`, pointing along `angle`, drawn
-    /// back by `pull` (0 touches the gap, 1 is full power): a tapered `bone`
-    /// shaft with a `markDark` tip and a `boneLedge` butt wrap, over a soft
-    /// shadow.
+    /// back by `pull` (0 touches the gap, 1 is full power): `cueBands`
+    /// tapering from the tip's width to the butt's, with `cueShine` along
+    /// one side, over a soft shadow.
     private func drawStick(angle: Int, pull: CGFloat, at cue: PoolPoint, layout: PoolTableDrawing.Layout) {
         stickLayer.removeAllChildren()
         let theme = Theme.current
         let d = Direction(angle: angle).vector
         let direction = CGVector(dx: d.x, dy: d.y)
+        let side = CGVector(dx: -direction.dy, dy: direction.dx)
         let center = CGPoint(x: cue.x, y: cue.y)
         let gap = CGFloat(PoolTable.ballRadius) + Self.stickGapUnits + pull * Self.stickPullUnits
-        let tipEnd = gap + Self.stickTipLengthUnits
-        let buttEnd = gap + Self.stickLengthUnits
-        let wrapStart = buttEnd - Self.stickLengthUnits * Self.stickButtShare
-        // The width along the stick, from the tip's to the butt's.
-        func width(at distance: CGFloat) -> CGFloat {
-            let t = (distance - gap) / Self.stickLengthUnits
-            return Self.stickTipWidthUnits + (Self.stickButtWidthUnits - Self.stickTipWidthUnits) * t
+        let length = Self.stickLengthUnits
+        // Half the width a share of the way from the tip to the butt.
+        func halfWidth(at share: CGFloat) -> CGFloat {
+            (Self.stickTipWidthUnits + (Self.stickButtWidthUnits - Self.stickTipWidthUnits) * share) / 2
         }
-        func band(from near: CGFloat, to far: CGFloat) -> CGPath {
-            let side = CGVector(dx: -direction.dy, dy: direction.dx)
-            func corner(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
-                CGPoint(x: center.x - direction.dx * along + side.dx * across,
-                        y: center.y - direction.dy * along + side.dy * across).applying(layout.toPoints)
+        func band(_ along: ClosedRange<CGFloat>, _ across: ClosedRange<CGFloat> = -1...1) -> CGPath {
+            func corner(_ share: CGFloat, _ offset: CGFloat) -> CGPoint {
+                let distance = gap + length * share, w = halfWidth(at: share) * offset
+                return CGPoint(x: center.x - direction.dx * distance + side.dx * w,
+                               y: center.y - direction.dy * distance + side.dy * w).applying(layout.toPoints)
             }
             let path = CGMutablePath()
-            path.addLines(between: [corner(near, width(at: near) / 2), corner(far, width(at: far) / 2),
-                                    corner(far, -width(at: far) / 2), corner(near, -width(at: near) / 2)])
+            path.addLines(between: [corner(along.lowerBound, across.upperBound), corner(along.upperBound, across.upperBound),
+                                    corner(along.upperBound, across.lowerBound), corner(along.lowerBound, across.lowerBound)])
             path.closeSubpath()
             return path
         }
-        let shadow = SKShapeNode(path: band(from: gap, to: buttEnd))
-        shadow.position = CGPoint(x: 0, y: -Self.stickShadowDrop)
-        shadow.fillColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.guideShadowAlpha)
-        shadow.strokeColor = .clear
-        stickLayer.addChild(shadow)
-        let bands: [(CGPath, UIColor)] = [(band(from: tipEnd, to: wrapStart), theme.bone),
-                                          (band(from: wrapStart, to: buttEnd), theme.boneLedge),
-                                          (band(from: gap, to: tipEnd), theme.markDark)]
-        for (path, color) in bands {
+        func add(_ path: CGPath, _ color: UIColor, drop: CGFloat = 0) {
             let node = SKShapeNode(path: path)
-            node.fillColor = color.resolvedColor(with: traits)
+            node.position = CGPoint(x: 0, y: -drop)
+            node.fillColor = color
             node.strokeColor = .clear
             stickLayer.addChild(node)
         }
+        add(band(0...1), theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.guideShadowAlpha),
+            drop: Self.stickShadowDrop)
+        for part in Self.cueBands {
+            add(band(part.from...part.to), part.color.resolvedColor(with: traits))
+        }
+        add(band(Self.cueShine.along, Self.cueShine.across),
+            theme.onAccent.resolvedColor(with: traits).withAlphaComponent(Self.cueShine.alpha))
     }
 
     // MARK: - Playback
