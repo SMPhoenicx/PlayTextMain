@@ -3,8 +3,9 @@
 //  PlayTextMain MessagesExtension
 //
 //  SpriteKit rendering of the 8-Ball table (Phase 15 Parts C1 and C2): the
-//  table from `PoolTableDrawing`'s shared layout on a slab, its pockets as
-//  wells, and every ball where the newest shot left it. Over the table, each
+//  table as one sprite drawn by `PoolTableDrawing` (the bubble's drawing:
+//  rail, caps, the cushions that are the walls, the holes), and every ball
+//  where the newest shot left it. Over the table, each
 //  seat's row of seven slots, filled with the balls it has potted (the
 //  header pills show no score). Beside it, on my turn, the power bar.
 //
@@ -43,7 +44,6 @@ import PlayTextUI
 
 final class EightBallScene: SKScene, GameSceneProtocol {
 
-    private let game = GameType.eightBall
     var viewpoint = 1
     var isPlayer = false
     let usesLocalRound = true
@@ -575,25 +575,26 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         drawStatic()
     }
 
-    /// The wooden slab, then the cushions, cloth and markings over it, then
-    /// the black pockets, as `PoolTableDrawing.drawTable` draws the bubble.
+    /// The table as one sprite, drawn by `PoolTableDrawing.drawTable` as the
+    /// bubble is, so the two never drift apart and the cushions drawn are
+    /// the walls the balls hit. Redrawn only with the layout.
     private func drawTable(_ layout: PoolTableDrawing.Layout) {
-        tableLayer.addChild(BoardNodes.slab(layout.outer, game: game, style: game.boardStyle, traits: traits))
-
-        let shapes: [(SKShapeNode, UIColor)] = [
-            (SKShapeNode(rect: layout.cushion), PoolTableDrawing.cushionColor),
-            (SKShapeNode(rect: layout.cloth), PoolTableDrawing.clothColor),
-            (SKShapeNode(rect: layout.headString), PoolTableDrawing.markingColor),
-            (SKShapeNode(ellipseIn: layout.footSpot), PoolTableDrawing.markingColor),
-        ]
-        for (node, color) in shapes {
-            node.fillColor = color.resolvedColor(with: traits)
-            node.strokeColor = .clear
-            tableLayer.addChild(node)
+        let outer = layout.outer
+        let ledge = Theme.current.metrics.boardLedge
+        let size = CGSize(width: outer.width, height: outer.height + ledge)
+        // The same table in its own y-down box: the same scale and turn.
+        let local = PoolTableDrawing.layout(fitting: CGRect(origin: .zero, size: outer.size),
+                                            portrait: self.size.height > self.size.width)
+        let format = UIGraphicsImageRendererFormat(for: traits)
+        if traits.displayScale <= 0, let scale = view?.contentScaleFactor { format.scale = scale }
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            PoolTableDrawing.drawTable(local, ctx: context.cgContext, traits: traits)
         }
-
-        tableLayer.addChild(BoardNodes.wells(layout.pocketRects, shape: .round, colors: PoolTableDrawing.pocketColors,
-                                             traits: traits))
+        let sprite = SKSpriteNode(texture: SKTexture(image: image), size: size)
+        // Its top-left corner on the rail's (y up), the ledge hanging below.
+        sprite.anchorPoint = CGPoint(x: 0, y: 1)
+        sprite.position = CGPoint(x: outer.minX, y: outer.maxY)
+        tableLayer.addChild(sprite)
     }
 
     /// Everything over the table: the balls and the rows, and on my turn

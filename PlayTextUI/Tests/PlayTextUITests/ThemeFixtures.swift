@@ -73,6 +73,11 @@ let tokenFixtures: [TokenFixture] = [
     TokenFixture("poolPurple", { $0.poolPurple }, OKLCHFixture(l: 0.46, c: 0.15, h: 305, hex: 0x6C3C9A)),
     TokenFixture("poolPocket", { $0.poolPocket }, OKLCHFixture(l: 0.18, c: 0.008, h: 60, hex: 0x14110E)),
     TokenFixture("poolPocketShadow", { $0.poolPocketShadow }, OKLCHFixture(l: 0.10, c: 0, h: 0, hex: 0x030303)),
+    TokenFixture("poolRail", { $0.poolRail }, OKLCHFixture(l: 0.36, c: 0.085, h: 32, hex: 0x62291F)),
+    TokenFixture("poolRailEdge", { $0.poolRailEdge }, OKLCHFixture(l: 0.46, c: 0.09, h: 38, hex: 0x824431)),
+    TokenFixture("poolRailGrain", { $0.poolRailGrain }, OKLCHFixture(l: 0.31, c: 0.075, h: 30, hex: 0x501F18)),
+    TokenFixture("poolCueShaft", { $0.poolCueShaft }, OKLCHFixture(l: 0.84, c: 0.07, h: 75, hex: 0xE6C598)),
+    TokenFixture("poolCueButt", { $0.poolCueButt }, OKLCHFixture(l: 0.33, c: 0.08, h: 35, hex: 0x572317)),
 ]
 
 // The live bubble's caption bar follows the chat, so these two differ per

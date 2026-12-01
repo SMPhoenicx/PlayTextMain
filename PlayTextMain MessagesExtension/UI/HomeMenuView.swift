@@ -954,36 +954,60 @@ private enum TileMini {
         }
     }
 
-    /// The inset is the wooden rail, with the cushions and cloth inside it:
-    /// six black pockets on the cloth's corners and sides, the head string
-    /// with the cue behind it, and a six-ball rack. Mockup points: the
-    /// rail's width (the cushion included) and the cushion's, the ball's
-    /// radius and the pockets'.
+    /// The inset is the mahogany rail with bone caps at the pockets, the
+    /// felt bed and the cushions with their jaws (`PoolTable.cushions`, as
+    /// on the table), six black holes, the head string with the cue behind
+    /// it, and a six-ball rack. No grain or sights: they'd be mush at this
+    /// size. Mockup points: the rail's width (the cushion included), the
+    /// ball's radius, the holes' and the caps' rim.
     private static let eightBallRail: CGFloat = 6
-    private static let eightBallCushion: CGFloat = 1.5
     private static let eightBallBall: CGFloat = 4.2
-    private static let eightBallPocket: CGFloat = 4.2
+    private static let eightBallPocket: CGFloat = 4.4
+    private static let eightBallCapRim: CGFloat = 1.2
     private static let eightBallRack: [[Int]] = [[1], [10, 2], [3, 8, 11]]
-    /// The rack's apex, as a fraction of the width; the side pockets sit this
-    /// much further out than the corners, as on the table.
+    /// The rack's apex, as a fraction of the width.
     private static let eightBallApex: CGFloat = 0.66
-    private static let eightBallSideOffset: CGFloat = 0.8
 
     private static func eightBall(_ m: Mini, _ pen: MiniPen) {
+        let theme = Theme.current
         let w = mockupWidth, h = mockupWidth * eightBallHeight
-        let e = eightBallRail, c = eightBallCushion
-        pen.fill(CGPath(rect: m.rect(e - c, e - c, w - 2 * (e - c), h - 2 * (e - c)), transform: nil),
-                 PoolTableDrawing.cushionColor)
-        let cloth = m.rect(e, e, w - 2 * e, h - 2 * e)
-        pen.fill(CGPath(rect: cloth, transform: nil), PoolTableDrawing.clothColor)
+        let e = eightBallRail
+        // Table units to mockup points: the noses on the rail's inner edge.
+        let kx = (w - 2 * e) / CGFloat(PoolTable.width), ky = (h - 2 * e) / CGFloat(PoolTable.height)
+        func at(_ p: PoolPoint) -> CGPoint { m.pt(e + CGFloat(p.x) * kx, h - e - CGFloat(p.y) * ky) }
+
+        pen.fill(MiniPen.rounded(m.rect(0, 0, w, h), insetRadius), theme.poolRail)
+        let r = eightBallPocket, rim = r + eightBallCapRim
+        for (index, pocket) in PoolTable.pockets.enumerated() {
+            let c = at(pocket)
+            let top = c.y < m.pt(0, h / 2).y
+            let ys = top ? (m.pt(0, 0).y, c.y + m.px(rim)) : (c.y - m.px(rim), m.pt(0, h).y)
+            let xs = index == 1 || index == 4 ? (c.x - m.px(rim), c.x + m.px(rim))
+                : c.x < m.pt(w / 2, 0).x ? (m.pt(0, 0).x, c.x + m.px(rim)) : (c.x - m.px(rim), m.pt(w, 0).x)
+            let cap = CGRect(x: xs.0, y: ys.0, width: xs.1 - xs.0, height: ys.1 - ys.0)
+            pen.ctx.saveGState()
+            pen.ctx.addPath(MiniPen.rounded(m.rect(0, 0, w, h), insetRadius))
+            pen.ctx.clip()
+            pen.fill(MiniPen.rounded(cap, m.px(1)), theme.bone)
+            pen.ctx.restoreGState()
+        }
+        let d = CGFloat(PoolTable.cushionDepth)
+        let bed = CGRect(x: m.pt(e - d * kx, 0).x, y: m.pt(0, e - d * ky).y,
+                         width: m.px(w - 2 * e + 2 * d * kx), height: m.px(h - 2 * e + 2 * d * ky))
+        pen.fill(CGPath(rect: bed, transform: nil), PoolTableDrawing.clothColor)
+        for pocket in PoolTable.pockets {
+            let c = at(pocket)
+            BoardDrawing.well(CGRect(x: c.x - m.px(r), y: c.y - m.px(r), width: m.px(2 * r), height: m.px(2 * r)),
+                              shape: .round, colors: PoolTableDrawing.pocketColors, ctx: pen.ctx, traits: pen.traits)
+        }
+        for cushion in PoolTable.cushions {
+            let path = CGMutablePath()
+            path.addLines(between: cushion.map(at))
+            path.closeSubpath()
+            pen.fill(path, PoolTableDrawing.cushionColor(pen.traits))
+        }
         let headX = e + (w - 2 * e) / 4
         pen.fill(CGPath(rect: m.rect(headX - 0.4, e, 0.8, h - 2 * e), transform: nil), PoolTableDrawing.markingColor)
-
-        let r = eightBallPocket, side = eightBallSideOffset
-        for (x, y) in [(e, e), (w / 2, e - side), (w - e, e), (e, h - e), (w / 2, h - e + side), (w - e, h - e)] {
-            BoardDrawing.well(m.rect(x - r, y - r, 2 * r, 2 * r), shape: .round, colors: PoolTableDrawing.pocketColors,
-                              ctx: pen.ctx, traits: pen.traits)
-        }
 
         let b = eightBallBall
         func ball(_ id: Int, _ x: CGFloat, _ y: CGFloat) {

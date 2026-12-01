@@ -111,7 +111,7 @@ public enum BoardImage {
                                           size: size, traits: traits)
         case .eightBall:
             let engine = EightBallEngine.replay(moves) ?? EightBallEngine()
-            return EightBallRenderer.image(for: engine, style: gameType.boardStyle, size: size, traits: traits)
+            return EightBallRenderer.image(for: engine, size: size, traits: traits)
         }
     }
 

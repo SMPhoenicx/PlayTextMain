@@ -80,6 +80,14 @@ public struct Theme: Sendable {
     /// A pocket's black hole and the darker crescent along its top.
     public let poolPocket: UIColor
     public let poolPocketShadow: UIColor
+    /// The table's mahogany rail, the lighter bevel along its edges and the
+    /// darker grain lines in it.
+    public let poolRail: UIColor
+    public let poolRailEdge: UIColor
+    public let poolRailGrain: UIColor
+    /// The cue stick's maple shaft and dark wooden butt.
+    public let poolCueShaft: UIColor
+    public let poolCueButt: UIColor
     /// The live bubble's caption bar and its text: dynamic, because the bar
     /// sits in the chat rather than on the felt.
     public let captionBar: UIColor

@@ -54,6 +54,13 @@ extension Theme {
         // A pocket is black: darker than every slab, the 8 included.
         poolPocket:    oklch(0.18, 0.008, 60),
         poolPocketShadow: oklch(0.10, 0, 0),
+        // Miniclip's and GamePigeon's red-brown wood (Suman, 2026-12-01),
+        // darker than the cloth so the felt reads as the playing surface.
+        poolRail:      oklch(0.36, 0.085, 32),
+        poolRailEdge:  oklch(0.46, 0.09, 38),
+        poolRailGrain: oklch(0.31, 0.075, 30),
+        poolCueShaft:  oklch(0.84, 0.07, 75),
+        poolCueButt:   oklch(0.33, 0.08, 35),
         // Off the spec's 0.937 / 0.262 at chroma 0.002 so they land on
         // #E9E9EB / #262628, the Messages chat's own grays.
         captionBar:    .dynamic(light: oklch(0.935, 0.003, 286), dark: oklch(0.269, 0.004, 286)),

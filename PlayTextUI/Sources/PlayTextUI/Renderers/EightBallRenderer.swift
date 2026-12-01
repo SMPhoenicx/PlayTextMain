@@ -21,14 +21,38 @@ public enum PoolTableDrawing {
 
     // MARK: Sizes (table units, tuned from screenshots)
 
-    /// The rail's width outside the cushion noses, the cushion included.
-    public static let railUnits: CGFloat = 900
-    /// The cushion: the rail's inner band, in the cloth's ledge color; the
-    /// rest of the rail is wood (the game's slab).
-    public static let cushionUnits: CGFloat = 220
-    /// A pocket's radius around its capture center (`PoolTable.pockets`):
-    /// wider than a ball, inside the rail.
-    public static let pocketRadiusUnits: CGFloat = 640
+    // Miniclip's and GamePigeon's table (Suman, 2026-12-01): felt cushions
+    // from `PoolTable.cushions` with their jaws, a mahogany rail with sight
+    // dots, bone caps around the pockets, and the holes behind the jaws.
+
+    /// The rail's width outside the cushion noses: the cushion
+    /// (`PoolTable.cushionDepth`), then the wood.
+    public static let railUnits: CGFloat = 1400
+    /// The rail's outer corners.
+    public static let railCornerUnits: CGFloat = 450
+    /// The lighter bevel lines along the wood's outer and inner edges.
+    public static let railBevelUnits: CGFloat = 45
+    /// Faint grain lines along each rail, at these shares of the wood's
+    /// depth, this wide and at this alpha.
+    public static let grainShares: [CGFloat] = [0.22, 0.38, 0.64, 0.8]
+    public static let grainUnits: CGFloat = 26
+    public static let grainAlpha: CGFloat = 0.6
+    /// The sight dots, centered in the wood: three between each pair of pockets.
+    public static let sightRadiusUnits: CGFloat = 80
+    /// A pocket's hole around its capture center (`PoolTable.pockets`): a
+    /// little wider than the capture, so a ball drops once it's well over it.
+    public static let pocketRadiusUnits: CGFloat = 700
+    /// The bone cap's rim around a hole, its corners, and its darker edge's width.
+    public static let capRimUnits: CGFloat = 130
+    public static let capCornerUnits: CGFloat = 160
+    public static let capEdgeUnits: CGFloat = 40
+    /// The cushions' felt against the cloth's, and the lighter line along
+    /// each nose (its top edge catching the light).
+    public static let cushionLightness: Double = -0.04
+    public static let noseLightness: Double = 0.07
+    public static let noseUnits: CGFloat = 55
+    /// The cloth's center, this much lighter, fading to its color at the corners.
+    public static let clothGlowLightness: Double = 0.035
     /// The head string's width, and the foot spot's radius.
     public static let headStringWidthUnits: CGFloat = 40
     public static let footSpotRadiusUnits: CGFloat = 70
@@ -63,11 +87,25 @@ public enum PoolTableDrawing {
             rect(CGRect(x: 0, y: 0, width: PoolTable.width, height: PoolTable.height))
         }
 
-        /// The cloth with its cushions around it.
-        public var cushion: CGRect {
-            let c = PoolTableDrawing.cushionUnits
-            return rect(CGRect(x: -c, y: -c, width: CGFloat(PoolTable.width) + 2 * c,
-                               height: CGFloat(PoolTable.height) + 2 * c))
+        /// The felt bed under the cushions: the cloth and every pocket's lane,
+        /// out to the cushions' back line.
+        public var bed: CGRect {
+            let d = CGFloat(PoolTable.cushionDepth)
+            return rect(CGRect(x: -d, y: -d, width: CGFloat(PoolTable.width) + 2 * d,
+                               height: CGFloat(PoolTable.height) + 2 * d))
+        }
+
+        /// A closed polygon through table points, in points.
+        public func polygon(_ points: [PoolPoint]) -> CGPath {
+            let path = CGMutablePath()
+            path.addLines(between: points.map(point))
+            path.closeSubpath()
+            return path
+        }
+
+        /// A length in table units, in points, never under `minMarkingPoints`.
+        public func marking(_ units: CGFloat) -> CGFloat {
+            max(units * pointsPerUnit, PoolTableDrawing.minMarkingPoints)
         }
 
         public var ballDiameter: CGFloat { 2 * CGFloat(PoolTable.ballRadius) * pointsPerUnit }
@@ -136,10 +174,13 @@ public enum PoolTableDrawing {
 
     // MARK: Colors
 
-    /// The cushions, the cloth, the markings on it and the pockets. The
-    /// wooden rail is the game's slab (`GameType.boardStyle`).
-    public static var cushionColor: UIColor { Theme.current.slabLedge(GameType.poolCloth) }
+    /// The cloth, the cushions' felt, the markings on it and the pockets.
+    /// The cushions are the cloth a little darker, not its ledge: a dark band
+    /// along them read as a shadow (Suman, 2026-12-01).
     public static var clothColor: UIColor { Theme.current.slab(GameType.poolCloth) }
+    public static func cushionColor(_ traits: UITraitCollection) -> UIColor {
+        clothColor.resolvedColor(with: traits).adjustingOKLCHLightness(by: cushionLightness)
+    }
     public static var markingColor: UIColor { Theme.current.marking(hue: GameType.eightBall.accentHue) }
     public static var pocketColors: (well: UIColor, shadow: UIColor) {
         (Theme.current.poolPocket, Theme.current.poolPocketShadow)
@@ -147,23 +188,152 @@ public enum PoolTableDrawing {
 
     // MARK: Drawing (Core Graphics, y down)
 
-    /// The wooden slab under the whole table, the cushions and the cloth
-    /// over it, the head string and foot spot, and the six pockets as black
-    /// wells. The slab's own ledge hangs `boardLedge` below `layout.outer`,
-    /// so leave room.
-    static func drawTable(_ layout: Layout, style: BoardStyle, ctx: CGContext, traits: UITraitCollection) {
-        BoardDrawing.slab(layout.outer, game: .eightBall, style: style, ctx: ctx, traits: traits)
-        ctx.setFillColor(cushionColor.resolvedColor(with: traits).cgColor)
-        ctx.fill(layout.cushion)
-        ctx.setFillColor(clothColor.resolvedColor(with: traits).cgColor)
-        ctx.fill(layout.cloth)
+    /// The whole table, outside in: the rail's ledge and wood with its
+    /// bevels, grain and sights; the bone caps; the felt bed with its glow;
+    /// the holes; the cushions over them, their jaws reaching into the
+    /// holes; then the head string and foot spot. The ledge hangs
+    /// `boardLedge` below `layout.outer`, so leave room.
+    public static func drawTable(_ layout: Layout, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        func color(_ c: UIColor) -> CGColor { c.resolvedColor(with: traits).cgColor }
+        let outer = layout.outer
+        let corner = railCornerUnits * layout.pointsPerUnit
+        let rail = UIBezierPath(roundedRect: outer, cornerRadius: corner).cgPath
 
-        ctx.setFillColor(markingColor.resolvedColor(with: traits).cgColor)
-        ctx.fill(layout.headString)
-        ctx.fillEllipse(in: layout.footSpot)
+        ctx.saveGState()
+        ctx.setFillColor(color(theme.poolRailGrain))
+        ctx.addPath(UIBezierPath(roundedRect: outer.offsetBy(dx: 0, dy: theme.metrics.boardLedge),
+                                 cornerRadius: corner).cgPath)
+        ctx.fillPath()
+        ctx.setFillColor(color(theme.poolRail))
+        ctx.addPath(rail)
+        ctx.fillPath()
 
+        ctx.addPath(rail)
+        ctx.clip()
+        drawGrain(layout, ctx: ctx, color: color(theme.poolRailGrain))
+        let bevel = layout.marking(railBevelUnits)
+        ctx.setStrokeColor(color(theme.poolRailEdge))
+        ctx.setLineWidth(2 * bevel)
+        ctx.addPath(rail)
+        ctx.strokePath()
+        ctx.setLineWidth(bevel)
+        ctx.stroke(layout.bed.insetBy(dx: -bevel / 2, dy: -bevel / 2))
+        drawSights(layout, ctx: ctx, color: color(theme.markCream))
+        drawCaps(layout, ctx: ctx, traits: traits)
+        ctx.restoreGState()
+
+        drawBed(layout, ctx: ctx, traits: traits)
         for pocket in layout.pocketRects {
             BoardDrawing.well(pocket, shape: .round, colors: pocketColors, ctx: ctx, traits: traits)
+        }
+        drawCushions(layout, ctx: ctx, traits: traits)
+
+        ctx.setFillColor(color(markingColor))
+        ctx.fill(layout.headString)
+        ctx.fillEllipse(in: layout.footSpot)
+    }
+
+    /// Thin darker lines along each rail's wood, the long way.
+    private static func drawGrain(_ layout: Layout, ctx: CGContext, color: CGColor) {
+        let w = CGFloat(PoolTable.width), h = CGFloat(PoolTable.height)
+        let d = CGFloat(PoolTable.cushionDepth), wood = railUnits - d
+        ctx.setStrokeColor(color)
+        ctx.setAlpha(grainAlpha)
+        ctx.setLineWidth(layout.marking(grainUnits))
+        for share in grainShares {
+            let o = d + wood * share
+            for (a, b) in [(CGPoint(x: -o, y: -o), CGPoint(x: w + o, y: -o)),
+                           (CGPoint(x: -o, y: h + o), CGPoint(x: w + o, y: h + o)),
+                           (CGPoint(x: -o, y: -o), CGPoint(x: -o, y: h + o)),
+                           (CGPoint(x: w + o, y: -o), CGPoint(x: w + o, y: h + o))] {
+                ctx.move(to: a.applying(layout.toPoints))
+                ctx.addLine(to: b.applying(layout.toPoints))
+            }
+        }
+        ctx.strokePath()
+        ctx.setAlpha(1)
+    }
+
+    /// The sight dots, centered in the wood at the quarter points between pockets.
+    private static func drawSights(_ layout: Layout, ctx: CGContext, color: CGColor) {
+        let w = PoolTable.width, h = PoolTable.height
+        let o = Int((CGFloat(PoolTable.cushionDepth) + railUnits) / 2)
+        let along = [1, 2, 3, 5, 6, 7].map { w * $0 / 8 }
+        let across = [1, 2, 3].map { h * $0 / 4 }
+        let points = along.flatMap { [PoolPoint(x: $0, y: -o), PoolPoint(x: $0, y: h + o)] }
+            + across.flatMap { [PoolPoint(x: -o, y: $0), PoolPoint(x: w + o, y: $0)] }
+        let r = max(sightRadiusUnits * layout.pointsPerUnit, minMarkingPoints)
+        ctx.setFillColor(color)
+        for p in points {
+            let c = layout.point(p)
+            ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        }
+    }
+
+    /// The bone caps, each a rounded box from the rail's outer edge to a
+    /// rim past its hole: a corner pocket's fills its rail corner, a side
+    /// pocket's crosses its rail. The felt bed covers their inner ends. Each
+    /// is `boneLedge`, then `bone` inset by its edge.
+    private static func drawCaps(_ layout: Layout, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let r = pocketRadiusUnits + capRimUnits, rail = railUnits
+        let w = CGFloat(PoolTable.width), h = CGFloat(PoolTable.height)
+        let boxes: [CGRect] = PoolTable.pockets.enumerated().map { index, pocket in
+            let x = CGFloat(pocket.x), y = CGFloat(pocket.y)
+            let ys = y < 0 ? (-rail, y + r) : (y - r, h + rail)
+            if index == 1 || index == 4 {
+                return CGRect(x: x - r, y: ys.0, width: 2 * r, height: ys.1 - ys.0)
+            }
+            let xs = x < 0 ? (-rail, x + r) : (x - r, w + rail)
+            return CGRect(x: xs.0, y: ys.0, width: xs.1 - xs.0, height: ys.1 - ys.0)
+        }
+        let corner = capCornerUnits * layout.pointsPerUnit
+        let edge = layout.marking(capEdgeUnits)
+        for (color, inset) in [(theme.boneLedge, CGFloat(0)), (theme.bone, edge)] {
+            ctx.setFillColor(color.resolvedColor(with: traits).cgColor)
+            for box in boxes {
+                let rect = layout.rect(box).insetBy(dx: inset, dy: inset)
+                ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: max(corner - inset, 0)).cgPath)
+                ctx.fillPath()
+            }
+        }
+    }
+
+    /// The felt bed, lighter toward the middle of the cloth.
+    private static func drawBed(_ layout: Layout, ctx: CGContext, traits: UITraitCollection) {
+        let cloth = clothColor.resolvedColor(with: traits)
+        let bed = layout.bed
+        ctx.setFillColor(cloth.cgColor)
+        ctx.fill(bed)
+        let glow = cloth.adjustingOKLCHLightness(by: clothGlowLightness)
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: [glow.cgColor, cloth.cgColor] as CFArray,
+                                        locations: [0, 1]) else { return }
+        let center = CGPoint(x: bed.midX, y: bed.midY)
+        ctx.saveGState()
+        ctx.clip(to: bed)
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center,
+                               endRadius: hypot(bed.width, bed.height) / 2, options: [])
+        ctx.restoreGState()
+    }
+
+    /// The cushions from `PoolTable.cushions`, the walls the balls hit, each
+    /// with the light line along its nose.
+    private static func drawCushions(_ layout: Layout, ctx: CGContext, traits: UITraitCollection) {
+        let felt = cushionColor(traits)
+        let nose = clothColor.resolvedColor(with: traits).adjustingOKLCHLightness(by: noseLightness)
+        let width = layout.marking(noseUnits)
+        for cushion in PoolTable.cushions {
+            ctx.addPath(layout.polygon(cushion))
+            ctx.setFillColor(felt.cgColor)
+            ctx.fillPath()
+            ctx.move(to: layout.point(cushion[0]))
+            ctx.addLine(to: layout.point(cushion[1]))
+            ctx.setStrokeColor(nose.cgColor)
+            ctx.setLineWidth(width)
+            ctx.setLineCap(.butt)
+            ctx.strokePath()
         }
     }
 }
@@ -189,7 +359,7 @@ enum EightBallRenderer {
     /// Nothing in 8-Ball is hidden and the table has no sides, so every
     /// viewer's image is the same. The image is `size` wide and as tall as
     /// the table needs.
-    static func image(for engine: EightBallEngine, style: BoardStyle, size: CGFloat = 300,
+    static func image(for engine: EightBallEngine, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
         let (canvas, table) = layout(size: size)
@@ -199,7 +369,7 @@ enum EightBallRenderer {
             let ctx = context.cgContext
             ctx.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             ctx.fill(CGRect(origin: .zero, size: canvas))
-            PoolTableDrawing.drawTable(table, style: style, ctx: ctx, traits: traits)
+            PoolTableDrawing.drawTable(table, ctx: ctx, traits: traits)
 
             let diameter = table.ballDiameter
             for ball in engine.latestPositions {

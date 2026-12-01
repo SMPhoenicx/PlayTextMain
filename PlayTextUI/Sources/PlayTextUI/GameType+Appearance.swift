@@ -111,7 +111,7 @@ public extension GameType {
         case .darts:                                         return .colored(hue: 270)
         // The tile rack's slab, in the tile's red, under cream letter tiles.
         case .anagrams:                                      return .colored(hue: 0)
-        // The table's wooden rail, darkened to a brown; the cloth is `poolCloth`.
+        // The rail's mahogany, approximately; the cloth is `poolCloth`.
         case .eightBall:                                     return .colored(hue: Self.poolRailHue, lift: Self.poolRailLift)
         case .chess, .checkers:                              return .squares
         }
@@ -119,9 +119,11 @@ public extension GameType {
 
     /// 8-Ball's cloth and cushions, inside the rail: a slab's colors in the tile's green.
     static let poolCloth = BoardStyle.colored(hue: 145)
-    /// 8-Ball's wooden rail: an orange-brown hue, darkened below the other slabs.
-    static let poolRailHue: Double = 60
-    static let poolRailLift: Double = -0.14
+    /// 8-Ball's slab, where a slab stands for the table (the home tile's
+    /// inset and its ledge): near `poolRail`'s mahogany, which the table
+    /// itself is drawn in.
+    static let poolRailHue: Double = 32
+    static let poolRailLift: Double = -0.24
 
     /// Darts' treble, double and bull rings alternate these two hues, red
     /// on the dark sectors and green on the cream ones, as on a real board.
