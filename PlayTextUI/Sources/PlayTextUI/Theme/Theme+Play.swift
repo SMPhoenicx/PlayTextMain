@@ -47,11 +47,13 @@ extension Theme {
         wellShadow:    oklch(0.731, 0.051, 84),
         boneSquare:    oklch(0.945, 0.023, 85),
         pebbles:       [oklch(0.932, 0.034, 91), oklch(0.872, 0.060, 87), oklch(0.951, 0.025, 87)],
-        // Yellow, blue, red, purple, orange, green, maroon: every one inside
-        // sRGB, so none clips. Tuned from screenshots.
-        poolBalls:     [oklch(0.85, 0.16, 92), oklch(0.50, 0.17, 262), oklch(0.58, 0.20, 27),
-                        oklch(0.46, 0.15, 305), oklch(0.72, 0.17, 55), oklch(0.56, 0.14, 152),
-                        oklch(0.43, 0.13, 20)],
+        // Both inside sRGB, so neither clips, and clear of the seat chips'
+        // blue and red. Tuned from screenshots.
+        poolYellow:    oklch(0.85, 0.16, 92),
+        poolPurple:    oklch(0.46, 0.15, 305),
+        // A pocket is black: darker than every slab, the 8 included.
+        poolPocket:    oklch(0.18, 0.008, 60),
+        poolPocketShadow: oklch(0.10, 0, 0),
         // Off the spec's 0.937 / 0.262 at chroma 0.002 so they land on
         // #E9E9EB / #262628, the Messages chat's own grays.
         captionBar:    .dynamic(light: oklch(0.935, 0.003, 286), dark: oklch(0.269, 0.004, 286)),

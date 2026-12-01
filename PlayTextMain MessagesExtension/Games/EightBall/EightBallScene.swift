@@ -101,28 +101,24 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
     }
 
+    /// The wooden slab, then the cushions, cloth and markings over it, then
+    /// the black pockets, as `PoolTableDrawing.drawTable` draws the bubble.
     private func drawTable(_ layout: PoolTableDrawing.Layout) {
-        let theme = Theme.current
-        let style = game.boardStyle
-        tableLayer.addChild(BoardNodes.slab(layout.outer, game: game, style: style, traits: traits))
+        tableLayer.addChild(BoardNodes.slab(layout.outer, game: game, style: game.boardStyle, traits: traits))
 
-        // The band is outer-minus-cloth by even-odd. SKShapeNode has no fill
-        // rule, so the path is rewritten to leave the cloth out by winding too.
-        let rail = SKShapeNode(path: layout.railPath(cornerRadius: theme.radius.board).normalized(using: .evenOdd))
-        rail.fillColor = theme.slabLedge(style).resolvedColor(with: traits)
-        rail.strokeColor = .clear
-        tableLayer.addChild(rail)
-
-        let marking = theme.marking(hue: game.accentHue).resolvedColor(with: traits)
-        let headString = SKShapeNode(rect: layout.headString)
-        let footSpot = SKShapeNode(ellipseIn: layout.footSpot)
-        for node in [headString, footSpot] {
-            node.fillColor = marking
+        let shapes: [(SKShapeNode, UIColor)] = [
+            (SKShapeNode(rect: layout.cushion), PoolTableDrawing.cushionColor),
+            (SKShapeNode(rect: layout.cloth), PoolTableDrawing.clothColor),
+            (SKShapeNode(rect: layout.headString), PoolTableDrawing.markingColor),
+            (SKShapeNode(ellipseIn: layout.footSpot), PoolTableDrawing.markingColor),
+        ]
+        for (node, color) in shapes {
+            node.fillColor = color.resolvedColor(with: traits)
             node.strokeColor = .clear
             tableLayer.addChild(node)
         }
 
-        tableLayer.addChild(BoardNodes.wells(layout.pocketRects, shape: .round, colors: theme.wells(on: style),
+        tableLayer.addChild(BoardNodes.wells(layout.pocketRects, shape: .round, colors: PoolTableDrawing.pocketColors,
                                              traits: traits))
     }
 

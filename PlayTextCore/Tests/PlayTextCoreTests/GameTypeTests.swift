@@ -325,7 +325,7 @@ struct GameTypeTests {
         (.darts, ["0,605", "0,0"], Scores(p1: "110", p2: "0")),
         // Each seat's group and how many of it are down; "Open" before groups.
         (.eightBall, [], Scores(p1: "Open", p2: "Open")),
-        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Stripes 0", p2: "Solids 1")),
+        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Purples 0", p2: "Yellows 1")),
     ])
     func scoredGameScores(gameType: GameType, moves: [String], expected: Scores) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == expected)

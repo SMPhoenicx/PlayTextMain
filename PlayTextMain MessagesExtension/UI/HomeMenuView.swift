@@ -673,8 +673,7 @@ private enum TileMini {
         case .crazy8:       crazy8(box.insetBy(dx: crazy8Inset, dy: crazy8Inset), pen, hue: game.accentHue)
         case .darts:        darts(pen.inset(in: box, style: style), pen)
         case .anagrams:     anagrams(pen.inset(in: box, style: style), pen, style: style)
-        case .eightBall:    eightBall(pen.inset(in: box, style: style, heightFraction: eightBallHeight), pen,
-                                      style: style)
+        case .eightBall:    eightBall(pen.inset(in: box, style: style, heightFraction: eightBallHeight), pen)
         }
     }
 
@@ -955,34 +954,40 @@ private enum TileMini {
         }
     }
 
-    /// The cloth is the inset itself, with no rail (too thin to read at tile
-    /// size): six pockets, the head string with the cue behind it, and a
-    /// six-ball rack, too small for numbers. Mockup points: the ball's
-    /// radius, the pockets' radius and their inset from the corners.
+    /// The inset is the wooden rail, with the cushions and cloth inside it:
+    /// six black pockets on the cloth's corners and sides, the head string
+    /// with the cue behind it, and a six-ball rack. Mockup points: the
+    /// rail's width (the cushion included) and the cushion's, the ball's
+    /// radius and the pockets'.
+    private static let eightBallRail: CGFloat = 6
+    private static let eightBallCushion: CGFloat = 1.5
     private static let eightBallBall: CGFloat = 4.2
-    private static let eightBallPocket: CGFloat = 4.6
-    private static let eightBallPocketInset: CGFloat = 6.5
+    private static let eightBallPocket: CGFloat = 4.2
     private static let eightBallRack: [[Int]] = [[1], [10, 2], [3, 8, 11]]
     /// The rack's apex, as a fraction of the width; the side pockets sit this
     /// much further out than the corners, as on the table.
     private static let eightBallApex: CGFloat = 0.66
-    private static let eightBallSideOffset: CGFloat = 1.5
+    private static let eightBallSideOffset: CGFloat = 0.8
 
-    private static func eightBall(_ m: Mini, _ pen: MiniPen, style: BoardStyle) {
-        let theme = Theme.current
+    private static func eightBall(_ m: Mini, _ pen: MiniPen) {
         let w = mockupWidth, h = mockupWidth * eightBallHeight
-        let e = eightBallPocketInset, r = eightBallPocket
-        let side = eightBallSideOffset
+        let e = eightBallRail, c = eightBallCushion
+        pen.fill(CGPath(rect: m.rect(e - c, e - c, w - 2 * (e - c), h - 2 * (e - c)), transform: nil),
+                 PoolTableDrawing.cushionColor)
+        let cloth = m.rect(e, e, w - 2 * e, h - 2 * e)
+        pen.fill(CGPath(rect: cloth, transform: nil), PoolTableDrawing.clothColor)
+        let headX = e + (w - 2 * e) / 4
+        pen.fill(CGPath(rect: m.rect(headX - 0.4, e, 0.8, h - 2 * e), transform: nil), PoolTableDrawing.markingColor)
+
+        let r = eightBallPocket, side = eightBallSideOffset
         for (x, y) in [(e, e), (w / 2, e - side), (w - e, e), (e, h - e), (w / 2, h - e + side), (w - e, h - e)] {
-            pen.well(m.rect(x - r, y - r, 2 * r, 2 * r), .round, on: style)
+            BoardDrawing.well(m.rect(x - r, y - r, 2 * r, 2 * r), shape: .round, colors: PoolTableDrawing.pocketColors,
+                              ctx: pen.ctx, traits: pen.traits)
         }
-        let headX = w / 4
-        pen.fill(CGPath(rect: m.rect(headX - 0.4, e + r, 0.8, h - 2 * (e + r)), transform: nil),
-                 theme.marking(hue: GameType.eightBall.accentHue))
 
         let b = eightBallBall
         func ball(_ id: Int, _ x: CGFloat, _ y: CGFloat) {
-            pen.piece(.poolBall(id), theme.markCream,
+            pen.piece(.poolBall(id), Theme.current.markCream,
                       in: PoolTableDrawing.ballRect(center: m.pt(x, y), diameter: m.px(2 * b)))
         }
         ball(0, headX - 2 * b, h / 2)

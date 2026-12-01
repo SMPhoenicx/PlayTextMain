@@ -6,10 +6,9 @@
 //  None of this is wire data: moves carry recorded outcomes and replay never
 //  simulates, so these may change after 1.0 without breaking games in flight.
 //
-//  Units: world units (the pool table is 20000 × 10000 with a ball radius of
-//  225), seconds, and per-tick factors at Simulation.tick. The defaults are
-//  sized for that ball radius. Parts B and D add each game's preset here once
-//  its scale exists.
+//  Units: world units, seconds, and per-tick factors at Simulation.tick. The
+//  defaults were sized for a ball radius of 225; each game keeps a preset
+//  beside its world (`PoolTable.tuning`, radius 380).
 //
 
 import Foundation
@@ -31,7 +30,7 @@ public struct PhysicsTuning: Sendable, Equatable {
     public var stallDistance = 10.0
     public var stallTime = 0.25
     /// Shots and kicks are clamped to this (units/s). It must keep a ball's
-    /// step per tick under its radius (167 < 225 here), or it could tunnel
+    /// step per tick under its radius (167 < 225, the smallest so far), or it could tunnel
     /// through a wall; a test pins that.
     public var maxBallSpeed = 40_000.0
 

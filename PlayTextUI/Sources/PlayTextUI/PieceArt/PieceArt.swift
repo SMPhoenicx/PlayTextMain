@@ -132,76 +132,45 @@ public enum PieceArt {
 
     /// The shadow sits this fraction of the diameter below the ball.
     public static let poolBallShadowDrop: CGFloat = 0.12
-    /// A stripe's band, as a fraction of the diameter.
-    private static let poolStripeBand: CGFloat = 0.56
-    /// The number spot's diameter, as a fraction of the ball's.
-    private static let poolNumberSpot: CGFloat = 0.5
-    /// The number's height within its spot.
-    private static let poolNumberHeight: CGFloat = 0.62
-    /// Below this diameter (points) the number is left off: it can't be read.
-    public static let ballNumberMinDiameter: CGFloat = 14
     /// The rim's darkening and width, as a fraction of the diameter.
     private static let poolRimLightness = -0.12
     private static let poolRimWidth: CGFloat = 0.06
-    /// A soft highlight up and to the left.
+    /// A soft highlight up and to the left: its size, its top-left corner
+    /// from the ball's, and its height over its width.
     private static let poolHighlightAlpha: CGFloat = 0.35
     private static let poolHighlightSize: CGFloat = 0.3
-    /// The highlight's top-left corner from the ball's, and its height over its width.
     private static let poolHighlightOffset = CGPoint(x: 0.2, y: 0.14)
     private static let poolHighlightAspect: CGFloat = 0.8
 
-    /// The color a ball is drawn in: a solid's own, a stripe's band, cream
-    /// for the cue, `markDark` for the 8.
+    /// A ball's color: yellow for the 1 to the 7, purple for the 9 to the
+    /// 15, `markDark` for the 8 and cream for the cue.
     public static func poolBallColor(_ id: Int) -> UIColor {
         let theme = Theme.current
         switch id {
-        case 1...7:  return theme.poolBalls[id - 1]
-        case 9...15: return theme.poolBalls[id - 9]
+        case 1...7:  return theme.poolYellow
+        case 9...15: return theme.poolPurple
         case 8:      return theme.markDark
         default:     return theme.markCream
         }
     }
 
+    /// A plain ball in its color, with no number or stripe, so it looks
+    /// the same however it turns: a rolling ball needs no spin.
     private static func drawPoolBall(_ id: Int, in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
         let drop = diameter * poolBallShadowDrop
         let ball = CGRect(x: rect.midX - diameter / 2, y: rect.midY - (diameter + drop) / 2,
                           width: diameter, height: diameter)
-        let cream = theme.markCream.resolvedColor(with: traits)
         let color = poolBallColor(id).resolvedColor(with: traits)
-        let isStripe = (9...15).contains(id)
-        let body = isStripe ? cream : color
 
         ctx.setFillColor(theme.contactShadow.resolvedColor(with: traits).cgColor)
         ctx.fillEllipse(in: ball.offsetBy(dx: 0, dy: drop))
-        ctx.setFillColor(body.cgColor)
+        ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: ball)
 
-        if isStripe {
-            ctx.saveGState()
-            ctx.addEllipse(in: ball)
-            ctx.clip()
-            let band = diameter * poolStripeBand
-            ctx.setFillColor(color.cgColor)
-            ctx.fill(CGRect(x: ball.minX, y: ball.midY - band / 2, width: diameter, height: band))
-            ctx.restoreGState()
-        }
-        if id != 0 {
-            let spotSide = diameter * poolNumberSpot
-            let spot = CGRect(x: ball.midX - spotSide / 2, y: ball.midY - spotSide / 2, width: spotSide, height: spotSide)
-            ctx.setFillColor(cream.cgColor)
-            ctx.fillEllipse(in: spot)
-            if diameter >= ballNumberMinDiameter {
-                let digits = spot.insetBy(dx: spotSide * (1 - poolNumberHeight) / 2,
-                                          dy: spotSide * (1 - poolNumberHeight) / 2)
-                drawText(String(id), font: Theme.sceneFont(.score, size: digits.height),
-                         color: theme.markDark.resolvedColor(with: traits), in: digits, leading: false, ctx: ctx)
-            }
-        }
-
         let rimWidth = diameter * poolRimWidth
-        ctx.setStrokeColor(body.adjustingOKLCHLightness(by: poolRimLightness).cgColor)
+        ctx.setStrokeColor(color.adjustingOKLCHLightness(by: poolRimLightness).cgColor)
         ctx.setLineWidth(rimWidth)
         ctx.strokeEllipse(in: ball.insetBy(dx: rimWidth / 2, dy: rimWidth / 2))
 

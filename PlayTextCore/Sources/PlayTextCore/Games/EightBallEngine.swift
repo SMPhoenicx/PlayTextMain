@@ -244,8 +244,16 @@ public struct EightBallEngine: GameEngine, Equatable {
     /// it, or nil. Searches outward on a fine integer grid, so a drag onto a
     /// ball or into a cushion snaps beside it instead of being refused.
     public func nearestLegalPlacement(to target: PoolPoint, within radius: Int) -> PoolPoint? {
-        if isLegalPlacement(target) { return target }
-        let step = Self.placementSearchStep
+        Self.nearest(to: target, within: radius, where: isLegalPlacement)
+    }
+
+    /// The point nearest `target` that `isFree`, no farther than `radius`,
+    /// or nil: `target` itself, else rings of `placementSearchStep` outward.
+    /// Among equally near points the first found wins, so both devices agree.
+    private static func nearest(to target: PoolPoint, within radius: Int,
+                                where isFree: (PoolPoint) -> Bool) -> PoolPoint? {
+        if isFree(target) { return target }
+        let step = placementSearchStep
         let maxRing = radius / step
         var best: PoolPoint?
         var bestDistance2 = radius * radius + 1
@@ -256,8 +264,8 @@ public struct EightBallEngine: GameEngine, Equatable {
             for i in -ring...ring {
                 for j in -ring...ring where max(abs(i), abs(j)) == ring {
                     let p = PoolPoint(x: target.x + i * step, y: target.y + j * step)
-                    let d2 = Self.distanceSquared(p, target)
-                    if d2 < bestDistance2, isLegalPlacement(p) {
+                    let d2 = distanceSquared(p, target)
+                    if d2 < bestDistance2, isFree(p) {
                         best = p
                         bestDistance2 = d2
                     }
@@ -271,21 +279,24 @@ public struct EightBallEngine: GameEngine, Equatable {
     /// Where an 8 that dropped on the break goes: the rack's center, or if a
     /// resting ball covers it, the nearest free point on the line behind it
     /// toward the foot cushion (then, if the whole line is covered, toward
-    /// the head). Integer math, so both devices agree.
+    /// the head; then, with the whole line covered, the free point nearest
+    /// the rack's center). Integer math, so both devices agree.
     public static func respotPoint(around others: [PoolBall]) -> PoolPoint {
         let center = PoolTable.rackCenter
         let diameter = 2 * PoolTable.ballRadius
-        func isFree(_ x: Int) -> Bool {
-            let p = PoolPoint(x: x, y: center.y)
-            return others.allSatisfy { distanceSquared($0.point, p) >= diameter * diameter }
+        func isFree(_ p: PoolPoint) -> Bool {
+            others.allSatisfy { distanceSquared($0.point, p) >= diameter * diameter }
         }
+        func isFree(_ x: Int) -> Bool { isFree(PoolPoint(x: x, y: center.y)) }
         let farthest = PoolTable.width - PoolTable.ballRadius
         if let x = (center.x...farthest).first(where: isFree) { return PoolPoint(x: x, y: center.y) }
         if let x = (PoolTable.ballRadius..<center.x).reversed().first(where: isFree) {
             return PoolPoint(x: x, y: center.y)
         }
-        // Fifteen balls can't cover the whole line.
-        return center
+        // At this ball size, 13 balls can cover the whole line. Fifteen can't
+        // cover the table, so the search always finds a point.
+        return nearest(to: center, within: PoolTable.width, where: { PoolTable.isPlacementInBounds($0) && isFree($0) })
+            ?? center
     }
 
     private func isObjectBallOnTable(_ id: Int) -> Bool {
@@ -459,7 +470,7 @@ public struct EightBallEngine: GameEngine, Equatable {
     /// version's tuning), so its cue may have dropped where the sender's
     /// didn't. The scene then snaps to `latestPositions` instead of crashing.
     public static func simulation(input: Input, from positions: [PoolBall],
-                                  tuning: PhysicsTuning = PhysicsTuning()) -> Simulation? {
+                                  tuning: PhysicsTuning = PoolTable.tuning) -> Simulation? {
         var balls = positions.filter { $0.id != 0 || input.placement == nil }
         if let placement = input.placement {
             balls.append(PoolBall(id: 0, x: placement.x, y: placement.y))
@@ -490,7 +501,7 @@ public struct EightBallEngine: GameEngine, Equatable {
     /// Simulates `input` from the newest positions and records it as the
     /// full move the shooter sends. nil without a cue to strike, which a
     /// legal input never lacks: ball in hand places it.
-    public func move(for input: Input, tuning: PhysicsTuning = PhysicsTuning()) -> (move: Move, result: SimResult)? {
+    public func move(for input: Input, tuning: PhysicsTuning = PoolTable.tuning) -> (move: Move, result: SimResult)? {
         guard var simulation = Self.simulation(input: input, from: latestPositions, tuning: tuning) else { return nil }
         while !simulation.isAtRest {
             simulation.step()

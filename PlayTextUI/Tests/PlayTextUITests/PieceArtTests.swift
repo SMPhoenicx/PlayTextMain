@@ -176,45 +176,25 @@ struct PieceArtTests {
         #expect(resolve(PieceArt.suitColor(.clubs)) == resolve(theme.markDark))
     }
 
-    @Test("Each stripe shares its solid's color, the 8 is markDark and the cue cream")
+    @Test("Solids are yellow, stripes purple, the 8 markDark and the cue cream")
     func poolBallColors() {
         let resolve = { (color: UIColor) in RGBA8(color.resolvedColor(with: light)) }
 
-        for solid in 1...7 {
-            #expect(resolve(PieceArt.poolBallColor(solid)) == resolve(PieceArt.poolBallColor(solid + 8)))
-            #expect(resolve(PieceArt.poolBallColor(solid)) == resolve(theme.poolBalls[solid - 1]))
+        for id in 1...7 {
+            #expect(resolve(PieceArt.poolBallColor(id)) == resolve(theme.poolYellow))
+            #expect(resolve(PieceArt.poolBallColor(id + 8)) == resolve(theme.poolPurple))
         }
         #expect(resolve(PieceArt.poolBallColor(8)) == resolve(theme.markDark))
         #expect(resolve(PieceArt.poolBallColor(0)) == resolve(theme.markCream))
     }
 
-    @Test("A stripe draws differently from its solid")
-    func stripeDiffersFromSolid() throws {
-        let solid = try #require(render(.poolBall(1), color: theme.markCream).pngData())
-        let stripe = try #require(render(.poolBall(9), color: theme.markCream).pngData())
+    @Test("Balls of one group draw alike; the groups draw differently")
+    func poolBallsByGroup() throws {
+        func png(_ id: Int) throws -> Data { try #require(render(.poolBall(id), color: theme.markCream).pngData()) }
 
-        #expect(solid != stripe)
-    }
-
-    @Test("A ball's number is drawn only at or above the minimum size")
-    func numberOnlyWhenLegible() throws {
-        // The 1 is yellow on a cream spot, so only its digit is dark.
-        let dark = RGBA8(theme.markDark.resolvedColor(with: light))
-        func darkPixels(side: CGFloat) throws -> Int {
-            let rect = CGRect(x: 0, y: 0, width: side, height: side * 1.2)
-            let renderTraits = traits(.light, scale: 3)
-            let image = UIGraphicsImageRenderer(size: rect.size, format: UIGraphicsImageRendererFormat(for: renderTraits))
-                .image { context in
-                    PieceArt.draw(.poolBall(1), color: theme.markCream, in: rect, ctx: context.cgContext,
-                                  traits: renderTraits)
-                }
-            return try #require(Bitmap(image)).count { pixel in
-                pixel.a == 255 && zip(pixel.rgb, [dark.r, dark.g, dark.b]).allSatisfy { abs(Int($0) - Int($1)) <= 40 }
-            }
-        }
-
-        #expect(try darkPixels(side: PieceArt.ballNumberMinDiameter - 2) == 0)
-        #expect(try darkPixels(side: 60) > 0)
+        #expect(try png(1) == png(7))
+        #expect(try png(9) == png(15))
+        #expect(try png(1) != png(9))
     }
 
     @Test("Every kind paints inside its rect and leaves the corners clear",

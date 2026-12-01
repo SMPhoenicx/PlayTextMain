@@ -132,7 +132,7 @@ The game should feel fair on a phone, so the simulator and the input forgive nea
 
 ## Part B — 8-Ball engine (Core only, no `GameType` case)
 
-**Table** (`PoolTable`): 20000×10000 integer units, x right and y up, with the origin at the bottom-left cushion nose. `ballRadius` 225 (regulation, scaled). It defines the six pockets, the head string and the foot spot. Frozen once 1.0 ships.
+**Table** (`PoolTable`): 20000×10000 integer units, x right and y up, with the origin at the bottom-left cushion nose. `ballRadius` 380 (about 1.7× regulation, so the balls read on a phone; Suman, 2026-12-01, from the C1 screenshots). It defines the six pockets, the head string and the foot spot. Frozen once 1.0 ships.
 
 **Rack:** a fixed standard rack with no seed: the 1 at the apex on the foot spot, the 8 in the center, a solid and a stripe in the back corners, and the rest in a fixed order.
 
@@ -200,8 +200,8 @@ Everything else (turn, groups, fouls, the winner) follows from `POT` and `FC`. A
 - worst case: `maxShots` shots at the longest spellings, ending in a 7-shot run-out
 
 **Built (Part B):**
-- **Files:** `Games/PoolTable.swift` (`PoolTable`, `PoolPoint`, `PoolBall`) and `Games/EightBallEngine.swift`. `maxShots` is 150: the worst-case test measures 2,456 characters, half the budget.
-- **Rack:** rows 390 apart (450·√3/2 rounded up), so no integer pair overlaps. The order is `1 / 10 2 / 3 8 11 / 12 4 13 5 / 6 14 7 15 9`, and the rack's center is (15780, 5000).
+- **Files:** `Games/PoolTable.swift` (`PoolTable`, `PoolPoint`, `PoolBall`) and `Games/EightBallEngine.swift`. `maxShots` is 150: the worst-case test measured 2,456 characters at radius 225, half the budget (a few fewer at 380).
+- **Rack:** rows 659 apart (760·√3/2 rounded up), so no integer pair overlaps. The order is `1 / 10 2 / 3 8 11 / 12 4 13 5 / 6 14 7 15 9`, and the rack's center is (16318, 5000). (Built at radius 225 with rows 390 apart; rescaled in the C1 follow-up.)
 - **Bounds:**
   - A resting center may lie up to one ball radius past the cushion noses, because a ball can hang in a pocket's mouth past the nose line. "Inside the cushions" would reject real games.
   - A placement lies wholly inside the noses. The head string counts as behind itself.
@@ -213,7 +213,7 @@ Everything else (turn, groups, fouls, the winner) follows from `POT` and `FC`. A
   - `simulation(input:from:tuning:)`, `positions(after:isBreak:)` (rounded, with the 8 respotted) and `move(for:tuning:)`
   - `isLegalPlacement`, `nearestLegalPlacement(to:within:)` (the scene supplies `placementSnap`) and `respotPoint(around:)`
   - the accessors, plus `legalTargets`, `isOnTable` and `PlayedShot.foul`
-- **The pool preset** is `PhysicsTuning()`, whose defaults were already sized for radius 225. `Physics/` is unchanged.
+- **The pool preset** is `PoolTable.tuning`: `PhysicsTuning()` with the pocket capture scaled to the ball (506). The pocket mouths and jaws scaled with it. `Physics/` is unchanged.
 - **For C1:**
   - `GameType.lastMover` replays `m` minus its newest move. On a stripped history that prefix doesn't replay, so 8-Ball's arm needs its own, from `newestTurn`.
   - `preparePayloadForAppend` is `stripped(m + [move])`. It's nil only for a history replay rejects anyway.
@@ -258,16 +258,20 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 **Built (Part C1):**
 - **Names differ from the spec:** the piece is `PieceKind.poolBall(Int)`, its color from `PieceArt.poolBallColor(_:)`. The tests are a new `EightBallRendererTests` plus rows in the shared tables, not `BoardRendererTests`.
 - **Allowed list widened (Suman's call):** Core's `lastMover` (an exhaustive switch; 8-Ball's arm reads `newestTurn`) and `isStrictPrefix`, which now asks a new `GameType.historyExtends(_:to:)`. Every other game keeps `starts(with:)`; for 8-Ball the longer history extends the shorter one when stripping the shorter plus the new moves gives the longer. Also `Theme.swift` (the `poolBalls` token), `ThemeFixtures`/`ThemeTests`, and `HomeMenuView` (the tile).
-- **Look:** classic green cloth, `.colored(hue: 145)`. The rail is the slab's ledge color, the pockets are wells on `PoolTable.pockets`, and the head string and foot spot are in the marking. `PoolTableDrawing` (in `EightBallRenderer.swift`) owns the layout and sizes for the bubble, the scene and the tile. The tile has no rail: it's too thin to read at tile size.
+- **Look** (superseded by the follow-up below): classic green cloth, `.colored(hue: 145)`. The rail is the slab's ledge color, the pockets are wells on `PoolTable.pockets`, and the head string and foot spot are in the marking. `PoolTableDrawing` (in `EightBallRenderer.swift`) owns the layout and sizes for the bubble, the scene and the tile. The tile has no rail: it's too thin to read at tile size.
 - **Scene:** portrait (head at the bottom) when taller than wide, landscape otherwise. The owner hands it raw histories (the payload's stripped moves plus this turn's full ones), so it strips them before replaying. `renderBeforeEntrance` draws `turnStartPositions`.
-- **Caption:** P1's pill first, so a receiver after P2 takes solids sees "Stripes 0 – Solids 1". Before groups it reads "Open – Open".
-- **Bubble:** landscape, 300 pt wide and about 170 pt tall.
+- **Caption:** P1's pill first, so a receiver after P2 takes solids sees "Purples 0 – Yellows 1" ("Stripes 0 – Solids 1" before the follow-up). Before groups it reads "Open – Open".
+- **Bubble:** landscape, 300 pt wide and about 177 pt tall.
+- **Follow-up from the phone screenshots (Suman, 2026-12-01):**
+  - **Balls:** radius 225 → 380 in Core, with the rack, pockets and capture rescaled. The balls are plain and two-colored: yellows (1–7), purples (9–15), the 8 `markDark`, the cue cream. There are no numbers or stripes, so a rolling ball needs no spin. The header pills read "Yellows n" / "Purples n"; the engine keeps its solids and stripes.
+  - **The respot fallback:** at this size 13 balls can cover the respot line, so when the whole line is covered, the 8 goes to the free point nearest the rack's center (`placementSearchStep` rings).
+  - **Table:** the rail is wood, the game's slab `.colored(hue: 60, lift: −0.14)`. Inside it are a green cushion band and the cloth (`GameType.poolCloth`, hue 145). The pockets are black (`poolPocket` tokens).
 
 ## Part C2 — Aim, shoot, replay
 
 **Input** (`usesLocalRound`, one pan recognizer; where a drag starts decides what it does):
 - **Aim:** a drag on the table turns the cue around the cue ball to the finger's bearing from it. The farther away the finger, the finer the aim.
-- **Power:** a strip at the table's side. Pull it back and release to shoot, with the input leniency rules (release filter, dead zone, power curve). **Ask Suman before this Part:** this two-control scheme, or the old spec's single pull from the cue ball.
+- **Decided (Suman, 2026-12-01): a single pull-back, then a Shoot button.** This replaces the drag-to-aim and the power strip below it. Pulling back from the cue ball sets the angle (the pull's direction, reversed) and the power (how far it's pulled, with the dead zone and power curve). A Shoot button sends the shot, so the release no longer needs a filter. Rewrite this list before the Part.
 - **Guide:**
   - a line from the cue ball to its first contact, with a ghost ball there
   - short lines for where the object ball and the cue head off (one raycast plus the contact normal)

@@ -135,10 +135,10 @@ struct EightBallRendererTests {
         #expect(image.size == EightBallRenderer.layout(size: 300).canvas)
     }
 
-    @Test("The bubble draws each ball in its own color and leaves potted balls off")
+    @Test("The bubble draws each ball in its color, leaves potted balls off, and draws the rail and pockets")
     func bubbleBalls() throws {
         // Twice the bubble's size (only `BoardImage` caps it), so the samples
-        // sit well clear of each ball's spot and rim.
+        // sit well inside each ball.
         let size: CGFloat = 600, scale: CGFloat = 3
         let engine = try #require(EightBallEngine.replay(Self.breakPot))
         let bitmap = try #require(Bitmap(EightBallRenderer.image(for: engine, style: GameType.eightBall.boardStyle,
@@ -158,10 +158,14 @@ struct EightBallRendererTests {
         let one = try #require(PoolTable.rack.first { $0.id == 1 }).point
         let three = try #require(PoolTable.rack.first { $0.id == 3 }).point
 
-        // Midway between each ball's number spot (0.25) and its rim (0.44).
-        #expect(near(pixel(at: eight, right: 0.34), rgb(Theme.current.markDark)))
-        #expect(near(pixel(at: one, right: 0.34), rgb(PieceArt.poolBallColor(1))))
-        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), right: 0.34), rgb(Theme.current.markCream)))
-        #expect(near(pixel(at: three), rgb(Theme.current.slab(GameType.eightBall.boardStyle))))
+        // Inside each ball's body, clear of its rim (0.44) and its glint (upper left).
+        #expect(near(pixel(at: eight, right: 0.3), rgb(Theme.current.markDark)))
+        #expect(near(pixel(at: one, right: 0.3), rgb(PieceArt.poolBallColor(1))))
+        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), right: 0.3), rgb(Theme.current.markCream)))
+        #expect(near(pixel(at: three), rgb(PoolTableDrawing.clothColor)))
+        // The rail's wood and its cushion band past the top nose, and a pocket.
+        #expect(near(pixel(at: PoolPoint(x: 7000, y: 10600)), rgb(Theme.current.slab(GameType.eightBall.boardStyle))))
+        #expect(near(pixel(at: PoolPoint(x: 7000, y: 10110)), rgb(PoolTableDrawing.cushionColor)))
+        #expect(near(pixel(at: PoolTable.pockets[1]), rgb(Theme.current.poolPocket)))
     }
 }

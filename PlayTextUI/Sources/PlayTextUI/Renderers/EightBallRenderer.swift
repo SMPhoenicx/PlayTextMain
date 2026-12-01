@@ -21,10 +21,14 @@ public enum PoolTableDrawing {
 
     // MARK: Sizes (table units, tuned from screenshots)
 
-    /// The rail's width outside the cushion noses.
-    public static let railUnits: CGFloat = 700
-    /// A pocket's radius around its capture center (`PoolTable.pockets`).
-    public static let pocketRadiusUnits: CGFloat = 430
+    /// The rail's width outside the cushion noses, the cushion included.
+    public static let railUnits: CGFloat = 900
+    /// The cushion: the rail's inner band, in the cloth's ledge color; the
+    /// rest of the rail is wood (the game's slab).
+    public static let cushionUnits: CGFloat = 220
+    /// A pocket's radius around its capture center (`PoolTable.pockets`):
+    /// wider than a ball, inside the rail.
+    public static let pocketRadiusUnits: CGFloat = 640
     /// The head string's width, and the foot spot's radius.
     public static let headStringWidthUnits: CGFloat = 40
     public static let footSpotRadiusUnits: CGFloat = 70
@@ -59,6 +63,13 @@ public enum PoolTableDrawing {
             rect(CGRect(x: 0, y: 0, width: PoolTable.width, height: PoolTable.height))
         }
 
+        /// The cloth with its cushions around it.
+        public var cushion: CGRect {
+            let c = PoolTableDrawing.cushionUnits
+            return rect(CGRect(x: -c, y: -c, width: CGFloat(PoolTable.width) + 2 * c,
+                               height: CGFloat(PoolTable.height) + 2 * c))
+        }
+
         public var ballDiameter: CGFloat { 2 * CGFloat(PoolTable.ballRadius) * pointsPerUnit }
 
         public var pocketRects: [CGRect] {
@@ -79,17 +90,6 @@ public enum PoolTableDrawing {
                         PoolTableDrawing.minMarkingPoints / max(pointsPerUnit, .leastNonzeroMagnitude))
             let spot = PoolTable.footSpot
             return rect(CGRect(x: CGFloat(spot.x) - r, y: CGFloat(spot.y) - r, width: 2 * r, height: 2 * r))
-        }
-
-        /// The rail band: the outer edge with `cornerRadius` minus the cloth.
-        /// Fill it even-odd.
-        public func railPath(cornerRadius: CGFloat) -> CGPath {
-            let outer = outer
-            let radius = min(cornerRadius, outer.width / 2, outer.height / 2)
-            let path = CGMutablePath()
-            path.addRoundedRect(in: outer, cornerWidth: radius, cornerHeight: radius)
-            path.addRect(cloth)
-            return path
         }
     }
 
@@ -134,27 +134,36 @@ public enum PoolTableDrawing {
         return (diameter * (1 + drop), CGPoint(x: center.x, y: center.y - diameter * drop / 2))
     }
 
+    // MARK: Colors
+
+    /// The cushions, the cloth, the markings on it and the pockets. The
+    /// wooden rail is the game's slab (`GameType.boardStyle`).
+    public static var cushionColor: UIColor { Theme.current.slabLedge(GameType.poolCloth) }
+    public static var clothColor: UIColor { Theme.current.slab(GameType.poolCloth) }
+    public static var markingColor: UIColor { Theme.current.marking(hue: GameType.eightBall.accentHue) }
+    public static var pocketColors: (well: UIColor, shadow: UIColor) {
+        (Theme.current.poolPocket, Theme.current.poolPocketShadow)
+    }
+
     // MARK: Drawing (Core Graphics, y down)
 
-    /// The slab under the whole table, the rail band in the slab's ledge
-    /// color, the six pockets as wells, and the head string and foot spot
-    /// in the game's marking. The slab's own ledge hangs `boardLedge` below
-    /// `layout.outer`, so leave room.
+    /// The wooden slab under the whole table, the cushions and the cloth
+    /// over it, the head string and foot spot, and the six pockets as black
+    /// wells. The slab's own ledge hangs `boardLedge` below `layout.outer`,
+    /// so leave room.
     static func drawTable(_ layout: Layout, style: BoardStyle, ctx: CGContext, traits: UITraitCollection) {
-        let theme = Theme.current
         BoardDrawing.slab(layout.outer, game: .eightBall, style: style, ctx: ctx, traits: traits)
-        ctx.addPath(layout.railPath(cornerRadius: theme.radius.board))
-        ctx.setFillColor(theme.slabLedge(style).resolvedColor(with: traits).cgColor)
-        ctx.fillPath(using: .evenOdd)
+        ctx.setFillColor(cushionColor.resolvedColor(with: traits).cgColor)
+        ctx.fill(layout.cushion)
+        ctx.setFillColor(clothColor.resolvedColor(with: traits).cgColor)
+        ctx.fill(layout.cloth)
 
-        let marking = theme.marking(hue: GameType.eightBall.accentHue).resolvedColor(with: traits).cgColor
-        ctx.setFillColor(marking)
+        ctx.setFillColor(markingColor.resolvedColor(with: traits).cgColor)
         ctx.fill(layout.headString)
         ctx.fillEllipse(in: layout.footSpot)
 
-        let wells = theme.wells(on: style)
         for pocket in layout.pocketRects {
-            BoardDrawing.well(pocket, shape: .round, colors: wells, ctx: ctx, traits: traits)
+            BoardDrawing.well(pocket, shape: .round, colors: pocketColors, ctx: ctx, traits: traits)
         }
     }
 }

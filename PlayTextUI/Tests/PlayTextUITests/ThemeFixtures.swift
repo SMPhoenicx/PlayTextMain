@@ -69,13 +69,10 @@ let tokenFixtures: [TokenFixture] = [
     TokenFixture("pebbles[0]", { $0.pebbles[0] }, OKLCHFixture(l: 0.932, c: 0.034, h: 91, hex: 0xF1E8CF)),
     TokenFixture("pebbles[1]", { $0.pebbles[1] }, OKLCHFixture(l: 0.872, c: 0.060, h: 87, hex: 0xE6D3A8)),
     TokenFixture("pebbles[2]", { $0.pebbles[2] }, OKLCHFixture(l: 0.951, c: 0.025, h: 87, hex: 0xF6EEDC)),
-    TokenFixture("poolBalls[0]", { $0.poolBalls[0] }, OKLCHFixture(l: 0.85, c: 0.16, h: 92, hex: 0xF3C935)),
-    TokenFixture("poolBalls[1]", { $0.poolBalls[1] }, OKLCHFixture(l: 0.50, c: 0.17, h: 262, hex: 0x285CC2)),
-    TokenFixture("poolBalls[2]", { $0.poolBalls[2] }, OKLCHFixture(l: 0.58, c: 0.20, h: 27, hex: 0xD73431)),
-    TokenFixture("poolBalls[3]", { $0.poolBalls[3] }, OKLCHFixture(l: 0.46, c: 0.15, h: 305, hex: 0x6C3C9A)),
-    TokenFixture("poolBalls[4]", { $0.poolBalls[4] }, OKLCHFixture(l: 0.72, c: 0.17, h: 55, hex: 0xF3821D)),
-    TokenFixture("poolBalls[5]", { $0.poolBalls[5] }, OKLCHFixture(l: 0.56, c: 0.14, h: 152, hex: 0x168B49)),
-    TokenFixture("poolBalls[6]", { $0.poolBalls[6] }, OKLCHFixture(l: 0.43, c: 0.13, h: 20, hex: 0x892931)),
+    TokenFixture("poolYellow", { $0.poolYellow }, OKLCHFixture(l: 0.85, c: 0.16, h: 92, hex: 0xF3C935)),
+    TokenFixture("poolPurple", { $0.poolPurple }, OKLCHFixture(l: 0.46, c: 0.15, h: 305, hex: 0x6C3C9A)),
+    TokenFixture("poolPocket", { $0.poolPocket }, OKLCHFixture(l: 0.18, c: 0.008, h: 60, hex: 0x14110E)),
+    TokenFixture("poolPocketShadow", { $0.poolPocketShadow }, OKLCHFixture(l: 0.10, c: 0, h: 0, hex: 0x030303)),
 ]
 
 // The live bubble's caption bar follows the chat, so these two differ per

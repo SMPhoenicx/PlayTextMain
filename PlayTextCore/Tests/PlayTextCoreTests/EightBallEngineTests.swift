@@ -137,9 +137,9 @@ struct EightBallEngineTests {
               ("0,500||1|", false),                                          // no placement
               ("0,500,5000,5000||1|", true),                                 // on the head string
               ("0,500,5001,5000||1|", false),                                // past it
-              ("0,500,224,5000||1|", false),                                 // in the cushion
-              ("0,500,225,9775||1|", true),
-              ("0,500,3000,9776||1|", false),
+              ("0,500,379,5000||1|", false),                                 // in the cushion
+              ("0,500,380,9620||1|", true),
+              ("0,500,3000,9621||1|", false),
               ("36000,500,3000,5000||1|", false),                            // angle out of range
               ("0,0,3000,5000||1|", false),                                  // power out of range
               ("0,1001,3000,5000||1|", false),
@@ -158,8 +158,8 @@ struct EightBallEngineTests {
         let afterScratch = [table.shot(place: Self.kitchen, pot: [0], fc: 1)]
         let engine = try play(afterScratch)
 
-        let touching = PoolPoint(x: one.x - 450, y: one.y)
-        let overlapping = PoolPoint(x: one.x - 449, y: one.y)
+        let touching = PoolPoint(x: one.x - 2 * PoolTable.ballRadius, y: one.y)
+        let overlapping = PoolPoint(x: one.x - 2 * PoolTable.ballRadius + 1, y: one.y)
 
         #expect(engine.isLegalPlacement(touching))
         #expect(!engine.isLegalPlacement(overlapping))
@@ -238,30 +238,50 @@ struct EightBallEngineTests {
         #expect(!engine.ballInHand)
         #expect(engine.isOnTable(8))
         #expect(!engine.isOnTable(2))
-        #expect(engine.latestPositions.contains(PoolBall(id: 8, x: 15780, y: 5000)))
+        #expect(engine.latestPositions.contains(PoolBall(id: 8, x: PoolTable.rackCenter.x, y: PoolTable.rackCenter.y)))
     }
 
     @Test("A respotted 8 whose spot is covered goes to the nearest free point toward the foot cushion")
     func eightOnBreakCoveredSpot() throws {
         var table = Table()
         let move = table.shot(place: Self.kitchen, pot: [8], fc: 1, cueTo: PoolTable.rackCenter,
-                              eightTo: PoolPoint(x: 17010, y: 5000))
+                              eightTo: PoolPoint(x: 18396, y: 5000))
 
         let engine = try play([move])
 
-        #expect(engine.latestPositions.contains(PoolBall(id: 8, x: 17010, y: 5000)))
+        #expect(engine.latestPositions.contains(PoolBall(id: 8, x: 18396, y: 5000)))
         #expect(EightBallEngine.respotPoint(around: engine.latestPositions.filter { $0.id != 8 })
-                == PoolPoint(x: 17010, y: 5000))
+                == PoolPoint(x: 18396, y: 5000))
     }
 
     @Test("With the line toward the foot cushion covered, the 8 respots toward the head")
     func respotFallsBackTowardHead() {
-        // Balls 850 apart cover every point from the rack's center to the cushion.
-        let others = [16000, 16850, 17700, 18550, 19400].enumerated().map {
+        // Balls 1400 apart (under a diameter's reach each way) cover every
+        // point from the rack's center to the cushion.
+        let others = [16400, 17800, 19200].enumerated().map {
             PoolBall(id: $0.offset + 1, x: $0.element, y: 5000)
         }
 
-        #expect(EightBallEngine.respotPoint(around: others) == PoolPoint(x: 15550, y: 5000))
+        #expect(EightBallEngine.respotPoint(around: others) == PoolPoint(x: 16400 - 2 * PoolTable.ballRadius, y: 5000))
+    }
+
+    @Test("With the whole line covered, the 8 respots at the free point nearest the rack's center")
+    func respotFallsBackOffTheLine() throws {
+        // Thirteen balls 1500 apart (under a diameter's reach each way) cover
+        // the whole line, cushion to cushion.
+        let others = (0..<13).map { PoolBall(id: $0 + 1, x: 1000 + 1500 * $0, y: 5000) }
+        let diameter = 2 * PoolTable.ballRadius
+
+        let spot = EightBallEngine.respotPoint(around: others)
+
+        #expect(spot.y != 5000)
+        #expect(PoolTable.isPlacementInBounds(spot))
+        #expect(others.allSatisfy { ($0.x - spot.x) * ($0.x - spot.x) + ($0.y - spot.y) * ($0.y - spot.y)
+                                    >= diameter * diameter })
+        // The ball at 16000 is 318 from the center, so the nearest free point
+        // is about √(760² − 318²) ≈ 690 off the line, give or take the search step.
+        let dx = spot.x - PoolTable.rackCenter.x, dy = spot.y - PoolTable.rackCenter.y
+        #expect(dx * dx + dy * dy <= 700 * 700)
     }
 
     @Test("A respotted 8 anywhere but its respot point is rejected", arguments: [
@@ -708,11 +728,11 @@ struct EightBallEngineTests {
 
     @Test("A ball may rest in a pocket's mouth past the nose line, but not beyond the cushions", arguments: [
         (PoolPoint(x: 9730, y: 120), true),
-        (PoolPoint(x: -225, y: 10225), true),
-        (PoolPoint(x: -226, y: 5000), false),
-        (PoolPoint(x: 20226, y: 5000), false),
-        (PoolPoint(x: 10000, y: -226), false),
-        (PoolPoint(x: 10000, y: 10226), false),
+        (PoolPoint(x: -380, y: 10380), true),
+        (PoolPoint(x: -381, y: 5000), false),
+        (PoolPoint(x: 20381, y: 5000), false),
+        (PoolPoint(x: 10000, y: -381), false),
+        (PoolPoint(x: 10000, y: 10381), false),
     ])
     func restBounds(point: PoolPoint, legal: Bool) {
         var table = Table()
@@ -769,7 +789,10 @@ struct EightBallEngineTests {
 
         #expect(engine.isLegalPlacement(snapped))
         let dx = snapped.x - (one.x - 100), dy = snapped.y - one.y
-        #expect(dx * dx + dy * dy <= 400 * 400)
+        // The 1 is 100 away, so the nearest free spot is a diameter less that,
+        // within one search step.
+        let reach = 2 * PoolTable.ballRadius - 100 + 5
+        #expect(dx * dx + dy * dy <= reach * reach)
     }
 
     @Test("A legal placement stays put; the break's snaps into the kitchen; nothing legal in range gives nil")
@@ -892,16 +915,19 @@ struct EightBallEngineTests {
 
     @Test("The longest game fits the URL budget: the shot cap at the longest spellings, ending in a 7-shot run-out")
     func worstCasePayloadFits() throws {
-        // Every ball rests where its coordinates take five digits each.
+        // Twelve balls rest where both coordinates take five digits (past the
+        // top nose line, a diameter apart); the other three take five and four.
         var spots: [Int: PoolPoint] = [:]
-        for id in 1...15 { spots[id] = PoolPoint(x: 10000 + 460 * id, y: 10100) }
+        for id in 1...12 { spots[id] = PoolPoint(x: 10000 + 2 * PoolTable.ballRadius * (id - 1), y: 10100) }
+        for (id, x) in [(13, 11000), (14, 12500), (15, 14000)] { spots[id] = PoolPoint(x: x, y: 9000) }
         var table = Table(spots: spots)
-        let far = PoolPoint(x: 19775, y: 9775)
+        // The longest placement, clear of the row.
+        let far = PoolPoint(x: 19620, y: 9620)
         // Player 1 breaks and scratches. Player 2 takes stripes with the 9,
         // then scratches; then the players trade scratches, each hitting a
         // two-digit ball first, until player 2 runs out the 10–15 and the 8
         // on the cap's last shot.
-        var moves = [table.shot(35999, 1000, place: PoolPoint(x: 5000, y: 9775), pot: [0], fc: 10),
+        var moves = [table.shot(35999, 1000, place: PoolPoint(x: 5000, y: 9620), pot: [0], fc: 10),
                      table.shot(35999, 1000, place: far, pot: [9], fc: 9),
                      table.shot(35999, 1000, pot: [0], fc: 15)]
         var fillers = EightBallEngine.maxShots - moves.count - 7

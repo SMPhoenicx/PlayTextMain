@@ -41,9 +41,9 @@ struct BubbleCaptionTests {
         (.dotsAndBoxes, ["0", "4", "20", "21"], "Dots & Boxes · 0 – 1"),
         // T20, then the inner bull.
         (.darts, ["0,605", "0,0"], "Darts · 110 – 0"),
-        // An open table, then P2's pot of the 3 takes solids.
+        // An open table, then P2's pot of the 3 takes the yellows.
         (.eightBall, EightBallRendererTests.breakPot, "8-Ball · Open – Open"),
-        (.eightBall, EightBallRendererTests.solids, "8-Ball · Stripes 0 – Solids 1"),
+        (.eightBall, EightBallRendererTests.solids, "8-Ball · Purples 0 – Yellows 1"),
     ])
     func scored(gameType: GameType, moves: [String], expected: String) {
         let payload = payload(gameType, moves: moves)

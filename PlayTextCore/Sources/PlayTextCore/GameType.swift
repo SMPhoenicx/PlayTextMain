@@ -159,8 +159,8 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .eightBall:
             return """
             Break from behind the line, then take turns shooting the white \
-            cue ball. The first player to pot only solids or only stripes \
-            after the break takes that group. Pot one of yours and you shoot \
+            cue ball. The first player to pot only yellows or only purples \
+            after the break takes that color. Pot one of yours and you shoot \
             again. A foul gives your opponent the cue ball anywhere: potting \
             the cue, hitting nothing, or hitting another ball before one of \
             yours. Once your group is cleared, pot the 8 to win. Pot the 8 \
@@ -605,8 +605,9 @@ extension GameType {
             guard let engine = EightBallEngine.replay(payload.m) else { return nil }
             func pill(_ player: Int) -> String {
                 switch engine.group(of: player) {
-                case .solids?:  return "Solids \(engine.pottedCount(of: .solids))"
-                case .stripes?: return "Stripes \(engine.pottedCount(of: .stripes))"
+                // The engine's solids (1–7) are drawn yellow, its stripes (9–15) purple.
+                case .solids?:  return "Yellows \(engine.pottedCount(of: .solids))"
+                case .stripes?: return "Purples \(engine.pottedCount(of: .stripes))"
                 case nil:       return "Open"
                 }
             }

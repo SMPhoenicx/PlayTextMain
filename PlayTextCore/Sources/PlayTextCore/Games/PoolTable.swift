@@ -44,8 +44,9 @@ public struct PoolBall: Equatable, Sendable {
 public enum PoolTable {
     public static let width = 20000
     public static let height = 10000
-    /// Regulation 2¼" on a 100" table, scaled.
-    public static let ballRadius = 225
+    /// About 1.7× regulation (2¼" on a 100" table would be 225), so the
+    /// balls read on a phone (Suman, 2026-12-01).
+    public static let ballRadius = 380
     /// Behind it (x ≤ this, the line included) is the kitchen, where the break is placed.
     public static let headStringX = width / 4
     /// The 1 sits here, at the rack's apex.
@@ -53,9 +54,9 @@ public enum PoolTable {
 
     // MARK: Rack
 
-    /// Rows step this far toward the foot cushion: 450·√3/2 ≈ 389.7, rounded
+    /// Rows step this far toward the foot cushion: 760·√3/2 ≈ 658.2, rounded
     /// up so balls in neighboring rows clear by a fraction of a unit.
-    static let rackRowStep = 390
+    static let rackRowStep = 659
 
     /// Front row to back, each row from low y to high. The 8 is in the
     /// center; the back corners are the 6 (a solid) and the 9 (a stripe).
@@ -87,19 +88,30 @@ public enum PoolTable {
 
     // MARK: Pockets (physics only)
 
+    // Sized for the ball: each was scaled up with the radius (by 380/225)
+    // from the regulation table's.
+
     /// Each cushion stops this far from a corner, along both rails.
-    static let cornerMouth = 640
+    static let cornerMouth = 1080
     /// Half a side pocket's mouth, along the rail.
-    static let sideMouth = 500
+    static let sideMouth = 845
     /// The corner jaws run from the cushion ends toward this throat, which
     /// is narrower than the mouth, so they funnel a ball in. Given for the
     /// bottom-left corner's bottom jaw; the others mirror it.
-    static let cornerThroat = PoolPoint(x: 363, y: -147)
+    static let cornerThroat = PoolPoint(x: 613, y: -248)
     /// The side jaws narrow toward this throat, for the bottom side pocket's left jaw.
-    static let sideThroat = PoolPoint(x: width / 2 - 400, y: -200)
+    static let sideThroat = PoolPoint(x: width / 2 - 676, y: -338)
     /// The side pockets' capture centers sit this far past the nose line, so
     /// a ball rolling along the rail past the mouth stays out of reach.
-    static let sidePocketDepth = 100
+    static let sidePocketDepth = 169
+
+    /// The table's physics: `PhysicsTuning`'s defaults, which were sized
+    /// for a 225 ball, with the pocket capture scaled up to this one.
+    public static let tuning: PhysicsTuning = {
+        var tuning = PhysicsTuning()
+        tuning.pocketCaptureRadius = 506
+        return tuning
+    }()
 
     /// Capture centers, in the world's zone order: bottom-left, bottom side,
     /// bottom-right, top-right, top side, top-left.
@@ -110,8 +122,7 @@ public enum PoolTable {
     ]
 
     /// The cushions, then the jaws, then the six pockets. Strengths (capture
-    /// radius, bounce) come from PhysicsTuning, whose defaults are sized for
-    /// this ball radius, so the table's preset is `PhysicsTuning()`.
+    /// radius, bounce) come from `tuning`.
     public static let world: PhysicsWorld = {
         let w = width, h = height, c = cornerMouth, s = sideMouth
         let cushions = [
