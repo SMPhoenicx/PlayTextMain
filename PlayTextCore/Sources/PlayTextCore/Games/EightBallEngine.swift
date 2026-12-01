@@ -5,7 +5,8 @@
 //  Pure-logic 8-Ball (Phase 15 Part B). A move is one shot with its recorded
 //  outcome, "INPUT|POT|FC|POS":
 //  - INPUT: "a,p", or "a,p,x,y" with ball in hand: the angle in hundredths of
-//    a degree, the power, and where the cue was placed
+//    a degree, the power, and where the cue was placed; then "/f,s" when the
+//    shot has spin (Part C3): follow and side, each −100...100, never "0,0"
 //  - POT: the ids that dropped, ascending (0 is the cue)
 //  - FC: the first ball the cue touched, or empty
 //  - POS: "id:x,y" for every ball left, ascending, joined by ";"
@@ -37,17 +38,38 @@ public struct EightBallEngine: GameEngine, Equatable {
         case scratch, noContact, wrongBallFirst
     }
 
-    /// What the shooter did: aim, power and, with ball in hand, where the cue went.
+    /// Where the tip struck the cue ball, in hundredths of the most there
+    /// is: `follow` above center (+) or below (−, draw), `side` right (+)
+    /// or left (−). Legal inside the ball's face: `follow² + side² ≤ 100²`.
+    public struct ShotSpin: Equatable, Sendable {
+        public var follow: Int
+        public var side: Int
+
+        public static let zero = ShotSpin(follow: 0, side: 0)
+
+        public init(follow: Int, side: Int) {
+            self.follow = follow
+            self.side = side
+        }
+
+        public var isOnBall: Bool {
+            follow * follow + side * side <= EightBallEngine.maxSpin * EightBallEngine.maxSpin
+        }
+    }
+
+    /// What the shooter did: aim, power, spin and, with ball in hand, where the cue went.
     public struct Input: Equatable, Sendable {
         /// Hundredths of a degree, counterclockwise from +x.
         public var angle: Int
         public var power: Int
         public var placement: PoolPoint?
+        public var spin: ShotSpin
 
-        public init(angle: Int, power: Int, placement: PoolPoint?) {
+        public init(angle: Int, power: Int, placement: PoolPoint?, spin: ShotSpin = .zero) {
             self.angle = angle
             self.power = power
             self.placement = placement
+            self.spin = spin
         }
     }
 
@@ -83,6 +105,8 @@ public struct EightBallEngine: GameEngine, Equatable {
     public static let maxShots = 150
     public static let maxAngle = 35999
     public static let maxPower = 1000
+    /// A spin component at the cue ball's edge (`ShotSpin`).
+    public static let maxSpin = 100
     /// Resting balls may overlap by this much: each coordinate is rounded at rest.
     public static let overlapTolerance = 2
     /// Nearest-placement search step, in table units.
@@ -147,11 +171,22 @@ public struct EightBallEngine: GameEngine, Equatable {
         var move = Move(input: nil, potted: [], firstContact: nil, positions: nil)
 
         if !fields[0].isEmpty {
-            let numbers = fields[0].split(separator: ",", omittingEmptySubsequences: false).map { decodeNumber($0) }
+            let parts = fields[0].split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count <= 2 else { return nil }
+            let numbers = parts[0].split(separator: ",", omittingEmptySubsequences: false).map { decodeNumber($0) }
             guard numbers.count == 2 || numbers.count == 4,
                   let values = allPresent(numbers), values.allSatisfy({ $0 >= 0 }) else { return nil }
+            var spin = ShotSpin.zero
+            if parts.count == 2 {
+                // No spin is never written, so each input has one spelling.
+                guard let pair = allPresent(parts[1].split(separator: ",", omittingEmptySubsequences: false)
+                        .map({ decodeNumber($0) })),
+                      pair.count == 2, pair != [0, 0] else { return nil }
+                spin = ShotSpin(follow: pair[0], side: pair[1])
+            }
             move.input = Input(angle: values[0], power: values[1],
-                               placement: values.count == 4 ? PoolPoint(x: values[2], y: values[3]) : nil)
+                               placement: values.count == 4 ? PoolPoint(x: values[2], y: values[3]) : nil,
+                               spin: spin)
         }
         if !fields[1].isEmpty {
             guard let ids = allPresent(fields[1].split(separator: ",", omittingEmptySubsequences: false)
@@ -182,6 +217,7 @@ public struct EightBallEngine: GameEngine, Equatable {
         let input = m.input.map { input in
             ([input.angle, input.power] + (input.placement.map { [$0.x, $0.y] } ?? []))
                 .map(String.init).joined(separator: ",")
+                + (input.spin == .zero ? "" : "/\(input.spin.follow),\(input.spin.side)")
         } ?? ""
         let potted = m.potted.map(String.init).joined(separator: ",")
         let firstContact = m.firstContact.map(String.init) ?? ""
@@ -209,7 +245,7 @@ public struct EightBallEngine: GameEngine, Equatable {
         guard outcome == .inProgress else { return false }
         if let input = move.input {
             guard (0...Self.maxAngle).contains(input.angle), (1...Self.maxPower).contains(input.power),
-                  (input.placement != nil) == ballInHand else { return false }
+                  input.spin.isOnBall, (input.placement != nil) == ballInHand else { return false }
             // Unknown positions mean an older move, which may not carry an
             // input at all; `replay` rejects it there.
             if let placement = input.placement, positions != nil, !isLegalPlacement(placement) { return false }
@@ -479,7 +515,9 @@ public struct EightBallEngine: GameEngine, Equatable {
         return Simulation(
             world: PoolTable.world,
             balls: balls.map { BallPosition(id: $0.id, position: Vec2(Double($0.x), Double($0.y))) },
-            shot: Shot(ball: 0, direction: Direction(angle: input.angle), speed: speed(power: input.power, tuning: tuning)),
+            shot: Shot(ball: 0, direction: Direction(angle: input.angle), speed: speed(power: input.power, tuning: tuning),
+                       spin: Spin(follow: Double(input.spin.follow) / Double(maxSpin),
+                                  side: Double(input.spin.side) / Double(maxSpin))),
             tuning: tuning)
     }
 

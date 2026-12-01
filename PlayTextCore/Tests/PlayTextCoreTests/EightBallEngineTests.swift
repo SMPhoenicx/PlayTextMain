@@ -34,13 +34,14 @@ struct EightBallEngineTests {
             })
         }
 
-        mutating func shot(_ angle: Int = 0, _ power: Int = 500, place: PoolPoint? = nil, pot: [Int] = [],
-                           fc: Int? = nil, cueTo: PoolPoint? = nil, eightTo: PoolPoint? = nil) -> String {
+        mutating func shot(_ angle: Int = 0, _ power: Int = 500, place: PoolPoint? = nil, spin: (Int, Int)? = nil,
+                           pot: [Int] = [], fc: Int? = nil, cueTo: PoolPoint? = nil, eightTo: PoolPoint? = nil) -> String {
             if let place { spots[0] = place }
             if let cueTo { spots[0] = cueTo }
             for id in pot { spots[id] = nil }
             if let eightTo { spots[8] = eightTo }
-            let input = place.map { "\(angle),\(power),\($0.x),\($0.y)" } ?? "\(angle),\(power)"
+            let input = (place.map { "\(angle),\(power),\($0.x),\($0.y)" } ?? "\(angle),\(power)")
+                + (spin.map { "/\($0.0),\($0.1)" } ?? "")
             return Self.raw(input, pot: pot, fc: fc, spots: spots)
         }
 
@@ -99,6 +100,9 @@ struct EightBallEngineTests {
         "9000,250|||",
         "|3,11|5|",
         "||1|0:3000,5000",
+        "9000,250/-100,0|||",
+        "0,1,3000,5000/30,-40||1|0:3000,5000;1:15000,5000",
+        "4500,700/0,-1|||",
     ])
     func codecRoundTrip(move: String) throws {
         let decoded = try #require(EightBallEngine.decodeMove(move))
@@ -116,6 +120,15 @@ struct EightBallEngineTests {
         #expect(move.positions == [PoolBall(id: 1, x: 15000, y: 5000), PoolBall(id: 2, x: -12, y: 9775)])
     }
 
+    @Test("A spun input decodes its follow and side; an unspun one has none")
+    func decodeSpin() throws {
+        let spun = try #require(EightBallEngine.decodeMove("4500,750/-60,25|||"))
+        let plain = try #require(EightBallEngine.decodeMove("4500,750|||"))
+
+        #expect(spun.input?.spin == EightBallEngine.ShotSpin(follow: -60, side: 25))
+        #expect(plain.input?.spin == .zero)
+    }
+
     @Test("Malformed moves don't decode", arguments: [
         "", "0,500||1", "0,500||1||", "0,500|||1:1,1|",       // field count
         "0|||", "0,500,1|||", "0,500,1,2,3|||",                 // input arity
@@ -125,12 +138,27 @@ struct EightBallEngineTests {
         "0,500|||1:1,1;1:2,2", "0,500|||2:1,1;1:2,2", "0,500|||1:-0,5", "0,500|||1:1",
         "0,500|||1:1,1;", "0,500|||1,1", "0,500|||1:1,1,1", "0,500|||01:1,1", "0,500|||1:+1,1",
         "0,500|||1:1,01", "x|||",
+        "0,500/|||", "0,500/1|||", "0,500/1,2,3|||", "0,500/1,2/3,4|||",  // spin arity
+        "0,500/0,0|||", "0,500/01,2|||", "0,500/-0,2|||", "0,500/+1,2|||", // spin spelling
+        "/1,2|||", "0,500/,2|||",
     ])
     func malformedMoves(move: String) {
         #expect(EightBallEngine.decodeMove(move) == nil)
     }
 
     // MARK: - Legal and illegal inputs
+
+    @Test("Spin must lie on the cue ball's face: each part at most 100, and inside the circle",
+          arguments: [(100, 0, true), (0, -100, true), (60, 80, true), (-71, -70, true),
+                      (101, 0, false), (0, -101, false), (80, 80, false), (-71, -71, false)])
+    func spinOnTheBall(follow: Int, side: Int, legal: Bool) throws {
+        var table = Table()
+        let move = try #require(EightBallEngine.decodeMove(table.shot(place: Self.kitchen, spin: (follow, side), fc: 1)))
+
+        let isLegal = EightBallEngine().isLegal(move)
+
+        #expect(isLegal == legal)
+    }
 
     @Test("The break needs a placement behind the head string, clear of the rack and inside the cushions",
           arguments: [
@@ -565,6 +593,33 @@ struct EightBallEngineTests {
         ])
     }
 
+    @Test("Spin travels with its input: kept in the newest turn, stripped with it from older places")
+    func spinStripsWithInput() throws {
+        var table = Table()
+        let full = opening(&table) + [table.shot(4500, 600, spin: (-80, 20), pot: [3], fc: 3),
+                                      table.shot(4500, 600, spin: (50, 0), fc: 4),
+                                      table.shot(9000, 300, spin: (0, -40), pot: [9], fc: 9),
+                                      table.shot(spin: (10, 10), pot: [10], fc: 10)]
+
+        let stripped = try #require(EightBallEngine.stripped(full))
+
+        #expect(stripped[1] == "|3|3|")
+        #expect(stripped[3] == "9000,300/0,-40|9|9|")
+        #expect(stripped[4] == full[4])
+    }
+
+    @Test("A history with spun shots replays to the state its moves reach one by one")
+    func spunReplayMatchesIncremental() throws {
+        var table = Table()
+        let moves = opening(&table) + [
+            table.shot(spin: (-100, 0), pot: [3], fc: 3), table.shot(spin: (0, 100), fc: 4),
+            table.shot(spin: (35, -35), pot: [9], fc: 9), table.shot(spin: (-60, 80), pot: [0], fc: 10),
+            table.shot(place: PoolPoint(x: 10000, y: 2000), spin: (71, -70), pot: [1], fc: 1),
+        ]
+
+        try assertReplayMatchesIncremental(EightBallEngine.self, moves: moves, replayForm: Self.received)
+    }
+
     @Test("Stripping is idempotent, and a stripped history takes a new full move")
     func strippingComposes() throws {
         let full = strippingGame()
@@ -847,6 +902,22 @@ struct EightBallEngineTests {
         }
     }
 
+    @Test("A shot's spin reaches the simulation: draw brings the cue back from a full hit")
+    func simulationUsesSpin() throws {
+        let start = [PoolBall(id: 0, x: 6000, y: 5000), PoolBall(id: 1, x: 10000, y: 5000)]
+        func cueRest(_ spin: EightBallEngine.ShotSpin) throws -> Double {
+            let input = EightBallEngine.Input(angle: 0, power: 75, placement: nil, spin: spin)
+            var simulation = try #require(EightBallEngine.simulation(input: input, from: start))
+            while !simulation.isAtRest { simulation.step() }
+            return try #require(simulation.result.finalPositions.first { $0.id == 0 }).position.x
+        }
+
+        let plain = try cueRest(.zero)
+        let drawn = try cueRest(EightBallEngine.ShotSpin(follow: -100, side: 0))
+
+        #expect(drawn < plain - 760)
+    }
+
     @Test("A shot with no cue to strike has no simulation")
     func simulationNeedsCue() {
         let input = EightBallEngine.Input(angle: 0, power: 500, placement: nil)
@@ -941,9 +1012,11 @@ struct EightBallEngineTests {
             fillers -= 2
         }
         moves += (0..<fillers).map { _ in table.shot(35999, 1000, place: far, pot: [0], fc: 15) }
-        moves.append(table.shot(35999, 1000, place: far, pot: [10], fc: 10))
-        moves += (11...15).map { table.shot(35999, 1000, pot: [$0], fc: $0) }
-        moves.append(table.shot(35999, 1000, pot: [8], fc: 8))
+        // The run-out's inputs are the ones kept, each with the longest spin.
+        let spin = (-71, -70)
+        moves.append(table.shot(35999, 1000, place: far, spin: spin, pot: [10], fc: 10))
+        moves += (11...15).map { table.shot(35999, 1000, spin: spin, pot: [$0], fc: $0) }
+        moves.append(table.shot(35999, 1000, spin: spin, pot: [8], fc: 8))
         let stripped = try #require(EightBallEngine.stripped(moves))
         let payload = GamePayload(g: "8bl", p: Self.fullSeats, m: stripped)
 
