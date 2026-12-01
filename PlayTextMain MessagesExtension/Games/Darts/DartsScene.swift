@@ -85,15 +85,18 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// The dart in hand's texture side, as a fraction of the slab's side.
     private static let handHeightFraction: CGFloat = 0.34
     /// The flick speed (points per second) that lands level with the bull.
-    private static let sweetFlickSpeed: CGFloat = 1800
+    /// Raised from 1800 so a throw takes a longer swipe (Suman, 2026-11-30);
+    /// `minFlickSpeed` and `flickRise` moved with it, so the window around
+    /// it is the same share of the speed.
+    private static let sweetFlickSpeed: CGFloat = 2100
     /// Slower than this, or more than `maxFlickAngle` off straight up, and
     /// the dart goes back unthrown, so a slow or sideways drag never throws.
-    private static let minFlickSpeed: CGFloat = 400
+    private static let minFlickSpeed: CGFloat = 470
     private static let maxFlickAngle: CGFloat = 30 * .pi / 180
     /// Board units higher per point per second faster than the sweet speed
-    /// (lower when slower). At 0.5, 200 pt/s off lands 100 units off: the
-    /// treble ring's width.
-    private static let flickRise: CGFloat = 0.5
+    /// (lower when slower). At 0.43, about 230 pt/s off lands 100 units
+    /// off: the treble ring's width.
+    private static let flickRise: CGFloat = 0.43
     /// Sideways drift along the flick's angle, as a multiple of the straight
     /// line from the hand's tip to the landing height. At 1, with the tip
     /// about 1500 units below the bull, the 20's treble needs a flick within

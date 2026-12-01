@@ -27,7 +27,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 | Phase | Ships | Spec |
 |---|---|---|
-| 14 | **Darts** (High score and 301) and **Anagrams**: real-time turns played as chained moves, throw input, a word list | `phases/14_Darts_Anagrams.md` (rewritten 2026-11-26): A next. Runs before 13 |
+| 14 | **Darts** (High score and 301) and **Anagrams**: real-time turns played as chained moves, throw input, a word list | `phases/14_Darts_Anagrams.md`: all Parts built. Anagrams and the tap games verified on devices (2026-11-30); Darts' Part B phone checks left. Runs before 13 |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 15 | 8-Ball, Mini Golf (project-owned physics, recorded outcomes) | `phases/15_8Ball_MiniGolf.md` |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
