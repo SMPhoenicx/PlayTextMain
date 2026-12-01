@@ -47,6 +47,10 @@ struct BoardImageTests {
         // ring. Anagrams has no moves: these are its rounds, in seat order.
         (.anagrams, ["cat"]),
         (.anagrams, ["cat", "star"]),
+        // P1's break pots the 3 (the cue placed, an empty spot in the rack),
+        // then a stripped history with groups taken.
+        (.eightBall, EightBallRendererTests.breakPot),
+        (.eightBall, EightBallRendererTests.solids),
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,

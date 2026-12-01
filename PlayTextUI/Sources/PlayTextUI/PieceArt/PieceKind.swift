@@ -48,6 +48,11 @@ public enum PieceKind: Hashable, Sendable {
     /// letter (lowercase a–z, shown uppercase) in `markDark`; face down,
     /// with no letter, when `letter` is nil.
     case letterTile(Character?)
+    /// An 8-Ball ball by id (0 the cue, 1–7 solids, 8, 9–15 stripes), with
+    /// a soft drop shadow. Its colors come from its id (`color` is ignored):
+    /// a solid is its `poolBalls` color with a cream number spot, a stripe a
+    /// cream ball with a band of it, the cue cream, the 8 `markDark`.
+    case poolBall(Int)
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the
     /// bubble and the placement screen share.

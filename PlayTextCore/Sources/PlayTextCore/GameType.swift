@@ -27,6 +27,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     case crazy8       = "c8x"
     case darts        = "drt"
     case anagrams     = "ana"
+    case eightBall    = "8bl"
 
     // Declared here, not in the extension: conforming an imported type to an
     // imported protocol is a compiler warning.
@@ -46,6 +47,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .crazy8:       return "Crazy 8"
         case .darts:        return "Darts"
         case .anagrams:     return "Anagrams"
+        case .eightBall:    return "8-Ball"
         }
     }
 
@@ -154,6 +156,17 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
             can't play a word twice. Neither of you sees the other's words \
             until both have played. The higher total wins; equal totals draw.
             """
+        case .eightBall:
+            return """
+            Break from behind the line, then take turns shooting the white \
+            cue ball. The first player to pot only solids or only stripes \
+            after the break takes that group. Pot one of yours and you shoot \
+            again. A foul gives your opponent the cue ball anywhere: potting \
+            the cue, hitting nothing, or hitting another ball before one of \
+            yours. Once your group is cleared, pot the 8 to win. Pot the 8 \
+            any earlier, or with a foul, and you lose. An 8 potted on the \
+            break comes back up and the turn ends.
+            """
         }
     }
 
@@ -161,7 +174,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var seatCount: ClosedRange<Int> {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts, .anagrams:
+             .seaBattle, .darts, .anagrams, .eightBall:
             return 2...2
         case .crazy8:
             // A room may hold only its creator; the deal needs the engine's 2.
@@ -186,7 +199,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var usesSeed: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts:
+             .seaBattle, .darts, .eightBall:
             return false
         case .crazy8, .anagrams:
             return true
@@ -203,7 +216,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle:
             return true
-        case .mancala, .crazy8, .darts, .anagrams:
+        case .mancala, .crazy8, .darts, .anagrams, .eightBall:
             return false
         }
     }
@@ -216,7 +229,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var playsLive: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts, .anagrams:
+             .seaBattle, .darts, .anagrams, .eightBall:
             return false
         case .crazy8:
             return true
@@ -230,7 +243,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var previewsConsequences: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .crazy8, .darts, .anagrams:
+             .crazy8, .darts, .anagrams, .eightBall:
             return true
         case .seaBattle:
             return false
@@ -248,7 +261,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .chess, .checkers:
             return true
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .seaBattle, .crazy8,
-             .darts, .anagrams:
+             .darts, .anagrams, .eightBall:
             return false
         }
     }
@@ -259,7 +272,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var hasSetupPhase: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .crazy8, .darts, .anagrams:
+             .crazy8, .darts, .anagrams, .eightBall:
             return false
         case .seaBattle:
             return true
@@ -275,7 +288,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
         case .anagrams:
             return TurnClock(duration: 60)
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return nil
         }
     }
@@ -289,7 +302,7 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     public var playsRounds: Bool {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return false
         case .anagrams:
             return true
@@ -490,6 +503,9 @@ extension GameType {
         case .darts:
             guard let engine = dartsEngine(payload) else { return nil }
             return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
+        case .eightBall:
+            guard let engine = EightBallEngine.replay(payload.m) else { return nil }
+            return Snapshot(currentPlayer: engine.currentPlayerNumber, outcome: engine.outcome)
         case .anagrams:
             // The seed is the game's identity, and a round only sits in a
             // claimed seat: one in an open seat would be one the sender
@@ -584,6 +600,17 @@ extension GameType {
         case .anagrams:
             guard let engine = anagramsEngine(payload), engine.outcome != .inProgress else { return nil }
             return Scores(p1: "\(engine.score(for: 1))", p2: "\(engine.score(for: 2))")
+        case .eightBall:
+            // Each seat's group and how many of it are down, or "Open" before groups.
+            guard let engine = EightBallEngine.replay(payload.m) else { return nil }
+            func pill(_ player: Int) -> String {
+                switch engine.group(of: player) {
+                case .solids?:  return "Solids \(engine.pottedCount(of: .solids))"
+                case .stripes?: return "Stripes \(engine.pottedCount(of: .stripes))"
+                case nil:       return "Open"
+                }
+            }
+            return Scores(p1: pill(1), p2: pill(2))
         }
     }
 
@@ -595,7 +622,7 @@ extension GameType {
     public func scores(payload: GamePayload, viewer: Int?) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return scores(payload: payload)
         case .anagrams:
             guard let engine = anagramsEngine(payload) else { return nil }
@@ -614,7 +641,7 @@ extension GameType {
     public func roundScores(viewer: Int, round: [String]) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return nil
         case .anagrams:
             let mine = "\(AnagramsEngine.points(for: round))"
@@ -630,7 +657,7 @@ extension GameType {
         guard let snapshot = snapshot(payload: payload) else { return false }
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return snapshot.currentPlayer == player
         case .anagrams:
             let rounds = payload.su ?? []
@@ -648,7 +675,7 @@ extension GameType {
     public func addingRound(_ words: [String], seat: Int, to payload: GamePayload) -> GamePayload? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts:
+             .seaBattle, .crazy8, .darts, .eightBall:
             return nil
         case .anagrams:
             guard payload.p.indices.contains(seat) else { return nil }
@@ -686,7 +713,7 @@ extension GameType {
         // Never Anagrams' letters or words: the note has no viewpoint, and
         // they're hidden until Start and until both have played.
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .crazy8, .darts,
-             .anagrams:
+             .anagrams, .eightBall:
             return nil
         case .seaBattle:
             guard let rules = seaBattleRules(payload),
@@ -757,6 +784,10 @@ extension GameType {
             guard let decoded = AnagramsEngine.decodeMove(move),
                   let engine = anagramsEngine(payload) else { return false }
             return engine.isLegal(decoded)
+        case .eightBall:
+            guard let decoded = EightBallEngine.decodeMove(move),
+                  let engine = EightBallEngine.replay(payload.m) else { return false }
+            return engine.isLegal(decoded)
         }
     }
 
@@ -782,9 +813,17 @@ extension GameType {
     /// its newest turn only when someone else played it.
     public func lastMover(payload: GamePayload) -> Int? {
         guard !payload.m.isEmpty, snapshot(payload: payload) != nil else { return nil }
-        var before = payload
-        before.m.removeLast()
-        return snapshot(payload: before)?.currentPlayer
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts, .anagrams:
+            var before = payload
+            before.m.removeLast()
+            return snapshot(payload: before)?.currentPlayer
+        case .eightBall:
+            // A stripped history's prefix doesn't replay: its newest move
+            // would be missing fields. The engine records who shot last.
+            return EightBallEngine.replay(payload.m)?.newestTurn.last?.player
+        }
     }
 
     /// `moves` if they still hold as `token`'s chain on `payload`: each one
@@ -834,15 +873,36 @@ extension GameType {
         }
     }
 
-    /// The payload to send after `newMove`. Every game appends today; Phase 15
-    /// uses this hook to strip history for 8-Ball.
+    /// The payload to send after `newMove`. Every game appends, except
+    /// 8-Ball, whose history is stripped by place (`EightBallEngine.stripped`).
     public func preparePayloadForAppend(payload: GamePayload, newMove: String) -> GamePayload {
+        var next = payload
+        next.m.append(newMove)
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
              .seaBattle, .crazy8, .darts, .anagrams:
-            var next = payload
-            next.m.append(newMove)
             return next
+        case .eightBall:
+            // A history that doesn't strip doesn't replay either, so it's
+            // appended as is and replay rejects it, as for any other game.
+            if let stripped = EightBallEngine.stripped(next.m) { next.m = stripped }
+            return next
+        }
+    }
+
+    /// Whether `longer` continues `shorter`: the same game with moves added.
+    /// Every game only appends, except 8-Ball, which strips the history it
+    /// appends to, so its older moves lose fields as the game goes on.
+    public func historyExtends(_ shorter: [String], to longer: [String]) -> Bool {
+        switch self {
+        case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
+             .seaBattle, .crazy8, .darts, .anagrams:
+            return longer.starts(with: shorter)
+        case .eightBall:
+            // Stripping `shorter` plus the new moves (each already in its
+            // final form) gives back `longer` exactly when it continues it.
+            guard longer.count >= shorter.count else { return false }
+            return EightBallEngine.stripped(shorter + longer.dropFirst(shorter.count)) == longer
         }
     }
 }

@@ -73,6 +73,9 @@ public struct Theme: Sendable {
     public let boneSquare: UIColor
     /// Mancala's three stone tones.
     public let pebbles: [UIColor]
+    /// 8-Ball's seven ball colors, the 1 to the 7; the 9 to the 15 are their
+    /// stripes. The cue and the stripes' base are `markCream`, the 8 `markDark`.
+    public let poolBalls: [UIColor]
     /// The live bubble's caption bar and its text: dynamic, because the bar
     /// sits in the chat rather than on the felt.
     public let captionBar: UIColor

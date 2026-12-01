@@ -121,7 +121,7 @@ extension GameType {
                 .init(value: "301", label: "301",
                       summary: "Count down from 301 to exactly zero. Going under busts the round."),
             ])]
-        case .connectFour, .gomoku, .reversi, .chess, .crazy8, .anagrams:
+        case .connectFour, .gomoku, .reversi, .chess, .crazy8, .anagrams, .eightBall:
             return []
         }
     }
@@ -150,7 +150,7 @@ extension GameType {
         case .anagrams:
             return [.letters]
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers,
-             .chess, .seaBattle, .crazy8, .darts:
+             .chess, .seaBattle, .crazy8, .darts, .eightBall:
             return []
         }
     }

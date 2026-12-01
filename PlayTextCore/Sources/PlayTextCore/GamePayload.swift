@@ -115,7 +115,8 @@ public struct GamePayload: Codable, Equatable, Sendable {
             mine[seat] == nil || (theirs.indices.contains(seat) && theirs[seat] == mine[seat])
         }
         let addsSetup = mine.compactMap { $0 }.count < theirs.compactMap { $0 }.count
-        return g == other.g && other.m.starts(with: m) && keepsSetup && (m.count < other.m.count || addsSetup)
+        let extends = GameType(rawValue: g)?.historyExtends(m, to: other.m) ?? other.m.starts(with: m)
+        return g == other.g && extends && keepsSetup && (m.count < other.m.count || addsSetup)
     }
 
     private struct VersionProbe: Decodable {

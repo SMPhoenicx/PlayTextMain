@@ -52,6 +52,12 @@ struct ThemeTests {
         #expect(Theme.play.pebbles.count == 3)
     }
 
+    @Test("There are seven pool ball colors, all different")
+    func poolBallCount() {
+        #expect(Theme.play.poolBalls.count == 7)
+        #expect(Set(Theme.play.poolBalls.map(RGBA8.init)).count == 7)
+    }
+
     @Test("Board metrics: a 6 pt board ledge and an 18 pt board radius")
     func boardMetrics() {
         #expect(Theme.play.metrics.boardLedge == 6)

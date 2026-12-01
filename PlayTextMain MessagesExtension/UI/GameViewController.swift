@@ -560,6 +560,7 @@ final class GameViewController: UIViewController {
         case .crazy8:       return Crazy8Scene(size: size)
         case .darts:        return DartsScene(size: size)
         case .anagrams:     return AnagramsScene(size: size)
+        case .eightBall:    return EightBallScene(size: size)
         }
     }
 

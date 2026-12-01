@@ -36,7 +36,7 @@ struct GameTypeAppearanceTests {
         (GameType.ticTacToe, BoardStyle.bone), (.connectFour, .bone), (.gomoku, .bone),
         (.reversi, .colored(hue: 150)), (.mancala, .colored(hue: 75)), (.dotsAndBoxes, .bone),
         (.chess, .squares), (.checkers, .squares), (.seaBattle, .colored(hue: 249)),
-        (.crazy8, .colored(hue: 20)), (.darts, .colored(hue: 270)),
+        (.crazy8, .colored(hue: 20)), (.darts, .colored(hue: 270)), (.eightBall, .colored(hue: 145)),
     ])
     func boardStyle(game: GameType, style: BoardStyle) {
         #expect(game.boardStyle == style)

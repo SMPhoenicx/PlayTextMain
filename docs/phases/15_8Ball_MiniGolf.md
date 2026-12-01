@@ -255,6 +255,14 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 1. The rack and the table at the small card and full height.
 2. The bubble and the tile.
 
+**Built (Part C1):**
+- **Names differ from the spec:** the piece is `PieceKind.poolBall(Int)`, its color from `PieceArt.poolBallColor(_:)`. The tests are a new `EightBallRendererTests` plus rows in the shared tables, not `BoardRendererTests`.
+- **Allowed list widened (Suman's call):** Core's `lastMover` (an exhaustive switch; 8-Ball's arm reads `newestTurn`) and `isStrictPrefix`, which now asks a new `GameType.historyExtends(_:to:)`. Every other game keeps `starts(with:)`; for 8-Ball the longer history extends the shorter one when stripping the shorter plus the new moves gives the longer. Also `Theme.swift` (the `poolBalls` token), `ThemeFixtures`/`ThemeTests`, and `HomeMenuView` (the tile).
+- **Look:** classic green cloth, `.colored(hue: 145)`. The rail is the slab's ledge color, the pockets are wells on `PoolTable.pockets`, and the head string and foot spot are in the marking. `PoolTableDrawing` (in `EightBallRenderer.swift`) owns the layout and sizes for the bubble, the scene and the tile. The tile has no rail: it's too thin to read at tile size.
+- **Scene:** portrait (head at the bottom) when taller than wide, landscape otherwise. The owner hands it raw histories (the payload's stripped moves plus this turn's full ones), so it strips them before replaying. `renderBeforeEntrance` draws `turnStartPositions`.
+- **Caption:** P1's pill first, so a receiver after P2 takes solids sees "Stripes 0 – Solids 1". Before groups it reads "Open – Open".
+- **Bubble:** landscape, 300 pt wide and about 170 pt tall.
+
 ## Part C2 — Aim, shoot, replay
 
 **Input** (`usesLocalRound`, one pan recognizer; where a drag starts decides what it does):

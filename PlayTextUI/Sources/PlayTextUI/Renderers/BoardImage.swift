@@ -109,6 +109,9 @@ public enum BoardImage {
                                           totals: totals, winner: winner,
                                           style: config.map(gameType.boardStyle(config:)) ?? gameType.boardStyle,
                                           size: size, traits: traits)
+        case .eightBall:
+            let engine = EightBallEngine.replay(moves) ?? EightBallEngine()
+            return EightBallRenderer.image(for: engine, style: gameType.boardStyle, size: size, traits: traits)
         }
     }
 

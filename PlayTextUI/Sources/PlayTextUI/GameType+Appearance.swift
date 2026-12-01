@@ -33,6 +33,9 @@ public extension GameType {
         // A warm red, clear of its grid neighbours (Darts, Sea Battle, and
         // Checkers above it in the menu). Tuned from screenshots.
         case .anagrams:     return 0
+        // Pool cloth green, clear of its menu neighbours (Anagrams, and Sea
+        // Battle above it). Tuned from screenshots.
+        case .eightBall:    return 145
         }
     }
 
@@ -56,7 +59,7 @@ public extension GameType {
             case .ultimate: return Self.ultimateHue
             }
         case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts, .anagrams:
+             .darts, .anagrams, .eightBall:
             return accentHue
         }
     }
@@ -77,7 +80,7 @@ public extension GameType {
             case .avalanche: return .colored(hue: Self.avalancheSlabHue, lift: Self.avalancheSlabLift)
             }
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts, .anagrams:
+             .darts, .anagrams, .eightBall:
             return boardStyle
         }
     }
@@ -90,7 +93,7 @@ public extension GameType {
         case .checkers:
             return 0.10
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle,
-             .crazy8, .darts, .anagrams:
+             .crazy8, .darts, .anagrams, .eightBall:
             return nil
         }
     }
@@ -108,6 +111,8 @@ public extension GameType {
         case .darts:                                         return .colored(hue: 270)
         // The tile rack's slab, in the tile's red, under cream letter tiles.
         case .anagrams:                                      return .colored(hue: 0)
+        // The cloth, in the tile's green.
+        case .eightBall:                                     return .colored(hue: 145)
         case .chess, .checkers:                              return .squares
         }
     }
@@ -136,7 +141,7 @@ public extension GameType {
             // White moves first.
             return (theme.markCream, theme.markDark)
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
-             .anagrams:
+             .anagrams, .eightBall:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -154,7 +159,8 @@ public extension GameType {
             // Crazy 8's seats have no colors, so every pill is the accent.
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
-        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts, .anagrams:
+        case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts, .anagrams,
+             .eightBall:
             return marks
         }
     }
@@ -174,6 +180,8 @@ public extension GameType {
         case .darts:                return .dart(.stuck)
         // The tiles are shared, so a seat's mark is only its color.
         case .anagrams:             return .stone
+        // The balls belong to no seat; the cue stands in for both.
+        case .eightBall:            return .poolBall(0)
         }
     }
 
@@ -186,7 +194,7 @@ public extension GameType {
         case .reversi, .chess:
             return true
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
-             .anagrams:
+             .anagrams, .eightBall:
             return false
         }
     }
@@ -197,7 +205,7 @@ public extension GameType {
     func avatarKind(for player: Int) -> PieceKind {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts, .anagrams:
+             .seaBattle, .darts, .anagrams, .eightBall:
             return .stone
         case .crazy8:
             return .cardBack

@@ -38,6 +38,36 @@ struct GameTypeTests {
     /// Crazy 8's seed-18 game, which seat 0 wins on its 93rd move.
     private static let crazy8Game = Crazy8EngineTests.toWin
 
+    // MARK: 8-Ball fixtures (EightBallEngineTests has the rules)
+
+    /// A POS field: the cue in the kitchen and every racked ball on its spot,
+    /// minus `potted`.
+    private static func poolPositions(minus potted: [Int] = []) -> String {
+        ([PoolBall(id: 0, x: 3000, y: 5000)] + PoolTable.rack.filter { !potted.contains($0.id) })
+            .sorted { $0.id < $1.id }
+            .map { "\($0.id):\($0.x),\($0.y)" }.joined(separator: ";")
+    }
+
+    /// P1 breaks legally and pots nothing: P2's turn.
+    static let poolBreak = "0,500,3000,5000||1|" + poolPositions()
+    /// P1 breaks and pots the 3: P1 shoots again on an open table.
+    static let poolBreakPot = "0,500,3000,5000|3|1|" + poolPositions(minus: [3])
+    /// After `poolBreak`, P2 pots the 3, takes solids and shoots again.
+    static let poolPot3 = "0,500|3|3|" + poolPositions(minus: [3])
+    /// P2 then pots the 4.
+    static let poolPot4 = "0,500|4|4|" + poolPositions(minus: [3, 4])
+    /// P2 then misses: P1's turn.
+    static let poolMiss = "0,500||4|" + poolPositions(minus: [3])
+    /// What a receiver holds after P2's pot of the 3.
+    static let poolSolids = EightBallEngine.stripped([poolBreak, poolPot3])!
+    /// P2 clears the solids, then pots the 8 to win. All but the last move are stripped.
+    static let poolP2Wins: [String] = {
+        let clears = (1...7).map { "0,500|\($0)|\($0)|" + poolPositions(minus: Array(1...$0)) }
+        return EightBallEngine.stripped([poolBreak] + clears)! + ["0,500|8|8|" + poolPositions(minus: Array(1...8))]
+    }()
+    /// P2 pots the 8 before clearing their group: P1 wins.
+    static let poolEarlyEight = [poolBreak, "0,500|8|3|" + poolPositions(minus: [8])]
+
     /// A Sea Battle invite nobody has joined: no fleets yet.
     private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
     /// The joiner's fleet is in, with their claim; the creator places next.
@@ -87,6 +117,8 @@ struct GameTypeTests {
         (.reversi, ["37", "45", "44", "29", "21", "43", "30", "31", "39", "14", "23"], 1),
         // A dart that isn't the round's third keeps the thrower.
         (.darts, ["0,0", "0,0"], 1),
+        // A legal pot of one of P2's own balls.
+        (.eightBall, GameTypeTests.poolSolids, 2),
     ])
     func extraTurnSnapshot(gameType: GameType, moves: [String], mover: Int) throws {
         let snapshot = try #require(gameType.snapshot(payload: payload(gameType, moves: moves)))
@@ -122,6 +154,8 @@ struct GameTypeTests {
         (.darts, ["0,0,0"]),
         (.darts, ["-0,5"]),         // "-0" isn't the one spelling of 0
         (.darts, GameTypeTests.dartsAllMisses + ["0,0"]),  // a dart after the game ends
+        (.eightBall, [GameTypeTests.poolBreak, GameTypeTests.poolPot3]),  // not stripped
+        (.eightBall, ["0,500|||"]),                                     // the break needs a placement
     ])
     func tamperedHistoryHasNoSnapshot(gameType: GameType, moves: [String]) {
         #expect(gameType.snapshot(payload: payload(gameType, moves: moves)) == nil)
@@ -201,6 +235,7 @@ struct GameTypeTests {
         (.crazy8, [], "p:8H:H"),
         // Off the board, but on the coordinate grid.
         (.darts, ["0,0"], "-1500,1500"),
+        (.eightBall, [GameTypeTests.poolBreak], GameTypeTests.poolPot3),
     ])
     func legalMove(gameType: GameType, moves: [String], move: String) {
         #expect(gameType.isLegal(payload: payload(gameType, moves: moves), move: move))
@@ -233,6 +268,7 @@ struct GameTypeTests {
         (.chess, "e2e9"),
         (.checkers, "32-28"),
         (.darts, "1501,0"),
+        (.eightBall, "36000,500,3000,5000||1|"),     // an angle past 359.99°
     ])
     func outOfRangeMoveIsIllegal(gameType: GameType, move: String) {
         #expect(!gameType.isLegal(payload: payload(gameType, moves: []), move: move))
@@ -287,6 +323,9 @@ struct GameTypeTests {
         // High score: running totals. T20, then the inner bull.
         (.darts, [], Scores(p1: "0", p2: "0")),
         (.darts, ["0,605", "0,0"], Scores(p1: "110", p2: "0")),
+        // Each seat's group and how many of it are down; "Open" before groups.
+        (.eightBall, [], Scores(p1: "Open", p2: "Open")),
+        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Stripes 0", p2: "Solids 1")),
     ])
     func scoredGameScores(gameType: GameType, moves: [String], expected: Scores) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == expected)
@@ -297,6 +336,7 @@ struct GameTypeTests {
         (.mancala, ["7"]),
         (.dotsAndBoxes, ["0", "0"]),
         (.darts, ["01,0"]),
+        (.eightBall, [GameTypeTests.poolBreak, GameTypeTests.poolPot3]),
     ])
     func tamperedHistoryHasNoScores(gameType: GameType, moves: [String]) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == nil)
@@ -356,6 +396,9 @@ struct GameTypeTests {
         // A round's first and second darts.
         (.darts, [], "0,0", 1),
         (.darts, ["0,0"], "0,-1500", 1),
+        // A break that pots a ball, and a legal pot of one's own group.
+        (.eightBall, [], GameTypeTests.poolBreakPot, 1),
+        (.eightBall, GameTypeTests.poolSolids, GameTypeTests.poolPot4, 2),
     ])
     func extraTurnKeepsTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -379,6 +422,7 @@ struct GameTypeTests {
         (.crazy8, Array(GameTypeTests.crazy8Game.prefix(11)), "d", 2),      // a kept draw
         (.crazy8, Array(GameTypeTests.crazy8Game.prefix(14)), "dp:JC", 1),  // a drawn card played
         (.darts, ["0,0", "0,0"], "0,0", 1),               // a round's third dart
+        (.eightBall, [], GameTypeTests.poolBreak, 1),       // a break that pots nothing
     ])
     func ordinaryMovePassesTurn(gameType: GameType, moves: [String], move: String, player: Int) {
         let step = gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player)
@@ -400,6 +444,8 @@ struct GameTypeTests {
         (.reversi, GameTypeTests.encoded(ReversiEngineTests.drawGame), 1),
         // P2's 18th dart ends High score 0–0.
         (.darts, GameTypeTests.dartsAllMisses, 2),
+        // P2 pots the 8 early and loses.
+        (.eightBall, GameTypeTests.poolEarlyEight, 2),
     ])
     func nonWinningFinishPassesTurn(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -425,6 +471,8 @@ struct GameTypeTests {
         (.crazy8, GameTypeTests.crazy8Game, 1),
         // P2's last dart ends High score 450–0.
         (.darts, GameTypeTests.dartsP2Wins, 2),
+        // P2 pots the 8 after clearing the solids.
+        (.eightBall, GameTypeTests.poolP2Wins, 2),
     ])
     func winningMoveWinsForMover(gameType: GameType, game: [String], player: Int) throws {
         let last = try #require(game.last)
@@ -490,6 +538,7 @@ struct GameTypeTests {
         (.seaBattle, ["00"], "00", 1),                      // a cell already fired at
         (.darts, [], "0,0", 2),                             // P1 is to throw
         (.darts, ["0,0"], "0,0", 2),                        // P1's round isn't over
+        (.eightBall, [], GameTypeTests.poolBreak, 2),       // P1 breaks
     ])
     func illegalMoveHasNoTurnStep(gameType: GameType, moves: [String], move: String, player: Int) {
         #expect(gameType.turnStep(payload: payload(gameType, moves: moves), move: move, player: player) == nil)
@@ -508,6 +557,11 @@ struct GameTypeTests {
         (.seaBattle, ["00", "10", "55", "00"], 2),  // then P2 shoots
         (.darts, ["0,0", "0,0", "0,0"], 1),         // P1's whole round
         (.darts, ["0,0", "0,0", "0,0", "0,0"], 2),  // then P2's first dart
+        // A stripped history's prefix doesn't replay, so the engine says who shot.
+        (.eightBall, [GameTypeTests.poolBreak], 1),
+        (.eightBall, GameTypeTests.poolSolids, 2),
+        (.eightBall, EightBallEngine.stripped([GameTypeTests.poolBreak, GameTypeTests.poolPot3,
+                                               GameTypeTests.poolMiss])!, 2),   // P2's miss passed the turn
     ])
     func lastMover(gameType: GameType, moves: [String], mover: Int) {
         #expect(gameType.lastMover(payload: payload(gameType, moves: moves)) == mover)
@@ -534,6 +588,9 @@ struct GameTypeTests {
         (.seaBattle, [], "alice", ["00", "10"]),
         // The joiner's first two darts on the invite.
         (.darts, [], "alice", ["0,0", "0,-1500"]),
+        // The joiner's break pots the 3, then their pot of the 4 takes solids.
+        (.eightBall, [], "alice", [GameTypeTests.poolBreakPot,
+                                   "0,500|4|4|" + GameTypeTests.poolPositions(minus: [3, 4])]),
     ])
     func chainRestores(gameType: GameType, history: [String], token: String, chain: [String]) {
         let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
@@ -560,6 +617,8 @@ struct GameTypeTests {
         (.dotsAndBoxes, ["0", "4", "20"], "bob", []),
         // A round's third dart passes the turn, so it's never saved.
         (.darts, [], "alice", ["0,0", "0,0", "0,0"]),
+        // A break that pots nothing passes the turn, so it's never saved.
+        (.eightBall, [], "alice", [GameTypeTests.poolBreak]),
     ])
     func chainDoesntRestore(gameType: GameType, history: [String], token: String, chain: [String]) {
         let restored = gameType.restorableChain(payload: payload(gameType, moves: history), token: token,
@@ -572,10 +631,10 @@ struct GameTypeTests {
 
     // Previewing every pit's sowing would solve Mancala, Crazy 8 plays live,
     // and a dart is thrown, not tried, so their taps (and throws) send.
-    @Test("Every game but Mancala, Crazy 8 and Darts previews the move that passes the turn", arguments: [
+    @Test("Every game but Mancala, Crazy 8, Darts and 8-Ball previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, true), (.crazy8, false), (.darts, false),
+        (.seaBattle, true), (.crazy8, false), (.darts, false), (.eightBall, false),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -585,7 +644,7 @@ struct GameTypeTests {
     @Test("Every game but Sea Battle previews a move's consequences", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, true), (.chess, true), (.checkers, true),
-        (.seaBattle, false), (.crazy8, true), (.darts, true),
+        (.seaBattle, false), (.crazy8, true), (.darts, true), (.eightBall, true),
     ])
     func previewsConsequences(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsConsequences == expected)
@@ -626,6 +685,10 @@ struct GameTypeTests {
         (.darts, .keepsTurn, .commit),
         (.darts, .passesTurn, .send),
         (.darts, .winsForMover, .celebrateThenSend),
+        // A shot that keeps the turn commits; one that passes it sends from the shot.
+        (.eightBall, .keepsTurn, .commit),
+        (.eightBall, .passesTurn, .send),
+        (.eightBall, .winsForMover, .celebrateThenSend),
         // Every Crazy 8 move passes the turn or wins, so every tap sends.
         (.crazy8, .passesTurn, .send),
         (.crazy8, .winsForMover, .celebrateThenSend),
@@ -737,6 +800,40 @@ struct GameTypeTests {
         var expected = before
         expected.m = ["0", "1"]
         #expect(after == expected)
+    }
+
+    @Test("8-Ball's append strips the history by place")
+    func eightBallAppendStrips() {
+        let before = payload(.eightBall, moves: [Self.poolBreak])
+
+        let after = GameType.eightBall.preparePayloadForAppend(payload: before, newMove: Self.poolPot3)
+
+        #expect(after.m == Self.poolSolids)
+        #expect(after.m[0] != Self.poolBreak)
+        #expect(GameType.eightBall.snapshot(payload: after) != nil)
+    }
+
+    // MARK: - historyExtends(_:to:)
+
+    @Test("A stripped 8-Ball history extends the one it grew from, not another")
+    func eightBallHistoryExtends() {
+        let afterMiss = EightBallEngine.stripped([Self.poolBreak, Self.poolPot3, Self.poolMiss])!
+
+        #expect(GameType.eightBall.historyExtends([Self.poolBreak], to: Self.poolSolids))
+        // A whole turn sent at once: the pot is stripped to a mid-turn move.
+        #expect(GameType.eightBall.historyExtends([Self.poolBreak], to: afterMiss))
+        #expect(GameType.eightBall.historyExtends(Self.poolSolids, to: afterMiss))
+        #expect(GameType.eightBall.historyExtends([], to: Self.poolSolids))
+        #expect(GameType.eightBall.historyExtends(Self.poolSolids, to: Self.poolSolids))
+        #expect(!GameType.eightBall.historyExtends([Self.poolBreakPot], to: Self.poolSolids))
+        #expect(!GameType.eightBall.historyExtends(afterMiss, to: Self.poolSolids))
+    }
+
+    @Test("Other games' histories extend by appending")
+    func appendHistoryExtends() {
+        #expect(GameType.ticTacToe.historyExtends(["4"], to: ["4", "0"]))
+        #expect(!GameType.ticTacToe.historyExtends(["4"], to: ["0", "4"]))
+        #expect(!GameType.ticTacToe.historyExtends(["4", "0"], to: ["4"]))
     }
 
     // MARK: - invitePayload(creatorToken:seed:)

@@ -176,12 +176,54 @@ struct PieceArtTests {
         #expect(resolve(PieceArt.suitColor(.clubs)) == resolve(theme.markDark))
     }
 
+    @Test("Each stripe shares its solid's color, the 8 is markDark and the cue cream")
+    func poolBallColors() {
+        let resolve = { (color: UIColor) in RGBA8(color.resolvedColor(with: light)) }
+
+        for solid in 1...7 {
+            #expect(resolve(PieceArt.poolBallColor(solid)) == resolve(PieceArt.poolBallColor(solid + 8)))
+            #expect(resolve(PieceArt.poolBallColor(solid)) == resolve(theme.poolBalls[solid - 1]))
+        }
+        #expect(resolve(PieceArt.poolBallColor(8)) == resolve(theme.markDark))
+        #expect(resolve(PieceArt.poolBallColor(0)) == resolve(theme.markCream))
+    }
+
+    @Test("A stripe draws differently from its solid")
+    func stripeDiffersFromSolid() throws {
+        let solid = try #require(render(.poolBall(1), color: theme.markCream).pngData())
+        let stripe = try #require(render(.poolBall(9), color: theme.markCream).pngData())
+
+        #expect(solid != stripe)
+    }
+
+    @Test("A ball's number is drawn only at or above the minimum size")
+    func numberOnlyWhenLegible() throws {
+        // The 1 is yellow on a cream spot, so only its digit is dark.
+        let dark = RGBA8(theme.markDark.resolvedColor(with: light))
+        func darkPixels(side: CGFloat) throws -> Int {
+            let rect = CGRect(x: 0, y: 0, width: side, height: side * 1.2)
+            let renderTraits = traits(.light, scale: 3)
+            let image = UIGraphicsImageRenderer(size: rect.size, format: UIGraphicsImageRendererFormat(for: renderTraits))
+                .image { context in
+                    PieceArt.draw(.poolBall(1), color: theme.markCream, in: rect, ctx: context.cgContext,
+                                  traits: renderTraits)
+                }
+            return try #require(Bitmap(image)).count { pixel in
+                pixel.a == 255 && zip(pixel.rgb, [dark.r, dark.g, dark.b]).allSatisfy { abs(Int($0) - Int($1)) <= 40 }
+            }
+        }
+
+        #expect(try darkPixels(side: PieceArt.ballNumberMinDiameter - 2) == 0)
+        #expect(try darkPixels(side: 60) > 0)
+    }
+
     @Test("Every kind paints inside its rect and leaves the corners clear",
           arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot,
                       .checker(king: false), .checker(king: true),
                       .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
                       .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts),
-                      .dart(.held), .dart(.stuck), .letterTile("a"), .letterTile("w"), .letterTile(nil)])
+                      .dart(.held), .dart(.stuck), .letterTile("a"), .letterTile("w"), .letterTile(nil),
+                      .poolBall(0), .poolBall(1), .poolBall(8), .poolBall(9)])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 
@@ -363,6 +405,7 @@ struct PieceArtTests {
         #expect(PieceArt.shipOutline(.ship(length: 2, vertical: false), in: CGRect(x: 0, y: 0, width: 50, height: 20)) != nil)
         #expect(PieceArt.shipOutline(.stone, in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
         #expect(PieceArt.shipOutline(.letterTile("a"), in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
+        #expect(PieceArt.shipOutline(.poolBall(8), in: CGRect(x: 0, y: 0, width: 20, height: 20)) == nil)
     }
 
     @Test("A ship's rect is its bounding box inset 12% of a cell")
