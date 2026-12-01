@@ -84,7 +84,7 @@ protocol GameSceneProtocol: SKScene {
     /// destinations; a tap on one of those returns the full move; the selected
     /// piece again, or any other square, clears the selection and returns nil.
     /// A scene that `usesLocalRound` gets taps only on my turn, for its own
-    /// controls (8-Ball's Shoot and cue placement; Darts takes none), and
+    /// controls (8-Ball's cue placement and tap-to-aim; Darts takes none), and
     /// must ignore them while it replays: the owner doesn't catch it up first.
     func move(atScenePoint point: CGPoint) -> String?
 

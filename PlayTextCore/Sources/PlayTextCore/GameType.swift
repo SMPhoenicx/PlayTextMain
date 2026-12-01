@@ -616,15 +616,20 @@ extension GameType {
     }
 
     /// The scores the header shows `viewer` (a player number; nil for a
-    /// spectator). The same as `scores(payload:)`, except in Anagrams until
+    /// spectator). The same as `scores(payload:)`, except in two games. 8-Ball has none: its scene
+    /// draws each seat's potted balls (the counts go in `accessibilityNote`). Anagrams, until
     /// the game is over: the viewer's own total (0 before their round is
     /// in), and `hiddenScore` for the other seat, whose words they mustn't
     /// learn before playing their own round. A spectator sees neither.
     public func scores(payload: GamePayload, viewer: Int?) -> Scores? {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .crazy8, .darts, .eightBall:
+             .seaBattle, .crazy8, .darts:
             return scores(payload: payload)
+        case .eightBall:
+            // The scene draws each seat's potted balls over the table (Suman,
+            // 2026-12-01), so the pills show names only; the caption keeps text.
+            return nil
         case .anagrams:
             guard let engine = anagramsEngine(payload) else { return nil }
             guard engine.outcome == .inProgress else { return scores(payload: payload) }
@@ -708,14 +713,24 @@ extension GameType {
     /// check (the board tints the king's square). nil otherwise, including at
     /// mate, whose outcome sentence already says it. Sea Battle's ships
     /// afloat per player once both fleets are in (the fleet list's counts);
-    /// neutral, since the note has no viewpoint.
+    /// neutral, since the note has no viewpoint. 8-Ball's groups and counts,
+    /// since its pills show none.
     public func accessibilityNote(payload: GamePayload) -> String? {
         switch self {
         // Never Anagrams' letters or words: the note has no viewpoint, and
         // they're hidden until Start and until both have played.
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .checkers, .crazy8, .darts,
-             .anagrams, .eightBall:
+             .anagrams:
             return nil
+        case .eightBall:
+            // The header's pills show no score here; the scene's ball rows
+            // aren't readable, so the counts go in the note.
+            guard let engine = EightBallEngine.replay(payload.m), let scores = scores(payload: payload) else {
+                return nil
+            }
+            guard engine.group(of: 1) != nil else { return "Open table." }
+            return "Player 1 \(scores.p1), Player 2 \(scores.p2)."
+
         case .seaBattle:
             guard let rules = seaBattleRules(payload),
                   let engine = SeaBattleEngine.replay(payload.m, setup: .init(rules: rules, placements: payload.su))

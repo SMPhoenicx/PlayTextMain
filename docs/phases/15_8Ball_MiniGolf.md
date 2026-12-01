@@ -269,18 +269,18 @@ Every `/add-game` registry site, `EightBallScene.swift` (new, static drawing), t
 
 ## Part C2 — Aim, shoot, replay
 
-**Input** (`usesLocalRound`, one pan recognizer plus the tap; decided by Suman 2026-12-01: a single pull-back from anywhere, then a Shoot button):
-- **Pull back:** a drag that starts anywhere is a slingshot. The aim is the drag reversed (from where the finger went down to where it is), and the power is how far it's pulled: (pull / `maxPull`)^`powerCurve`, with the `minPull` dead zone. Pulls are in points, a gesture of the hand, as Darts' flick.
-- **Letting go arms the shot** and the guide stays up. Another pull re-aims; one inside the dead zone disarms. No release filter: nothing plays on release, and the guide shows exactly what Shoot sends.
-- **Shoot** is an in-scene `brand` pill under the table, dimmed until a shot is armed, with a hint beside it ("Pull back to aim.", "Place the cue, then pull back."). The control strip is reserved on every turn, so the table doesn't jump when the turn arrives. Its tap is the user's send (`GameViewController` passes a drag scene taps on my turn, without catching up a replay).
+**Input** (`usesLocalRound`, one pan recognizer plus the tap; GamePigeon's and Miniclip's, decided by Suman 2026-12-01 after the first phone test, replacing the pull-back and Shoot):
+- **Aim:** on my turn the stick and the guide are always up. A drag on the table points the cue at the finger, so the farther the finger, the finer the aim; within `minAimPoints` of the cue ball it holds. A tap on the table aims there too. Each turn starts aimed at the rack (the break) or the nearest ball the shooter may hit first.
+- **Power bar:** a sunken track in a column left of the table, with a small cue inside. Dragging down pulls the cue and fills the track in `brand`; power = (pull share)^`powerCurve`. **Letting go shoots**, with no button; a pull under `minPowerShare` goes back unplayed. No hint text.
 - **Guide:**
   - a line from the cue ball to its first contact, with a ghost ball there
   - short lines for where the object ball and the cue head off (one raycast plus the contact normal), each as long as its share of the hit
-  - the cue stick behind the ball, drawn back by the power
+  - matte `markCream` strokes over a soft `contactShadow`; the stick (`bone`, a `markDark` tip, a `boneLedge` butt wrap) draws back with the bar
 - **Ball in hand:** a drag that starts on the cue ball moves it, over legal spots; a release or a tap on the cloth snaps it to the nearest legal spot within `placementSnap`. On the break, only behind the head string.
+- **Scores:** the header pills show no score (`scores(payload:viewer:)` is nil for 8-Ball; the caption keeps its text). Over the table, each seat's row of seven sunken slots fills with the balls of its group that are down, the viewpoint's row on the left as in the header. A pot fills its slot as it drops.
 
 **A shot:**
-1. Shoot simulates to rest at once (for the move).
+1. Releasing the power bar simulates to rest at once (for the move).
 2. A stepping copy animates in `update(_:)`.
 3. At rest it snaps (a no-op on the shooter's own phone).
 4. It commits or sends by the turn step.
@@ -307,9 +307,11 @@ Effects: a potted ball shrinks into its pocket (`potDuration`). A light haptic a
 - **Playback:** each shot is planned up front (simulated to rest, so `lastAnimationDuration` is known), then a copy is stepped in `update(_:)` at real time, capped at `maxStepsPerFrame`. A replayed shot holds the stick at its pull (`aimHold` 0.35 s), then swings (`swingDuration` 0.1 s); the shooter's own shot skips the hold. Pots shrink into the pocket (`potDuration` 0.2 s). Ball–ball clicks are throttled (`clickMinSpeed`, `clickSpacing`). After the last shot every ball slides to `latestPositions` (`snapDuration` 0.15 s), fading in or out where the run and the record disagree, then the static board. Any redraw stops it.
 - **Ball in hand:** the default spot (the cue's resting spot after a foul that left it up, else behind the head string) is searched once per history; drags only move over legal spots, and the snap's search runs on release or tap, since it's too slow for every frame.
 - **Reviewer follow-ups:** a waiting celebration is voided by a new history or a failed send (`celebrationToken`), so a long roll's confetti never lands on another board. A press on Shoot that drifts into a pan is ignored instead of disarming the shot. The guide treats a ball or cushion it starts touching (within the rounding) as hit at once, as the simulator does.
-- **Known gaps (later):** an outcome the engine rejects (an overlap past `overlapTolerance`) makes Shoot a silent no-op, since the scene has no toast; a Core follow-up should keep the simulator from producing one. A pan still catches up a waiting replay, as in Darts, so an early drag skips the opponent's turn.
+- **Known gaps (later):** an outcome the engine rejects (an overlap past `overlapTolerance`) makes a release of the power bar a silent no-op (the bar goes back), since the scene has no toast; a Core follow-up should keep the simulator from producing one. A pan still catches up a waiting replay, as in Darts, so an early drag skips the opponent's turn.
 - **No tests:** the input mapping and the guide's raycast live in the scene (as the spec said); `swift test` can't reach them.
-- **Tuning to check on the phones:** `maxPullPoints` 150, `minPullPoints` 14, `powerCurve` 1.5. A short pull gives a coarse angle (at 30 pt, 1 pt is about 2°); if soft shots are hard to aim, a fine-aim gain is the next step.
+- **Follow-up from the first phone test (Suman, 2026-12-01, with GamePigeon and Miniclip recordings):** the pull-back and Shoot became drag-to-aim plus the power bar (above), the header's text scores became the ball rows, and the stick and guide grew (stick 9000 units long, 230–500 wide; guide 120 units wide with a shadow). The pool's physics now run faster and stop crisply: `PhysicsTuning.rollingDecel` (new, default 0) is a constant rolling deceleration after the friction factor, and `PoolTable.tuning` is friction 0.9985, `rollingDecel` 2500, `maxBallSpeed` 60 000. Groups stay as built: the first legal pot of one color decides.
+- **Second review (2026-12-01):** VoiceOver gets the group counts from `accessibilityNote` ("Player 1 Yellows 3, Player 2 Purples 2.", or "Open table."), since the pills show none. The bar's cue stays inside its track, its fill following the tip. Empty slots are opaque `surfaceSunken` with a `line` edge. A known gap: the rows take the newest group, so on a turn that assigns it, the receiver's rows show it from the turn's start, before the deciding pot drops.
+- **Tuning to check on the phones:** `powerCurve` 1.5, `minPowerShare` 0.04, `barTravelFraction` 0.8, `minAimPoints` 24, and the physics preset above.
 
 ## Part D1 — Course generator (Core only)
 

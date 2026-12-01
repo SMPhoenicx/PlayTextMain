@@ -4,21 +4,23 @@
 //
 //  SpriteKit rendering of the 8-Ball table (Phase 15 Parts C1 and C2): the
 //  table from `PoolTableDrawing`'s shared layout on a slab, its pockets as
-//  wells, and every ball where the newest shot left it. Under the table, on
-//  my turn, a strip with a hint and the Shoot pill.
+//  wells, and every ball where the newest shot left it. Over the table, each
+//  seat's row of seven slots, filled with the balls it has potted (the
+//  header pills show no score). Beside it, on my turn, the power bar.
 //
 //  The table turns portrait (long side up, the head at the bottom) when the
 //  scene is taller than wide, which roughly doubles the balls at full
 //  height; landscape otherwise, so the small card still shows all of it.
 //
-//  Input (`usesLocalRound`, Suman 2026-12-01): one pull-back from anywhere
-//  sets the shot, a slingshot: the aim is the drag reversed, the power how
-//  far it's pulled (`minPull` dead zone, `powerCurve`). Letting go arms it
-//  and the guide stays up; another pull re-aims. Shoot (a tap) sends it.
-//  With ball in hand, a drag that starts on the cue ball moves it instead,
-//  and a tap on the cloth puts it there, both snapped to the nearest legal
-//  spot. The scene only draws and turns input into a candidate move; the
-//  owner validates it like any tap.
+//  Input (`usesLocalRound`; GamePigeon's and Miniclip's, Suman 2026-12-01):
+//  on my turn the stick and the guide are always up. A drag on the table
+//  aims: the cue points at the finger, so the farther the finger, the finer
+//  the aim. A drag on the power bar pulls its cue down for power, and
+//  letting go shoots; a pull under `minPowerShare` puts it back. With ball
+//  in hand, a drag that starts on the cue ball moves it, and a tap on the
+//  cloth puts it there, both snapped to the nearest legal spot; any other
+//  tap on the table aims at it. The scene only draws and turns input into a
+//  candidate move; the owner validates it like any tap.
 //
 //  A shot animates by stepping a copy of the project's simulator in
 //  `update(_:)` at real elapsed time (Phase 15 shared rules: SpriteKit
@@ -49,7 +51,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     var celebrationDelay: TimeInterval { max(GameSceneDefaults.celebrationDelay, lastAnimationDuration) }
 
     private var engine = EightBallEngine()
-    /// The history last rendered: a different one drops the armed shot.
+    /// The history last rendered: a different one resets the aim and the placement.
     private var shownMoves: [String] = []
     /// What's on screen once any running playback settles: the newest
     /// turn's start, how many of its shots are drawn, and where the balls
@@ -71,22 +73,23 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private let ballLayer = SKNode()
     /// The cue stick, over the balls.
     private let stickLayer = SKNode()
-    /// The hint and the Shoot pill, under the table.
+    /// The ball rows and the power bar, on the felt.
     private let controlsLayer = SKNode()
     /// The ball sprites in `ballLayer`, by id.
     private var ballSprites: [Int: SKSpriteNode] = [:]
 
-    /// The shot set by the last pull, until Shoot or a new history.
-    private var armed: Aim?
+    /// The aim, in hundredths of a degree counterclockwise from table +x.
+    /// Set to a default each new history (`defaultAim`), then by the finger.
+    private var aimAngle: Int?
     /// Where the cue goes, with ball in hand: `defaultPlacement` until moved.
     /// Searched once per history, since a covered spot's search is slow.
     private var placement: PoolPoint?
+    /// The power bar's pull, 0...1, while it's dragged.
+    private var pullShare: CGFloat = 0
     /// The drag in progress.
     private var drag: Drag?
-    /// The Shoot pill's rect, while it's drawn.
-    private var shootRect: CGRect?
-    /// The move Shoot just returned, so its render skips the aim hold: the
-    /// player has watched the stick already.
+    /// The move the power bar just returned, so its render skips the aim
+    /// hold: the player has watched the stick already.
     private var freshShot: String?
     /// The shot animation in progress.
     private var playback: Playback?
@@ -97,15 +100,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         var positions: [PoolBall]
     }
 
-    private struct Aim {
-        /// Hundredths of a degree, counterclockwise from table +x.
-        var angle: Int
-        var power: Int
-    }
-
     private enum Drag {
-        /// A pull from `start` (scene points), the finger now at `finger`.
-        case pull(start: CGPoint, finger: CGPoint)
+        /// Aiming at the finger.
+        case aim
+        /// Pulling the power bar's cue down from `startY` (scene points).
+        case power(startY: CGFloat)
         /// Moving the cue ball in hand.
         case place
     }
@@ -114,28 +113,43 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     /// The felt margin around the table, as a fraction of the scene's shorter side.
     private static let marginFraction: CGFloat = 0.04
-    /// The control strip under the table, as a fraction of the scene's
-    /// shorter side, kept between a touch target and a sensible maximum (points).
-    private static let stripFraction: CGFloat = 0.14
-    private static let minStripPoints: CGFloat = 44
-    private static let maxStripPoints: CGFloat = 60
-    /// Shoot's height as a fraction of the strip, its width per height, and
-    /// its title per height. Taps this far outside it (points) still count.
-    private static let pillHeightFraction: CGFloat = 0.8
-    private static let pillAspect: CGFloat = 2.6
-    private static let pillText: CGFloat = 0.42
-    private static let pillSlop: CGFloat = 8
-    /// The hint's size per pill height.
-    private static let hintText: CGFloat = 0.34
-    /// Shoot before a pull, as Anagrams' dimmed Submit.
-    private static let dimmedAlpha: CGFloat = 0.45
-
-    /// The pull (points: a gesture of the hand, the same at any card height)
-    /// that gives full power, and the shortest that arms a shot. Power =
-    /// (pull / maxPull)^powerCurve, so the soft end gets the finer control.
-    private static let maxPullPoints: CGFloat = 150
-    private static let minPullPoints: CGFloat = 14
+    /// The power bar's column, left of the table, as a fraction of the
+    /// scene's shorter side, at least a touch target (points).
+    private static let barColumnFraction: CGFloat = 0.13
+    private static let minBarColumnPoints: CGFloat = 44
+    /// The bar's track: its width per column and its height per the table's.
+    private static let trackWidthFraction: CGFloat = 0.42
+    private static let trackHeightFraction: CGFloat = 0.72
+    /// The bar's inner cue: its width per track width, its length per track
+    /// height, and its dark tip's length per its width. It slides down inside
+    /// the track, the fill following its tip, and never leaves the track.
+    private static let barCueWidthFraction: CGFloat = 0.42
+    private static let barCueLengthFraction: CGFloat = 0.3
+    private static let barTipFraction: CGFloat = 1.5
+    /// The finger's pull for full power, per track height.
+    private static let barTravelFraction: CGFloat = 0.8
+    /// The fill's inset inside the track (points).
+    private static let trackInset: CGFloat = 2
+    /// Power = (pull share)^powerCurve, so the soft end gets the finer
+    /// control. A release under `minPowerShare` puts the cue back unplayed.
     private static let powerCurve: CGFloat = 1.5
+    private static let minPowerShare: CGFloat = 0.04
+
+    /// The ball rows' strip above the table, as a fraction of the scene's
+    /// shorter side, kept between these points.
+    private static let rowsFraction: CGFloat = 0.09
+    private static let minRowsPoints: CGFloat = 22
+    private static let maxRowsPoints: CGFloat = 40
+    /// A slot's diameter per strip height, the gap between slots per slot,
+    /// and a potted ball's size in its slot.
+    private static let slotFraction: CGFloat = 0.7
+    private static let slotSpacing: CGFloat = 1.25
+    private static let slotBallFraction: CGFloat = 0.9
+    private static let slotsPerRow = 7
+
+    /// The finger must be at least this far (points) from the cue ball to
+    /// aim, so one near it doesn't spin the stick.
+    private static let minAimPoints: CGFloat = 24
     /// A drag starting this close to the cue ball in hand moves it: its
     /// radius times this, or `minCueGrabPoints`, whichever is bigger.
     private static let cueGrabRadii: CGFloat = 1.6
@@ -146,27 +160,31 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// How far the default placement may search from its target.
     private static let defaultPlacementSearch = 1500
 
-    /// The guide: its width and the ghost ring's (table units, at least
-    /// `minGuidePoints`), the length of the two deflection lines at a full
-    /// share of the hit (table units), and their opacities.
-    private static let guideWidthUnits: CGFloat = 50
-    private static let minGuidePoints: CGFloat = 1
-    private static let deflectionUnits: CGFloat = 2600
-    private static let guideAlpha: CGFloat = 0.85
-    private static let ghostAlpha: CGFloat = 0.7
-    private static let deflectionAlpha: CGFloat = 0.55
+    /// The guide (table units, at least `minGuidePoints`): its width, its
+    /// shadow's drop below it (points), the deflection lines' length at a
+    /// full share of the hit, and the opacities.
+    private static let guideWidthUnits: CGFloat = 120
+    private static let minGuidePoints: CGFloat = 2
+    private static let guideShadowDrop: CGFloat = 1.5
+    private static let guideShadowAlpha: CGFloat = 0.35
+    private static let deflectionUnits: CGFloat = 1800
+    private static let guideAlpha: CGFloat = 0.95
+    private static let deflectionAlpha: CGFloat = 0.7
     /// How far a guide may reach with nothing in the way (table units).
     private static let maxGuideUnits: Double = 30000
 
     /// The cue stick, in table units: its length, widths at the tip and the
-    /// butt, the dark tip's length, the gap to the ball at rest, and how much
-    /// farther back it sits at full power.
-    private static let stickLengthUnits: CGFloat = 7000
-    private static let stickTipWidthUnits: CGFloat = 130
-    private static let stickButtWidthUnits: CGFloat = 280
-    private static let stickTipLengthUnits: CGFloat = 220
+    /// butt, the dark tip's length, the butt wrap's share of the length, the
+    /// gap to the ball at rest, and how much farther back it sits at full
+    /// power. Its shadow drops this far (points).
+    private static let stickLengthUnits: CGFloat = 9000
+    private static let stickTipWidthUnits: CGFloat = 230
+    private static let stickButtWidthUnits: CGFloat = 500
+    private static let stickTipLengthUnits: CGFloat = 300
+    private static let stickButtShare: CGFloat = 0.3
     private static let stickGapUnits: CGFloat = 120
     private static let stickPullUnits: CGFloat = 1800
+    private static let stickShadowDrop: CGFloat = 2
 
     /// A replayed shot: the stick holds at its pull, then swings to the ball.
     private static let aimHold: TimeInterval = 0.35
@@ -178,6 +196,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let shotGap: TimeInterval = BoardNodes.sequenceStep
     /// A ball off the recorded spot slides there at the end of a replay.
     private static let snapDuration: TimeInterval = 0.15
+    /// Closer than this (points) to its recorded spot, a ball doesn't slide.
+    private static let snapThreshold: CGFloat = 0.5
     /// A cue placed by hand fades in at its spot as a replayed shot begins.
     private static let placementFade: TimeInterval = 0.15
     /// Added to the reported duration: the clock starts on the first frame.
@@ -211,17 +231,19 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     func render(moves: [String], animatingLastMove: Bool) {
         if moves != shownMoves {
-            armed = nil
+            aimAngle = nil
             placement = nil
         }
         drag = nil
+        pullShare = 0
         engine = Self.engine(for: moves)
         shownMoves = moves
-        // Only for the shooter: a covered spot's search is slow.
-        if engine.ballInHand, placement == nil, isPlayer, engine.currentPlayerNumber == viewpoint {
-            placement = defaultPlacement
-        }
         beforeEntrance = false
+        // Only for the shooter: a covered spot's search is slow.
+        if isPlayer, engine.currentPlayerNumber == viewpoint {
+            if engine.ballInHand, placement == nil { placement = defaultPlacement }
+            if aimAngle == nil { aimAngle = defaultAim }
+        }
         lastAnimationDuration = 0
         let fresh = freshShot.map { $0 == moves.last } ?? false
         freshShot = nil
@@ -262,9 +284,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
         engine = Self.engine(for: moves)
         shownMoves = moves
-        armed = nil
+        aimAngle = nil
         placement = nil
         drag = nil
+        pullShare = 0
         freshShot = nil
         beforeEntrance = true
         lastAnimationDuration = 0
@@ -277,32 +300,34 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         render(moves: realMoves)
     }
 
-    /// Shoot sends the armed shot, simulated to rest at once for the move;
-    /// with ball in hand a tap on the cloth places the cue. Nothing else, and
-    /// nothing while a shot plays or before the entrance.
+    /// Taps never play a shot: with ball in hand a tap on the cloth places
+    /// the cue; any other tap on the table aims at it. Nothing while a shot
+    /// plays or before the entrance.
     func move(atScenePoint point: CGPoint) -> String? {
-        guard controlsShown, let layout = tableLayout else { return nil }
-        if let shootRect, shootRect.insetBy(dx: -Self.pillSlop, dy: -Self.pillSlop).contains(point) {
-            guard let input = shotInput, let shot = engine.move(for: input) else { return nil }
-            let move = EightBallEngine.encodeMove(shot.move)
-            freshShot = move
-            return move
-        }
+        guard controlsShown, let layout = tableLayout, layout.outer.contains(point) else { return nil }
         if engine.ballInHand, layout.cloth.contains(point) {
             place(at: point, snapping: true, layout: layout)
-            drawStatic()
+        } else {
+            aim(at: point, layout: layout)
         }
+        drawStatic()
         return nil
     }
 
-    /// A drag in progress goes; the shot armed before it stays.
+    /// A drag in progress goes; a pulled power bar goes back unplayed.
     func clearSelection() {
         guard drag != nil else { return }
         drag = nil
+        pullShare = 0
         if playback == nil { drawStatic() }
     }
 
-    func relayout() { redraw() }
+    /// A drag measured against the old layout goes (UIUX §6).
+    func relayout() {
+        drag = nil
+        pullShare = 0
+        redraw()
+    }
 
     func applyTheme(_ traits: UITraitCollection) { self.traits = traits }
 
@@ -313,10 +338,14 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     // MARK: - Input
 
+    /// Where the drag starts decides it: the power bar's column pulls, the
+    /// cue ball in hand moves, anything else aims.
     func panBegan(at point: CGPoint) {
         guard controlsShown, let layout = tableLayout else { return }
-        // A press on Shoot that drifts is a missed tap, not a pull that would disarm the shot.
-        if let shootRect, shootRect.insetBy(dx: -Self.pillSlop, dy: -Self.pillSlop).contains(point) { return }
+        if point.x <= barColumn(layout).maxX {
+            drag = .power(startY: point.y)
+            return
+        }
         if engine.ballInHand, let cue = cuePoint {
             let center = layout.point(cue)
             let grab = max(layout.ballDiameter / 2 * Self.cueGrabRadii, Self.minCueGrabPoints)
@@ -325,33 +354,65 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                 return
             }
         }
-        drag = .pull(start: point, finger: point)
+        drag = .aim
+        aim(at: point, layout: layout)
     }
 
     func panChanged(to point: CGPoint) {
         guard let drag, let layout = tableLayout else { return }
         switch drag {
+        case .aim:
+            aim(at: point, layout: layout)
+        case .power(let startY):
+            pullShare = share(pulledFrom: startY, to: point.y, layout: layout)
         case .place:
             place(at: point, snapping: false, layout: layout)
-        case .pull(let start, _):
-            self.drag = .pull(start: start, finger: point)
         }
         drawStatic()
     }
 
-    /// Letting go arms the pull (or, under `minPull`, disarms: what shows on
-    /// release is what Shoot would send). It never plays a move by itself.
+    /// Letting go of the power bar shoots, simulated to rest at once for the
+    /// move; a pull under `minPowerShare` goes back unplayed. Other drags
+    /// only end.
     func panEnded(at point: CGPoint, velocity: CGVector) -> String? {
         guard let drag, let layout = tableLayout else { return nil }
         self.drag = nil
+        var move: String?
         switch drag {
+        case .aim:
+            aim(at: point, layout: layout)
+        case .power(let startY):
+            let pulled = share(pulledFrom: startY, to: point.y, layout: layout)
+            if pulled >= Self.minPowerShare, let input = shotInput(share: pulled),
+               let shot = engine.move(for: input) {
+                move = EightBallEngine.encodeMove(shot.move)
+                freshShot = move
+            }
         case .place:
             place(at: point, snapping: true, layout: layout)
-        case .pull(let start, _):
-            armed = Self.aim(from: start, to: point, layout: layout)
         }
+        // The bar goes back either way: an accepted shot's render swings the
+        // stick from its power, and a refused one leaves the board at rest.
+        pullShare = 0
         drawStatic()
-        return nil
+        return move
+    }
+
+    /// The power bar's pull: how far below its start the finger is, as a
+    /// share of the bar's travel.
+    private func share(pulledFrom startY: CGFloat, to y: CGFloat, layout: PoolTableDrawing.Layout) -> CGFloat {
+        let travel = trackRect(layout).height * Self.barTravelFraction
+        guard travel > 0 else { return 0 }
+        return min(max((startY - y) / travel, 0), 1)
+    }
+
+    /// The cue points at `point`, unless it's too near the cue ball to say where.
+    private func aim(at point: CGPoint, layout: PoolTableDrawing.Layout) {
+        guard let cue = cuePoint else { return }
+        let center = layout.point(cue)
+        guard hypot(point.x - center.x, point.y - center.y) >= Self.minAimPoints else { return }
+        let target = point.applying(layout.toPoints.inverted())
+        aimAngle = Self.angle(from: CGPoint(x: cue.x, y: cue.y), to: target)
     }
 
     /// Ball in hand moved toward `point`. Mid-drag it follows the finger
@@ -368,44 +429,33 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
     }
 
-    /// The pull from `start` to `finger` as a shot: the drag reversed, in
-    /// table units (the portrait table is turned), and its length through
-    /// the power curve. nil inside the dead zone. The angle is input, not
-    /// wire math, so `atan2` is fine; the guide and the simulator both turn
-    /// it back with `Direction`.
-    private static func aim(from start: CGPoint, to finger: CGPoint, layout: PoolTableDrawing.Layout) -> Aim? {
-        let pull = hypot(start.x - finger.x, start.y - finger.y)
-        guard pull >= minPullPoints else { return nil }
-        let toTable = layout.toPoints.inverted()
-        let a = start.applying(toTable)
-        let b = finger.applying(toTable)
-        let degrees = atan2(a.y - b.y, a.x - b.x) * 180 / .pi
-        let angle = (Int((degrees * 100).rounded()) % 36000 + 36000) % 36000
-        let share = pow(min(pull / maxPullPoints, 1), powerCurve)
-        let power = min(max(Int((share * CGFloat(EightBallEngine.maxPower)).rounded()), 1), EightBallEngine.maxPower)
-        return Aim(angle: angle, power: power)
+    /// The bearing from `a` to `b` in table units, as the wire's hundredths
+    /// of a degree. Input, not wire math, so `atan2` is fine: the guide and
+    /// the simulator both turn it back with `Direction`.
+    private static func angle(from a: CGPoint, to b: CGPoint) -> Int {
+        let degrees = atan2(b.y - a.y, b.x - a.x) * 180 / .pi
+        return (Int((degrees * 100).rounded()) % 36000 + 36000) % 36000
     }
 
-    /// The pull a power came from, 0...1, so the stick sits where the
-    /// finger put it.
-    private static func pullShare(power: Int) -> CGFloat {
+    /// The power a pull share gives, through the power curve.
+    private static func power(share: CGFloat) -> Int {
+        let curved = pow(min(max(share, 0), 1), powerCurve)
+        return min(max(Int((curved * CGFloat(EightBallEngine.maxPower)).rounded()), 1), EightBallEngine.maxPower)
+    }
+
+    /// The pull a power came from, 0...1, so a replayed stick sits where the
+    /// shooter's bar put it.
+    private static func share(forPower power: Int) -> CGFloat {
         pow(CGFloat(power) / CGFloat(EightBallEngine.maxPower), 1 / powerCurve)
     }
 
-    /// The shot Shoot would send: the armed aim, plus the placement with ball in hand.
-    private var shotInput: EightBallEngine.Input? {
-        guard let armed else { return nil }
-        guard engine.ballInHand else { return .init(angle: armed.angle, power: armed.power, placement: nil) }
+    /// The shot at this pull: the aim, plus the placement with ball in hand.
+    private func shotInput(share: CGFloat) -> EightBallEngine.Input? {
+        guard let aimAngle else { return nil }
+        let power = Self.power(share: share)
+        guard engine.ballInHand else { return .init(angle: aimAngle, power: power, placement: nil) }
         guard let spot = placement else { return nil }
-        return .init(angle: armed.angle, power: armed.power, placement: spot)
-    }
-
-    /// The aim on screen: the pull in progress, else the armed one.
-    private var shownAim: Aim? {
-        if case .pull(let start, let finger) = drag, let layout = tableLayout {
-            return Self.aim(from: start, to: finger, layout: layout)
-        }
-        return armed
+        return .init(angle: aimAngle, power: power, placement: spot)
     }
 
     // MARK: - State
@@ -424,10 +474,24 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             within: Self.defaultPlacementSearch)
     }
 
+    /// Where the aim starts each turn: up the table on the break (at the
+    /// rack), else at the nearest ball the shooter may hit first.
+    private var defaultAim: Int? {
+        guard !engine.isBreak, let cue = cuePoint else { return 0 }
+        let legal = engine.legalTargets
+        func distance2(_ ball: PoolBall) -> Int {
+            (ball.x - cue.x) * (ball.x - cue.x) + (ball.y - cue.y) * (ball.y - cue.y)
+        }
+        guard let nearest = engine.latestPositions.filter({ legal.contains($0.id) }).min(by: {
+            distance2($0) < distance2($1)
+        }) else { return 0 }
+        return Self.angle(from: CGPoint(x: cue.x, y: cue.y), to: CGPoint(x: nearest.x, y: nearest.y))
+    }
+
     /// The cue ball as drawn: the placement with ball in hand on my turn,
     /// else where it rests (nil once potted, until placed).
     private var cuePoint: PoolPoint? {
-        if controlsShown, engine.ballInHand { return placement }
+        if isPlayer, engine.currentPlayerNumber == viewpoint, !beforeEntrance, engine.ballInHand { return placement }
         return engine.latestPositions.first(where: { $0.id == 0 })?.point
     }
 
@@ -445,19 +509,40 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     // MARK: - Geometry
 
-    private var stripHeight: CGFloat {
-        min(max(min(size.width, size.height) * Self.stripFraction, Self.minStripPoints), Self.maxStripPoints)
+    private var margin: CGFloat { min(size.width, size.height) * Self.marginFraction }
+
+    /// The power bar's column's width, reserved left of the table on every
+    /// turn, so the table doesn't jump when the turn arrives.
+    private var barColumnWidth: CGFloat {
+        max(min(size.width, size.height) * Self.barColumnFraction, Self.minBarColumnPoints)
     }
 
-    /// The table, fitted above the control strip (reserved on every turn,
-    /// so the table doesn't jump when the turn arrives).
+    /// The column itself, against the table's left edge (a wide scene
+    /// centers the table, so it may sit right of the reserved space).
+    private func barColumn(_ layout: PoolTableDrawing.Layout) -> CGRect {
+        CGRect(x: layout.outer.minX - barColumnWidth, y: 0, width: barColumnWidth, height: size.height)
+    }
+
+    private var rowsHeight: CGFloat {
+        min(max(min(size.width, size.height) * Self.rowsFraction, Self.minRowsPoints), Self.maxRowsPoints)
+    }
+
+    /// The table, right of the bar's column and under the ball rows.
     private var tableLayout: PoolTableDrawing.Layout? {
         let ledge = Theme.current.metrics.boardLedge
-        let margin = min(size.width, size.height) * Self.marginFraction
-        let bottom = margin + stripHeight + ledge
-        let box = CGRect(x: margin, y: bottom, width: size.width - 2 * margin, height: size.height - margin - bottom)
+        let left = margin + barColumnWidth
+        let box = CGRect(x: left, y: margin + ledge, width: size.width - margin - left,
+                         height: size.height - 2 * margin - ledge - rowsHeight)
         guard box.width > 0, box.height > 0 else { return nil }
         return PoolTableDrawing.layout(fitting: box, portrait: size.height > size.width, yUp: true)
+    }
+
+    /// The bar's track, centered in its column beside the table.
+    private func trackRect(_ layout: PoolTableDrawing.Layout) -> CGRect {
+        let column = barColumn(layout)
+        let width = column.width * Self.trackWidthFraction
+        let height = layout.outer.height * Self.trackHeightFraction
+        return CGRect(x: column.midX - width / 2, y: layout.outer.midY - height / 2, width: width, height: height)
     }
 
     private func scenePoint(_ v: Vec2, _ layout: PoolTableDrawing.Layout) -> CGPoint {
@@ -505,25 +590,24 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                                              traits: traits))
     }
 
-    /// Everything over the table: the balls, and on my turn the guide, the
-    /// stick and the controls. During a shot only the balls (`beginShot`
-    /// draws them).
+    /// Everything over the table: the balls and the rows, and on my turn
+    /// the guide, the stick and the power bar. During a shot only the balls
+    /// and the rows (`beginShot` draws them).
     private func drawStatic() {
         guideLayer.removeAllChildren()
         stickLayer.removeAllChildren()
         controlsLayer.removeAllChildren()
-        shootRect = nil
         guard let layout = tableLayout, playback == nil else { return }
         drawBalls(staticBalls, layout: layout)
         guard controlsShown else { return }
-        let aim = shownAim
-        if let aim, let cue = cuePoint {
-            drawGuide(aim, cue: cue, layout: layout)
-            drawStick(angle: aim.angle, pull: Self.pullShare(power: aim.power), at: cue, layout: layout)
+        if let aimAngle, let cue = cuePoint {
+            drawGuide(angle: aimAngle, cue: cue, layout: layout)
+            drawStick(angle: aimAngle, pull: pullShare, at: cue, layout: layout)
         }
-        drawControls(layout, aimed: aim != nil && shotInput != nil)
+        drawPowerBar(layout)
     }
 
+    /// The balls, and the rows that count the ones not among them.
     private func drawBalls(_ balls: [PoolBall], layout: PoolTableDrawing.Layout) {
         ballLayer.removeAllChildren()
         ballSprites = [:]
@@ -532,72 +616,104 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             ballLayer.addChild(sprite)
             ballSprites[ball.id] = sprite
         }
+        drawRows(layout)
     }
 
-    /// The scene's one ball factory.
-    private func ballNode(_ id: Int, center: CGPoint, layout: PoolTableDrawing.Layout) -> SKSpriteNode {
-        let sprite = PoolTableDrawing.ballSprite(center: center, diameter: layout.ballDiameter)
+    /// The scene's one ball factory: a table ball, or at `diameter` a ball in a row's slot.
+    private func ballNode(_ id: Int, center: CGPoint, layout: PoolTableDrawing.Layout,
+                          diameter: CGFloat? = nil) -> SKSpriteNode {
+        let sprite = PoolTableDrawing.ballSprite(center: center, diameter: diameter ?? layout.ballDiameter)
         return BoardNodes.piece(.poolBall(id), color: Theme.current.markCream, diameter: sprite.side,
                                 at: sprite.position, traits: traits)
     }
 
-    /// The hint on the left of the strip and Shoot on the right, under the
-    /// table's ledge. Shoot is dimmed until a pull arms a shot.
-    private func drawControls(_ layout: PoolTableDrawing.Layout, aimed: Bool) {
-        let theme = Theme.current
-        let strip = stripHeight
-        let height = strip * Self.pillHeightFraction
-        let width = height * Self.pillAspect
-        let midY = layout.outer.minY - theme.metrics.boardLedge - strip / 2
-        let rect = CGRect(x: layout.outer.maxX - width, y: midY - height / 2, width: width, height: height)
-        let pill = self.pill("Shoot", rect: rect)
-        pill.alpha = aimed ? 1 : Self.dimmedAlpha
-        controlsLayer.addChild(pill)
-        shootRect = rect
-
-        let hint: String? = if aimed {
-            nil
-        } else if engine.ballInHand {
-            "Place the cue, then pull back."
-        } else {
-            "Pull back to aim."
+    /// Each seat's seven slots over the table, the viewpoint's on the left
+    /// as in the header: a sunken well each, filled in order with the balls
+    /// of its group that are off the table now (the balls on screen, so a
+    /// pot fills its slot as it drops). Empty while the table is open. The
+    /// group is the newest one, so a turn that assigns it shows it from the
+    /// turn's start (a known gap: the engine keeps no earlier groups).
+    private func drawRows(_ layout: PoolTableDrawing.Layout) {
+        controlsLayer.childNode(withName: "rows")?.removeFromParent()
+        let rows = SKNode()
+        rows.name = "rows"
+        controlsLayer.addChild(rows)
+        let strip = rowsHeight
+        let slot = min(strip * Self.slotFraction,
+                       layout.outer.width / (2 * CGFloat(Self.slotsPerRow) * Self.slotSpacing + 1))
+        let step = slot * Self.slotSpacing
+        let rowWidth = step * CGFloat(Self.slotsPerRow - 1) + slot
+        let midY = layout.outer.maxY + strip / 2
+        let onTable = Set(ballSprites.keys)
+        let seats = [viewpoint, viewpoint == 1 ? 2 : 1]
+        var slots: [CGRect] = []
+        for (side, seat) in seats.enumerated() {
+            let left = side == 0 ? layout.outer.minX : layout.outer.maxX - rowWidth
+            let centers = (0..<Self.slotsPerRow).map { CGPoint(x: left + slot / 2 + step * CGFloat($0), y: midY) }
+            slots += centers.map { CGRect(x: $0.x - slot / 2, y: $0.y - slot / 2, width: slot, height: slot) }
+            guard let group = engine.group(of: seat) else { continue }
+            let ids = group == .solids ? Array(1...7) : Array(9...15)
+            let potted = ids.filter { !onTable.contains($0) }
+            let diameter = min(slot * Self.slotBallFraction, layout.ballDiameter)
+            for (index, id) in potted.prefix(Self.slotsPerRow).enumerated() {
+                rows.addChild(ballNode(id, center: centers[index], layout: layout, diameter: diameter))
+            }
         }
-        guard let hint else { return }
-        let label = text(hint, ramp: .body, size: height * Self.hintText, color: theme.inkMuted)
-        label.horizontalAlignmentMode = .left
-        label.position = CGPoint(x: layout.outer.minX, y: midY)
-        controlsLayer.addChild(label)
-    }
-
-    /// Shoot: a `brand` pill on its ledge with `onAccent` text, as Anagrams' Submit.
-    private func pill(_ title: String, rect: CGRect) -> SKNode {
+        // Empty slots are `surfaceSunken` (UIUX §2), darker than the felt,
+        // like the power bar's track.
         let theme = Theme.current
-        let node = SKNode()
-        let ledge = SKShapeNode(rect: rect.offsetBy(dx: 0, dy: -theme.metrics.ledge), cornerRadius: rect.height / 2)
-        ledge.fillColor = theme.brandLedge.resolvedColor(with: traits)
-        ledge.strokeColor = .clear
-        node.addChild(ledge)
-        let face = SKShapeNode(rect: rect, cornerRadius: rect.height / 2)
-        face.fillColor = theme.brand.resolvedColor(with: traits)
-        face.strokeColor = .clear
-        node.addChild(face)
-        let label = text(title, ramp: .button, size: rect.height * Self.pillText, color: theme.onAccent)
-        label.position = CGPoint(x: rect.midX, y: rect.midY)
-        node.addChild(label)
-        return node
+        let holes = CGMutablePath()
+        for rect in slots { holes.addEllipse(in: rect) }
+        let node = SKShapeNode(path: holes)
+        node.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
+        node.strokeColor = theme.line.resolvedColor(with: traits)
+        node.lineWidth = 1
+        node.zPosition = -1
+        rows.addChild(node)
     }
 
-    /// Attributed text rather than `fontName`: the theme's fallback system
-    /// font has a private ".SF…" name that SpriteKit would resolve to Times.
-    private func text(_ string: String, ramp: FontRamp, size: CGFloat, color: UIColor) -> SKLabelNode {
-        let label = SKLabelNode()
-        label.attributedText = NSAttributedString(string: string, attributes: [
-            .font: Theme.sceneFont(ramp, size: max(size, 1)),
-            .foregroundColor: color.resolvedColor(with: traits),
-        ])
-        label.verticalAlignmentMode = .center
-        label.horizontalAlignmentMode = .center
-        return label
+    /// The power bar: a sunken track with a `brand` fill down to the pull,
+    /// and a small cue that slides down with it.
+    private func drawPowerBar(_ layout: PoolTableDrawing.Layout) {
+        let theme = Theme.current
+        let track = trackRect(layout)
+        guard track.width > 0, track.height > 0 else { return }
+        let bar = SKNode()
+        let face = SKShapeNode(rect: track, cornerRadius: min(track.width, track.height) / 2)
+        face.fillColor = theme.opaque(theme.surfaceSunken).resolvedColor(with: traits)
+        face.strokeColor = theme.line.resolvedColor(with: traits)
+        face.lineWidth = 1
+        bar.addChild(face)
+
+        let inner = track.insetBy(dx: Self.trackInset, dy: Self.trackInset)
+        let cueWidth = track.width * Self.barCueWidthFraction
+        let cueLength = min(track.height * Self.barCueLengthFraction, inner.height)
+        // The cue's tip runs from the track's top to where the cue's butt
+        // meets the track's bottom; the fill reaches the tip.
+        let depth = (inner.height - cueLength) * pullShare
+        let cueTop = inner.maxY - depth
+        if depth > 0 {
+            let fill = SKShapeNode(rect: CGRect(x: inner.minX, y: inner.maxY - depth, width: inner.width, height: depth),
+                                   cornerRadius: min(inner.width / 2, depth / 2))
+            fill.fillColor = theme.brand.resolvedColor(with: traits)
+            fill.strokeColor = .clear
+            bar.addChild(fill)
+        }
+
+        let tipLength = min(cueWidth * Self.barTipFraction, cueLength / 2)
+        let shaft = SKShapeNode(rect: CGRect(x: track.midX - cueWidth / 2, y: cueTop - cueLength,
+                                             width: cueWidth, height: cueLength - tipLength),
+                                cornerRadius: cueWidth / 2)
+        shaft.fillColor = theme.bone.resolvedColor(with: traits)
+        shaft.strokeColor = .clear
+        bar.addChild(shaft)
+        let tip = SKShapeNode(rect: CGRect(x: track.midX - cueWidth / 2, y: cueTop - tipLength,
+                                           width: cueWidth, height: tipLength),
+                              cornerRadius: cueWidth / 2)
+        tip.fillColor = theme.markDark.resolvedColor(with: traits)
+        tip.strokeColor = .clear
+        bar.addChild(tip)
+        controlsLayer.addChild(bar)
     }
 
     // MARK: - Guide and stick
@@ -608,6 +724,12 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         case cushion
         case pocket
         case nothing
+
+        /// A ghost ball marks where the cue would be at the contact.
+        var drawsGhost: Bool {
+            if case .nothing = self { return false }
+            return true
+        }
     }
 
     /// The ray of the cue's center from `origin` along `direction` (a unit
@@ -682,10 +804,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// The line from the cue to its first contact with a ghost ball there,
     /// and on a ball, short lines for where the object ball (along the
     /// contact normal) and the cue (along the tangent) head, each as long as
-    /// its share of the hit.
-    private func drawGuide(_ aim: Aim, cue: PoolPoint, layout: PoolTableDrawing.Layout) {
+    /// its share of the hit. Matte `markCream` strokes with round caps over
+    /// a soft `contactShadow`, as the Game Night pieces sit on the board.
+    private func drawGuide(angle: Int, cue: PoolPoint, layout: PoolTableDrawing.Layout) {
         let theme = Theme.current
-        let direction = Direction(angle: aim.angle).vector
+        let direction = Direction(angle: angle).vector
         let origin = Vec2(Double(cue.x), Double(cue.y))
         let others = staticBalls.filter { $0.id != 0 }
         let (distance, hit) = Self.guideHit(from: origin, direction: direction, balls: others)
@@ -693,48 +816,70 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let width = max(Self.guideWidthUnits * layout.pointsPerUnit, Self.minGuidePoints)
         let cream = theme.markCream.resolvedColor(with: traits)
 
-        guideLayer.addChild(line(from: scenePoint(origin, layout), to: scenePoint(ghost, layout), width: width,
-                                 color: cream.withAlphaComponent(Self.guideAlpha)))
-        if case .nothing = hit { return }
-        let ring = SKShapeNode(circleOfRadius: layout.ballDiameter / 2)
-        ring.position = scenePoint(ghost, layout)
-        ring.fillColor = .clear
-        ring.strokeColor = cream.withAlphaComponent(Self.ghostAlpha)
-        ring.lineWidth = width
-        guideLayer.addChild(ring)
+        // The line stops at the ghost ball's edge, so it doesn't cross it.
+        let lineEnd = distance > Double(PoolTable.ballRadius) && hit.drawsGhost
+            ? ghost - direction * Double(PoolTable.ballRadius) : ghost
+        addStroke(line(from: scenePoint(origin, layout), to: scenePoint(lineEnd, layout)), width: width,
+                  color: cream.withAlphaComponent(Self.guideAlpha))
+        guard hit.drawsGhost else { return }
+        let ring = CGPath(ellipseIn: CGRect(x: -layout.ballDiameter / 2, y: -layout.ballDiameter / 2,
+                                            width: layout.ballDiameter, height: layout.ballDiameter), transform: nil)
+        let center = scenePoint(ghost, layout)
+        var toGhost = CGAffineTransform(translationX: center.x, y: center.y)
+        if let placed = ring.copy(using: &toGhost) {
+            addStroke(placed, width: width, color: cream.withAlphaComponent(Self.guideAlpha))
+        }
 
-        guard case .ball(let center) = hit else { return }
-        let toObject = center - ghost
+        guard case .ball(let object) = hit else { return }
+        let toObject = object - ghost
         guard toObject.lengthSquared > 0 else { return }
         let normal = toObject / toObject.length
         let share = max(direction.dot(normal), 0)
         let tangent = direction - normal * share
         let deflection = Double(Self.deflectionUnits)
         let faded = cream.withAlphaComponent(Self.deflectionAlpha)
-        guideLayer.addChild(line(from: scenePoint(center, layout),
-                                 to: scenePoint(center + normal * (deflection * share), layout),
-                                 width: width, color: faded))
+        let r = Double(PoolTable.ballRadius)
+        if share > 0 {
+            addStroke(line(from: scenePoint(object + normal * r, layout),
+                           to: scenePoint(object + normal * (r + deflection * share), layout)),
+                      width: width, color: faded)
+        }
         // The tangent's length is the cue's share of the hit.
         if tangent.lengthSquared > 1e-12 {
-            guideLayer.addChild(line(from: scenePoint(ghost, layout), to: scenePoint(ghost + tangent * deflection, layout),
-                                     width: width, color: faded))
+            let away = tangent / tangent.length
+            addStroke(line(from: scenePoint(ghost + away * r, layout),
+                           to: scenePoint(ghost + away * r + tangent * deflection, layout)),
+                      width: width, color: faded)
         }
     }
 
-    private func line(from a: CGPoint, to b: CGPoint, width: CGFloat, color: UIColor) -> SKShapeNode {
+    private func line(from a: CGPoint, to b: CGPoint) -> CGPath {
         let path = CGMutablePath()
         path.move(to: a)
         path.addLine(to: b)
-        let node = SKShapeNode(path: path)
-        node.strokeColor = color
-        node.lineWidth = width
-        node.lineCap = .round
-        return node
+        return path
+    }
+
+    /// A guide stroke over its shadow, dropped a little below it.
+    private func addStroke(_ path: CGPath, width: CGFloat, color: UIColor) {
+        let shadowColor = Theme.current.contactShadow.resolvedColor(with: traits)
+            .withAlphaComponent(Self.guideShadowAlpha)
+        let layers: [(UIColor, CGFloat)] = [(shadowColor, Self.guideShadowDrop), (color, 0)]
+        for (stroke, drop) in layers {
+            let node = SKShapeNode(path: path)
+            node.position = CGPoint(x: 0, y: -drop)
+            node.strokeColor = stroke
+            node.fillColor = .clear
+            node.lineWidth = width
+            node.lineCap = .round
+            guideLayer.addChild(node)
+        }
     }
 
     /// The cue stick behind the ball at `cue`, pointing along `angle`, drawn
     /// back by `pull` (0 touches the gap, 1 is full power): a tapered `bone`
-    /// shaft with a `markDark` tip.
+    /// shaft with a `markDark` tip and a `boneLedge` butt wrap, over a soft
+    /// shadow.
     private func drawStick(angle: Int, pull: CGFloat, at cue: PoolPoint, layout: PoolTableDrawing.Layout) {
         stickLayer.removeAllChildren()
         let theme = Theme.current
@@ -744,6 +889,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         let gap = CGFloat(PoolTable.ballRadius) + Self.stickGapUnits + pull * Self.stickPullUnits
         let tipEnd = gap + Self.stickTipLengthUnits
         let buttEnd = gap + Self.stickLengthUnits
+        let wrapStart = buttEnd - Self.stickLengthUnits * Self.stickButtShare
         // The width along the stick, from the tip's to the butt's.
         func width(at distance: CGFloat) -> CGFloat {
             let t = (distance - gap) / Self.stickLengthUnits
@@ -761,7 +907,15 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             path.closeSubpath()
             return path
         }
-        for (path, color) in [(band(from: tipEnd, to: buttEnd), theme.bone), (band(from: gap, to: tipEnd), theme.markDark)] {
+        let shadow = SKShapeNode(path: band(from: gap, to: buttEnd))
+        shadow.position = CGPoint(x: 0, y: -Self.stickShadowDrop)
+        shadow.fillColor = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.guideShadowAlpha)
+        shadow.strokeColor = .clear
+        stickLayer.addChild(shadow)
+        let bands: [(CGPath, UIColor)] = [(band(from: tipEnd, to: wrapStart), theme.bone),
+                                          (band(from: wrapStart, to: buttEnd), theme.boneLedge),
+                                          (band(from: gap, to: tipEnd), theme.markDark)]
+        for (path, color) in bands {
             let node = SKShapeNode(path: path)
             node.fillColor = color.resolvedColor(with: traits)
             node.strokeColor = .clear
@@ -856,7 +1010,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             cue.run(.fadeIn(withDuration: Self.placementFade))
         }
         if let cue = cueStart(shot) {
-            drawStick(angle: shot.input.angle, pull: Self.pullShare(power: shot.input.power), at: cue, layout: layout)
+            drawStick(angle: shot.input.angle, pull: Self.share(forPower: shot.input.power), at: cue, layout: layout)
         }
     }
 
@@ -878,7 +1032,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             if t < hold + Self.swingDuration {
                 if let cue = cueStart(shot) {
                     let left = 1 - (t - hold) / Self.swingDuration
-                    drawStick(angle: shot.input.angle, pull: Self.pullShare(power: shot.input.power) * CGFloat(left),
+                    drawStick(angle: shot.input.angle, pull: Self.share(forPower: shot.input.power) * CGFloat(left),
                               at: cue, layout: layout)
                 }
                 return
@@ -942,6 +1096,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                 // A group's timing mode doesn't reach its actions: each eases.
                 for part in parts { part.timingMode = .easeIn }
                 sprite.run(.sequence([.group(parts), .removeFromParent()]))
+                drawRows(layout)
             case .ballBody, .rest:
                 continue
             }
@@ -957,7 +1112,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         for ball in engine.latestPositions {
             let target = spritePosition(layout.point(ball.point), layout)
             if let sprite = leftover.removeValue(forKey: ball.id) {
-                if hypot(sprite.position.x - target.x, sprite.position.y - target.y) > 0.5 {
+                if hypot(sprite.position.x - target.x, sprite.position.y - target.y) > Self.snapThreshold {
                     sprite.run(.move(to: target, duration: Self.snapDuration))
                 }
             } else {
@@ -972,6 +1127,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             ballSprites[id] = nil
             sprite.run(.sequence([.fadeOut(withDuration: Self.snapDuration), .removeFromParent()]))
         }
+        drawRows(layout)
         run(.sequence([.wait(forDuration: Self.snapDuration), .run { [weak self] in
             self?.cancelPlayback()
             self?.drawStatic()

@@ -1240,7 +1240,7 @@ final class GameViewController: UIViewController {
             return
         }
         // A scene played by drag takes a tap only for its own controls
-        // (8-Ball's Shoot, placing the cue), on my turn, and never catches
+        // (8-Ball's cue placement and tap-to-aim), on my turn, and never catches
         // the board up: a tap mustn't cut the opponent's replay short. The
         // scene ignores taps while it replays.
         if scene.usesLocalRound {

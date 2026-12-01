@@ -741,7 +741,17 @@ struct GameTypeTests {
         #expect(GameType.chess.accessibilityNote(payload: payload(.chess, moves: moves)) == nil)
     }
 
-    @Test("Other games have no note", arguments: GameType.allCases.filter { $0 != .chess && $0 != .seaBattle })
+    // The pills show no score in 8-Ball (its rows are drawn), so VoiceOver gets the counts here.
+    @Test("8-Ball notes each seat's group and how many are down, or an open table", arguments: [
+        ([String](), "Open table."),
+        (GameTypeTests.poolSolids, "Player 1 Purples 0, Player 2 Yellows 1."),
+    ])
+    func eightBallNote(moves: [String], note: String) {
+        #expect(GameType.eightBall.accessibilityNote(payload: payload(.eightBall, moves: moves)) == note)
+    }
+
+    @Test("Other games have no note",
+          arguments: GameType.allCases.filter { ![.chess, .seaBattle, .eightBall].contains($0) })
     func otherGamesHaveNoNote(gameType: GameType) {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
     }
@@ -1552,11 +1562,20 @@ struct GameTypeAnagramsTests {
     }
 
     @Test("Every other game's header scores are its public ones",
-          arguments: GameType.allCases.filter { $0 != .anagrams && $0.generatedKeys.isEmpty }, [1, 2, nil] as [Int?])
+          arguments: GameType.allCases.filter { ![.anagrams, .eightBall].contains($0) && $0.generatedKeys.isEmpty },
+          [1, 2, nil] as [Int?])
     func otherGamesDontHide(gameType: GameType, viewer: Int?) {
         let payload = GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: [])
 
         #expect(gameType.scores(payload: payload, viewer: viewer) == gameType.scores(payload: payload))
+    }
+
+    @Test("8-Ball's header has no scores: its scene draws each seat's potted balls", arguments: [1, 2, nil] as [Int?])
+    func eightBallHeaderScores(viewer: Int?) {
+        let payload = GamePayload(g: GameType.eightBall.rawValue, p: [nil, "bob"], m: GameTypeTests.poolSolids)
+
+        #expect(GameType.eightBall.scores(payload: payload, viewer: viewer) == nil)
+        #expect(GameType.eightBall.scores(payload: payload) != nil)
     }
 
     // MARK: - Registry
