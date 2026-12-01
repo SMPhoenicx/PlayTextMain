@@ -15,13 +15,13 @@
 //
 //  Input (`usesLocalRound`; GamePigeon's and Miniclip's, Suman 2026-12-01):
 //  on my turn the stick and the guide are always up. A drag on the table
-//  aims: the stick follows the finger and the shot goes the other way,
-//  through the cue ball (Suman 2026-12-01), so the farther the finger, the
-//  finer the aim. A drag on the power bar pulls its cue down for power, and
+//  turns the aim by the finger's swing around the cue ball, so the stick or
+//  the line it grabbed stays under it (Miniclip's, Suman 2026-12-01); the
+//  farther the finger, the finer. A drag on the power bar pulls its cue down for power, and
 //  letting go shoots; a pull under `minPowerShare` puts it back. With ball
 //  in hand, a drag that starts on the cue ball moves it, and a tap on the
 //  cloth puts it there, both snapped to the nearest legal spot; any other
-//  tap on the table puts the stick there, as a drag would. The scene only draws and turns input into a
+//  tap on the table aims the shot at it. The scene only draws and turns input into a
 //  candidate move; the owner validates it like any tap.
 //
 //  A shot animates by stepping a copy of the project's simulator in
@@ -104,8 +104,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     }
 
     private enum Drag {
-        /// Aiming at the finger.
-        case aim
+        /// Turning the aim: the finger's last bearing from the cue ball
+        /// (hundredths of a degree), or nil while it's too near the ball.
+        case aim(bearing: Int?)
         /// Pulling the power bar's cue down from `startY` (scene points).
         case power(startY: CGFloat)
         /// Moving the cue ball in hand.
@@ -319,14 +320,15 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     }
 
     /// Taps never play a shot: with ball in hand a tap on the cloth places
-    /// the cue; any other tap on the table puts the stick there. Nothing while a shot
-    /// plays or before the entrance.
+    /// the cue; any other tap on the table aims the shot at it, the guide
+    /// line running there (a quick way to pick a ball). Nothing while a
+    /// shot plays or before the entrance.
     func move(atScenePoint point: CGPoint) -> String? {
         guard controlsShown, let layout = tableLayout, layout.outer.contains(point) else { return nil }
         if engine.ballInHand, layout.cloth.contains(point) {
             place(at: point, snapping: true, layout: layout)
         } else {
-            aim(at: point, layout: layout)
+            aimShot(at: point, layout: layout)
         }
         drawStatic()
         return nil
@@ -372,15 +374,14 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                 return
             }
         }
-        drag = .aim
-        aim(at: point, layout: layout)
+        drag = .aim(bearing: turnAim(toward: point, from: nil, layout: layout))
     }
 
     func panChanged(to point: CGPoint) {
         guard let drag, let layout = tableLayout else { return }
         switch drag {
-        case .aim:
-            aim(at: point, layout: layout)
+        case .aim(let bearing):
+            self.drag = .aim(bearing: turnAim(toward: point, from: bearing, layout: layout))
         case .power(let startY):
             pullShare = share(pulledFrom: startY, to: point.y, layout: layout)
         case .place:
@@ -397,8 +398,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         self.drag = nil
         var move: String?
         switch drag {
-        case .aim:
-            aim(at: point, layout: layout)
+        case .aim(let bearing):
+            _ = turnAim(toward: point, from: bearing, layout: layout)
         case .power(let startY):
             let pulled = share(pulledFrom: startY, to: point.y, layout: layout)
             if pulled >= Self.minPowerShare, let input = shotInput(share: pulled),
@@ -425,14 +426,34 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         return min(max((startY - y) / travel, 0), 1)
     }
 
-    /// The stick goes to `point` and the shot away from it, through the cue
-    /// ball, unless the finger is too near the ball to say where.
-    private func aim(at point: CGPoint, layout: PoolTableDrawing.Layout) {
+    /// Turns the aim by the finger's swing around the cue ball since
+    /// `bearing`, so whatever it grabbed, the stick or the guide line, stays
+    /// under it and nothing jumps (Miniclip's drag, Suman 2026-12-01); the
+    /// farther from the ball, the finer. Returns the finger's bearing now,
+    /// or nil while it's within `minAimPoints` of the ball, where it can't
+    /// say where it points (the next point farther out starts afresh).
+    private func turnAim(toward point: CGPoint, from bearing: Int?, layout: PoolTableDrawing.Layout) -> Int? {
+        guard let cue = cuePoint else { return nil }
+        let center = layout.point(cue)
+        guard hypot(point.x - center.x, point.y - center.y) >= Self.minAimPoints else { return nil }
+        let finger = point.applying(layout.toPoints.inverted())
+        let now = Self.angle(from: CGPoint(x: cue.x, y: cue.y), to: finger)
+        if let bearing, let aim = aimAngle {
+            // The shorter way round, -180° to 180°.
+            let swing = ((now - bearing) % 36000 + 54000) % 36000 - 18000
+            aimAngle = ((aim + swing) % 36000 + 36000) % 36000
+        }
+        return now
+    }
+
+    /// The shot at `point`, the guide line running there, unless it's too
+    /// near the cue ball to say where.
+    private func aimShot(at point: CGPoint, layout: PoolTableDrawing.Layout) {
         guard let cue = cuePoint else { return }
         let center = layout.point(cue)
         guard hypot(point.x - center.x, point.y - center.y) >= Self.minAimPoints else { return }
-        let finger = point.applying(layout.toPoints.inverted())
-        aimAngle = Self.angle(from: finger, to: CGPoint(x: cue.x, y: cue.y))
+        let target = point.applying(layout.toPoints.inverted())
+        aimAngle = Self.angle(from: CGPoint(x: cue.x, y: cue.y), to: target)
     }
 
     /// Ball in hand moved toward `point`. Mid-drag it follows the finger
