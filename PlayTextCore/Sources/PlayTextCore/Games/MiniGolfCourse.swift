@@ -1,0 +1,223 @@
+//
+//  MiniGolfCourse.swift
+//  PlayTextCore
+//
+//  A Mini Golf hole (Phase 15 Part D1): the drawn shapes, in integer course
+//  units, x right and y up, the origin at the grid's bottom-left corner. A
+//  cell is `cellSize` units; a hole uses columns 0..<gridColumns and rows
+//  0..<rows, the tee in row 0 and the cup in the top row.
+//
+//  Generated from the payload's seed by CourseGenerator. The generator is
+//  wire data, frozen once 1.0 ships (PAYLOAD_POLICY.md rule 2). The physics
+//  bodies are not: `world(tuning:)` derives them from the drawn shapes with
+//  PhysicsTuning's leniency, so they may be retuned.
+//
+
+import Foundation
+
+/// A point on the course, in course units.
+public struct CoursePoint: Equatable, Hashable, Sendable {
+    public var x: Int
+    public var y: Int
+
+    public init(x: Int, y: Int) {
+        self.x = x
+        self.y = y
+    }
+}
+
+/// One square of the course grid.
+public struct CourseCell: Equatable, Hashable, Sendable {
+    public var column: Int
+    public var row: Int
+
+    public init(column: Int, row: Int) {
+        self.column = column
+        self.row = row
+    }
+
+    public var center: CoursePoint {
+        let half = MiniGolfCourse.cellSize / 2
+        return CoursePoint(x: column * MiniGolfCourse.cellSize + half, y: row * MiniGolfCourse.cellSize + half)
+    }
+}
+
+/// A wall: the course's outline or an island's, the fairway on its left.
+public struct CourseSegment: Equatable, Sendable {
+    public var a: CoursePoint
+    public var b: CoursePoint
+
+    public init(_ a: CoursePoint, _ b: CoursePoint) {
+        self.a = a
+        self.b = b
+    }
+}
+
+/// A solid obstacle as drawn. Its collision body is smaller (`world(tuning:)`).
+public struct CourseObstacle: Equatable, Sendable {
+    public enum Kind: Int, Sendable, CaseIterable {
+        /// An angled square.
+        case block
+        case triangle
+        /// A long thin rectangle.
+        case bar
+        /// A round obstacle that bounces like a wall.
+        case bumper
+        /// A round obstacle that adds `PhysicsTuning.kickerBoost` on a hit.
+        case kicker
+    }
+
+    public let kind: Kind
+    public let center: CoursePoint
+    /// Block, triangle and bar: the drawn corners, counterclockwise. Empty for round kinds.
+    public let vertices: [CoursePoint]
+    /// Bumper and kicker: the drawn radius. 0 for polygons.
+    public let radius: Int
+
+    public init(kind: Kind, center: CoursePoint, vertices: [CoursePoint], radius: Int) {
+        self.kind = kind
+        self.center = center
+        self.vertices = vertices
+        self.radius = radius
+    }
+
+    public var isRound: Bool { vertices.isEmpty }
+}
+
+/// A slope strip: a rectangle that pushes a ball one way. Drawn with arrows.
+public struct CourseSlope: Equatable, Sendable {
+    public enum Push: Int, Sendable, CaseIterable {
+        case up, down, left, right
+    }
+
+    /// Half-open: the strip owns its min edges, as `SlopeZone` does.
+    public let min: CoursePoint
+    public let max: CoursePoint
+    public let push: Push
+
+    public init(min: CoursePoint, max: CoursePoint, push: Push) {
+        self.min = min
+        self.max = max
+        self.push = push
+    }
+
+    public var direction: Vec2 {
+        switch push {
+        case .up: Vec2(0, 1)
+        case .down: Vec2(0, -1)
+        case .left: Vec2(-1, 0)
+        case .right: Vec2(1, 0)
+        }
+    }
+}
+
+public struct MiniGolfCourse: Equatable, Sendable {
+    public static let cellSize = 1000
+    public static let gridColumns = 5
+    public static let gridRows = 7
+    public static let holes = 9
+    /// A fifth of a cell across, about what GamePigeon shows.
+    public static let ballRadius = 100
+    /// The cup as drawn. It catches a ball farther out than this
+    /// (`tuning.cupCaptureRadius`), so a putt that clips the lip drops.
+    public static let cupDrawRadius = 150
+
+    /// 1–9.
+    public let hole: Int
+    /// Rows used, from 0. The cup is in row `rows - 1`.
+    public let rows: Int
+    /// The fairway's cells, by row, then column.
+    public let cells: [CourseCell]
+    /// The generator's walk from the tee's cell to the cup's.
+    public let path: [CourseCell]
+    /// Heading changes along `path`.
+    public let turns: Int
+    /// The outer wall, counterclockwise, closed (the last point joins the first).
+    public let outline: [CoursePoint]
+    /// Walled holes in the fairway, each clockwise and closed. The felt shows through.
+    public let islands: [[CoursePoint]]
+    public let obstacles: [CourseObstacle]
+    public let slopes: [CourseSlope]
+    /// Where every turn's ball starts: the center of the path's first cell.
+    public let tee: CoursePoint
+    /// The center of the path's last cell.
+    public let cup: CoursePoint
+    /// 2–5.
+    public let par: Int
+
+    /// The hole for a game's seed (`GamePayload.s`). The same seed always gives the same course.
+    public static func hole(_ hole: Int, seed: UInt64) -> MiniGolfCourse {
+        precondition((1...holes).contains(hole), "Mini Golf has holes 1–\(holes)")
+        return CourseGenerator.generate(hole: hole, seed: seed)
+    }
+
+    /// Every wall: the outline's, then each island's.
+    public var walls: [CourseSegment] {
+        CourseGenerator.segments(of: [outline] + islands)
+    }
+
+    // MARK: Physics
+
+    /// Mini Golf's simulator preset, sized for `ballRadius` 100 (the
+    /// defaults are for 225). First guesses, to tune from phone feel in
+    /// Part E; not wire data.
+    public static let tuning: PhysicsTuning = {
+        var tuning = PhysicsTuning()
+        // 83 units a tick at most, under the radius, so nothing tunnels.
+        tuning.maxBallSpeed = 20_000
+        tuning.friction = 0.999
+        tuning.rollingDecel = 1500
+        tuning.restSpeed = 20
+        tuning.stallDistance = 5
+        // The thinnest body is then 2 × (15 + 30) = 90, under the 200 bar.
+        tuning.obstacleInset = 15
+        tuning.cornerRadius = 30
+        tuning.kickerBoost = 1500
+        tuning.slopePush = 1800
+        tuning.cupCaptureRadius = 180
+        tuning.cupPullRadius = 280
+        tuning.cupPull = 1500
+        tuning.maxCaptureSpeed = 1800
+        return tuning
+    }()
+
+    /// The simulator's world: walls on the drawn wall lines (not inset, so
+    /// a ball never enters the stroke), obstacles inset and rounded by
+    /// `tuning`, the cup and the slopes. Simulate it with the same tuning:
+    /// `simulate`'s default, `PhysicsTuning()`, is sized for a bigger ball
+    /// and fails its no-tunneling precondition here.
+    public func world(tuning: PhysicsTuning = MiniGolfCourse.tuning) -> PhysicsWorld {
+        func vec(_ p: CoursePoint) -> Vec2 { Vec2(Double(p.x), Double(p.y)) }
+
+        var bodies: [RoundedPolygon] = []
+        var kickers: [Kicker] = []
+        for obstacle in obstacles {
+            switch obstacle.kind {
+            case .block, .triangle, .bar, .bumper:
+                // Part A has no round obstacle, so a bumper is a 24-gon, which
+                // the corner rounding makes all but a circle.
+                let drawn = obstacle.isRound
+                    ? (0..<24).map { vec(obstacle.center) + Direction(angle: $0 * 1500).vector * Double(obstacle.radius) }
+                    : obstacle.vertices.map(vec)
+                guard let body = RoundedPolygon(drawn: drawn, inset: tuning.obstacleInset,
+                                                cornerRadius: tuning.cornerRadius) else {
+                    // The generator's shapes are all thicker than 2 × (inset +
+                    // cornerRadius) for the preset, which a test pins.
+                    preconditionFailure("\(obstacle.kind) is too thin for this tuning's inset")
+                }
+                bodies.append(body)
+            case .kicker:
+                let radius = Double(obstacle.radius) - tuning.obstacleInset
+                precondition(radius > 0, "a kicker is too small for this tuning's inset")
+                kickers.append(Kicker(center: vec(obstacle.center), radius: radius))
+            }
+        }
+        return PhysicsWorld(
+            ballRadius: Double(Self.ballRadius),
+            walls: walls.map { WallSegment(vec($0.a), vec($0.b)) },
+            obstacles: bodies,
+            kickers: kickers,
+            captureZones: [CaptureZone(center: vec(cup), kind: .cup)],
+            slopes: slopes.map { SlopeZone(min: vec($0.min), max: vec($0.max), direction: $0.direction) })
+    }
+}

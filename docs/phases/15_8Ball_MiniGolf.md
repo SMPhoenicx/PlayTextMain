@@ -410,8 +410,19 @@ All spin, after Miniclip's: top (follow), back (draw) and side (english). Suman'
 
 **Tests:**
 - golden layouts (a digest of the course) for a few seeds and holes
-- validity over 10,000 seeds × 9 holes: passable, tee and cup inside, no overlaps, gaps kept, hole 1's line of sight, par in range
+- validity over 2,000 seeds × 9 holes: passable, tee and cup inside, no overlaps, gaps kept, hole 1's line of sight, par in range. Cut from 10,000 because the debug `swift test` sweep took ~105 s (Suman, 2026-12-01). A one-off run of 10,000 passed with the committed generator.
 - the same seed always gives the same course
+
+**Built (Part D1):**
+- **Files:** `PlayTextCore/Sources/PlayTextCore/Games/MiniGolfCourse.swift` holds the model (`CoursePoint`, `CourseCell`, `CourseSegment`, `CourseObstacle`, `CourseSlope`, `MiniGolfCourse`), the `tuning` preset and `world(tuning:)`. `CourseGenerator.swift` holds the `HoleTier` table and the steps.
+- **Height grows with the hole** (Suman's pick): the walk's length sets the rows, at least the tier's `minRows` (3 for holes 1–3, 4 for 4–6, 5 for 7–9), so the cup is always up the course from the tee. Hole 1 spans 3–4 rows and hole 9 up to 7. Part E centers the course on the 5×7 frame at one fixed scale.
+- **Sizes:** `ballRadius` 100, `cupDrawRadius` 150. Blocks are 400 square, triangles have a 260 circumradius, bars are 700 × 200, bumpers 150 and kickers 130 in radius. A slope strip is a cell wide and 500 deep.
+- **Seed:** `s ^ hole·K`, hashed once through `SplitMix64` and then used as the hole's stream. Seeding with `s + k·γ` would only shift hole 1's stream.
+- **Walk:** up, left or right, never down or back, so it never revisits a cell. Leaving the tee sideways isn't a turn. Diagonal pinches are filled before the outline is traced, so walls never touch at a point. Only convex outline corners are cut, not islands.
+- **Gaps:** "or none at all" is built as closed, between 1 and `closedGap` (50). The physics body pulls a 60° triangle tip back 2(inset + corner) − corner, which is 60 with the preset. So two tips 50 apart leave 170, under the ball's 200. **A bound on retuning:** closed gaps stay closed while that pullback is under 75, which a test pins for `MiniGolfCourse.tuning`. `PhysicsTuning()`'s defaults (pullback 120) would open them.
+- **Passable:** samples every 100 units, blocked within a ball radius of a drawn wall or obstacle, flooded from the tee. The drawn shapes are bigger than the bodies, so the check is conservative.
+- **Physics:** always simulate with `MiniGolfCourse.tuning`. `simulate`'s default `PhysicsTuning()` fails the no-tunneling precondition at radius 100. The preset is a first guess for radius 100 (`maxBallSpeed` 20000, inset 15, corner 30, cup capture 180), to tune in Part E. A bumper becomes a rounded 24-gon (Part A has no round obstacle), and a kicker's body is its drawn radius minus the inset.
+- **Speed:** 0.06 ms per hole in release, about 2 ms in an unoptimized test build.
 
 ### Allowed changes
 `PlayTextCore` (`MiniGolfCourse.swift`, `CourseGenerator.swift`), `PlayTextCoreTests`, this doc. Reviewer: **yes** (wire data).
