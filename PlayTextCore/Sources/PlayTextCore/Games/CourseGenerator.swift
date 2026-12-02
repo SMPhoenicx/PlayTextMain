@@ -32,6 +32,9 @@ struct HoleTier: Sendable {
     let minRows: Int
     /// Percent chance that each of the path's empty neighbors joins.
     let widenChance: Int
+    /// Percent chance that one of the path's inner cells opens into a 2×2
+    /// room, so the hole mixes open rooms with narrow necks.
+    let roomChance: Int
     /// Obstacles and slopes, together.
     let features: ClosedRange<Int>
     let kinds: [HoleFeature]
@@ -50,23 +53,23 @@ enum CourseGenerator {
     /// Hole 1 to 9. Hole 1 is short and open (often a hole in one); hole 9
     /// is long and winding, with kickers and slopes.
     static let tiers: [HoleTier] = [
-        HoleTier(pathCells: 3...4, turns: 0...1, minRows: 3, widenChance: 25, features: 0...2,
+        HoleTier(pathCells: 3...4, turns: 0...1, minRows: 3, widenChance: 25, roomChance: 0, features: 0...2,
                  kinds: [.block, .bumper], required: [], lineOfSight: true),
-        HoleTier(pathCells: 4...6, turns: 0...2, minRows: 3, widenChance: 30, features: 1...2,
+        HoleTier(pathCells: 4...6, turns: 0...2, minRows: 3, widenChance: 30, roomChance: 0, features: 1...2,
                  kinds: [.block, .triangle, .bumper], required: [], lineOfSight: false),
-        HoleTier(pathCells: 5...7, turns: 1...2, minRows: 3, widenChance: 30, features: 1...3,
+        HoleTier(pathCells: 5...7, turns: 1...2, minRows: 3, widenChance: 30, roomChance: 40, features: 1...3,
                  kinds: statics, required: [], lineOfSight: false),
-        HoleTier(pathCells: 6...8, turns: 1...3, minRows: 4, widenChance: 35, features: 2...3,
+        HoleTier(pathCells: 6...8, turns: 1...3, minRows: 4, widenChance: 35, roomChance: 40, features: 2...3,
                  kinds: statics + [.kicker], required: [], lineOfSight: false),
-        HoleTier(pathCells: 7...9, turns: 2...3, minRows: 4, widenChance: 35, features: 2...4,
+        HoleTier(pathCells: 7...9, turns: 2...3, minRows: 4, widenChance: 35, roomChance: 40, features: 2...5,
                  kinds: all, required: [], lineOfSight: false),
-        HoleTier(pathCells: 8...10, turns: 2...4, minRows: 4, widenChance: 35, features: 3...4,
+        HoleTier(pathCells: 8...10, turns: 2...4, minRows: 4, widenChance: 35, roomChance: 40, features: 3...4,
                  kinds: all, required: [], lineOfSight: false),
-        HoleTier(pathCells: 9...11, turns: 2...4, minRows: 5, widenChance: 40, features: 3...5,
+        HoleTier(pathCells: 9...11, turns: 2...4, minRows: 5, widenChance: 40, roomChance: 40, features: 3...5,
                  kinds: all, required: [.slope], lineOfSight: false),
-        HoleTier(pathCells: 10...12, turns: 3...4, minRows: 5, widenChance: 40, features: 4...5,
+        HoleTier(pathCells: 10...12, turns: 3...4, minRows: 5, widenChance: 40, roomChance: 40, features: 4...5,
                  kinds: all, required: [.kicker], lineOfSight: false),
-        HoleTier(pathCells: 11...13, turns: 3...5, minRows: 5, widenChance: 40, features: 4...6,
+        HoleTier(pathCells: 11...13, turns: 3...5, minRows: 5, widenChance: 40, roomChance: 40, features: 4...7,
                  kinds: all, required: [.kicker, .slope], lineOfSight: false),
     ]
 
@@ -79,9 +82,17 @@ enum CourseGenerator {
     /// Percent chance the walk keeps its heading at each step.
     static let keepHeadingChance = 60
     /// Percent chance a convex outline corner is cut.
-    static let chamferChance = 35
-    /// The cut's legs along each wall.
+    static let chamferChance = 50
+    /// The cut's legs along each wall...
     static let chamferLeg = 500
+    /// ...or a whole cell, a long 45° bank, when both walls are at least
+    /// `longChamferWall` long and the corner's cell holds neither the tee
+    /// nor the cup (the long cut runs through its cell's center).
+    static let longChamferLeg = 1000
+    static let longChamferWall = 2000
+    /// Percent chance an obstacle is tried on one of the path's inner cells,
+    /// where the ball must travel, rather than anywhere on the fairway.
+    static let onPathChance = 70
 
     /// A gap between an obstacle and a wall or another obstacle is either
     /// at least this (3 ball diameters, an easy pass)...
@@ -128,13 +139,14 @@ enum CourseGenerator {
 
         for _ in 0..<layoutAttempts {
             guard let walk = walk(tier, &rng) else { continue }
-            let layout = layout(walk, widenChance: tier.widenChance, chamferChance: chamferChance, rng: &rng)
+            let layout = layout(walk, widenChance: tier.widenChance, roomChance: tier.roomChance,
+                                chamferChance: chamferChance, rng: &rng)
             let tee = walk.path[0].center
             let cup = walk.path[walk.path.count - 1].center
             if tier.lineOfSight, !isClearLine(from: tee, to: cup, walls: layout.walls, obstacles: []) { continue }
 
             for _ in 0..<featureAttempts {
-                guard let (obstacles, slopes) = placeFeatures(tier, layout: layout, tee: tee, cup: cup, rng: &rng),
+                guard let (obstacles, slopes) = placeFeatures(tier, layout: layout, path: walk.path, rng: &rng),
                       isPassable(walls: layout.walls, obstacles: obstacles, rows: layout.rows, from: tee, to: cup)
                 else { continue }
                 if tier.lineOfSight, !isClearLine(from: tee, to: cup, walls: layout.walls, obstacles: obstacles) { continue }
@@ -150,7 +162,7 @@ enum CourseGenerator {
         let rows = min(tier.pathCells.lowerBound, MiniGolfCourse.gridRows)
         let walk = Walk(path: (0..<rows).map { CourseCell(column: columns / 2, row: $0) }, turns: 0)
         var unused = SplitMix64(seed: 0)
-        let layout = layout(walk, widenChance: 0, chamferChance: 0, rng: &unused)
+        let layout = layout(walk, widenChance: 0, roomChance: 0, chamferChance: 0, rng: &unused)
         return course(hole: hole, walk: walk, layout: layout, obstacles: [], slopes: [])
     }
 
@@ -258,11 +270,26 @@ enum CourseGenerator {
         }
     }
 
-    private static func layout(_ walk: Walk, widenChance: Int, chamferChance: Int,
+    private static func layout(_ walk: Walk, widenChance: Int, roomChance: Int, chamferChance: Int,
                                rng: inout SplitMix64) -> Layout {
         let rows = walk.path[walk.path.count - 1].row + 1
         var grid = Grid(rows: rows)
         for c in walk.path { grid.fill(c.column, c.row) }
+
+        // A room: one inner path cell opens into one of the four 2×2 blocks
+        // around it that fits the grid's columns and the path's rows.
+        if walk.path.count > 2, rng.chance(roomChance) {
+            let c = walk.path[1 + rng.below(walk.path.count - 2)]
+            let blocks = [(-1, -1), (0, -1), (-1, 0), (0, 0)].filter { dc, dr in
+                (0..<(columns - 1)).contains(c.column + dc) && (0..<(rows - 1)).contains(c.row + dr)
+            }
+            if !blocks.isEmpty {
+                let (dc, dr) = blocks[rng.below(blocks.count)]
+                for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    grid.fill(c.column + dc + x, c.row + dr + y)
+                }
+            }
+        }
 
         // Widen within the path's rows, so the cup stays in the top row.
         for c in walk.path {
@@ -293,7 +320,8 @@ enum CourseGenerator {
             }
         }
         precondition(!outline.isEmpty, "a fairway always has an outline")
-        let (cut, chamfered) = chamfer(outline, chance: chamferChance, rng: &rng)
+        let (cut, chamfered) = chamfer(outline, chance: chamferChance,
+                                       keepCenters: [walk.path[0], walk.path[walk.path.count - 1]], rng: &rng)
 
         return Layout(rows: rows, cells: cells, outline: cut, islands: islands, chamfered: chamfered,
                       walls: segments(of: [cut] + islands))
@@ -391,9 +419,10 @@ enum CourseGenerator {
         }
     }
 
-    /// Cuts convex corners at 45°, `chamferLeg` along each wall, and names
-    /// the cell each cut corner belonged to.
-    private static func chamfer(_ outline: [CoursePoint], chance: Int,
+    /// Cuts convex corners at 45°, `chamferLeg` along each wall or
+    /// `longChamferLeg` where both walls are long and the corner's cell isn't
+    /// in `keepCenters`, and names the cell each cut corner belonged to.
+    private static func chamfer(_ outline: [CoursePoint], chance: Int, keepCenters: [CourseCell],
                                 rng: inout SplitMix64) -> ([CoursePoint], [CourseCell]) {
         let n = outline.count
         var out: [CoursePoint] = []
@@ -404,12 +433,18 @@ enum CourseGenerator {
                 out.append(v)
                 continue
             }
-            let toP = (p - v).sign * chamferLeg
-            let toQ = (q - v).sign * chamferLeg
-            out.append(v + toP)
-            out.append(v + toQ)
-            let inside = v + toP + toQ
-            cells.append(CourseCell(column: inside.x / cell, row: inside.y / cell))
+            let alongP = (p - v).sign, alongQ = (q - v).sign
+            let inside = v + (alongP + alongQ) * (cell / 2)
+            let corner = CourseCell(column: inside.x / cell, row: inside.y / cell)
+            // A wall of 2000 or more takes a 1000 cut from each end and stays
+            // simple: two cuts meeting at its middle are merged below.
+            let isLong = abs((p - v).x + (p - v).y) >= longChamferWall
+                && abs((q - v).x + (q - v).y) >= longChamferWall
+                && !keepCenters.contains(corner)
+            let leg = isLong ? longChamferLeg : chamferLeg
+            out.append(v + alongP * leg)
+            out.append(v + alongQ * leg)
+            cells.append(corner)
         }
         // Two cuts on a one-cell wall meet at its middle.
         var deduped: [CoursePoint] = []
@@ -424,8 +459,32 @@ enum CourseGenerator {
 
     // MARK: Features
 
-    private static func placeFeatures(_ tier: HoleTier, layout: Layout, tee: CoursePoint, cup: CoursePoint,
+    /// The path's cells between the tee's and the cup's, each with its
+    /// heading out (toward the cup), and the ones where the heading changes.
+    struct PathCells {
+        let inner: [(cell: CourseCell, heading: CourseSlope.Push)]
+        let turns: [CourseCell]
+
+        init(_ path: [CourseCell]) {
+            var inner: [(cell: CourseCell, heading: CourseSlope.Push)] = []
+            var turns: [CourseCell] = []
+            for i in path.indices.dropFirst().dropLast() {
+                let out = CoursePoint(x: path[i + 1].column - path[i].column, y: path[i + 1].row - path[i].row)
+                let into = CoursePoint(x: path[i].column - path[i - 1].column, y: path[i].row - path[i - 1].row)
+                // The walk steps up, left or right only.
+                let heading: CourseSlope.Push = out.y > 0 ? .up : out.x < 0 ? .left : .right
+                inner.append((path[i], heading))
+                if out != into { turns.append(path[i]) }
+            }
+            self.inner = inner
+            self.turns = turns
+        }
+    }
+
+    private static func placeFeatures(_ tier: HoleTier, layout: Layout, path: [CourseCell],
                                       rng: inout SplitMix64) -> ([CourseObstacle], [CourseSlope])? {
+        let tee = path[0].center, cup = path[path.count - 1].center
+        let along = PathCells(path)
         let count = max(rng.pick(tier.features), tier.required.count)
         var wanted = tier.required
         while wanted.count < count {
@@ -439,12 +498,14 @@ enum CourseGenerator {
             for _ in 0..<placementTries where !placed {
                 switch feature {
                 case .slope:
-                    if let s = slopeCandidate(layout: layout, tee: tee, cup: cup, obstacles: obstacles, slopes: slopes, rng: &rng) {
+                    if let s = slopeCandidate(layout: layout, along: along, tee: tee, cup: cup, obstacles: obstacles,
+                                              slopes: slopes, rng: &rng) {
                         slopes.append(s)
                         placed = true
                     }
                 case .block, .triangle, .bar, .bumper, .kicker:
-                    let o = obstacleCandidate(feature, layout: layout, rng: &rng)
+                    let o = obstacleCandidate(feature, in: candidateCell(feature, layout: layout, along: along, rng: &rng),
+                                              rng: &rng)
                     if fits(o, layout: layout, tee: tee, cup: cup, obstacles: obstacles, slopes: slopes) {
                         obstacles.append(o)
                         placed = true
@@ -457,11 +518,36 @@ enum CourseGenerator {
         return (obstacles, slopes)
     }
 
-    private static func slopeCandidate(layout: Layout, tee: CoursePoint, cup: CoursePoint,
+    /// Where an obstacle is tried: a kicker on a turn (else anywhere on the
+    /// path), anything else on the path with `onPathChance`, otherwise any
+    /// fairway cell. `fits` still decides.
+    private static func candidateCell(_ feature: HoleFeature, layout: Layout, along: PathCells,
+                                      rng: inout SplitMix64) -> CourseCell {
+        if feature == .kicker, !along.turns.isEmpty {
+            return along.turns[rng.below(along.turns.count)]
+        }
+        if !along.inner.isEmpty, feature == .kicker || rng.chance(onPathChance) {
+            return along.inner[rng.below(along.inner.count)].cell
+        }
+        return layout.cells[rng.below(layout.cells.count)]
+    }
+
+    /// A strip on one of the path's inner cells, pushing with the path's
+    /// heading there or against it: a run to coast or a hill to climb. A
+    /// path with no inner cells takes any cell and any push.
+    private static func slopeCandidate(layout: Layout, along: PathCells, tee: CoursePoint, cup: CoursePoint,
                                        obstacles: [CourseObstacle], slopes: [CourseSlope],
                                        rng: inout SplitMix64) -> CourseSlope? {
-        let c = layout.cells[rng.below(layout.cells.count)]
-        let push = CourseSlope.Push.allCases[rng.below(4)]
+        let c: CourseCell
+        let push: CourseSlope.Push
+        if along.inner.isEmpty {
+            c = layout.cells[rng.below(layout.cells.count)]
+            push = CourseSlope.Push.allCases[rng.below(4)]
+        } else {
+            let pick = along.inner[rng.below(along.inner.count)]
+            c = pick.cell
+            push = rng.chance(50) ? pick.heading : pick.heading.reversed
+        }
         let x0 = c.column * cell, y0 = c.row * cell
         let mid = c.center, half = slopeDepth / 2
         let slope: CourseSlope = switch push {
@@ -480,9 +566,8 @@ enum CourseGenerator {
         return slope
     }
 
-    private static func obstacleCandidate(_ feature: HoleFeature, layout: Layout,
+    private static func obstacleCandidate(_ feature: HoleFeature, in c: CourseCell,
                                           rng: inout SplitMix64) -> CourseObstacle {
-        let c = layout.cells[rng.below(layout.cells.count)]
         let slots = cell / latticeStep - 1
         let center = CoursePoint(x: c.column * cell + latticeStep * (1 + rng.below(slots)),
                                  y: c.row * cell + latticeStep * (1 + rng.below(slots)))
@@ -787,6 +872,17 @@ struct Box {
 
 extension CourseObstacle {
     var shape: CourseShape { isRound ? CourseShape(circle: center, radius: radius) : CourseShape(polygon: vertices) }
+}
+
+extension CourseSlope.Push {
+    var reversed: CourseSlope.Push {
+        switch self {
+        case .up: .down
+        case .down: .up
+        case .left: .right
+        case .right: .left
+        }
+    }
 }
 
 extension CourseSlope {

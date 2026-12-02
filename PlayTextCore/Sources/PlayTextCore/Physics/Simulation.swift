@@ -35,6 +35,10 @@ public struct Ball: Sendable, Equatable {
     var english = 0.0
     /// Released follow or draw still turning into velocity.
     var pendingSpin = Vec2.zero
+    /// The kickers that have given this shot's ball their `kickerMinSpeed`
+    /// floor: each does once a shot, so a ball can't ping-pong between a
+    /// kicker and a nearby wall at full kick (review, Part E3).
+    var kickedBy: [Int] = []
 
     var hasSpin: Bool { follow != 0 || english != 0 || pendingSpin != .zero }
 }
@@ -307,11 +311,22 @@ public struct Simulation: Sendable {
                 // or pin the ball to the rail (follow).
                 balls[i].follow = 0
                 v = v - n * ((1 + tuning.wallRestitution) * vn)
-                if case .kicker = body.ref {
+                if case .kicker(let kicker) = body.ref {
                     // A ball that only leans on a kicker isn't kicked, or a slope
                     // could bounce it off one forever.
                     if -vn > tuning.restSpeed {
-                        v = Self.clamped(v + n * tuning.kickerBoost, to: tuning.maxBallSpeed)
+                        // The rebound's normal speed is −e·vn; the kick tops it
+                        // up by the boost, and on this kicker's first hit of
+                        // the shot to at least kickerMinSpeed. Added as a
+                        // separate term so the plain boost stays bit-for-bit
+                        // what it was before the floor existed.
+                        let rebound = -tuning.wallRestitution * vn
+                        var floor = 0.0
+                        if tuning.kickerMinSpeed > 0, !balls[i].kickedBy.contains(kicker) {
+                            balls[i].kickedBy.append(kicker)
+                            floor = max(tuning.kickerMinSpeed - (rebound + tuning.kickerBoost), 0)
+                        }
+                        v = Self.clamped(v + n * tuning.kickerBoost + n * floor, to: tuning.maxBallSpeed)
                     }
                 } else {
                     // English grips the cushion and runs the ball along it, as
@@ -356,7 +371,7 @@ public struct Simulation: Sendable {
                         continue
                     }
                     let v = balls[i].velocity
-                    if v.lengthSquared <= tuning.maxCaptureSpeed * tuning.maxCaptureSpeed {
+                    if v.lengthSquared <= Self.captureSpeedSquared(v, at: p, cup: zone.center, tuning: tuning) {
                         drop(i, into: z)
                     } else if balls[i].lipZone != z {
                         balls[i].lipZone = z
@@ -438,6 +453,24 @@ public struct Simulation: Sendable {
         let s2 = v.lengthSquared
         guard s2 > maxSpeed * maxSpeed else { return v }
         return v * (maxSpeed / s2.squareRoot())
+    }
+
+    /// The fastest a ball at `p` moving at `v` may be and still drop, squared.
+    /// It falls from `maxCaptureSpeed` on a line through the center to
+    /// `cupEdgeCaptureSpeed` on one that grazes the capture radius, with the
+    /// line's miss distance squared: b² = (v × (c − p))² / |v|². The line,
+    /// not this tick's swept distance, which reads "at the rim" on the tick
+    /// any ball enters and would lip a centered putt out.
+    static func captureSpeedSquared(_ v: Vec2, at p: Vec2, cup: Vec2, tuning: PhysicsTuning) -> Double {
+        let center = tuning.maxCaptureSpeed, edge = tuning.cupEdgeCaptureSpeed
+        let speed2 = v.lengthSquared
+        guard center != edge, speed2 > 0 else { return center * center }
+        let r2 = tuning.cupCaptureRadius * tuning.cupCaptureRadius
+        let d = cup - p
+        let cross = v.x * d.y - v.y * d.x
+        let share = min(cross * cross / speed2 / r2, 1)
+        let limit = edge + (center - edge) * (1 - share)
+        return limit * limit
     }
 
     /// Nudges a fast ball sideways, away from the cup's center, at its speed.

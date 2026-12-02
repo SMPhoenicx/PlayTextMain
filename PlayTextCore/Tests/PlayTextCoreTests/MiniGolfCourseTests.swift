@@ -88,6 +88,11 @@ struct MiniGolfCourseTests {
         if c.path.first?.row != 0 || c.path.last?.row != c.rows - 1 { out.append("tee or cup not at the ends") }
         if c.tee != c.path.first?.center || c.cup != c.path.last?.center { out.append("tee or cup off its cell") }
         if !inside(c.tee) || !inside(c.cup) { out.append("tee or cup outside") }
+        // A long 45° cut through the tee's or cup's cell would come within
+        // about 0 of its center; a short one leaves 354 (review, Part E3).
+        if walls.contains(where: { w in [c.tee, c.cup].contains { CourseGenerator.distanceIsUnder(350, from: $0, to: w.a, w.b) } }) {
+            out.append("a wall within 350 of the tee or cup")
+        }
 
         // Walls.
         if CourseGenerator.doubledArea(c.outline) <= 0 { out.append("outline not counterclockwise") }
@@ -142,7 +147,8 @@ struct MiniGolfCourseTests {
 
     // MARK: - Golden
 
-    /// Pinned from the Part D1 generator as committed (2026-12-01).
+    /// Pinned from the Part E3 generator (2026-12-02): rooms, long banks and
+    /// path-placed features replaced D1's goldens, before 1.0.
     @Test("Golden courses: a digest per seed and hole")
     func goldenDigests() {
         let cases: [(seed: UInt64, hole: Int)] = [(1, 1), (1, 5), (1, 9), (42, 1), (42, 5), (42, 9),
@@ -155,23 +161,23 @@ struct MiniGolfCourseTests {
     }
 
     private static let goldenDigests: [UInt64] = [
-        1_684_621_501_518_634_534, 5_182_765_251_502_334_664, 1_287_817_090_691_055_361,
-        1_536_353_452_171_376_901, 6_524_406_402_898_817_510, 7_820_855_754_421_697_516,
-        4_346_730_459_811_444_683, 11_464_811_083_640_804_467, 14_810_494_949_257_165_707,
+        14_595_541_229_165_300_830, 11_224_934_772_942_582_903, 9_187_554_736_090_869_983,
+        13_622_697_538_116_282_713, 4_878_432_367_428_301_158, 492_273_578_370_054_761,
+        11_625_703_778_389_481_715, 5_092_746_077_489_776_606, 5_909_625_398_747_263_547,
     ]
 
     @Test("Hole 1 for seed 42 is pinned in full")
     func goldenHoleOne() {
         let course = MiniGolfCourse.hole(1, seed: 42)
 
-        // A straight four-cell fairway in column 3, widened right in row 1,
-        // the tee's corners cut to a point, and one bumper off the line: par 2.
+        // A straight four-cell fairway in column 3, widened left in row 0,
+        // four corners cut (the cup's two meeting at its wall's middle), and
+        // nothing on it: par 2.
         #expect(Self.ints(course) == [1, 4, 0, 2, 3500, 500, 3500, 3500,
-                                      3, 0, 3, 1, 4, 1, 3, 2, 3, 3,
+                                      2, 0, 3, 0, 3, 1, 3, 2, 3, 3,
                                       -1, 3, 0, 3, 1, 3, 2, 3, 3,
-                                      -2, 3500, 0, 4000, 500, 4000, 1000, 5000, 1000, 5000, 2000,
-                                      4000, 2000, 4000, 4000, 3000, 4000, 3000, 500,
-                                      -4, 3, 150, 3200, 1600])
+                                      -2, 2500, 0, 3500, 0, 4000, 500, 4000, 3500, 3500, 4000,
+                                      3000, 3500, 3000, 1000, 2000, 1000, 2000, 500])
     }
 
     @Test("A 15° rotation uses the integer table")
@@ -330,6 +336,58 @@ struct MiniGolfCourseTests {
 
         #expect(mean(1, \.par) < mean(9, \.par))
         #expect(mean(1) { $0.obstacles.count + $0.slopes.count } < mean(9) { $0.obstacles.count + $0.slopes.count })
+    }
+
+    @Test("Most of the game's harder holes put a feature on the path, where the ball travels", arguments: [5, 9])
+    func featuresOnThePath(hole: Int) {
+        let seeds = 0..<500 as Range<UInt64>
+        let onPath = seeds.filter { seed in
+            let c = MiniGolfCourse.hole(hole, seed: seed)
+            let inner = Set(c.path.dropFirst().dropLast())
+            func cell(_ p: CoursePoint) -> CourseCell {
+                CourseCell(column: p.x / MiniGolfCourse.cellSize, row: p.y / MiniGolfCourse.cellSize)
+            }
+            return c.obstacles.contains { inner.contains(cell($0.center)) } || c.slopes.contains { inner.contains($0.cell) }
+        }
+
+        #expect(onPath.count * 100 >= seeds.count * 75, "\(onPath.count) of \(seeds.count)")
+    }
+
+    @Test("Some holes cut a corner with a whole-cell 45° bank")
+    func longBanks() {
+        let leg = CourseGenerator.longChamferLeg
+        let banked = (0..<200 as Range<UInt64>).filter { seed in
+            let outline = MiniGolfCourse.hole(9, seed: seed).outline
+            return outline.indices.contains { i in
+                let a = outline[i], b = outline[(i + 1) % outline.count]
+                return abs(b.x - a.x) == leg && abs(b.y - a.y) == leg
+            }
+        }
+
+        #expect(!banked.isEmpty)
+    }
+
+    @Test("A soft putt off a kicker beside a wall doesn't roll on and on")
+    func kickersSettle() {
+        var longest = 0.0
+        for seed in 0..<100 as Range<UInt64> {
+            let course = MiniGolfCourse.hole(9, seed: seed)
+            let world = course.world()
+            let tee = [BallPosition(id: 0, position: Vec2(Double(course.tee.x), Double(course.tee.y)))]
+            for kicker in world.kickers {
+                let aim = kicker.center - tee[0].position
+                for power in [60, 120, 250] {
+                    // Straight at the kicker: the putt may meet a wall first, which is fine.
+                    let angle = (Int((atan2(aim.y, aim.x) * 18000 / .pi).rounded()) + 36000) % 36000
+                    let shot = Shot(ball: 0, direction: Direction(angle: angle),
+                                    speed: MiniGolfEngine.speed(power: power, tuning: MiniGolfCourse.tuning))
+                    let result = simulate(world, balls: tee, shot: shot, tuning: MiniGolfCourse.tuning)
+                    longest = max(longest, Double(result.ticks) * Simulation.tick)
+                }
+            }
+        }
+
+        #expect(longest < 10, "the longest putt rolled \(longest) s")
     }
 
     // MARK: - Physics world

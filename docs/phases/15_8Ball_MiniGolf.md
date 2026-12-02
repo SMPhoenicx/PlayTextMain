@@ -1,6 +1,6 @@
 # Phase 15 — 8-Ball and Mini Golf (physics family)
 
-**Ships:** 8-Ball, then Mini Golf. Order: A → B → C1 → C2 → C3 → D1 → D2 → E1 → E2 → F. One Part per session, one commit per Part. Runs before Phase 13 (Suman, 2026-11-30): the server plan isn't finished. Phase 14 is done. The App Store release is Phase 16.
+**Ships:** 8-Ball, then Mini Golf. Order: A → B → C1 → C2 → C3 → D1 → D2 → E1 → E2 → E3 → F. One Part per session, one commit per Part. Runs before Phase 13 (Suman, 2026-11-30): the server plan isn't finished. Phase 14 is done. The App Store release is Phase 16.
 
 Rewritten 2026-11-30 from Suman's picks. The 2026-11-25 spec came before Phases 9–14, so its Confirm/Undo shots, its one-move-per-hole golf and its hand-made course packs are gone.
 - **Outcomes are re-simulated, then snapped:** the receiver re-runs the shot and settles on the recorded result.
@@ -50,7 +50,7 @@ The game should feel fair on a phone, so the simulator and the input forgive nea
 **Input** (both games, scene only):
 - **Release filter:** aim and power are read from the drag as it was `releaseLookback` (about 60 ms) before the finger lifts, so the wobble as it lifts doesn't jerk the shot.
 - **Dead zone:** a pull shorter than `minPull` puts the shot back with no stroke and no foul, as Darts' slow flick does.
-- **Power curve:** power = (pull / `maxPull`)^`powerCurve` (about 1.5), which gives fine control at the soft end. A pull past `maxPull` clamps to full power.
+- **Power curve:** power = (pull / `maxPull`)^`powerCurve` (about 1.5), which gives fine control at the soft end. A pull past `maxPull` clamps to full power. **Mini Golf maps the pull to distance instead** (Part E3): a putt's roll grows with its speed squared, so a curve on power made the roll grow with about the pull cubed.
 - **An honest guide:** aim guides raycast through the simulator's own geometry, with the real ball radius, so what the guide promises is what the shot does.
 
 **Physics** (`PhysicsTuning`, Part A):
@@ -423,6 +423,7 @@ All spin, after Miniclip's: top (follow), back (draw) and side (english). Suman'
 - **Passable:** samples every 100 units, blocked within a ball radius of a drawn wall or obstacle, flooded from the tee. The drawn shapes are bigger than the bodies, so the check is conservative.
 - **Physics:** always simulate with `MiniGolfCourse.tuning`. `simulate`'s default `PhysicsTuning()` fails the no-tunneling precondition at radius 100. The preset is a first guess for radius 100 (`maxBallSpeed` 20000, inset 15, corner 30, cup capture 180), to tune in Part E. A bumper becomes a rounded 24-gon (Part A has no round obstacle), and a kicker's body is its drawn radius minus the inset.
 - **Speed:** 0.06 ms per hole in release, about 2 ms in an unoptimized test build.
+- **Changed in Part E3** (before 1.0): rooms, long 45° banks, and features placed on the path. The goldens were regenerated.
 
 ### Allowed changes
 `PlayTextCore` (`MiniGolfCourse.swift`, `CourseGenerator.swift`), `PlayTextCoreTests`, this doc. Reviewer: **yes** (wire data).
@@ -518,7 +519,7 @@ Every `/add-game` registry site, `MiniGolfEngine.swift` (the 3 holes), `GamePayl
 - **Scene:**
   - The course is one sprite. A "Hole 2 of 3 · Par 3" label sits above it.
   - On my turn it shows my hole and ball; otherwise the newest turn's hole and where its ball ended.
-  - Every hole is drawn at the 5×7 frame's scale, the hole centered in it.
+  - Every hole is drawn at the 5×7 frame's scale, the hole centered in it. (Part E3 fits each hole on its own.)
   - The owner hands it the seed (`configureScene`).
   - `renderBeforeEntrance` draws the full history until E2 adds the replay.
   - No input yet.
@@ -561,7 +562,7 @@ Every `/add-game` registry site, `MiniGolfEngine.swift` (the 3 holes), `GamePayl
   - The playback's clock starts at its first frame and pauses on stalls, while "Sent" runs on wall time; `settlePad` (0.15 s) covers the usual gap (8-Ball has the same).
   - The scene's playback has no `swift test` coverage, since it lives in the extension (8-Ball C2 precedent).
 
-**Tuning knobs** (`MiniGolfScene`; none reaches the wire):
+**Tuning knobs** (`MiniGolfScene`; none reaches the wire). Part E3 replaced `maxPuttPower` and `powerCurve` with `maxRollUnits`, and retuned the physics row:
 
 | Knob | Now | What it does |
 |---|---|---|
@@ -575,6 +576,84 @@ Every `/add-game` registry site, `MiniGolfEngine.swift` (the 3 holes), `GamePayl
 | `puttGap`, `holeChangeHold`, `holeChangeFade` | 0.3, 0.5, 0.25 s | The beats between putts and before my hole draws. |
 | `clickMinSpeed` | 600 units/s | The slowest wall hit that clicks. |
 | Physics (`MiniGolfCourse.tuning`, Core) | friction 0.999, rollingDecel 1500, cup capture 180, pull 280/1500, lip-out 1800 | Roll length and cup leniency; retuning needs Core's allowed list. |
+
+## Part E3 — Feel pass and better courses
+
+From Suman's recordings of GamePigeon and of ours (2026-12-02): our hole was drawn small, medium putts didn't drop, kickers and slopes barely acted, and the courses were bland. Measured causes:
+- `MiniGolfDrawing.layout` fitted the whole 5-column grid, so a one-column hole was a thin strip at the side.
+- Power = share^1.5, and a roll grows with speed², so distance grew with about the pull cubed: half a pull rolled 4 cells, a full one 22. With `maxCaptureSpeed` 1800, the pulls that dropped a straight 3–5 cell putt spanned only 5–7 pt.
+- A kicker added a flat 1500 u/s, and the slope push (1800 u/s²) was barely over the rolling decel (1500 u/s²).
+
+**Physics** (Core; not wire data):
+- **Cup capture by line:** the speed limit falls from `maxCaptureSpeed` on a line through the cup's center to `cupEdgeCaptureSpeed` on one that grazes the capture radius, with the line's miss distance squared, b² = (v × (c − p))² / |v|². That's the line, not the tick's swept distance, which reads "at the rim" on the tick any ball enters. `cupEdgeCaptureSpeed` defaults to `maxCaptureSpeed`'s 4000, so default tuning and 8-Ball are unchanged.
+- **Kicker floor:** `kickerMinSpeed` (default 0). A kicker's first hit of a shot leaves at least that fast along the normal, added as a separate term so the plain boost is bit-for-bit what it was. Later hits of that kicker get only `kickerBoost`, which golf sets to 0, so they bounce as a wall does. That's from review: with the floor on every hit, a soft putt beside a kicker 600 units from a wall ping-ponged for 12.8 s.
+- **Pull → distance:** `MiniGolfEngine.rollDistance(power:tuning:)` runs the simulator's per-tick order for one ball on open fairway, and `power(forRoll:tuning:)` bisects for the softest power that reaches a distance.
+
+**Generator** (wire data, before 1.0):
+- **Rooms:** from tier 3, `roomChance` 40% opens one inner path cell into a 2×2 room. Widening stays D1's: raising it made every late hole a blob.
+- **Long banks:** a convex corner whose two walls are both at least `longChamferWall` (2000) long is cut a whole cell (`longChamferLeg` 1000), unless its cell holds the tee or the cup. `chamferChance` went from 35 to 50.
+- **On the path:**
+  - Obstacles are tried on the path's inner cells with `onPathChance` 70%.
+  - Kickers go on the path's turns.
+  - Slopes go on inner path cells, pushing with the path's heading or against it.
+- **Tiers:** holes 5 and 9 have one more feature at the top of their range.
+
+**Drawing:** each hole fills the card. `MiniGolfDrawing.bounds(of:)` is its own columns by its rows, with walls; the scene caps a cell at `maxCellPoints` (110 pt). This replaces E1's one fixed scale, so the ball changes size from hole to hole, as GamePigeon's does.
+
+**Scene:**
+- The pull rolls `maxRollUnits` × its share of a full pull.
+- A kicker's first hit of a putt rings: a `markCream` ring from the kicker's edge, with a `.medium` haptic. Later hits click as a wall.
+
+### Allowed changes
+- Core: `Physics/PhysicsTuning.swift`, `Physics/Simulation.swift`, `Physics/PhysicsWorld.swift` (the kicker's comment), `MiniGolfCourse.swift`, `CourseGenerator.swift`, `MiniGolfEngine.swift`, and their tests
+- `MiniGolfRenderer.swift` and `MiniGolfRendererTests`
+- `MiniGolfScene.swift`
+- `UIUX.md` (§6, §7, §11 rule 10) and this doc
+
+Reviewer: **yes** (Core, wire data, scene).
+
+### Phone checks
+1. Each hole fills the card at the small card and at full height, centered, with a clearly bigger ball and cup.
+2. Half a pull rolls about half as far as a full one; a full pull rolls about 10 cells.
+3. A firm, centered putt drops, and a blasted one runs over. A slow putt that clips the rim drops; a medium one lips out.
+4. A kicker hit shoots the ball off, with a ring and a tap. Slopes visibly bend and slow a putt.
+5. The courses look varied: rooms and necks, long diagonal banks, obstacles in the way.
+6. A full 3-hole game still plays and scores. Mini Golf games started before E3 may fail to load, since the courses changed.
+
+**Built (Part E3):**
+
+| Knob | Was | Now | Where |
+|---|---|---|---|
+| `friction` | 0.999 | 1 (pure rolling decel, so a roll is v²/2a) | `MiniGolfCourse.tuning` |
+| `rollingDecel` | 1500 | 2000 u/s² | `MiniGolfCourse.tuning` |
+| `maxCaptureSpeed` | 1800 | 2800 u/s at the capture radius (review measured about 3000 at entry dead center: the ball slows while it crosses) | `MiniGolfCourse.tuning` |
+| `cupEdgeCaptureSpeed` | — | 1400 u/s (about 1600 measured at the rim) | `MiniGolfCourse.tuning` |
+| `cupPull` | 1500 | 2500 u/s², over the decel, so a putt dying on the lip is drawn in (review) | `MiniGolfCourse.tuning` |
+| `kickerMinSpeed`, `kickerBoost` | —, 1500 | 6000 u/s on each kicker's first hit of a putt, then 0 | `MiniGolfCourse.tuning` |
+| `slopePush` | 1800 | 4500 u/s² (net 2500 downhill) | `MiniGolfCourse.tuning` |
+| `maxRollUnits` | — | 10,000 (a full pull) | `MiniGolfScene` |
+| `maxCellPoints` | — | 110 pt | `MiniGolfScene` |
+| `kickerPulseScale`, `kickerPulseDuration`, `kickerRingUnits` | — | 1.8, 0.25 s, 40 units | `MiniGolfScene` |
+| `roomChance`, `onPathChance`, `chamferChance` | —, —, 35 | 40%, 70%, 50% | `CourseGenerator` |
+
+- **Tests:**
+  - **Capture:** a centered firm putt drops, the same speed clipping the rim lips out, under the edge limit it drops anywhere, and the limit's shape.
+  - **Kicker:**
+    - the kick floor, and that it kicks only once per kicker per shot;
+    - soft putts at hole 9's kickers stop within 10 s.
+  - **Golf cup:** a putt dying on the lip drops, and a firm putt drops dead center but lips out off the rim.
+  - **Roll:** `rollDistance` matches the simulator within 1 unit, and `power(forRoll:)` gives the softest power and clamps.
+  - **Holing band:** a centered 3-cell putt drops over at least 20 pt of pull.
+  - **Generator:**
+    - at least 75% of holes 5 and 9 put a feature on the path;
+    - long banks appear;
+    - the sweep checks that no wall comes within 350 of the tee or the cup;
+    - the goldens were regenerated.
+- **Known gaps:**
+  - The courses are only checked by the sweep's rules and a contact sheet drawn on macOS, not on a phone.
+  - Hole 9 can still fill much of the grid when the walk winds.
+  - Both phones need the E3 build: an older build makes different courses from the same seed, so it can't load an E3 game.
+  - UIUX §8's haptics table doesn't list the golf or 8-Ball haptics (it predates them), for a later docs pass.
 
 ## Part F — Spinner
 
@@ -591,5 +670,5 @@ A rotating cross on hard holes (IMG_0170).
 
 - Simulator golden and determinism tests are green. The engine suites are green, including both worst-case size tests. The generator's validity sweep is green.
 - **Two phones, 8-Ball:** C2's phone checks.
-- **Two phones, Mini Golf:** E1's and E2's phone checks, then the spinner on a late hole.
+- **Two phones, Mini Golf:** E1's, E2's and E3's phone checks, then the spinner on a late hole.
 - No `SKPhysicsBody` anywhere in an outcome path. Every earlier suite is green.

@@ -132,7 +132,8 @@ public struct RoundedPolygon: Sendable, Equatable {
     }
 }
 
-/// A round bumper that adds `PhysicsTuning.kickerBoost` on every hit.
+/// A round bumper that adds `PhysicsTuning.kickerBoost` on every hit, and
+/// tops a shot's first hit up to `kickerMinSpeed`.
 public struct Kicker: Sendable, Equatable {
     public var center: Vec2
     public var radius: Double

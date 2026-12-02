@@ -10,7 +10,7 @@
 //
 
 import Foundation
-import PlayTextCore
+@testable import PlayTextCore
 import Testing
 
 @Suite("Simulation")
@@ -172,6 +172,54 @@ struct SimulationTests {
         #expect(unpulled.ticks < Simulation.maxTicks)
     }
 
+    /// The cup alone, at a steady speed (no friction, decel or pull), with a
+    /// capture limit of 4000 on a centered line and 1000 on a grazing one.
+    private var centeredCup: PhysicsTuning {
+        var t = tuning
+        t.friction = 1
+        t.rollingDecel = 0
+        t.cupPull = 0
+        t.maxCaptureSpeed = 4000
+        t.cupEdgeCaptureSpeed = 1000
+        return t
+    }
+
+    /// A putt straight up at the cup at (5000, 8000), its line `offset` to the side.
+    private func cupPutt(offset: Double, speed: Double, tuning: PhysicsTuning) -> SimResult {
+        let world = PhysicsWorld(ballRadius: radius, captureZones: [CaptureZone(center: Vec2(5000, 8000), kind: .cup)])
+        return simulate(world, balls: [ball(0, 5000 + offset, 3000)], shot: shot(9000, speed), tuning: tuning)
+    }
+
+    @Test("A firm putt drops when its line is centered and lips out when it clips the rim")
+    func centeredCapture() {
+        let t = centeredCup
+        let rim = 0.9 * t.cupCaptureRadius
+
+        #expect(cupPutt(offset: 0, speed: 3000, tuning: t).captured.map(\.ball) == [0])
+        #expect(cupPutt(offset: rim, speed: 3000, tuning: t).captured.isEmpty)
+    }
+
+    @Test("A putt under the edge limit drops on any line through the capture radius")
+    func slowCaptureAnywhere() {
+        let t = centeredCup
+
+        #expect(cupPutt(offset: 0.9 * t.cupCaptureRadius, speed: 900, tuning: t).captured.map(\.ball) == [0])
+    }
+
+    @Test("The capture limit falls from the center's to the edge's with the line's miss distance squared")
+    func captureLimitShape() {
+        let t = centeredCup
+        let cup = Vec2(5000, 8000), v = Vec2(0, 3000)
+        func limit(_ offset: Double) -> Double {
+            Simulation.captureSpeedSquared(v, at: Vec2(5000 + offset, 7900), cup: cup, tuning: t).squareRoot()
+        }
+
+        #expect(abs(limit(0) - 4000) < 1e-9)
+        #expect(abs(limit(t.cupCaptureRadius / 2) - (1000 + 3000 * 0.75)) < 1e-6)
+        #expect(abs(limit(t.cupCaptureRadius) - 1000) < 1e-6)
+        #expect(abs(limit(2 * t.cupCaptureRadius) - 1000) < 1e-6)
+    }
+
     private let drawnSquare = [Vec2(4000, 4000), Vec2(6000, 4000), Vec2(6000, 6000), Vec2(4000, 6000)]
 
     /// A ball heading up-right past the square's top-left corner, its path
@@ -318,6 +366,42 @@ struct SimulationTests {
         #expect(out.x < 0)
         #expect(abs(out.length - (tuning.wallRestitution * speedIn + tuning.kickerBoost)) < 1e-6)
         #expect(out.length > speedIn)
+    }
+
+    @Test("A kicker sends a slow ball off at its minimum speed")
+    func kickerMinimum() throws {
+        var t = tuning
+        t.kickerMinSpeed = 9000
+        let world = PhysicsWorld(ballRadius: radius, kickers: [Kicker(center: Vec2(7000, 5000), radius: 300)])
+        var simulation = Simulation(world: world, balls: [ball(0, 5000, 5000)], shot: shot(0, 2000), tuning: t)
+
+        _ = step(&simulation, ball: 0) { $0.contains(where: isBodyHit) }
+
+        let out = try #require(ball(0, in: simulation)).velocity
+        #expect(out.x < 0)
+        #expect(abs(out.length - t.kickerMinSpeed) < 1e-6)
+    }
+
+    @Test("A kicker's floor kicks once a shot: a ball sent back at it gets only the boost")
+    func kickerMinimumOnce() throws {
+        var t = tuning
+        t.kickerMinSpeed = 9000
+        // A wall 250 units behind the ball's contact with the kicker: the
+        // floor's 9000 comes back off it at 7200, under the floor again.
+        let wall = WallSegment(Vec2(6000, 0), Vec2(6000, 10000))
+        let world = PhysicsWorld(ballRadius: radius, walls: [wall],
+                                 kickers: [Kicker(center: Vec2(7000, 5000), radius: 300)])
+        var simulation = Simulation(world: world, balls: [ball(0, 6300, 5000)], shot: shot(0, 1000), tuning: t)
+        func kicks(_ s: Simulation) -> [Double] {
+            s.events.compactMap { if case .ballBody(0, .kicker(0), let speed) = $0.kind { speed } else { nil } }
+        }
+
+        while kicks(simulation).count < 2, !simulation.isAtRest { simulation.step() }
+
+        let second = try #require(kicks(simulation).dropFirst().first)
+        let out = try #require(ball(0, in: simulation)).velocity
+        #expect(abs(out.length - (t.wallRestitution * second + t.kickerBoost)) < 1e-6)
+        #expect(out.length < t.kickerMinSpeed)
     }
 
     @Test("A shot slower than the rest speed stops on its first tick")

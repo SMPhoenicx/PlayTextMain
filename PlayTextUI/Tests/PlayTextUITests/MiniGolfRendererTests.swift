@@ -2,8 +2,8 @@
 //  MiniGolfRendererTests.swift
 //  PlayTextUITests
 //
-//  The shared course drawing: the layout's axes, its fixed scale across
-//  holes, which hole and ball a board shows, and the bubble's size and
+//  The shared course drawing: the layout's axes, its fit to each hole's
+//  own cells, which hole and ball a board shows, and the bubble's size and
 //  contents.
 //
 
@@ -40,34 +40,53 @@ struct MiniGolfRendererTests {
 
     // MARK: - Layout
 
-    @Test("Course y runs up the screen in either axis, the grid centered in the box", arguments: [false, true])
-    func axes(yUp: Bool) {
-        let layout = MiniGolfDrawing.layout(fitting: Self.box, frameRows: 7, rows: 4, yUp: yUp)
-        let origin = layout.point(CoursePoint(x: 0, y: 0))
-        let top = layout.point(CoursePoint(x: 5000, y: 4000))
+    /// Game hole 1 for the seed: narrower than the 5-column grid.
+    private static var holeOne: MiniGolfCourse { MiniGolfEngine.course(hole: 1, seed: seed) }
 
-        #expect(yUp ? top.y > origin.y : top.y < origin.y)
-        #expect(top.x > origin.x)
-        #expect(abs((origin.x + top.x) / 2 - Self.box.midX) < 0.001)
-        #expect(abs((origin.y + top.y) / 2 - Self.box.midY) < 0.001)
+    @Test("Course y runs up the screen in either axis, the hole centered in the box", arguments: [false, true])
+    func axes(yUp: Bool) {
+        let units = MiniGolfDrawing.bounds(of: Self.holeOne)
+        let layout = MiniGolfDrawing.layout(fitting: Self.box, course: Self.holeOne, yUp: yUp)
+
+        let low = layout.point(x: units.minX, y: units.minY)
+        let high = layout.point(x: units.maxX, y: units.maxY)
+
+        #expect(yUp ? high.y > low.y : high.y < low.y)
+        #expect(high.x > low.x)
+        #expect(abs((low.x + high.x) / 2 - Self.box.midX) < 0.001)
+        #expect(abs((low.y + high.y) / 2 - Self.box.midY) < 0.001)
     }
 
-    @Test("The frame and its walls fit the box")
-    func fits() {
-        let layout = MiniGolfDrawing.layout(fitting: Self.box, frameRows: 7, rows: 7)
+    @Test("The hole and its walls fit the box, touching it on one axis", arguments: 1...MiniGolfEngine.holes)
+    func fits(hole: Int) {
+        let layout = MiniGolfDrawing.layout(fitting: Self.box, course: MiniGolfEngine.course(hole: hole, seed: Self.seed))
 
         #expect(Self.box.insetBy(dx: -0.001, dy: -0.001).contains(layout.outer))
         #expect(abs(layout.outer.width - Self.box.width) < 0.001 || abs(layout.outer.height - Self.box.height) < 0.001)
     }
 
-    @Test("Every hole has one scale in a fixed frame, so the ball never changes size")
-    func fixedScale() {
-        let short = MiniGolfDrawing.layout(fitting: Self.box, frameRows: 7, rows: 3)
-        let tall = MiniGolfDrawing.layout(fitting: Self.box, frameRows: 7, rows: 7)
+    @Test("The bounds span only the hole's own columns, so a narrow hole is drawn bigger than the grid would be")
+    func fitsTheHole() {
+        let course = Self.holeOne
+        let columns = Set(course.cells.map(\.column))
+        let gridScale = Self.box.width / (CGFloat(MiniGolfCourse.gridColumns * MiniGolfCourse.cellSize) + 2 * MiniGolfDrawing.wallUnits)
 
-        #expect(short.pointsPerUnit == tall.pointsPerUnit)
-        #expect(short.ballDiameter == tall.ballDiameter)
-        #expect(short.outer.height < tall.outer.height)
+        let layout = MiniGolfDrawing.layout(fitting: Self.box, course: course)
+
+        #expect(columns.count < MiniGolfCourse.gridColumns)
+        #expect(MiniGolfDrawing.bounds(of: course).width
+                == CGFloat(columns.count * MiniGolfCourse.cellSize) + 2 * MiniGolfDrawing.wallUnits)
+        #expect(layout.pointsPerUnit > gridScale)
+    }
+
+    @Test("The zoom never passes the cap")
+    func zoomCap() {
+        let cap: CGFloat = 0.01
+
+        let layout = MiniGolfDrawing.layout(fitting: Self.box, course: Self.holeOne, maxPointsPerUnit: cap)
+
+        #expect(layout.pointsPerUnit == cap)
+        #expect(abs(layout.outer.midX - Self.box.midX) < 0.001)
     }
 
     // MARK: - What a board shows

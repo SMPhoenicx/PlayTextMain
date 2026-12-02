@@ -140,6 +140,9 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// the course doesn't move when the hint goes.
     private static let hintStripShare: CGFloat = 1
     private static let hintTextFraction: CGFloat = 0.5
+    /// The most a course cell is drawn across, in points: each hole fills the
+    /// card (Part E3), but a short, narrow one stops short of comical.
+    private static let maxCellPoints: CGFloat = 110
 
     // MARK: Putting (input leniency; none of it reaches the wire)
 
@@ -150,11 +153,11 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// A pull shorter than this puts the putt back. Past UIKit's pan slop
     /// (about 10 pt), or every pan that begins would putt.
     private static let minPullPoints: CGFloat = 16
-    /// Power = `maxPuttPower` · share^`powerCurve`: the curve gives fine
-    /// control at the soft end. The wire's top power (1000, 20 000 units/s)
-    /// rolls about nine course widths on open fairway; 600 rolls about four.
-    private static let powerCurve: CGFloat = 1.5
-    private static let maxPuttPower = 600
+    /// A full pull rolls this far on open, flat fairway (course units; a
+    /// cell is 1000), and a shorter pull proportionally less: the pull is a
+    /// distance, so half a pull goes half as far (Part E3). Power comes from
+    /// Core's `power(forRoll:)`, which inverts the simulator's own roll.
+    private static let maxRollUnits = 10_000.0
     /// The aim and power are read from the drag this long before the
     /// finger lifts, so the wobble as it lifts doesn't jerk the putt.
     private static let releaseLookback: TimeInterval = 0.06
@@ -201,6 +204,11 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// A wall or obstacle hit at least this fast (units/s) clicks, at most every `clickSpacing`.
     private static let clickMinSpeed = 600.0
     private static let clickSpacing: TimeInterval = 0.06
+    /// A kicker hit: a cream ring from the kicker's edge, grown by this and
+    /// faded over `kickerPulseDuration`, its stroke in course units.
+    private static let kickerPulseScale: CGFloat = 1.8
+    private static let kickerPulseDuration: TimeInterval = 0.25
+    private static let kickerRingUnits: CGFloat = 40
 
     private static let settleKey = "settle"
     /// The simulator's preset; never `PhysicsTuning()`, sized for 8-Ball's ball.
@@ -369,26 +377,26 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     }
 
     /// The putt a pull from `start` to `finger` makes: along the pull, away
-    /// from the finger, as hard as its length through the curve. nil inside
-    /// the dead zone. Scene space is course space here (`yUp`, one positive
+    /// from the finger, rolling as far as its share of a full pull. nil
+    /// inside the dead zone. Scene space is course space here (`yUp`, one positive
     /// scale), so the angle carries over.
     private func puttInput(from start: CGPoint, to finger: CGPoint) -> PuttInput? {
         let dx = start.x - finger.x, dy = start.y - finger.y
         let pull = hypot(dx, dy)
         guard pull >= Self.minPullPoints else { return nil }
         let share = min(pull / Self.maxPullPoints, 1)
-        let power = Int((CGFloat(Self.maxPuttPower) * pow(share, Self.powerCurve)).rounded())
+        let power = MiniGolfEngine.power(forRoll: Double(share) * Self.maxRollUnits, tuning: Self.tuning)
         // Input, not wire math, so `atan2` is fine: the simulator turns the
         // angle back with its own `Direction`.
         let degrees = atan2(dy, dx) * 180 / .pi
         let angle = (Int((degrees * 100).rounded()) % 36000 + 36000) % 36000
-        return PuttInput(angle: angle, power: min(max(power, 1), MiniGolfEngine.maxPower), share: share)
+        return PuttInput(angle: angle, power: power, share: share)
     }
 
     /// The pull share a power came from, 0...1, so a replayed aim line
     /// fills as the shooter's did.
     private static func share(forPower power: Int) -> CGFloat {
-        min(pow(CGFloat(power) / CGFloat(maxPuttPower), 1 / powerCurve), 1)
+        CGFloat(min(MiniGolfEngine.rollDistance(power: power, tuning: tuning) / maxRollUnits, 1))
     }
 
     // MARK: - State
@@ -425,13 +433,15 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     private var hintHeight: CGFloat { labelHeight * Self.hintStripShare }
 
-    /// `course` at the one scale every hole shares, between the label and the hint.
+    /// `course` as large as fits between the label and the hint, at most
+    /// `maxCellPoints` a cell.
     private func layout(for course: MiniGolfCourse) -> MiniGolfDrawing.Layout? {
         let ledge = MiniGolfDrawing.wallLedgePoints
         let box = CGRect(x: margin, y: margin + hintHeight + ledge, width: size.width - 2 * margin,
                          height: size.height - 2 * margin - ledge - labelHeight - hintHeight)
         guard box.width > 0, box.height > 0 else { return nil }
-        return MiniGolfDrawing.layout(fitting: box, frameRows: MiniGolfCourse.gridRows, rows: course.rows, yUp: true)
+        return MiniGolfDrawing.layout(fitting: box, course: course,
+                                      maxPointsPerUnit: Self.maxCellPoints / CGFloat(MiniGolfCourse.cellSize), yUp: true)
     }
 
     private func scenePoint(_ v: Vec2, _ layout: MiniGolfDrawing.Layout) -> CGPoint {
@@ -496,8 +506,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         let ledge = MiniGolfDrawing.wallLedgePoints
         let imageSize = CGSize(width: outer.width, height: outer.height + ledge)
         // The same hole in its own y-down box, at the same scale.
-        let local = MiniGolfDrawing.layout(fitting: CGRect(origin: .zero, size: outer.size),
-                                           frameRows: course.rows, rows: course.rows)
+        let local = MiniGolfDrawing.layout(fitting: CGRect(origin: .zero, size: outer.size), course: course)
         let format = UIGraphicsImageRendererFormat(for: traits)
         // 8 bits a channel: the scene's largest texture needn't be wide-gamut.
         format.preferredRange = .standard
@@ -624,6 +633,8 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         var restedAt: TimeInterval?
         var eventCursor = 0
         var lastClick = -TimeInterval.infinity
+        /// The kickers the current putt has hit, which rang.
+        var kicked: [Int] = []
         var finished = false
 
         var course: MiniGolfCourse { putts[index].course }
@@ -737,6 +748,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
             playback.puttBegan = elapsed
             playback.restedAt = nil
             playback.eventCursor = 0
+            playback.kicked = []
             beginPutt(playback)
         }
     }
@@ -752,14 +764,24 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         sprite.position = spritePosition(scenePoint(position, layout), layout)
     }
 
-    /// The new events: a click and a light tap off a wall or an obstacle,
-    /// and a medium one as the cup catches the ball, which drops into it.
+    /// The new events: a click and a light tap off a wall or an obstacle, a
+    /// medium tap and a ring off a kicker, and a medium tap as the cup
+    /// catches the ball, which drops into it.
     private func playEvents(_ playback: Playback, at elapsed: TimeInterval, layout: MiniGolfDrawing.Layout) {
         let events = playback.simulation.events
         while playback.eventCursor < events.count {
             let event = events[playback.eventCursor]
             playback.eventCursor += 1
             switch event.kind {
+            case .ballBody(_, .kicker(let index), _) where !playback.kicked.contains(index):
+                // A kicker's first hit of the putt is the one that kicks
+                // (`kickerMinSpeed`); later hits bounce as a wall and click as
+                // one. Never throttled: a kick should always read.
+                playback.kicked.append(index)
+                playback.lastClick = elapsed
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                SoundPlayer.shared.play(.move)
+                pulseKicker(index, on: playback.course, layout: layout)
             case .ballBody(_, _, let speed):
                 guard speed >= Self.clickMinSpeed, elapsed - playback.lastClick >= Self.clickSpacing else { continue }
                 playback.lastClick = elapsed
@@ -772,6 +794,25 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
                 continue
             }
         }
+    }
+
+    /// A ring from the kicker's drawn edge that grows and fades: the hit
+    /// reads as a kick, not a wall. The world's kickers are the course's in
+    /// order (`MiniGolfCourse.world`). Under Reduce Motion `render` skips the
+    /// playback, so this never runs; the check guards any later caller.
+    private func pulseKicker(_ index: Int, on course: MiniGolfCourse, layout: MiniGolfDrawing.Layout) {
+        let kickers = course.obstacles.filter { $0.kind == .kicker }
+        guard kickers.indices.contains(index), !UIAccessibility.isReduceMotionEnabled else { return }
+        let kicker = kickers[index]
+        let ring = SKShapeNode(circleOfRadius: CGFloat(kicker.radius) * layout.pointsPerUnit)
+        ring.strokeColor = Theme.current.markCream.resolvedColor(with: traits)
+        ring.fillColor = .clear
+        ring.lineWidth = layout.line(Self.kickerRingUnits)
+        ring.position = layout.point(kicker.center)
+        labelLayer.addChild(ring)
+        let grow = SKAction.scale(to: Self.kickerPulseScale, duration: Self.kickerPulseDuration)
+        grow.timingMode = .easeOut
+        ring.run(.sequence([.group([grow, .fadeOut(withDuration: Self.kickerPulseDuration)]), .removeFromParent()]))
     }
 
     /// The ball slides to the cup's center as it shrinks and fades.

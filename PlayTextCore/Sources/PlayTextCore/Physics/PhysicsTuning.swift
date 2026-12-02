@@ -82,6 +82,11 @@ public struct PhysicsTuning: Sendable, Equatable {
     public var cornerRadius = 60.0
     /// A kicker adds this speed (units/s) along its normal on every hit.
     public var kickerBoost = 3000.0
+    /// A kicker sends a ball off at least this fast along its normal
+    /// (units/s), however slowly it arrived, so a hit reads as a kick and
+    /// not a wall. Each kicker does it once a shot; later hits get only
+    /// `kickerBoost`. 0 leaves only `kickerBoost`.
+    public var kickerMinSpeed = 0.0
     /// A slope zone's constant push (units/s²).
     public var slopePush = 4000.0
 
@@ -97,8 +102,15 @@ public struct PhysicsTuning: Sendable, Equatable {
     public var cupPullRadius = 500.0
     /// The pull's acceleration (units/s²).
     public var cupPull = 3000.0
-    /// A ball faster than this (units/s) lips out instead of dropping.
+    /// A ball rolling dead at the cup's center drops at up to this speed
+    /// (units/s); faster, it lips out.
     public var maxCaptureSpeed = 4000.0
+    /// A ball whose line only grazes the capture radius drops at up to this
+    /// speed. Between the two, the limit falls with the square of how far
+    /// the ball's line passes from the center, as a real cup's does: a
+    /// firm, centered putt drops, a firm one that clips the rim doesn't.
+    /// Equal to `maxCaptureSpeed`, every line has the same limit.
+    public var cupEdgeCaptureSpeed = 4000.0
     /// A lip-out turns the ball away from the cup's center by this fraction
     /// of its speed, sideways, once per crossing. Its speed is kept.
     public var lipOutDeflection = 0.15

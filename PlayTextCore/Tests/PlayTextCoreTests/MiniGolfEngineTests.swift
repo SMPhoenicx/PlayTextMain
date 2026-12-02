@@ -576,6 +576,85 @@ struct MiniGolfEngineTests {
         #expect(first.move == second.move)
     }
 
+    // MARK: - Pull to distance (Part E3)
+
+    /// One ball on an open fairway: no walls in reach, no cup.
+    private static func openRoll(power: Int) -> Double {
+        let world = PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius))
+        let start = Vec2(0, 0)
+        let shot = Shot(ball: 0, direction: Direction(angle: 0), speed: MiniGolfEngine.speed(power: power, tuning: MiniGolfCourse.tuning))
+        let result = simulate(world, balls: [BallPosition(id: 0, position: start)], shot: shot, tuning: MiniGolfCourse.tuning)
+        return result.finalPositions[0].position.x - start.x
+    }
+
+    @Test("The open-fairway roll matches the simulator's", arguments: [1, 20, 150, 316, 600, 1000])
+    func rollMatchesSimulation(power: Int) {
+        let predicted = MiniGolfEngine.rollDistance(power: power)
+
+        #expect(abs(predicted - Self.openRoll(power: power)) < 1)
+    }
+
+    @Test("Power for a roll is the softest that reaches it", arguments: [100.0, 1000, 3000, 5000, 10_000])
+    func powerForRoll(distance: Double) {
+        let power = MiniGolfEngine.power(forRoll: distance)
+
+        #expect(MiniGolfEngine.rollDistance(power: power) >= distance)
+        #expect(MiniGolfEngine.rollDistance(power: power - 1) < distance)
+    }
+
+    @Test("Power for a roll clamps past the ends")
+    func powerForRollClamps() {
+        #expect(MiniGolfEngine.power(forRoll: 0) == 1)
+        #expect(MiniGolfEngine.power(forRoll: 1e9) == MiniGolfEngine.maxPower)
+    }
+
+    /// The scene's mapping: a full pull rolls 10 cells, linearly.
+    private static let fullPullPoints = 150.0, fullRoll = 10_000.0
+
+    @Test("A centered straight putt from 3 cells drops over a band of pulls at least 20 pt wide")
+    func holingWindow() {
+        let cup = Vec2(0, 3000)
+        let world = PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius),
+                                 captureZones: [CaptureZone(center: cup, kind: .cup)])
+        func drops(pull: Double) -> Bool {
+            let power = MiniGolfEngine.power(forRoll: pull / Self.fullPullPoints * Self.fullRoll)
+            let shot = Shot(ball: 0, direction: Direction(angle: 9000),
+                            speed: MiniGolfEngine.speed(power: power, tuning: MiniGolfCourse.tuning))
+            let result = simulate(world, balls: [BallPosition(id: 0, position: Vec2(0, 0))], shot: shot,
+                                  tuning: MiniGolfCourse.tuning)
+            return !result.captured.isEmpty
+        }
+
+        let dropping = stride(from: 1.0, through: 150, by: 0.5).filter(drops)
+
+        let band = (dropping.last ?? 0) - (dropping.first ?? 0)
+        #expect(band >= 20, "drops from \(dropping.first ?? 0) to \(dropping.last ?? 0) pt")
+    }
+
+    /// A putt straight up at the cup at (0, 3000) on open fairway, its line
+    /// `offset` to the side, with `MiniGolfCourse.tuning`.
+    private static func cupPutt(offset: Double, roll: Double) -> SimResult {
+        let world = PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius),
+                                 captureZones: [CaptureZone(center: Vec2(0, 3000), kind: .cup)])
+        let speed = MiniGolfEngine.speed(power: MiniGolfEngine.power(forRoll: roll), tuning: MiniGolfCourse.tuning)
+        return simulate(world, balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
+                        shot: Shot(ball: 0, direction: Direction(angle: 9000), speed: speed),
+                        tuning: MiniGolfCourse.tuning)
+    }
+
+    @Test("A putt that would die on the lip is drawn in")
+    func lipDrops() {
+        #expect(!Self.cupPutt(offset: 0, roll: 2750).captured.isEmpty)
+    }
+
+    @Test("A firm putt drops dead center and lips out when it clips the rim")
+    func firmPuttNeedsTheCenter() {
+        // About 1.6 cells of roll left at the cup (about 2500 u/s): within
+        // the center's limit, past the rim's.
+        #expect(!Self.cupPutt(offset: 0, roll: 4600).captured.isEmpty)
+        #expect(Self.cupPutt(offset: 160, roll: 4600).captured.isEmpty)
+    }
+
     // MARK: - Payload size
 
     /// Real seat tokens are 36-character UUIDs.

@@ -63,7 +63,8 @@ public struct CourseObstacle: Equatable, Sendable {
         case bar
         /// A round obstacle that bounces like a wall.
         case bumper
-        /// A round obstacle that adds `PhysicsTuning.kickerBoost` on a hit.
+        /// A round obstacle that kicks: up to `PhysicsTuning.kickerMinSpeed` on
+        /// its first hit of a putt, plus `kickerBoost` on every hit.
         case kicker
     }
 
@@ -159,25 +160,36 @@ public struct MiniGolfCourse: Equatable, Sendable {
     // MARK: Physics
 
     /// Mini Golf's simulator preset, sized for `ballRadius` 100 (the
-    /// defaults are for 225). First guesses, to tune from phone feel in
-    /// Part E; not wire data.
+    /// defaults are for 225). Retuned in Part E3 from phone feel; not wire
+    /// data.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
         // 83 units a tick at most, under the radius, so nothing tunnels.
         tuning.maxBallSpeed = 20_000
-        tuning.friction = 0.999
-        tuning.rollingDecel = 1500
+        // Pure rolling deceleration: a putt rolls v²/2a and stops crisply,
+        // so the scene can map the pull to distance (`power(forRoll:)`).
+        tuning.friction = 1
+        tuning.rollingDecel = 2000
         tuning.restSpeed = 20
         tuning.stallDistance = 5
         // The thinnest body is then 2 × (15 + 30) = 90, under the 200 bar.
         tuning.obstacleInset = 15
         tuning.cornerRadius = 30
-        tuning.kickerBoost = 1500
-        tuning.slopePush = 1800
+        // The floor kicks once per kicker per putt and later hits bounce as a
+        // wall does, so a kicker beside a wall can't keep a putt alive (review).
+        tuning.kickerBoost = 0
+        tuning.kickerMinSpeed = 6000
+        // Well over the rolling decel, so a slope bends and slows a putt.
+        tuning.slopePush = 4500
         tuning.cupCaptureRadius = 180
         tuning.cupPullRadius = 280
-        tuning.cupPull = 1500
-        tuning.maxCaptureSpeed = 1800
+        // Over the rolling decel, so a putt dying on the lip is drawn in.
+        tuning.cupPull = 2500
+        // The limits at the capture radius. The ball slows while it crosses
+        // and the check runs every tick, so the entry speeds that drop are a
+        // little higher (review: about 3000 dead center, 1600 at the rim).
+        tuning.maxCaptureSpeed = 2800
+        tuning.cupEdgeCaptureSpeed = 1400
         return tuning
     }()
 

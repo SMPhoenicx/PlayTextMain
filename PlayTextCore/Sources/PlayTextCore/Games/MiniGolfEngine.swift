@@ -349,6 +349,41 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
         Double(power) / Double(maxPower) * tuning.maxBallSpeed
     }
 
+    /// How far a putt of `power` rolls on open, flat fairway (units). It runs
+    /// the simulator's own per-tick order for one ball touching nothing:
+    /// move, then friction, then the rolling decel, then stop under
+    /// `restSpeed`, for at most `Simulation.maxTicks`. Input only (the scene
+    /// maps a pull to a distance); outcomes still come from `simulation`.
+    public static func rollDistance(power: Int, tuning: PhysicsTuning = MiniGolfCourse.tuning) -> Double {
+        var v = min(speed(power: power, tuning: tuning), tuning.maxBallSpeed)
+        let loss = tuning.rollingDecel * Simulation.tick
+        var distance = 0.0
+        for _ in 0..<Simulation.maxTicks {
+            guard v > 0 else { break }
+            distance += v * Simulation.tick
+            v *= tuning.friction
+            v = v > loss ? v - loss : 0
+            if v < tuning.restSpeed { break }
+        }
+        return distance
+    }
+
+    /// The softest power (1–`maxPower`) whose open-fairway roll reaches
+    /// `distance`: `maxPower` past the longest roll, 1 under the shortest.
+    public static func power(forRoll distance: Double, tuning: PhysicsTuning = MiniGolfCourse.tuning) -> Int {
+        // The roll grows with the power, so bisect.
+        var low = 1, high = maxPower
+        while low < high {
+            let mid = (low + high) / 2
+            if rollDistance(power: mid, tuning: tuning) >= distance {
+                high = mid
+            } else {
+                low = mid + 1
+            }
+        }
+        return low
+    }
+
     /// The putt from the ball's position on this hole: the shooter's device
     /// runs it to rest, and a receiver steps a copy for each putt of the
     /// newest turn (from `PlayedPutt.start`).

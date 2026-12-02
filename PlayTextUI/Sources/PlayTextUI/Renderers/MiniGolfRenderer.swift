@@ -44,18 +44,23 @@ public enum MiniGolfDrawing {
     /// Lines never drawn thinner than this (points), so they hold up in the bubble.
     public static let minLinePoints: CGFloat = 1
 
-    /// The course grid's width with its walls, and a frame `rows` tall.
-    public static func frameSize(rows: Int) -> CGSize {
-        CGSize(width: CGFloat(MiniGolfCourse.gridColumns * MiniGolfCourse.cellSize) + 2 * wallUnits,
-               height: CGFloat(rows * MiniGolfCourse.cellSize) + 2 * wallUnits)
+    /// The hole's own cells (its first to last column, by its rows) with
+    /// the walls around them, in course units: what a board fits.
+    public static func bounds(of course: MiniGolfCourse) -> CGRect {
+        let cell = CGFloat(MiniGolfCourse.cellSize)
+        let columns = course.cells.map(\.column)
+        let first = CGFloat(columns.min() ?? 0), last = CGFloat(columns.max() ?? 0)
+        return CGRect(x: first * cell - wallUnits, y: -wallUnits,
+                      width: (last - first + 1) * cell + 2 * wallUnits,
+                      height: CGFloat(course.rows) * cell + 2 * wallUnits)
     }
 
     public struct Layout {
         public let pointsPerUnit: CGFloat
         /// Course units to points.
         public let toPoints: CGAffineTransform
-        /// The hole's rows, so `outer` can bound it.
-        let rows: Int
+        /// `bounds(of:)` for the hole laid out, so `outer` can bound it.
+        let units: CGRect
 
         public func point(_ p: CoursePoint) -> CGPoint {
             CGPoint(x: p.x, y: p.y).applying(toPoints)
@@ -68,12 +73,8 @@ public enum MiniGolfDrawing {
         /// A rect in course units, in points (its bounding box after any flip).
         public func rect(_ units: CGRect) -> CGRect { units.applying(toPoints) }
 
-        /// The hole's grid with its walls, in points: what the course may cover.
-        public var outer: CGRect {
-            let wall = MiniGolfDrawing.wallUnits
-            let size = MiniGolfDrawing.frameSize(rows: rows)
-            return rect(CGRect(x: -wall, y: -wall, width: size.width, height: size.height))
-        }
+        /// The hole's cells with their walls, in points: what the course may cover.
+        public var outer: CGRect { rect(units) }
 
         public var ballDiameter: CGFloat { 2 * CGFloat(MiniGolfCourse.ballRadius) * pointsPerUnit }
 
@@ -91,20 +92,20 @@ public enum MiniGolfDrawing {
         }
     }
 
-    /// The largest course that fits a frame `frameRows` tall in `box`,
-    /// centered in it, with the hole's own `rows` centered in the frame. The
-    /// scene passes the tallest hole's rows, so every hole has one scale;
-    /// the bubble passes the hole's own. `yUp` is for SpriteKit.
-    public static func layout(fitting box: CGRect, frameRows: Int, rows: Int, yUp: Bool = false) -> Layout {
-        let frame = frameSize(rows: frameRows)
-        let s = max(min(box.width / frame.width, box.height / frame.height), 0)
-        let width = CGFloat(MiniGolfCourse.gridColumns * MiniGolfCourse.cellSize) * s
-        let height = CGFloat(rows * MiniGolfCourse.cellSize) * s
-        let x0 = box.midX - width / 2
+    /// The hole's own cells and walls (`bounds(of:)`) as large as fit `box`,
+    /// at most `maxPointsPerUnit`, centered in it. Each hole gets its own
+    /// scale, as GamePigeon's do (Part E3): fitting the whole 5-column grid
+    /// left a one-column hole a thin strip at the side. `yUp` is for SpriteKit.
+    public static func layout(fitting box: CGRect, course: MiniGolfCourse,
+                              maxPointsPerUnit: CGFloat = .greatestFiniteMagnitude, yUp: Bool = false) -> Layout {
+        let units = bounds(of: course)
+        let s = max(min(box.width / units.width, box.height / units.height, maxPointsPerUnit), 0)
+        // The bounds' center goes to the box's center.
+        let tx = box.midX - units.midX * s
         let transform = yUp
-            ? CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: x0, ty: box.midY - height / 2)
-            : CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: x0, ty: box.midY + height / 2)
-        return Layout(pointsPerUnit: s, toPoints: transform, rows: rows)
+            ? CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: tx, ty: box.midY - units.midY * s)
+            : CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: tx, ty: box.midY + units.midY * s)
+        return Layout(pointsPerUnit: s, toPoints: transform, units: units)
     }
 
     // MARK: What a board shows
@@ -296,12 +297,12 @@ enum MiniGolfRenderer {
     static func layout(for course: MiniGolfCourse, size: CGFloat) -> (canvas: CGSize, layout: MiniGolfDrawing.Layout) {
         let margin = size * marginFraction
         let ledge = MiniGolfDrawing.wallLedgePoints
-        let frame = MiniGolfDrawing.frameSize(rows: course.rows)
+        let units = MiniGolfDrawing.bounds(of: course)
         let width = size - 2 * margin
-        let height = min(width * frame.height / frame.width, maxHeight - 2 * margin - ledge)
+        let height = min(width * units.height / units.width, maxHeight - 2 * margin - ledge)
         let box = CGRect(x: margin, y: margin, width: width, height: height)
         let canvas = CGSize(width: size, height: min((2 * margin + height + ledge).rounded(.up), maxHeight))
-        return (canvas, MiniGolfDrawing.layout(fitting: box, frameRows: course.rows, rows: course.rows))
+        return (canvas, MiniGolfDrawing.layout(fitting: box, course: course))
     }
 
     /// The newest turn's hole with its ball where it stopped, or none once
