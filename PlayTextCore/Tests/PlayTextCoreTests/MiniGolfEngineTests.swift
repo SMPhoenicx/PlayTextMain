@@ -119,7 +119,7 @@ struct MiniGolfEngineTests {
         #expect(afterFirst.hole == 1)
         #expect(afterSecond.currentPlayerNumber == 1)
         #expect(afterSecond.hole == 2)
-        #expect(afterSecond.course == MiniGolfCourse.hole(2, seed: Self.seed))
+        #expect(afterSecond.course == MiniGolfCourse.hole(5, seed: Self.seed))
     }
 
     @Test("A resting putt keeps the turn and moves the ball")
@@ -201,22 +201,34 @@ struct MiniGolfEngineTests {
 
     // MARK: - Outcomes and the scorecard
 
-    @Test("After 9 holes each, the lower total wins")
+    @Test("After 3 holes each, the lower total wins")
     func lowerTotalWins() throws {
-        let strokes = (1...9).flatMap { [2, 3 + $0 % 2] }
+        let strokes = (1...3).flatMap { [2, 3 + $0 % 2] }
 
         let engine = try play(Self.game(strokes))
 
         #expect(engine.outcome == .won(by: 1))
         #expect(engine.currentPlayerNumber == nil)
-        #expect(engine.total(for: 1) == 18)
-        #expect(engine.total(for: 2) == (1...9).map { 3 + $0 % 2 }.reduce(0, +))
-        #expect(engine.hole == 9)
+        #expect(engine.total(for: 1) == 6)
+        #expect(engine.total(for: 2) == 11)
+        #expect(engine.hole == 3)
+    }
+
+    @Test("A game is 3 holes, easy to hard: generator holes 1, 5 and 9")
+    func threeHoles() {
+        #expect(MiniGolfEngine.holes == 3)
+        #expect(MiniGolfEngine.courseHoles == [1, 5, 9])
+        for hole in 1...MiniGolfEngine.holes {
+            let engine = Self.engine(atHole: hole)
+            #expect(engine.hole == hole)
+            #expect(engine.course == MiniGolfCourse.hole(MiniGolfEngine.courseHoles[hole - 1], seed: Self.seed))
+            #expect(engine.course == MiniGolfEngine.course(hole: hole, seed: Self.seed))
+        }
     }
 
     @Test("Seat 1 can win with the lower total")
     func seatOneWins() throws {
-        let strokes = (1...9).flatMap { _ in [4, 3] }
+        let strokes = (1...3).flatMap { _ in [4, 3] }
 
         let engine = try play(Self.game(strokes))
 
@@ -225,7 +237,7 @@ struct MiniGolfEngineTests {
 
     @Test("Equal totals draw, however the holes split")
     func equalTotalsDraw() throws {
-        let strokes = (1...8).flatMap { $0 % 2 == 0 ? [2, 3] : [3, 2] } + [3, 3]
+        let strokes = (1...2).flatMap { $0 % 2 == 0 ? [2, 3] : [3, 2] } + [3, 3]
 
         let engine = try play(Self.game(strokes))
 
@@ -243,11 +255,12 @@ struct MiniGolfEngineTests {
         #expect(engine.total(for: 2) == 13)
         #expect(engine.hole == 3)
         #expect(engine.currentPlayerNumber == 2)
+        #expect(engine.outcome == .inProgress)
     }
 
     @Test("Nothing is legal once the game is over")
     func nothingAfterGameOver() throws {
-        let engine = try play(Self.game([Int](repeating: 2, count: 18)))
+        let engine = try play(Self.game([Int](repeating: 2, count: 6)))
 
         #expect(!engine.isLegal(.collapsed(strokes: 2)))
         #expect(!engine.isLegal(Self.putt(engine.course.tee)))
@@ -312,8 +325,8 @@ struct MiniGolfEngineTests {
     @Test("A resting point on an island is rejected")
     func onIsland() throws {
         let found = (1...500).lazy.compactMap { seed -> (UInt64, Int, CoursePoint)? in
-            for hole in 1...MiniGolfCourse.holes {
-                let course = MiniGolfCourse.hole(hole, seed: UInt64(seed))
+            for hole in 1...MiniGolfEngine.holes {
+                let course = MiniGolfEngine.course(hole: hole, seed: UInt64(seed))
                 for island in course.islands {
                     let cells = (0..<MiniGolfCourse.gridColumns).flatMap { c in
                         (0..<course.rows).map { CourseCell(column: c, row: $0).center }
@@ -335,8 +348,8 @@ struct MiniGolfEngineTests {
     /// The first course with an obstacle of `kind`, and an engine on it.
     private static func obstacle(_ kind: CourseObstacle.Kind) throws -> (MiniGolfEngine, CourseObstacle) {
         for seed in 1...500 {
-            for hole in 1...MiniGolfCourse.holes {
-                let course = MiniGolfCourse.hole(hole, seed: UInt64(seed))
+            for hole in 1...MiniGolfEngine.holes {
+                let course = MiniGolfEngine.course(hole: hole, seed: UInt64(seed))
                 if let obstacle = course.obstacles.first(where: { $0.kind == kind }) {
                     return (engine(atHole: hole, seed: UInt64(seed)), obstacle)
                 }
@@ -472,7 +485,7 @@ struct MiniGolfEngineTests {
 
     @Test("Replay equals incremental application over a whole game")
     func replayMatchesIncremental() throws {
-        let strokes = [2, 3, 1, 8, 4, 4, 5, 2, 3, 3, 6, 1, 2, 2, 7, 3, 2, 4]
+        let strokes = [2, 3, 1, 8, 4, 4]
         var engine = MiniGolfEngine(seed: Self.seed)
         var moves: [String] = []
         for (index, n) in strokes.enumerated() {
@@ -498,7 +511,7 @@ struct MiniGolfEngineTests {
 
     @Test("A move after the last hole doesn't replay")
     func moveAfterGameOver() throws {
-        let finished = try #require(MiniGolfEngine.stripped(Self.game([Int](repeating: 2, count: 18)), seed: Self.seed))
+        let finished = try #require(MiniGolfEngine.stripped(Self.game([Int](repeating: 2, count: 6)), seed: Self.seed))
         let collapsed = finished.dropLast(2) + ["=2"]
 
         #expect(MiniGolfEngine.replay(Array(collapsed) + [Self.holed], setup: Self.seed) == nil)
@@ -531,7 +544,7 @@ struct MiniGolfEngineTests {
     }
 
     @Test("Simulated putts rest where the gate accepts them, on easy and hard holes",
-          arguments: [1, 5, 9])
+          arguments: [1, 2, 3])
     func simulatedRestsArePlausible(hole: Int) {
         for seed in [UInt64(1), 42, 7777] {
             let start = Self.engine(atHole: hole, seed: seed)
@@ -569,14 +582,14 @@ struct MiniGolfEngineTests {
     private static let fullSeats: [String?] = [String(repeating: "A", count: 36),
                                                String(repeating: "B", count: 36)]
 
-    @Test("The longest game fits the URL budget: 17 collapsed turns and an 8-putt hole 9")
+    @Test("The longest game fits the URL budget: 5 collapsed turns and an 8-putt hole 3")
     func worstCasePayloadFits() throws {
         var engine = MiniGolfEngine(seed: Self.seed)
         var moves: [String] = []
-        for _ in 0..<17 { moves += Self.turn(8, pickup: true, on: &engine) }
+        for _ in 0..<5 { moves += Self.turn(8, pickup: true, on: &engine) }
         // The longest resting point: both coordinates four digits.
         let far = try #require((10..<50).lazy.flatMap { x in (10..<70).lazy.map { CoursePoint(x: x * 100, y: $0 * 100) } }
-            .first { engine.isLegal(Self.putt($0)) }, "no four-digit resting point on hole 9")
+            .first { engine.isLegal(Self.putt($0)) }, "no four-digit resting point on hole 3")
         moves += (0..<8).map { _ in Self.rest(far, angle: 35999, power: 1000) }
         let stripped = try #require(MiniGolfEngine.stripped(moves, seed: Self.seed))
         let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max)
@@ -584,7 +597,7 @@ struct MiniGolfEngineTests {
         let url = try #require(payload.encodeToURL())
 
         #expect(try play(moves).outcome != .inProgress)
-        #expect(stripped.count == 25)
+        #expect(stripped.count == 13)
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }
 }

@@ -116,7 +116,9 @@ public struct GamePayload: Codable, Equatable, Sendable {
         }
         let addsSetup = mine.compactMap { $0 }.count < theirs.compactMap { $0 }.count
         let extends = GameType(rawValue: g)?.historyExtends(m, to: other.m) ?? other.m.starts(with: m)
-        return g == other.g && extends && keepsSetup && (m.count < other.m.count || addsSetup)
+        // An extended history that differs added moves: compared by value,
+        // not count, since Mini Golf's collapsed turns can shorten it.
+        return g == other.g && extends && keepsSetup && (m != other.m || addsSetup)
     }
 
     private struct VersionProbe: Decodable {

@@ -52,6 +52,12 @@ public enum PieceKind: Hashable, Sendable {
     /// plain ball with a soft drop shadow, its color from its id (`color` is
     /// ignored; `PieceArt.poolBallColor`).
     case poolBall(Int)
+    /// Mini Golf's ball: the cue ball's drawing, cream with a soft drop
+    /// shadow (`color` is ignored).
+    case golfBall
+    /// Mini Golf's flag, standing in the cup: a pole with a pennant in
+    /// `color`, filling its rect, the pole's foot at `PieceArt.flagFoot`.
+    case flag
 
     /// The piece a Sea Battle ship draws as: the one mapping the scene, the
     /// bubble and the placement screen share.

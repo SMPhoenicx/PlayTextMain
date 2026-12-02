@@ -37,6 +37,7 @@ struct GameTypeAppearanceTests {
         (.reversi, .colored(hue: 150)), (.mancala, .colored(hue: 75)), (.dotsAndBoxes, .bone),
         (.chess, .squares), (.checkers, .squares), (.seaBattle, .colored(hue: 249)),
         (.crazy8, .colored(hue: 20)), (.darts, .colored(hue: 270)), (.eightBall, .colored(hue: GameType.poolRailHue, lift: GameType.poolRailLift)),
+        (.miniGolf, .colored(hue: GameType.fairwayHue)),
     ])
     func boardStyle(game: GameType, style: BoardStyle) {
         #expect(game.boardStyle == style)

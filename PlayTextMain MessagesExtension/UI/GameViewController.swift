@@ -564,6 +564,7 @@ final class GameViewController: UIViewController {
         case .darts:        return DartsScene(size: size)
         case .anagrams:     return AnagramsScene(size: size)
         case .eightBall:    return EightBallScene(size: size)
+        case .miniGolf:     return MiniGolfScene(size: size)
         }
     }
 
@@ -582,6 +583,10 @@ final class GameViewController: UIViewController {
         if let seaBattle = scene as? SeaBattleScene {
             seaBattle.hideAllShips = myNumber == nil
             seaBattle.onArmingChanged = { [weak self] in self?.armingChanged() }
+        }
+        // Every Mini Golf hole is generated from the seed.
+        if let miniGolf = scene as? MiniGolfScene {
+            miniGolf.seed = seed
         }
         if let crazy8 = scene as? Crazy8Scene {
             crazy8.crazy8Setup = seed.map { Crazy8Engine.Setup(seatCount: seatCount, seed: $0) }

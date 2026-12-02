@@ -112,6 +112,11 @@ public enum BoardImage {
         case .eightBall:
             let engine = EightBallEngine.replay(moves) ?? EightBallEngine()
             return EightBallRenderer.image(for: engine, size: size, traits: traits)
+        case .miniGolf:
+            // A payload without its seed never passes replay; 0 only draws a course.
+            let seed = payload.s ?? 0
+            let engine = MiniGolfEngine.replay(moves, setup: seed) ?? MiniGolfEngine(seed: seed)
+            return MiniGolfRenderer.image(for: engine, size: size, traits: traits)
         }
     }
 

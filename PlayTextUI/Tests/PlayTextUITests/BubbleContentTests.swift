@@ -130,6 +130,7 @@ struct BubbleContentTests {
         (.checkers, ["9-13"]),
         (.darts, ["0,0,0"]),
         (.eightBall, ["0,500|||"]),  // the break needs a placement
+        (.miniGolf, ["9000,500|99999,1"]),  // off the course
     ])
     func tampered(gameType: GameType, moves: [String]) throws {
         #expect(BubbleContent.make(url: try url(gameType, moves: moves)) == .corrupt)

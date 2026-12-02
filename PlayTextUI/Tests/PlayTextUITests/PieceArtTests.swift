@@ -197,13 +197,40 @@ struct PieceArtTests {
         #expect(try png(1) != png(9))
     }
 
+    @Test("The golf ball is the cue ball's drawing")
+    func golfBallIsCueBall() throws {
+        let golf = try #require(render(.golfBall, color: theme.markP1).pngData())
+        let cue = try #require(render(.poolBall(0), color: theme.markCream).pngData())
+
+        #expect(golf == cue)
+    }
+
+    @Test("The flag's pennant takes its color; its pole stands at the foot")
+    func flag() throws {
+        let red = try #require(Bitmap(render(.flag, color: theme.markP2)))
+        let blue = try #require(Bitmap(render(.flag, color: theme.markP1)))
+        // Halfway along the pennant, on its middle line.
+        let pennant = (x: red.width / 2, y: Int(CGFloat(red.height) * 0.2))
+        func rgb(_ color: UIColor) -> [UInt8] {
+            let c = RGBA8(color.resolvedColor(with: traits(.light, scale: 1)))
+            return [c.r, c.g, c.b]
+        }
+
+        func near(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 8 } }
+
+        #expect(near(red.pixel(x: pennant.x, y: pennant.y).rgb, rgb(theme.markP2)))
+        #expect(near(blue.pixel(x: pennant.x, y: pennant.y).rgb, rgb(theme.markP1)))
+        #expect(red.pixel(x: Int(CGFloat(red.width) * PieceArt.flagFoot.x),
+                          y: Int(CGFloat(red.height) * PieceArt.flagFoot.y)).a > 0)
+    }
+
     @Test("Every kind paints inside its rect and leaves the corners clear",
           arguments: [PieceKind.stone, .disc, .mancalaStone, .xMark, .oMark, .dot,
                       .checker(king: false), .checker(king: true),
                       .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
                       .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts),
                       .dart(.held), .dart(.stuck), .letterTile("a"), .letterTile("w"), .letterTile(nil),
-                      .poolBall(0), .poolBall(1), .poolBall(8), .poolBall(9)])
+                      .poolBall(0), .poolBall(1), .poolBall(8), .poolBall(9), .golfBall, .flag])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 

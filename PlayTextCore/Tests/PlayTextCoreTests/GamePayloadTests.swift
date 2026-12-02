@@ -271,6 +271,19 @@ struct GamePayloadTests {
         #expect(!later.isStrictPrefix(of: earlier))
     }
 
+    @Test("A Mini Golf history is a strict prefix of a later one with fewer moves")
+    func collapsedMiniGolfHistoryIsStrictPrefix() {
+        let rest = GameTypeTests.golfRest()
+        let earlier = GamePayload(g: "mgf", p: [nil, "bob"], m: [rest, rest, GameTypeTests.golfIn],
+                                  s: GameTypeTests.golfSeed)
+        let later = GamePayload(g: "mgf", p: ["alice", "bob"], m: ["=3", rest], s: GameTypeTests.golfSeed)
+
+        #expect(later.m.count < earlier.m.count)
+        #expect(earlier.isStrictPrefix(of: later))
+        #expect(!later.isStrictPrefix(of: earlier))
+        #expect(!later.isStrictPrefix(of: later))
+    }
+
     @Test("A diverging history is not a strict prefix")
     func divergingHistoryIsNotStrictPrefix() {
         let earlier = GamePayload(g: "rev", p: ["alice", "bob"], m: ["19", "26"])

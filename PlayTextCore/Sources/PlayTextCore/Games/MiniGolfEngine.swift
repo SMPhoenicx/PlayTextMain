@@ -2,10 +2,11 @@
 //  MiniGolfEngine.swift
 //  PlayTextCore
 //
-//  Pure-logic Mini Golf (Phase 15 Part D2). Each seat plays the same nine
-//  holes, generated from the payload's seed (`MiniGolfCourse.hole`). A turn
-//  is one whole hole: seat 0's hole 1, seat 1's hole 1, seat 0's hole 2, and
-//  so on. A move is one putt with its recorded outcome:
+//  Pure-logic Mini Golf (Phase 15 Part D2). Each seat plays the same three
+//  holes (Suman, Part E1: nine was too long), generated from the payload's
+//  seed: easy, medium and hard, the generator's holes 1, 5 and 9
+//  (`courseHoles`). A turn is one whole hole: seat 0's hole 1, seat 1's
+//  hole 1, seat 0's hole 2, and so on. A move is one putt with its recorded outcome:
 //  - "a,p|x,y": the angle in hundredths of a degree and the power; the ball
 //    stopped at x,y, in course units
 //  - "a,p|in": holed
@@ -64,6 +65,11 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
     }
 
     public static let seatCount = 2
+    /// A game's holes. Frozen wire data, with `courseHoles`.
+    public static let holes = 3
+    /// The generator's hole (its difficulty tier, 1–9) each game hole plays,
+    /// hole 1 first: the generator's easy-to-hard ramp, compressed.
+    public static let courseHoles = [1, 5, 9]
     /// The eighth putt that doesn't drop picks the ball up.
     public static let maxStrokes = 8
     public static let maxAngle = 35999
@@ -76,7 +82,7 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
 
     public let seed: UInt64
     public private(set) var outcome: GameOutcome = .inProgress
-    /// 1–9. Stays at 9 once the game ends.
+    /// 1–`holes`. Stays at the last once the game ends.
     public private(set) var hole = 1
     /// The current hole's course; regenerated only when the hole advances.
     public private(set) var course: MiniGolfCourse
@@ -93,7 +99,13 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
 
     public init(seed: UInt64) {
         self.seed = seed
-        course = MiniGolfCourse.hole(1, seed: seed)
+        course = Self.course(hole: 1, seed: seed)
+    }
+
+    /// Game hole `hole`'s course for `seed`.
+    public static func course(hole: Int, seed: UInt64) -> MiniGolfCourse {
+        precondition((1...holes).contains(hole), "Mini Golf has holes 1–\(holes)")
+        return MiniGolfCourse.hole(courseHoles[hole - 1], seed: seed)
     }
 
     public init?(setup: UInt64) {
@@ -238,13 +250,13 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
             return
         }
         playerToMove = 1
-        guard hole < MiniGolfCourse.holes else {
+        guard hole < Self.holes else {
             let (one, two) = (total(for: 1), total(for: 2))
             outcome = one == two ? .draw : .won(by: one < two ? 1 : 2)
             return
         }
         hole += 1
-        course = MiniGolfCourse.hole(hole, seed: seed)
+        course = Self.course(hole: hole, seed: seed)
     }
 
     // MARK: - Replay and stripping
@@ -277,6 +289,41 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
         guard let decoded = allPresent(moves.map(decodeMove)), let run = run(decoded, seed: setup),
               let forms = strippedForms(decoded, run: run), forms.map(encodeMove) == moves else { return nil }
         return run.engine
+    }
+
+    /// Whether the stripped history `longer` continues `shorter`, from their
+    /// spelling alone (no seed). Each is its collapsed turns, then its
+    /// newest turn's putts. `longer` keeps `shorter`'s collapsed turns and
+    /// either adds putts to the same newest turn, or has collapsed it into
+    /// a count that covers its putts: exactly theirs if the turn was over
+    /// (holed, or the eighth putt), more if it went on. Equal histories
+    /// count; a collapse can leave `longer` with fewer moves.
+    public static func historyExtends(_ shorter: [String], to longer: [String]) -> Bool {
+        guard let old = split(shorter), let new = split(longer),
+              new.collapsed.starts(with: old.collapsed) else { return false }
+        guard new.collapsed.count > old.collapsed.count else { return new.putts.starts(with: old.putts) }
+        guard let last = old.putts.last else { return true }
+        let strokes = new.collapsed[old.collapsed.count]
+        let isOver = last.result == .holed || old.putts.count == maxStrokes
+        return isOver ? strokes == old.putts.count : strokes > old.putts.count
+    }
+
+    /// A history's collapsed counts and its newest turn's putts, or nil if
+    /// it doesn't decode or a collapse follows a putt.
+    private static func split(_ moves: [String]) -> (collapsed: [Int], putts: [Putt])? {
+        guard let decoded = allPresent(moves.map(decodeMove)) else { return nil }
+        var collapsed: [Int] = []
+        var putts: [Putt] = []
+        for move in decoded {
+            switch move {
+            case .collapsed(let strokes):
+                guard putts.isEmpty else { return nil }
+                collapsed.append(strokes)
+            case .putt(let putt):
+                putts.append(putt)
+            }
+        }
+        return (collapsed, putts)
     }
 
     private static func strippedForms(_ moves: [Move], run: (engine: MiniGolfEngine, turns: [Int])) -> [Move]? {

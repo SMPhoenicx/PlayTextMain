@@ -27,6 +27,9 @@ struct GameTypeTests {
             return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves, s: 42,
                                c: GameConfig.onTheWire(for: gameType).encoded)
         }
+        if gameType == .miniGolf {
+            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves, s: Self.golfSeed)
+        }
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,
                                s: Crazy8EngineTests.twoSeats.seed, su: ["r", "r"])
@@ -67,6 +70,30 @@ struct GameTypeTests {
     }()
     /// P2 pots the 8 before clearing their group: P1 wins.
     static let poolEarlyEight = [poolBreak, "0,500|8|3|" + poolPositions(minus: [8])]
+
+    // MARK: Mini Golf fixtures (MiniGolfEngineTests has the rules)
+
+    static let golfSeed: UInt64 = 42
+    /// A putt that stops on hole `hole`'s tee: plausible, wherever the ball was.
+    static func golfRest(_ hole: Int = 1) -> String {
+        let tee = MiniGolfEngine.course(hole: hole, seed: golfSeed).tee
+        return "9000,500|\(tee.x),\(tee.y)"
+    }
+    static let golfIn = "9000,500|in"
+    /// The history a receiver holds after `strokes` turns, each holed with
+    /// its last putt, then the putts in `then`.
+    static func golfGame(_ strokes: [Int], then: [String] = []) -> [String] {
+        var engine = MiniGolfEngine(seed: golfSeed)
+        var moves: [String] = []
+        for n in strokes {
+            for stroke in 1...n {
+                let move = stroke == n ? golfIn : golfRest(engine.hole)
+                engine.apply(MiniGolfEngine.decodeMove(move)!)
+                moves.append(move)
+            }
+        }
+        return MiniGolfEngine.stripped(moves + then, seed: golfSeed)!
+    }
 
     /// A Sea Battle invite nobody has joined: no fleets yet.
     private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
@@ -326,6 +353,10 @@ struct GameTypeTests {
         // Each seat's group and how many of it are down; "Open" before groups.
         (.eightBall, [], Scores(p1: "Open", p2: "Open")),
         (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Purples 0", p2: "Yellows 1")),
+        // Every putt so far, the mover's on the hole in play included.
+        (.miniGolf, [], Scores(p1: "0", p2: "0")),
+        (.miniGolf, [GameTypeTests.golfRest()], Scores(p1: "1", p2: "0")),
+        (.miniGolf, GameTypeTests.golfGame([3], then: [GameTypeTests.golfRest()]), Scores(p1: "3", p2: "1")),
     ])
     func scoredGameScores(gameType: GameType, moves: [String], expected: Scores) {
         #expect(gameType.scores(payload: payload(gameType, moves: moves)) == expected)
@@ -631,10 +662,10 @@ struct GameTypeTests {
 
     // Previewing every pit's sowing would solve Mancala, Crazy 8 plays live,
     // and a dart is thrown, not tried, so their taps (and throws) send.
-    @Test("Every game but Mancala, Crazy 8, Darts and 8-Ball previews the move that passes the turn", arguments: [
+    @Test("Every game but Mancala, Crazy 8, Darts, 8-Ball and Mini Golf previews the move that passes the turn", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, false), (.chess, true), (.checkers, true),
-        (.seaBattle, true), (.crazy8, false), (.darts, false), (.eightBall, false),
+        (.seaBattle, true), (.crazy8, false), (.darts, false), (.eightBall, false), (.miniGolf, false),
     ])
     func previewsMoves(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsMoves == expected)
@@ -644,7 +675,7 @@ struct GameTypeTests {
     @Test("Every game but Sea Battle previews a move's consequences", arguments: [
         (GameType.ticTacToe, true), (.connectFour, true), (.gomoku, true), (.reversi, true),
         (.dotsAndBoxes, true), (.mancala, true), (.chess, true), (.checkers, true),
-        (.seaBattle, false), (.crazy8, true), (.darts, true), (.eightBall, true),
+        (.seaBattle, false), (.crazy8, true), (.darts, true), (.eightBall, true), (.miniGolf, true),
     ])
     func previewsConsequences(gameType: GameType, expected: Bool) {
         #expect(gameType.previewsConsequences == expected)
@@ -689,6 +720,10 @@ struct GameTypeTests {
         (.eightBall, .keepsTurn, .commit),
         (.eightBall, .passesTurn, .send),
         (.eightBall, .winsForMover, .celebrateThenSend),
+        // A putt that rests commits; the hole-ending one sends from the putt.
+        (.miniGolf, .keepsTurn, .commit),
+        (.miniGolf, .passesTurn, .send),
+        (.miniGolf, .winsForMover, .celebrateThenSend),
         // Every Crazy 8 move passes the turn or wins, so every tap sends.
         (.crazy8, .passesTurn, .send),
         (.crazy8, .winsForMover, .celebrateThenSend),
@@ -751,7 +786,7 @@ struct GameTypeTests {
     }
 
     @Test("Other games have no note",
-          arguments: GameType.allCases.filter { ![.chess, .seaBattle, .eightBall].contains($0) })
+          arguments: GameType.allCases.filter { ![.chess, .seaBattle, .eightBall, .miniGolf].contains($0) })
     func otherGamesHaveNoNote(gameType: GameType) {
         #expect(gameType.accessibilityNote(payload: payload(gameType, moves: [])) == nil)
     }
@@ -837,6 +872,130 @@ struct GameTypeTests {
         #expect(GameType.eightBall.historyExtends(Self.poolSolids, to: Self.poolSolids))
         #expect(!GameType.eightBall.historyExtends([Self.poolBreakPot], to: Self.poolSolids))
         #expect(!GameType.eightBall.historyExtends(afterMiss, to: Self.poolSolids))
+        // Equal counts extend only when equal: `isStrictPrefix` compares by value.
+        #expect(!GameType.eightBall.historyExtends([Self.poolBreakPot], to: [Self.poolBreak]))
+    }
+
+    // MARK: - Mini Golf's collapsing history
+
+    @Test("A resting putt keeps the turn, a holed one passes it")
+    func golfTurnSteps() {
+        let start = payload(.miniGolf, moves: [])
+        let afterRest = payload(.miniGolf, moves: [Self.golfRest()])
+
+        #expect(GameType.miniGolf.turnStep(payload: start, move: Self.golfRest(), player: 1) == .keepsTurn)
+        #expect(GameType.miniGolf.turnStep(payload: afterRest, move: Self.golfIn, player: 1) == .passesTurn)
+        #expect(GameType.miniGolf.turnStep(payload: start, move: Self.golfIn, player: 2) == nil)
+    }
+
+    @Test("Seat 1 holing out on hole 3 with the lower total wins; a tie passes the turn")
+    func golfLastHole() {
+        let lastTurn = payload(.miniGolf, moves: Self.golfGame([2, 1, 2, 1, 2]))
+        // Seat 0 took 6; seat 1 has 3, and holes out on its third putt for 6.
+        let tied = payload(.miniGolf, moves: Self.golfGame([2, 1, 2, 2, 2], then: [Self.golfRest(3), Self.golfRest(3)]))
+
+        #expect(GameType.miniGolf.turnStep(payload: lastTurn, move: Self.golfIn, player: 2) == .winsForMover)
+        #expect(GameType.miniGolf.turnStep(payload: tied, move: Self.golfIn, player: 2) == .passesTurn)
+        #expect(GameType.miniGolf.snapshot(payload: GameType.miniGolf.preparePayloadForAppend(
+            payload: tied, newMove: Self.golfIn))?.outcome == .draw)
+    }
+
+    @Test("Mini Golf's append collapses the turn before the newest")
+    func golfAppendCollapses() {
+        let before = payload(.miniGolf, moves: [Self.golfRest(), Self.golfIn])
+
+        let after = GameType.miniGolf.preparePayloadForAppend(payload: before, newMove: Self.golfRest())
+
+        #expect(after.m == ["=2", Self.golfRest()])
+        #expect(GameType.miniGolf.snapshot(payload: after)?.currentPlayer == 2)
+    }
+
+    @Test("A Mini Golf payload without its seed doesn't load")
+    func golfNeedsSeed() {
+        let unseeded = GamePayload(g: "mgf", p: [nil, "bob"], m: [])
+
+        #expect(GameType.miniGolf.snapshot(payload: unseeded) == nil)
+        #expect(!GameType.miniGolf.isLegal(payload: unseeded, move: Self.golfRest()))
+    }
+
+    @Test("Mini Golf's tampered histories have no snapshot", arguments: [
+        ["9000,500|99999,1"],   // off the course
+        ["=2"],                 // a collapsed newest turn
+        ["9000,500|in", "9000,500|in"],  // the older turn not collapsed
+    ])
+    func golfTampered(moves: [String]) {
+        #expect(GameType.miniGolf.snapshot(payload: payload(.miniGolf, moves: moves)) == nil)
+    }
+
+    @Test("Mini Golf's last mover is the newest turn's player")
+    func golfLastMover() {
+        #expect(GameType.miniGolf.lastMover(payload: payload(.miniGolf, moves: [Self.golfRest()])) == 1)
+        #expect(GameType.miniGolf.lastMover(payload: payload(.miniGolf, moves: Self.golfGame([2]))) == 1)
+        #expect(GameType.miniGolf.lastMover(payload: payload(.miniGolf, moves: Self.golfGame([2, 1]))) == 2)
+        #expect(GameType.miniGolf.lastMover(payload: payload(.miniGolf, moves: [])) == nil)
+    }
+
+    @Test("Mini Golf's caption names the hole in play, and its note the holes finished")
+    func golfCaptionAndNote() {
+        let opening = payload(.miniGolf, moves: [])
+        let holeTwo = payload(.miniGolf, moves: Self.golfGame([2, 3]))
+        let over = payload(.miniGolf, moves: Self.golfGame([2, 1, 2, 1, 2, 1]))
+
+        #expect(GameType.miniGolf.caption(for: .inProgress, payload: opening) == "Mini Golf · Hole 1")
+        #expect(GameType.miniGolf.caption(for: .inProgress, payload: holeTwo) == "Mini Golf · Hole 2")
+        #expect(GameType.miniGolf.caption(for: .won(by: 2), payload: over) == "Mini Golf — game over!")
+        #expect(GameType.miniGolf.accessibilityNote(payload: holeTwo) == "Player 1 thru 1, Player 2 thru 1.")
+        #expect(GameType.miniGolf.snapshot(payload: over)?.outcome == .won(by: 2))
+    }
+
+    @Test("A saved chain of resting putts restores; one with a holed putt doesn't")
+    func golfRestorableChain() {
+        let invite = GameType.miniGolf.invitePayload(creatorToken: "bob", seed: Self.golfSeed)
+        let chain = [Self.golfRest(), Self.golfRest()]
+
+        #expect(GameType.miniGolf.restorableChain(payload: invite, token: "alice", moves: chain) == chain)
+        #expect(GameType.miniGolf.restorableChain(payload: invite, token: "alice",
+                                                  moves: chain + [Self.golfIn]) == nil)
+    }
+
+    @Test("A Mini Golf history extends the one it grew from, across a collapse", arguments: [
+        ([String](), ["=2", "R"]),
+        (["R"], ["R", "I"]),
+        (["R", "I"], ["=2", "R"]),           // holed at 2: collapses to exactly 2
+        (["R"], ["=2", "R"]),                // went on: collapses to more than 1
+        (["R", "R", "I"], ["=3", "=2", "R"]),
+        (["=2", "R"], ["=2", "=3", "R"]),
+        (["=2", "R"], ["=2", "R"]),          // equal histories extend; strictness is the caller's
+    ])
+    func golfHistoryExtends(shorter: [String], longer: [String]) {
+        #expect(GameType.miniGolf.historyExtends(Self.golfSpelled(shorter), to: Self.golfSpelled(longer)))
+    }
+
+    @Test("A Mini Golf history doesn't extend another game's or a later one", arguments: [
+        (["R", "I"], ["=3", "R"]),           // holed at 2, not 3
+        (["R"], ["=1", "R"]),                // went on, so more than 1
+        (["=2", "R"], ["=4", "R"]),          // another collapsed count
+        (["=2", "R"], ["R", "I"]),           // backwards
+        (["R", "R"], ["R"]),                 // fewer putts
+        (["R", "=2"], ["R", "=2", "R"]),     // a collapse after a putt
+        (["junk"], ["junk", "R"]),           // doesn't decode
+        (["R"], ["R", "junk"]),
+    ])
+    func golfHistoryDoesNotExtend(shorter: [String], longer: [String]) {
+        #expect(!GameType.miniGolf.historyExtends(Self.golfSpelled(shorter), to: Self.golfSpelled(longer)))
+    }
+
+    @Test("Eight putts that don't drop collapse to exactly 8")
+    func golfPickupExtends() {
+        let pickup = [String](repeating: Self.golfRest(), count: 8)
+
+        #expect(GameType.miniGolf.historyExtends(pickup, to: ["=8", Self.golfRest()]))
+        #expect(!GameType.miniGolf.historyExtends(Array(pickup.dropLast()), to: ["=7", Self.golfRest()]))
+    }
+
+    /// "R" a resting putt, "I" a holed one; anything else as written.
+    private static func golfSpelled(_ moves: [String]) -> [String] {
+        moves.map { $0 == "R" ? golfRest() : $0 == "I" ? golfIn : $0 }
     }
 
     @Test("Other games' histories extend by appending")
@@ -877,9 +1036,9 @@ struct GameTypeTests {
         #expect(invite == GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]))
     }
 
-    @Test("Only Crazy 8 and Anagrams carry a seed", arguments: GameType.allCases)
+    @Test("Only Crazy 8, Anagrams and Mini Golf carry a seed", arguments: GameType.allCases)
     func usesSeed(gameType: GameType) {
-        #expect(gameType.usesSeed == [.crazy8, .anagrams].contains(gameType))
+        #expect(gameType.usesSeed == [.crazy8, .anagrams, .miniGolf].contains(gameType))
         #expect((gameType.invitePayload(creatorToken: "bob", seed: 42).s != nil) == gameType.usesSeed)
     }
 

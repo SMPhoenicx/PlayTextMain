@@ -51,6 +51,11 @@ struct BoardImageTests {
         // then a stripped history with groups taken.
         (.eightBall, EightBallRendererTests.breakPot),
         (.eightBall, EightBallRendererTests.solids),
+        // The invite's hole 1 with its ball on the tee, P2 putting on hole 1,
+        // and hole 1 done: the board stays on it, its ball in the cup.
+        (.miniGolf, []),
+        (.miniGolf, MiniGolfRendererTests.secondPutting),
+        (.miniGolf, MiniGolfRendererTests.holeOneDone),
     ]
 
     /// A two-seat payload for `moves`. A setup game's seats are both claimed,
@@ -60,6 +65,9 @@ struct BoardImageTests {
         if gameType.playsRounds {
             let rounds = (0..<2).map { moves.indices.contains($0) ? moves[$0] : nil }
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: [], s: 42, su: rounds, c: "l=rtseac")
+        }
+        if gameType == .miniGolf {
+            return GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: moves, s: MiniGolfRendererTests.seed)
         }
         if gameType.usesSeed {
             return GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: moves,

@@ -674,6 +674,7 @@ private enum TileMini {
         case .darts:        darts(pen.inset(in: box, style: style), pen)
         case .anagrams:     anagrams(pen.inset(in: box, style: style), pen, style: style)
         case .eightBall:    eightBall(pen.inset(in: box, style: style, heightFraction: eightBallHeight), pen)
+        case .miniGolf:     miniGolf(pen.inset(in: box, style: style), pen)
         }
     }
 
@@ -1029,6 +1030,41 @@ private enum TileMini {
                 ball(id, apex + CGFloat(row) * step, h / 2 + (CGFloat(column) * 2 - CGFloat(row)) * b)
             }
         }
+    }
+
+    /// Mini Golf: the inset is the fairway, bent around a bone wall from
+    /// the ball's corner to the cup and flag, with a kicker on the way.
+    /// Mockup points: the wall (x, y, length, thickness), its ledge, the
+    /// cup, flag, ball and kicker.
+    private static let golfWall = CGRect(x: 0, y: 40, width: 58, height: 7)
+    private static let golfWallLedge: CGFloat = 1.5
+    private static let golfCup = (x: CGFloat(22), y: CGFloat(22), r: CGFloat(6))
+    private static let golfFlag = CGSize(width: 16, height: 24)
+    private static let golfBall = (x: CGFloat(20), y: CGFloat(66), r: CGFloat(4.5))
+    private static let golfKicker = (x: CGFloat(70), y: CGFloat(58), r: CGFloat(5))
+
+    private static func miniGolf(_ m: Mini, _ pen: MiniPen) {
+        let theme = Theme.current
+        let wall = m.rect(golfWall.minX, golfWall.minY, golfWall.width, golfWall.height)
+        pen.fill(CGPath(rect: wall.offsetBy(dx: 0, dy: m.px(golfWallLedge)), transform: nil), theme.boneLedge)
+        pen.fill(CGPath(rect: wall, transform: nil), theme.bone)
+
+        let kicker = m.pt(golfKicker.x, golfKicker.y)
+        let kickerHue = GameType.golfKickerHue
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: kicker, m.px(golfKicker.r))
+            .offsetBy(dx: 0, dy: m.px(golfWallLedge)), transform: nil), theme.tileLedge(hue: kickerHue))
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: kicker, m.px(golfKicker.r)), transform: nil),
+                 theme.tile(hue: kickerHue))
+
+        let cup = m.pt(golfCup.x, golfCup.y)
+        pen.well(MiniPen.square(around: cup, m.px(golfCup.r)), .round, on: MiniGolfDrawing.fairwayStyle)
+        let flag = CGSize(width: m.px(golfFlag.width), height: m.px(golfFlag.height))
+        pen.piece(.flag, theme.tile(hue: GameType.golfFlagHue),
+                  in: CGRect(x: cup.x - flag.width * PieceArt.flagFoot.x, y: cup.y - flag.height * PieceArt.flagFoot.y,
+                             width: flag.width, height: flag.height))
+
+        pen.piece(.golfBall, theme.markCream,
+                  in: PoolTableDrawing.ballRect(center: m.pt(golfBall.x, golfBall.y), diameter: m.px(2 * golfBall.r)))
     }
 
     /// The 8 that names the next suit, face up over a back, on the bare tile

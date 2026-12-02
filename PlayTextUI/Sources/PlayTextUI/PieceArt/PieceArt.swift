@@ -115,6 +115,10 @@ public enum PieceArt {
             drawLetterTile(letter, in: rect, base: base, ctx: ctx, traits: traits)
         case .poolBall(let id):
             drawPoolBall(id, in: rect, ctx: ctx, traits: traits)
+        case .golfBall:
+            drawPoolBall(0, in: rect, ctx: ctx, traits: traits)
+        case .flag:
+            drawFlag(in: rect, base: base, ctx: ctx, traits: traits)
         case .sounding(let count):
             let diameter = min(rect.width, rect.height / (1 + flatShadowDrop / 2))
             let drop = diameter / 2 * flatShadowDrop
@@ -179,6 +183,58 @@ public enum PieceArt {
         ctx.fillEllipse(in: CGRect(x: ball.minX + diameter * poolHighlightOffset.x,
                                    y: ball.minY + diameter * poolHighlightOffset.y,
                                    width: glint, height: glint * poolHighlightAspect))
+    }
+
+    // MARK: - Mini Golf's flag
+
+    /// Where the pole stands in its rect (y down), as fractions of the rect:
+    /// callers put this point on the cup's center.
+    public static let flagFoot = CGPoint(x: 0.12, y: 0.9)
+    /// The pole's width, and the pennant's length and depth down the pole,
+    /// as fractions of the rect's width, width and height.
+    private static let flagPoleWidth: CGFloat = 0.08
+    private static let flagPennantDepth: CGFloat = 0.42
+    /// The pole's foot: a dark dot this share of the width across, where it
+    /// goes into the cup.
+    private static let flagFootDot: CGFloat = 0.16
+
+    /// A `bone` pole over its `boneLedge` drop, and a pennant in `base`
+    /// with its darker edge, flying right from the top.
+    private static func drawFlag(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let foot = CGPoint(x: rect.minX + rect.width * flagFoot.x, y: rect.minY + rect.height * flagFoot.y)
+        let top = CGPoint(x: foot.x, y: rect.minY)
+        let pole = max(rect.width * flagPoleWidth, 1)
+        let drop = pole / 2
+
+        let dot = rect.width * flagFootDot
+        ctx.setFillColor(theme.markDark.resolvedColor(with: traits).cgColor)
+        ctx.fillEllipse(in: CGRect(x: foot.x - dot / 2, y: foot.y - dot / 2, width: dot, height: dot))
+
+        let pennant = CGMutablePath()
+        pennant.addLines(between: [top, CGPoint(x: rect.maxX, y: top.y + rect.height * flagPennantDepth / 2),
+                                   CGPoint(x: top.x, y: top.y + rect.height * flagPennantDepth)])
+        pennant.closeSubpath()
+        // The darker edge dropped below the face, like a mark's.
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: drop)
+        ctx.addPath(pennant)
+        ctx.setFillColor(edge.cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+        ctx.addPath(pennant)
+        ctx.setFillColor(base.cgColor)
+        ctx.fillPath()
+
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(pole)
+        for (color, dx) in [(theme.boneLedge, drop), (theme.bone, 0)] {
+            ctx.move(to: CGPoint(x: foot.x + dx, y: foot.y))
+            ctx.addLine(to: CGPoint(x: top.x + dx, y: top.y + pole / 2))
+            ctx.setStrokeColor(color.resolvedColor(with: traits).cgColor)
+            ctx.strokePath()
+        }
     }
 
     // MARK: - Letter tiles
@@ -1079,7 +1135,7 @@ public enum PieceArt {
             }
             return outline
         case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
-             .mine, .sounding, .dart, .letterTile, .poolBall:
+             .mine, .sounding, .dart, .letterTile, .poolBall, .golfBall, .flag:
             return nil
         }
     }

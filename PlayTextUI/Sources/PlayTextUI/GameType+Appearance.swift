@@ -36,6 +36,9 @@ public extension GameType {
         // Pool cloth green, clear of its menu neighbours (Anagrams, and Sea
         // Battle above it). Tuned from screenshots.
         case .eightBall:    return 145
+        // A yellow-green, 45° from 8-Ball's cloth beside it and clear of
+        // Darts' violet above it. Tuned from screenshots.
+        case .miniGolf:     return 100
         }
     }
 
@@ -59,7 +62,7 @@ public extension GameType {
             case .ultimate: return Self.ultimateHue
             }
         case .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts, .anagrams, .eightBall:
+             .darts, .anagrams, .eightBall, .miniGolf:
             return accentHue
         }
     }
@@ -80,7 +83,7 @@ public extension GameType {
             case .avalanche: return .colored(hue: Self.avalancheSlabHue, lift: Self.avalancheSlabLift)
             }
         case .ticTacToe, .connectFour, .gomoku, .reversi, .dotsAndBoxes, .chess, .checkers, .seaBattle, .crazy8,
-             .darts, .anagrams, .eightBall:
+             .darts, .anagrams, .eightBall, .miniGolf:
             return boardStyle
         }
     }
@@ -93,7 +96,7 @@ public extension GameType {
         case .checkers:
             return 0.10
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .seaBattle,
-             .crazy8, .darts, .anagrams, .eightBall:
+             .crazy8, .darts, .anagrams, .eightBall, .miniGolf:
             return nil
         }
     }
@@ -113,6 +116,8 @@ public extension GameType {
         case .anagrams:                                      return .colored(hue: 0)
         // The rail's mahogany, approximately; the cloth is `poolCloth`.
         case .eightBall:                                     return .colored(hue: Self.poolRailHue, lift: Self.poolRailLift)
+        // The fairway: a grass green, bluer than the tile's yellow-green.
+        case .miniGolf:                                      return .colored(hue: Self.fairwayHue)
         case .chess, .checkers:                              return .squares
         }
     }
@@ -124,6 +129,16 @@ public extension GameType {
     /// itself is drawn in.
     static let poolRailHue: Double = 32
     static let poolRailLift: Double = -0.24
+
+    /// Mini Golf's fairway slab (`boardStyle`), and the hues of what's on
+    /// it: kickers (`tile` shades), slope strips (a slab and its ledge) and
+    /// the flag. None is gold (UIUX §2). The kicker's magenta stays clear of
+    /// the flag's red and P2's coral (34), so it can't read as a seat's
+    /// piece. Tuned from screenshots.
+    static let fairwayHue: Double = 135
+    static let golfKickerHue: Double = 320
+    static let golfSlopeHue: Double = 200
+    static let golfFlagHue: Double = 20
 
     /// Darts' treble, double and bull rings alternate these two hues, red
     /// on the dark sectors and green on the cream ones, as on a real board.
@@ -149,7 +164,7 @@ public extension GameType {
             // White moves first.
             return (theme.markCream, theme.markDark)
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
-             .anagrams, .eightBall:
+             .anagrams, .eightBall, .miniGolf:
             return (theme.markP1, theme.markP2)
         }
     }
@@ -168,7 +183,7 @@ public extension GameType {
             let accent = Theme.current.accentPill(hue: accentHue)
             return (accent, accent)
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .darts, .anagrams,
-             .eightBall:
+             .eightBall, .miniGolf:
             return marks
         }
     }
@@ -190,6 +205,8 @@ public extension GameType {
         case .anagrams:             return .stone
         // The balls belong to no seat; the cue stands in for both.
         case .eightBall:            return .poolBall(0)
+        // Each player putts alone, so the one ball stands in for both.
+        case .miniGolf:             return .golfBall
         }
     }
 
@@ -202,7 +219,7 @@ public extension GameType {
         case .reversi, .chess:
             return true
         case .ticTacToe, .connectFour, .gomoku, .mancala, .dotsAndBoxes, .checkers, .seaBattle, .crazy8, .darts,
-             .anagrams, .eightBall:
+             .anagrams, .eightBall, .miniGolf:
             return false
         }
     }
@@ -213,7 +230,7 @@ public extension GameType {
     func avatarKind(for player: Int) -> PieceKind {
         switch self {
         case .ticTacToe, .connectFour, .gomoku, .reversi, .mancala, .dotsAndBoxes, .chess, .checkers,
-             .seaBattle, .darts, .anagrams, .eightBall:
+             .seaBattle, .darts, .anagrams, .eightBall, .miniGolf:
             return .stone
         case .crazy8:
             return .cardBack

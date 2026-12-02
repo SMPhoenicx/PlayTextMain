@@ -54,6 +54,16 @@ struct BubbleCaptionTests {
         #expect(text == expected)
     }
 
+    @Test("Mini Golf's caption names the hole in play and appends each seat's putts")
+    func miniGolf() {
+        let payload = GamePayload(g: "mgf", p: ["alice", "bob"], m: MiniGolfRendererTests.secondPutting,
+                                  s: MiniGolfRendererTests.seed)
+
+        let text = BubbleCaption.text(gameType: .miniGolf, payload: payload, outcome: .inProgress)
+
+        #expect(text == "Mini Golf · Hole 1 · 3 – 1")
+    }
+
     @Test("A history that doesn't replay shows the caption alone")
     func tampered() {
         let text = BubbleCaption.text("Your move!", gameType: .reversi,

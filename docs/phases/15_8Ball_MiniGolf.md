@@ -1,6 +1,6 @@
 # Phase 15 — 8-Ball and Mini Golf (physics family)
 
-**Ships:** 8-Ball, then Mini Golf. Order: A → B → C1 → C2 → D1 → D2 → E → F. One Part per session, one commit per Part. Runs before Phase 13 (Suman, 2026-11-30): the server plan isn't finished. Phase 14 is done. The App Store release is Phase 16.
+**Ships:** 8-Ball, then Mini Golf. Order: A → B → C1 → C2 → C3 → D1 → D2 → E1 → E2 → F. One Part per session, one commit per Part. Runs before Phase 13 (Suman, 2026-11-30): the server plan isn't finished. Phase 14 is done. The App Store release is Phase 16.
 
 Rewritten 2026-11-30 from Suman's picks. The 2026-11-25 spec came before Phases 9–14, so its Confirm/Undo shots, its one-move-per-hole golf and its hand-made course packs are gone.
 - **Outcomes are re-simulated, then snapped:** the receiver re-runs the shot and settles on the recorded result.
@@ -443,7 +443,7 @@ A putt keeps the turn unless it drops or is the eighth. An eighth putt that does
 - a resting point is inside the outline and not on an island
 - a resting point is not inside an obstacle's core: the drawn shape inset by `plausibilityMargin`, frozen and generous, so retuning the physics inset can't fail an old game
 
-**The winner** is the lowest total after 9 holes each; a tie is a draw.
+**The winner** is the lowest total after 9 holes each; a tie is a draw. (Part E1 cut the game to 3 holes: see there.)
 
 **Accessors:** the hole, strokes per hole per seat, the ball's position, the hole's course and par.
 
@@ -471,36 +471,76 @@ A putt keeps the turn unless it drops or is the eighth. An eighth putt that does
 ### Allowed changes
 `PlayTextCore` (`MiniGolfEngine.swift`), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `mgf` move row, rule 2's course generator in place of course packs), this doc. Reviewer: **yes** (engine, wire format).
 
-## Part E — Mini Golf on the course
+## Part E1 — Mini Golf registry, 3 holes, the static course
+
+Split from Part E (Suman, 2026-12-01), as 8-Ball's C was. Two calls made then:
+- **3 holes, not 9.** Nine was too long; it may come back later as a variation (a `c` option).
+- **No scorecard.** The header pills show each seat's total putts.
+
+The flow stays a turn-based game's: you play your hole and send, the opponent watches it replayed, plays theirs and sends, you watch theirs replayed, and so on.
 
 **Registry:** `GameType.miniGolf = "mgf"` by the `/add-game` skill: `usesSeed` true, `previewsMoves` false, `hasUndo` false, no options, and `preparePayloadForAppend` collapsing.
 
-**Course:**
-- the fairway as a slab in the game's hue, walls in `bone` with ledge shadows, and islands showing the felt through
+**3 holes:** `MiniGolfEngine.holes` is 3. Game hole *n* plays the generator's hole `courseHoles[n − 1]`, which is `[1, 5, 9]`: easy, medium, hard. The generator and its goldens don't change.
+
+**Course** (static):
+- the fairway is the hole's outline in the game's slab color, inside `bone` walls with ledges; islands show the felt through
 - obstacles in `bone`; kickers and slope strips in game hues from `GameType+Appearance`, never gold
-- the cup a sunken well with a flag, and the ball cream with a shadow (both `PieceArt`)
+- the cup is a well, with a flag (`PieceArt`); the ball is cream with a shadow (`PieceArt`)
 - the opponent's ball is never drawn, since each player putts alone
+
+**Header:** each seat's total putts in the pills, the mover's putts on the hole in play included. "thru 2" goes in the accessibility note. The caption reads "Mini Golf · Hole 2", and the totals follow it.
+
+**Bubble:** the newest turn's hole with its ball where it stopped, or no ball once it dropped. Hole 1 with the ball on the tee before anyone putts.
+
+### Allowed changes
+Every `/add-game` registry site, `MiniGolfEngine.swift` (the 3 holes), `GamePayload.isStrictPrefix`, `MiniGolfScene.swift` (new, static), the Mini Golf renderer (new), `PieceArt.swift` / `PieceKind.swift` (ball, flag), `GameType+Appearance.swift`, `HomeMenuView.swift` (the tile), the tests, `UIUX.md` §11, `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (engine, wire format, new files that only compile in Xcode).
+
+### Phone checks
+1. The tile, and an invite's bubble.
+2. The course at the small card and at full height: holes 1–3 (walls, islands, obstacles, slopes, kickers, cup and flag), and the label.
+
+**Built (Part E1):**
+- **Core:** `MiniGolfEngine.holes`, `courseHoles` and `course(hole:seed:)`. The engine tests that assumed 9 holes now play 3 (outcomes, the gate sweep, and the worst case: 5 collapsed turns plus an 8-putt hole 3, 13 moves).
+- **Collapsed histories shrink:** `[=3, =2, p1, p2, p3]` plus my putt becomes `[=3, =2, =3, q1]`.
+  - So `GameType.historyExtends` for Mini Golf is `MiniGolfEngine.historyExtends`. It checks the spelling alone, with no seed: the collapsed turns must carry over, and the newest turn's putts must either be extended or collapsed into an `=n` that covers them (exactly `n` when the last putt dropped or was the 8th, more otherwise).
+  - `GamePayload.isStrictPrefix` now asks `m != other.m` instead of `m.count < other.m.count`. That's the same for every other game, since 8-Ball's stripping keeps the count.
+- **Registry:**
+  - `lastMover` reads the engine's `newestTurn`, as 8-Ball does.
+  - The caption's hole comes from a small exhaustive `progress(payload:)` switch.
+  - Without `s` there's no snapshot.
+- **Look:**
+  - `accentHue` 100, a yellow-green that's 45° from 8-Ball's 145 and clear of Darts' 270 above it.
+  - The fairway is `.colored(hue: 135)`; kickers are hue 320 (`tile`, clear of the flag and P2's coral), slopes 200 (`coloredSlab` with `coloredLedge` chevrons) and the flag 20.
+  - Every size is a named constant in `MiniGolfDrawing`, in `MiniGolfRenderer.swift`, which the bubble and the scene share.
+  - The walls are a stroke 150 units thick outside the outline, so the outline stays the body; island walls sit inside the island.
+- **Pieces:** `PieceKind.golfBall` is the cue ball's drawing. `PieceKind.flag` is a `bone` pole with a pennant in its color; its foot (`PieceArt.flagFoot`) goes on the cup's center.
+- **Scene:**
+  - The course is one sprite. A "Hole 2 of 3 · Par 3" label sits above it.
+  - On my turn it shows my hole and ball; otherwise the newest turn's hole and where its ball ended.
+  - Every hole is drawn at the 5×7 frame's scale, the hole centered in it.
+  - The owner hands it the seed (`configureScene`).
+  - `renderBeforeEntrance` draws the full history until E2 adds the replay.
+  - No input yet.
+- **Bubble:** 300 pt wide, the hole as large as fits at most 300 tall.
+- **Tile:** the inset is the fairway, bent around a bone wall, with a cup and flag, a kicker and the ball. It's listed in the menu.
+
+## Part E2 — Putting, playback, entrance
 
 **Input:** pull back and release from anywhere ("Pull back and release."), with a fixed-length aim line (no bounce preview) and the input leniency rules.
 
-**A putt:** simulate → animate → at rest, commit or send.
+**A putt:** simulate → animate → at rest, commit (it rested) or send (it dropped, or was the 8th) by the turn step. A win celebrates, then sends.
 
-**Entrance:** the opponent's hole replays every putt in order, then the scorecard shows.
-
-**Scorecard:** an overlay between holes with nine columns, a par row, each seat's strokes and the totals.
-
-**Header:** each seat's total strokes in the pills; "thru 4" in the accessibility summary. The caption reads "Mini Golf · Hole 4".
-
-**Bubble:** the current hole with the newest ball position, from P1's perspective.
+**Entrance:** the opponent's hole replays every putt in order. If my turn is on the next hole, that hole then draws with my ball on its tee.
 
 **Small card:** as Darts.
 
 ### Allowed changes
-Every `/add-game` registry site, `MiniGolfScene.swift` and the scorecard (new), the Mini Golf renderer (new), `PieceArt.swift` / `PieceKind.swift` (ball, cup, flag), `Theme+Play.swift`, `GameType+Appearance.swift`, `PieceArtTests`, `BoardRendererTests`, `UIUX.md` (§6 pull-back, §7 durations), CLAUDE.md (invariant 6: Mini Golf's hole-ending putt sends from its putt), `PAYLOAD_POLICY.md`, this doc. Reviewer: **yes** (move flow, new files that only compile in Xcode).
+`MiniGolfScene.swift`, `GameViewController.swift` (only if the pan or the celebration needs it, as for 8-Ball), `UIUX.md` (§6 pull-back, §7 durations), CLAUDE.md (invariant 6: Mini Golf's hole-ending putt sends from its putt), this doc. Reviewer: **yes** (move flow).
 
 ### Phone checks
-1. A full 9-hole game between two phones, with a correct scorecard.
-2. Hole 1 feels easy and hole 9 hard; the leniency feels fair (lip drops, corner glances).
+1. A full 3-hole game between two phones, with the right totals in the pills.
+2. Hole 1 feels easy and hole 3 hard; the leniency feels fair (lip drops, corner glances).
 3. The opponent's hole replays watchably.
 4. Swipe out mid-hole: on reopen the hole resumes with its strokes.
 
@@ -509,7 +549,7 @@ Every `/add-game` registry site, `MiniGolfScene.swift` and the scorecard (new), 
 A rotating cross on hard holes (IMG_0170).
 - **Physics:** a set of segments rotating at `spinnerSpeed`, whose surface speed is added to a bounce.
 - **Wire:** the spinner's angle at release travels in the putt as `a,p,w|x,y` (`w` in degrees, 0–359), present exactly on a hole with a spinner. The arms' directions come from `Direction`.
-- **Generator:** tiers 6–9 may place one. It changes freely before 1.0.
+- **Generator:** tiers 6–9 may place one; of a game's 3 holes, only hole 3 (generator hole 9) is one of them. It changes freely before 1.0.
 - **Tests:** a golden spinner bounce, and the `w` codec.
 
 ### Allowed changes
@@ -519,5 +559,5 @@ A rotating cross on hard holes (IMG_0170).
 
 - Simulator golden and determinism tests are green. The engine suites are green, including both worst-case size tests. The generator's validity sweep is green.
 - **Two phones, 8-Ball:** C2's phone checks.
-- **Two phones, Mini Golf:** E's phone checks, then the spinner on a late hole.
+- **Two phones, Mini Golf:** E1's and E2's phone checks, then the spinner on a late hole.
 - No `SKPhysicsBody` anywhere in an outcome path. Every earlier suite is green.
