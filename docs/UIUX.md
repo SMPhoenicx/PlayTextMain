@@ -232,6 +232,8 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
      - a faint tee spot in the fairway's `marking`;
      - the cup as a rule 3 well, with the flag (`PieceKind.flag`, its pennant `tile` at hue 20) standing in it.
 
+     Sizes are in cells (Phase 15.5 Part B, GamePigeon's proportions): the ball 0.125 of a cell across, the cup 0.15 (`cupDrawRadius` 120 of 1600), the walls 0.15 (`wallCells`), the flag 0.42 × 0.6 (`flagCells`). Bars are thin rails, half the ball's width; the tee spot is sized to the ball.
+
      The ball is `PieceKind.golfBall`, the cue ball's drawing. Each hole is fitted on its own (Part E3): its own cells and walls (`MiniGolfDrawing.bounds(of:)`) as large as fit, centered, at most `maxCellPoints` (110 pt) a cell in the scene, so the ball's size changes from hole to hole, as GamePigeon's does.
 - **`// ASSET: <final art needed>` only where real art is still expected:** today, the app icon. Later phases add their own (sounds, card faces, dartboard, table layouts), collected in `docs/ASSET_MANIFEST.md`.
 - Art must be swappable without logic changes. Piece drawing lives in one factory per scene and one draw block per renderer, both going through `PieceArt`.

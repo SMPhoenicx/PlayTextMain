@@ -153,11 +153,13 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// A pull shorter than this puts the putt back. Past UIKit's pan slop
     /// (about 10 pt), or every pan that begins would putt.
     private static let minPullPoints: CGFloat = 16
-    /// A full pull rolls this far on open, flat fairway (course units; a
-    /// cell is 1000), and a shorter pull proportionally less: the pull is a
-    /// distance, so half a pull goes half as far (Part E3). Power comes from
-    /// Core's `power(forRoll:)`, which inverts the simulator's own roll.
-    private static let maxRollUnits = 10_000.0
+    /// A full pull rolls this many cells on open, flat fairway, and a
+    /// shorter pull proportionally less: the pull is a distance, so half a
+    /// pull goes half as far (Part E3). Power comes from Core's
+    /// `power(forRoll:)`, which inverts the simulator's own roll. The course
+    /// lab's bot mirrors it (`Bot.fullRoll`).
+    private static let maxRollCells = 7.0
+    private static var maxRollUnits: Double { maxRollCells * Double(MiniGolfCourse.cellSize) }
     /// The aim and power are read from the drag this long before the
     /// finger lifts, so the wobble as it lifts doesn't jerk the putt.
     private static let releaseLookback: TimeInterval = 0.06
@@ -166,7 +168,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     // MARK: Aim line
 
-    /// The line's length and width in course units (a cell is 1000), and
+    /// The line's length and width in course units (a cell is 1600), and
     /// where it starts, in ball radii from the ball's center.
     private static let aimLineUnits: CGFloat = 1800
     private static let aimWidthUnits: CGFloat = 60

@@ -89,9 +89,11 @@ struct MiniGolfCourseTests {
         if c.tee != c.path.first?.center || c.cup != c.path.last?.center { out.append("tee or cup off its cell") }
         if !inside(c.tee) || !inside(c.cup) { out.append("tee or cup outside") }
         // A long 45° cut through the tee's or cup's cell would come within
-        // about 0 of its center; a short one leaves 354 (review, Part E3).
-        if walls.contains(where: { w in [c.tee, c.cup].contains { CourseGenerator.distanceIsUnder(350, from: $0, to: w.a, w.b) } }) {
-            out.append("a wall within 350 of the tee or cup")
+        // about 0 of its center; a short one leaves cell / 2√2, 566 at 1600
+        // (review, Part E3).
+        let nearest = MiniGolfCourse.cellSize * 35 / 100
+        if walls.contains(where: { w in [c.tee, c.cup].contains { CourseGenerator.distanceIsUnder(nearest, from: $0, to: w.a, w.b) } }) {
+            out.append("a wall within \(nearest) of the tee or cup")
         }
 
         // Walls.
@@ -147,8 +149,9 @@ struct MiniGolfCourseTests {
 
     // MARK: - Golden
 
-    /// Pinned from the Part E3 generator (2026-12-02): rooms, long banks and
-    /// path-placed features replaced D1's goldens, before 1.0.
+    /// Pinned from the Part E3 generator on Phase 15.5 Part B's 1600-unit
+    /// cells (2026-12-02): the bigger cells and thinner bars replaced E3's
+    /// goldens, before 1.0.
     @Test("Golden courses: a digest per seed and hole")
     func goldenDigests() {
         let cases: [(seed: UInt64, hole: Int)] = [(1, 1), (1, 5), (1, 9), (42, 1), (42, 5), (42, 9),
@@ -161,9 +164,9 @@ struct MiniGolfCourseTests {
     }
 
     private static let goldenDigests: [UInt64] = [
-        14_595_541_229_165_300_830, 11_224_934_772_942_582_903, 9_187_554_736_090_869_983,
-        13_622_697_538_116_282_713, 4_878_432_367_428_301_158, 492_273_578_370_054_761,
-        11_625_703_778_389_481_715, 5_092_746_077_489_776_606, 5_909_625_398_747_263_547,
+        3_799_455_208_017_712_090, 9_992_828_930_525_460_888, 17_182_144_320_049_012_775,
+        5_591_703_721_760_288_725, 3_057_887_093_231_699_818, 6_327_329_179_200_699_263,
+        7_022_151_108_484_883_495, 11_837_813_739_699_009_036, 10_790_859_404_584_462_838,
     ]
 
     @Test("Hole 1 for seed 42 is pinned in full")
@@ -172,12 +175,12 @@ struct MiniGolfCourseTests {
 
         // A straight four-cell fairway in column 3, widened left in row 0,
         // four corners cut (the cup's two meeting at its wall's middle), and
-        // nothing on it: par 2.
-        #expect(Self.ints(course) == [1, 4, 0, 2, 3500, 500, 3500, 3500,
+        // nothing on it: par 2. Part E3's hole scaled by 1600 / 1000.
+        #expect(Self.ints(course) == [1, 4, 0, 2, 5600, 800, 5600, 5600,
                                       2, 0, 3, 0, 3, 1, 3, 2, 3, 3,
                                       -1, 3, 0, 3, 1, 3, 2, 3, 3,
-                                      -2, 2500, 0, 3500, 0, 4000, 500, 4000, 3500, 3500, 4000,
-                                      3000, 3500, 3000, 1000, 2000, 1000, 2000, 500])
+                                      -2, 4000, 0, 5600, 0, 6400, 800, 6400, 5600, 5600, 6400,
+                                      4800, 5600, 4800, 1600, 3200, 1600, 3200, 800])
     }
 
     @Test("A 15° rotation uses the integer table")
@@ -217,6 +220,19 @@ struct MiniGolfCourseTests {
         let tipPullback = 2 * (t.obstacleInset + t.cornerRadius) - t.cornerRadius
 
         #expect(Double(CourseGenerator.closedGap) + 2 * tipPullback < 2 * Double(MiniGolfCourse.ballRadius))
+    }
+
+    @Test("The thinnest shape, a bar, still has a body under the preset's inset and rounding")
+    func thinnestBodyExists() {
+        let t = MiniGolfCourse.tuning
+        let l = Double(CourseGenerator.barHalfLength), h = Double(CourseGenerator.barHalfThickness)
+
+        let body = RoundedPolygon(drawn: [Vec2(-l, -h), Vec2(l, -h), Vec2(l, h), Vec2(-l, h)],
+                                  inset: t.obstacleInset, cornerRadius: t.cornerRadius)
+
+        #expect(body != nil)
+        #expect(2 * h > 2 * (t.obstacleInset + t.cornerRadius))
+        #expect(CourseGenerator.barHalfThickness * 2 < 2 * MiniGolfCourse.ballRadius)
     }
 
     @Test("A loop contains its inside, either winding")

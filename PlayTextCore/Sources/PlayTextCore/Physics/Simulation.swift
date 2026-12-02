@@ -213,12 +213,13 @@ public struct Simulation: Sendable {
                 v = v + slope.direction * (tuning.slopePush * dt)
                 forced[i] = true
             }
-            for zone in world.captureZones where zone.kind == .cup && tuning.cupPull > 0 {
+            for zone in world.captureZones where zone.kind == .cup && max(tuning.cupPull, tuning.cupPullCenter ?? 0) > 0 {
                 let toCenter = zone.center - p
                 let d2 = toCenter.lengthSquared
                 guard d2 > 0, d2 < tuning.cupPullRadius * tuning.cupPullRadius,
                       v.lengthSquared < tuning.maxCaptureSpeed * tuning.maxCaptureSpeed else { continue }
-                v = v + toCenter / d2.squareRoot() * (tuning.cupPull * dt)
+                let distance = d2.squareRoot()
+                v = v + toCenter / distance * (Self.cupPull(at: distance, tuning: tuning) * dt)
                 forced[i] = true
             }
             v = Self.clamped(v, to: tuning.maxBallSpeed)
@@ -453,6 +454,18 @@ public struct Simulation: Sendable {
         let s2 = v.lengthSquared
         guard s2 > maxSpeed * maxSpeed else { return v }
         return v * (maxSpeed / s2.squareRoot())
+    }
+
+    /// The cup's pull on a ball `distance` from its center (inside
+    /// `cupPullRadius`): `cupPull` at that radius, rising linearly to
+    /// `cupPullCenter` at `cupCaptureRadius` and held there inside it.
+    /// Without `cupPullCenter` it's `cupPull` itself, untouched by any
+    /// arithmetic, so tunings that don't set it simulate bit-for-bit as before.
+    static func cupPull(at distance: Double, tuning: PhysicsTuning) -> Double {
+        let outer = tuning.cupPullRadius, inner = tuning.cupCaptureRadius
+        guard let center = tuning.cupPullCenter, outer > inner else { return tuning.cupPull }
+        let share = min(max((outer - distance) / (outer - inner), 0), 1)
+        return tuning.cupPull + (center - tuning.cupPull) * share
     }
 
     /// The fastest a ball at `p` moving at `v` may be and still drop, squared.

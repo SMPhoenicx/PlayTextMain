@@ -24,9 +24,9 @@ struct Bot: Sendable {
     static let aceSamples = 40
     /// The shortest candidate roll: half a cell.
     static let minRoll = Double(MiniGolfCourse.cellSize) / 2
-    /// A full pull's roll. Mirrors `MiniGolfScene.maxRollUnits`, which the
-    /// lab can't import (it's in the app); change both together.
-    static let fullRoll = 10_000.0
+    /// A full pull's roll: 7 cells. Mirrors `MiniGolfScene.maxRollCells`,
+    /// which the lab can't import (it's in the app); change both together.
+    static let fullRoll = 7 * Double(MiniGolfCourse.cellSize)
     /// Path points kept for the contact sheet: one every this many ticks.
     static let pathTickStride = 6
 

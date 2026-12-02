@@ -83,13 +83,13 @@ enum CourseGenerator {
     static let keepHeadingChance = 60
     /// Percent chance a convex outline corner is cut.
     static let chamferChance = 50
-    /// The cut's legs along each wall...
-    static let chamferLeg = 500
+    /// The cut's legs along each wall, half a cell...
+    static let chamferLeg = cell / 2
     /// ...or a whole cell, a long 45° bank, when both walls are at least
-    /// `longChamferWall` long and the corner's cell holds neither the tee
-    /// nor the cup (the long cut runs through its cell's center).
-    static let longChamferLeg = 1000
-    static let longChamferWall = 2000
+    /// `longChamferWall` (two cells) long and the corner's cell holds
+    /// neither the tee nor the cup (the long cut runs through its cell's center).
+    static let longChamferLeg = cell
+    static let longChamferWall = 2 * cell
     /// Percent chance an obstacle is tried on one of the path's inner cells,
     /// where the ball must travel, rather than anywhere on the fairway.
     static let onPathChance = 70
@@ -99,26 +99,31 @@ enum CourseGenerator {
     static let minGap = 6 * ballRadius
     /// ...or at most this: closed. Nothing in between, where a ball would
     /// thread or wedge. The physics body pulls a 60° triangle tip back by
-    /// 2(inset + corner) − corner (60 for MiniGolfCourse.tuning), so two
-    /// tips this close leave 50 + 2 × 60 = 170, under the ball's 200. The
+    /// 2(inset + corner) − corner (35 for MiniGolfCourse.tuning), so two
+    /// tips this close leave 50 + 2 × 35 = 120, under the ball's 200. The
     /// gap stays closed while the tip pullback is under
     /// (2 × ballRadius − closedGap) / 2 = 75: a bound on retuning the
     /// inset, since this generator will be frozen and the tuning won't.
     static let closedGap = 50
-    static let teeClearance = 500
-    static let cupClearance = 500
+    /// Half a cell: nothing on the tee's or the cup's cell center.
+    static let teeClearance = cell / 2
+    static let cupClearance = cell / 2
 
-    /// Obstacle centers sit on this lattice inside a cell.
-    static let latticeStep = 50
-    static let blockHalfSide = 200
-    static let triangleCircumradius = 260
-    static let barHalfLength = 350
-    /// The thinnest shape: 200, over Part A's 180 limit at its default inset.
-    static let barHalfThickness = 100
-    static let bumperRadius = 150
-    static let kickerRadius = 130
-    /// A slope strip is a cell wide across its push and this deep along it.
-    static let slopeDepth = 500
+    /// Obstacle centers sit on this lattice inside a cell: 19 slots a side.
+    static let latticeStep = cell / 20
+    /// Shapes as shares of a cell, as Part E3 sized them on 1000-unit
+    /// cells. Part E replaces them with sizes by job.
+    static let blockHalfSide = cell / 5
+    static let triangleCircumradius = cell * 13 / 50
+    static let barHalfLength = cell * 7 / 20
+    /// The thinnest shape, sized to the ball, not the cell: a thin rail
+    /// half the ball's width (Phase 15.5 Part B). Its body must stay over
+    /// 2 × (inset + corner) for MiniGolfCourse.tuning, which a test pins.
+    static let barHalfThickness = 50
+    static let bumperRadius = cell * 3 / 20
+    static let kickerRadius = cell * 13 / 100
+    /// A slope strip is a cell wide across its push and half a cell deep along it.
+    static let slopeDepth = cell / 2
 
     /// The passability check's sample spacing.
     static let sampleStep = ballRadius
@@ -436,8 +441,8 @@ enum CourseGenerator {
             let alongP = (p - v).sign, alongQ = (q - v).sign
             let inside = v + (alongP + alongQ) * (cell / 2)
             let corner = CourseCell(column: inside.x / cell, row: inside.y / cell)
-            // A wall of 2000 or more takes a 1000 cut from each end and stays
-            // simple: two cuts meeting at its middle are merged below.
+            // A wall of two cells or more takes a whole-cell cut from each end
+            // and stays simple: two cuts meeting at its middle are merged below.
             let isLong = abs((p - v).x + (p - v).y) >= longChamferWall
                 && abs((q - v).x + (q - v).y) >= longChamferWall
                 && !keepCenters.contains(corner)

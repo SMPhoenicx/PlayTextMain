@@ -21,19 +21,20 @@ import PlayTextCore
 
 public enum MiniGolfDrawing {
 
-    // MARK: Sizes (course units unless noted, tuned from screenshots)
+    // MARK: Sizes (in cells or course units, as noted; tuned from screenshots)
 
     /// The walls' thickness, outside the outline (and inside each island),
     /// so a ball never visibly enters the stroke: the outline is the body.
-    public static let wallUnits: CGFloat = 150
+    public static let wallCells: CGFloat = 0.15
+    public static var wallUnits: CGFloat { wallCells * CGFloat(MiniGolfCourse.cellSize) }
     /// The walls' ledge, in points, and an obstacle's, as a share of it.
     public static var wallLedgePoints: CGFloat { Theme.current.metrics.boardLedge }
     public static let obstacleLedgeShare: CGFloat = 0.5
-    /// The tee spot's radius, and its marking's alpha.
+    /// The tee spot's radius (course units, sized to the ball), and its marking's alpha.
     public static let teeRadiusUnits: CGFloat = 140
     public static let teeAlpha: CGFloat = 0.6
-    /// The flag's rect, its pole's foot on the cup's center (`PieceArt.flagFoot`).
-    public static let flagSize = CGSize(width: 420, height: 600)
+    /// The flag's rect in cells, its pole's foot on the cup's center (`PieceArt.flagFoot`).
+    public static let flagCells = CGSize(width: 0.42, height: 0.6)
     /// A slope strip's chevrons: how many along the strip, their size per
     /// the strip's depth, and their stroke per their size.
     public static let slopeChevrons = 3
@@ -211,7 +212,9 @@ public enum MiniGolfDrawing {
 
     /// The flag's rect (y down), its pole's foot on `cup`.
     public static func flagRect(cup: CGPoint, layout: Layout) -> CGRect {
-        let size = CGSize(width: flagSize.width * layout.pointsPerUnit, height: flagSize.height * layout.pointsPerUnit)
+        let unitsPerCell = CGFloat(MiniGolfCourse.cellSize)
+        let size = CGSize(width: flagCells.width * unitsPerCell * layout.pointsPerUnit,
+                          height: flagCells.height * unitsPerCell * layout.pointsPerUnit)
         return CGRect(x: cup.x - size.width * PieceArt.flagFoot.x, y: cup.y - size.height * PieceArt.flagFoot.y,
                       width: size.width, height: size.height)
     }

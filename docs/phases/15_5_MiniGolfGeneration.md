@@ -170,6 +170,37 @@ Reviewer: **yes** (Core physics, wire data).
 2. Bars read as thin rails and still bounce cleanly.
 3. A full pull rolls about 7 cells.
 
+### Built (2026-12-02)
+
+- **Scale:** `cellSize` 1600 and `cupDrawRadius` 120.
+  - Derived from the cell: the cuts (½ and 1 cell, long walls 2 cells), `latticeStep` (cell / 20, still 19 slots, so the RNG draws are unchanged), `slopeDepth` (½), and `teeClearance` and `cupClearance` (½).
+  - Obstacle sizes keep E3's cell shares: block half side 0.2, triangle circumradius 0.26, bar half length 0.35, bumper 0.15, kicker 0.13.
+  - Ball-sized and unchanged: `minGap`, `closedGap`, `sampleStep`, `plausibilityMargin`.
+  - On the same seed, a hole is E3's scaled by 1.6 unless the ball-sized gap rules reject a placement (hole 1 for seed 42 is exactly E3's × 1.6). The goldens were regenerated.
+- **Bars:** `barHalfThickness` 50; `obstacleInset` 10, `cornerRadius` 15 (the thinnest body is 50, the tip pullback 35 < 75).
+  - A 100-thick bar has no point 50 deep, so replay's plausibility gate doesn't reject a reported resting point on a bar. A real ball can't rest there. Kept on purpose (Suman, 2026-12-02): `plausibilityMargin` stays 50, and the obstacle-center test skips bars.
+- **Pull:** `PhysicsTuning.cupPullCenter` is an Optional. nil means `cupPull`, so every tuning that doesn't set it (8-Ball, `PhysicsTuning()`) simulates bit-for-bit as before (the everything-shot digest is unchanged).
+  - Mini Golf's preset: `cupPullRadius` 350, `cupPull` 3000, `cupPullCenter` 9000, `maxCaptureSpeed` 4500, `cupEdgeCaptureSpeed` 3000.
+  - Measured on straight putts (review): a centered ball drops with up to about 3.3 cells of roll left, and one 150 off the center with up to 1.7. So a cup 1 cell away runs over from about 60% of a full pull and one 2 cells away from about 75%, not only at a near-full pull.
+  - The pull is strongest just under the 4500 gate: on a line 250 off the center, a ball at 4490 u/s bends about 8°, and one at 4510 doesn't bend. Watch for that jump on the phones.
+- **Roll:** `MiniGolfScene.maxRollCells` 7. The lab's `Bot.fullRoll` mirrors it (7 × `cellSize`), a one-line change outside this Part's list, as Part A said.
+- **Drawing:** the walls are `wallCells` 0.15 and the flag `flagCells` 0.42 × 0.6. The tee spot stays 140 units, sized to the ball.
+- **Tests changed on purpose:**
+  - E3's firm putt (4600 roll, 1.6 cells left) now drops at the rim. Its test is now a putt with 2.5 cells left, which drops dead center and lips out 170 off.
+  - The holing window from 3 cells is now asserted at 50 pt or more (was 20).
+  - The worst-case payload uses a 7-row hole 3, so y has 5 digits. x stays 4 digits until Part D's 8 columns.
+
+**Lab** (today's generator on 1600 cells; 300 seeds; means; Part A's baseline in brackets):
+
+| | T1 | T5 | T9 |
+|---|---|---|---|
+| Strokes | 1.41 [1.52] | 2.36 [2.14] | 2.91 [2.93] |
+| Hits the 8-cap | 0% [0%] | 0.3% [0.2%] | 0.8% [0.9%] |
+| Hole-in-one | 64% [61%] | 22% [34%] | 10% [14%] |
+| Dead fairway | 7% [5%] | 18% [16%] | 18% [12%] |
+
+As expected, the shapes alone don't make the holes harder. The more lenient cup offsets the smaller obstacles and the shorter roll in cells, and Parts D–F do the difficulty. A 900-hole run takes 1 min 43 s (was 68 s): the raster is 2.5 times bigger.
+
 ## Part C — The camera
 
 Bigger grids only work zoomed in. Scene only: the course stays one sprite under an `SKCameraNode`.

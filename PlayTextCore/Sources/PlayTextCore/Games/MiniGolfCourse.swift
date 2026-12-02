@@ -124,15 +124,18 @@ public struct CourseRaster: Equatable, Sendable {
 }
 
 public struct MiniGolfCourse: Equatable, Sendable {
-    public static let cellSize = 1000
+    /// Phase 15.5 Part B: 1600, with the ball unchanged, for GamePigeon's
+    /// proportions (a ball an eighth of a cell across, the cup 0.15).
+    public static let cellSize = 1600
     public static let gridColumns = 5
     public static let gridRows = 7
     public static let holes = 9
-    /// A fifth of a cell across, about what GamePigeon shows.
+    /// An eighth of a cell across, as GamePigeon's. Everything sized to the
+    /// ball (gaps, insets, capture speeds, no-tunneling) depends on it.
     public static let ballRadius = 100
     /// The cup as drawn. It catches a ball farther out than this
     /// (`tuning.cupCaptureRadius`), so a putt that clips the lip drops.
-    public static let cupDrawRadius = 150
+    public static let cupDrawRadius = 120
 
     /// 1–9.
     public let hole: Int
@@ -176,8 +179,8 @@ public struct MiniGolfCourse: Equatable, Sendable {
     // MARK: Physics
 
     /// Mini Golf's simulator preset, sized for `ballRadius` 100 (the
-    /// defaults are for 225). Retuned in Part E3 from phone feel; not wire
-    /// data.
+    /// defaults are for 225). Retuned in Part E3 from phone feel and in
+    /// Phase 15.5 Part B for the cup's pull; not wire data.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
         // 83 units a tick at most, under the radius, so nothing tunnels.
@@ -188,9 +191,9 @@ public struct MiniGolfCourse: Equatable, Sendable {
         tuning.rollingDecel = 2000
         tuning.restSpeed = 20
         tuning.stallDistance = 5
-        // The thinnest body is then 2 × (15 + 30) = 90, under the 200 bar.
-        tuning.obstacleInset = 15
-        tuning.cornerRadius = 30
+        // The thinnest body is then 2 × (10 + 15) = 50, under the 100 bar.
+        tuning.obstacleInset = 10
+        tuning.cornerRadius = 15
         // The floor kicks once per kicker per putt and later hits bounce as a
         // wall does, so a kicker beside a wall can't keep a putt alive (review).
         tuning.kickerBoost = 0
@@ -198,14 +201,20 @@ public struct MiniGolfCourse: Equatable, Sendable {
         // Well over the rolling decel, so a slope bends and slows a putt.
         tuning.slopePush = 4500
         tuning.cupCaptureRadius = 180
-        tuning.cupPullRadius = 280
-        // Over the rolling decel, so a putt dying on the lip is drawn in.
-        tuning.cupPull = 2500
-        // The limits at the capture radius. The ball slows while it crosses
-        // and the check runs every tick, so the entry speeds that drop are a
-        // little higher (review: about 3000 dead center, 1600 at the rim).
-        tuning.maxCaptureSpeed = 2800
-        tuning.cupEdgeCaptureSpeed = 1400
+        // 3.5 ball radii: a ball rolling by the lip curves in (Part B).
+        tuning.cupPullRadius = 350
+        // Over the rolling decel at the edge, so a putt dying on the lip is
+        // drawn in, and three times that at the capture radius, like a well.
+        tuning.cupPull = 3000
+        tuning.cupPullCenter = 9000
+        // The limits at the capture radius. A ball crosses the cup at
+        // √(2 · rollingDecel · d), d the roll it has left, so they read as
+        // "would have rolled on": dead center about 3.2 cells (5060 units),
+        // at the rim about 1.4 (2250). So a cup 1 cell away runs over from
+        // about 60% of a full pull, 2 cells from about 75% (review). The pull keeps the same gate, so a ball too fast to
+        // drop is never pulled.
+        tuning.maxCaptureSpeed = 4500
+        tuning.cupEdgeCaptureSpeed = 3000
         return tuning
     }()
 
