@@ -456,6 +456,18 @@ A putt keeps the turn unless it drops or is the eighth. An eighth putt that does
 - plausibility: outside the course, on an island, inside an obstacle
 - worst case: 17 collapsed turns plus one 8-putt hole at the longest spellings
 
+**Built (Part D2):**
+- **Files:** `Games/MiniGolfEngine.swift`, `MiniGolfEngineTests.swift`. A `SetupGameEngine` whose `Setup` is the seed (`s`), with `init(seed:)`. `Move` is `.putt(Putt)` or `.collapsed(strokes:)`, and `Putt.result` is `.holed` or `.rest(CoursePoint)`.
+- **Codec:** canonical non-negative decimals, no minus sign (every fairway point is non-negative). The ranges are `isLegal`'s: angle 0–35999, power 1–1000 (8-Ball's), `=n` 1–8.
+- **Plausibility:** range-checked against the grid first, so a huge received number can't overflow the integer geometry. Then on the fairway (`CourseGenerator.fairwayContains`), and outside every obstacle's core, the drawn shape shrunk by `plausibilityMargin` = **50**: a point 50 or more deep is rejected, for circles and polygons alike. That's frozen and generous: today a resting center stays about 84 outside the drawn shape (a bumper's 24-gon flats). A sweep test checks that real simulated rests pass the gate. Collapsed counts are trusted (rule 7). Kickers count; holed is plausible from anywhere. A collapse is legal only at a turn's start; `replay` checks its place.
+- **Stripping:** as 8-Ball. `stripped(_:seed:)` runs the moves and rewrites each older turn as `=n`. `replay` rejects any history that isn't its own stripped form. A finished newest turn stays full until the next player's first putt collapses it.
+- **State:** the engine keeps no history: the hole, its course (regenerated only when the hole advances, at most 9 per replay), the scorecard, the mover's strokes and ball, and `newestTurn` (each `PlayedPutt` with its start). So full and stripped histories replay to equal engines.
+- **Accessors:**
+  - `hole`, `course` (par is `course.par`), `strokes(for:)`, `total(for:)`
+  - `strokesThisHole`, `ballPosition` (the tee at a turn's start), `newestTurn`, `isPlausibleRest`
+- **For Part E** (its list doesn't include the engine): `speed(power:tuning:)` (linear to `maxBallSpeed`), `simulation(angle:power:from:tuning:)` and `move(angle:power:tuning:)`. These default to `MiniGolfCourse.tuning`, never `PhysicsTuning()`.
+- **Size:** the worst case (17 `=8` and an 8-putt hole 9 at four-digit coordinates) is about 600 characters, far under the budget.
+
 ### Allowed changes
 `PlayTextCore` (`MiniGolfEngine.swift`), `PlayTextCoreTests`, `PAYLOAD_POLICY.md` (the `mgf` move row, rule 2's course generator in place of course packs), this doc. Reviewer: **yes** (engine, wire format).
 
