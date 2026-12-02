@@ -650,40 +650,13 @@ enum CourseGenerator {
     /// which no 1-radius step can cross.
     static func isPassable(walls: [CourseSegment], obstacles: [CourseObstacle], rows: Int,
                            from tee: CoursePoint, to cup: CoursePoint) -> Bool {
-        let r = ballRadius, step = sampleStep
-        let nx = columns * cell / step + 1, ny = rows * cell / step + 1
-        var blocked = Array(repeating: false, count: nx * ny)
-
-        // Each body only tests the samples near its box.
-        func range(_ box: Box) -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
-            let b = box.expanded(by: r)
-            let x0 = max(0, (b.minX + step - 1) / step), x1 = min(nx - 1, b.maxX / step)
-            let y0 = max(0, (b.minY + step - 1) / step), y1 = min(ny - 1, b.maxY / step)
-            return x0 <= x1 && y0 <= y1 ? (x0...x1, y0...y1) : nil
-        }
-        for w in walls {
-            guard let (xs, ys) = range(Box(w.a, w.b)) else { continue }
-            for iy in ys {
-                for ix in xs where !blocked[iy * nx + ix]
-                    && distanceIsUnder(r, from: CoursePoint(x: ix * step, y: iy * step), to: w.a, w.b) {
-                    blocked[iy * nx + ix] = true
-                }
-            }
-        }
-        for o in obstacles {
-            let shape = o.shape
-            guard let (xs, ys) = range(shape.box) else { continue }
-            for iy in ys {
-                for ix in xs where !blocked[iy * nx + ix] && shape.isWithin(r, of: CoursePoint(x: ix * step, y: iy * step)) {
-                    blocked[iy * nx + ix] = true
-                }
-            }
-        }
-
+        let raster = raster(walls: walls, obstacles: obstacles, rows: rows)
+        let nx = raster.width, ny = raster.height, step = raster.step
+        // `blocked` doubles as the seen set.
+        var blocked = raster.blocked
         let start = (tee.y / step) * nx + tee.x / step
         let goal = (cup.y / step) * nx + cup.x / step
         guard !blocked[start] else { return false }
-        // `blocked` doubles as the seen set.
         blocked[start] = true
         var queue = Array(repeating: 0, count: nx * ny)
         queue[0] = start
@@ -715,6 +688,41 @@ enum CourseGenerator {
             }
         }
         return false
+    }
+
+    /// The samples, every `sampleStep`, where a ball centered there would
+    /// touch a wall or an obstacle.
+    static func raster(walls: [CourseSegment], obstacles: [CourseObstacle], rows: Int) -> CourseRaster {
+        let r = ballRadius, step = sampleStep
+        let nx = columns * cell / step + 1, ny = rows * cell / step + 1
+        var blocked = Array(repeating: false, count: nx * ny)
+
+        // Each body only tests the samples near its box.
+        func range(_ box: Box) -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
+            let b = box.expanded(by: r)
+            let x0 = max(0, (b.minX + step - 1) / step), x1 = min(nx - 1, b.maxX / step)
+            let y0 = max(0, (b.minY + step - 1) / step), y1 = min(ny - 1, b.maxY / step)
+            return x0 <= x1 && y0 <= y1 ? (x0...x1, y0...y1) : nil
+        }
+        for w in walls {
+            guard let (xs, ys) = range(Box(w.a, w.b)) else { continue }
+            for iy in ys {
+                for ix in xs where !blocked[iy * nx + ix]
+                    && distanceIsUnder(r, from: CoursePoint(x: ix * step, y: iy * step), to: w.a, w.b) {
+                    blocked[iy * nx + ix] = true
+                }
+            }
+        }
+        for o in obstacles {
+            let shape = o.shape
+            guard let (xs, ys) = range(shape.box) else { continue }
+            for iy in ys {
+                for ix in xs where !blocked[iy * nx + ix] && shape.isWithin(r, of: CoursePoint(x: ix * step, y: iy * step)) {
+                    blocked[iy * nx + ix] = true
+                }
+            }
+        }
+        return CourseRaster(step: step, width: nx, height: ny, blocked: blocked)
     }
 
     /// A ball can roll straight from tee to cup without touching anything.

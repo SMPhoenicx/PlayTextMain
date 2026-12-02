@@ -112,6 +112,17 @@ public struct CourseSlope: Equatable, Sendable {
     }
 }
 
+/// Where a ball's center may lie: samples every `step` units from the
+/// grid's origin, `width` across and `height` up, row by row. A sample is
+/// blocked when a ball centered there would touch a wall or an obstacle. The
+/// generator's passability check floods it; the course lab measures on it.
+public struct CourseRaster: Equatable, Sendable {
+    public let step: Int
+    public let width: Int
+    public let height: Int
+    public let blocked: [Bool]
+}
+
 public struct MiniGolfCourse: Equatable, Sendable {
     public static let cellSize = 1000
     public static let gridColumns = 5
@@ -155,6 +166,11 @@ public struct MiniGolfCourse: Equatable, Sendable {
     /// Every wall: the outline's, then each island's.
     public var walls: [CourseSegment] {
         CourseGenerator.segments(of: [outline] + islands)
+    }
+
+    /// The ball-radius raster the generator's passability check uses.
+    public var raster: CourseRaster {
+        CourseGenerator.raster(walls: walls, obstacles: obstacles, rows: rows)
     }
 
     // MARK: Physics

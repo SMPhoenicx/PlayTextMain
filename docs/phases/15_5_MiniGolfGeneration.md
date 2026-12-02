@@ -1,0 +1,355 @@
+# Phase 15.5 — Mini Golf courses like GamePigeon's
+
+**Ships:** bigger holes played through a zoomed camera that follows the ball, the ball and cup at GamePigeon's proportions, a cup that draws the ball in, and a new course generator in which every obstacle has a job. Order: A → B → C → D → E → F. One Part per session, one commit per Part. Runs after Phase 15 Part E3 and before Phase 15 Part F (the spinner), which then builds on this generator.
+
+Written 2026-12-02 from Suman's picks, after his GamePigeon screenshots and recording of one 5-hole game (holes 1–5 in order, and a video of hole 4). Before 1.0, so the generator, the grid and the cell size may change freely (`PAYLOAD_POLICY.md` rule 2). As with Part E3, Mini Golf games started before a Part that changes the courses may fail to load.
+
+**Suman's picks (2026-12-02):**
+- The camera follows the ball, zoomed in, as GamePigeon's does.
+- Shrink the ball and cup to GamePigeon's proportions, or make the cells bigger: whichever works. **This spec makes the cells bigger** (below).
+- The cup draws the ball in from a radius around it, unless the ball is going far too fast, as GamePigeon's does.
+- A game stays at 3 holes. More may come later (a `c` option), so the generator has 5 tiers.
+- Hard obstacles first: blocks, triangles, bars, bumpers, kickers and slopes. The spinner stays in Phase 15 Part F. Other obstacles with rules come later.
+
+## What GamePigeon does
+
+Measured from Suman's screenshots, so approximate. Grid sizes are counted in cells; obstacles count every solid piece and kicker; slope cells count arrows.
+
+| GP hole | Grid (cols × rows) | Fairway cells | Obstacles | Slope cells | Strokes (Suman / opponent) |
+|---|---|---|---|---|---|
+| 1 | ~4×6 | ~10 | 2 (bar, block) | 0 | 2 / 2 |
+| 2 | ~5×7 | ~20 | 3 | 3 | 5 / 5 |
+| 3 | ~7×7 | ~35 | ~14 | 2 | 4 / 3 |
+| 4 | ~6×10 | ~33 | ~10 | 4 | 4 / 6 |
+| 5 | ~8×9 | ~40 | ~10 | 4 | — |
+
+The strokes come from the header totals (0 → 2 → 7 → 11/10 → 15/16), from one game. The target they give: **about 2 strokes on hole 1, then about 4–5 on every later hole.** Ours played at 2–3 a hole, too easy. Hole 2 shows that slopes in necks add more difficulty than obstacle count.
+
+**Camera.** Play is zoomed in, with about 4½ cells across the screen whatever the grid, and the camera follows the ball. The whole hole shows briefly when it opens, and a corner button toggles that overview, from which a putt can still be aimed. At play zoom a cell is about 90 pt and the ball about 11 pt (iPhone 16 Pro).
+
+**Proportions** (the same on all 5 holes): the ball is about 0.12 of a cell across (ours: 0.2), the cup about 0.15 (ours: 0.3). So a 1-cell neck is about 8 balls wide (ours: 5), and obstacles fit inside necks and rooms with lanes to spare.
+
+**Shape:**
+- Every hole is **rooms** (open rectangles, 2–3 cells a side) joined by **necks** (straight runs 1–2 cells wide and 1–2 long, walled on both sides).
+- **Arms:** dead-end runs off a room, 1 wide and 1–2 long. Every hole has some, and many have a job (below).
+- The **tee** sits in a 1-cell pocket in the bottom row. The **cup** is at a dead end near the top, so it's approached from one side, with a wall behind it to catch an overhit ball.
+- **45° cuts as funnels:** whole-cell cuts on a room's corners steer the ball toward a neck (GP holes 2 and 3).
+- **Islands:** 1-cell squares inside a big room split it into two lanes (GP hole 3).
+- Not to copy: GP hole 1 has a rectangle of fairway joined to nothing (a generator bug).
+
+**Each obstacle's job:**
+
+| Obstacle | Where | Job |
+|---|---|---|
+| Slope | Only in a neck, filling its width, walls on both sides, pushing along it; runs of 1–2 cells | An uphill to climb firmly (GP holes 2, 4), a downhill run into the cup's corridor (2, 5), a push into a dead-end arm (a trap, GP hole 4), or two opposite cells making a valley that catches a slow ball (5) |
+| Triangle | Across the straight line into the next neck, or beside a room's line facing an arm | Blocks the obvious line, or deflects a ball into a trap arm (GP hole 4: the big triangle sends a ball into an arm holding two kickers) |
+| Kicker | Just past a neck's exit, beside the line to the cup, or in pairs inside an arm | Punishes an overhit ball or a slightly wrong line |
+| Big round bumper, big block | In a room's middle, on the line from where you enter to where you leave | Forces a bank or a lay-up around it |
+| Bar | Angled near a wall, or inside an arm | New bank angles; makes an arm harder to leave |
+| Small block, small triangle | On or near the route | Clutter that changes a line without closing it |
+
+Sizes vary by a factor of 3 or more: small triangles about 0.35 of a cell across, kickers about 0.5, big bumpers about 1 cell, big blocks up to about 1.4. Bars are thin, about 0.05 of a cell (ours are 0.2). Angles vary freely.
+
+**Miniclip's holes** (hand-made, from Suman's screenshots) agree: each room or band asks one question (a gate with 2–3 lanes), and the cup has a guard with one way in.
+
+## Shared decisions
+
+**Bigger cells, same ball.** `MiniGolfCourse.cellSize` goes from 1000 to **1600**. `ballRadius` stays 100, so the ball is 0.125 of a cell across. Everything sized to the ball stays valid: the no-tunneling bound (`maxBallSpeed`), the obstacle inset and closed-gap math, `minGap`, the cup's capture radius and speeds, `plausibilityMargin`. `cupDrawRadius` goes from 150 to **120** (0.15 of a cell). Cell-relative constants derive from `cellSize` instead of being written in units (half-cell cuts, slope strips, the lattice, obstacle sizes, the drawing's wall stroke).
+
+**Wire.** Coordinates reach 5 digits (8 columns × 1600 = 12,800). The `mgf` row's grid description in `PAYLOAD_POLICY.md` changes, and so does the worst-case size test (still far under budget). Which tier each game hole plays changes from generator holes `[1, 5, 9]` to tiers `[1, 3, 5]`. No `k` key: it's before 1.0.
+
+**Difficulty is measured, not guessed.** The course lab (Part A) plays every tier with a putting bot and reports strokes, hole-in-one rate and whether obstacles matter. Its targets come from the table above, calibrated against Suman's phone games in Part F. The generator itself can't run the physics (Double, and both phones must build identical holes), so the lab only tunes the tier table. It never runs in the app.
+
+## Part A — Course lab (tooling, no game change)
+
+A macOS command-line tool that plays the generator's holes and reports how they play. It measures today's generator first, as the baseline every later Part is compared with.
+
+**Target:** a new executable target `MiniGolfLab` in `PlayTextCore/Package.swift`, depending on `PlayTextCore`. It never links into the app. It uses only `PlayTextCore`'s public API; where it needs something internal, add a public read-only accessor. Run it in release: `swift run -c release MiniGolfLab --seeds 300`.
+
+**The bot:**
+- **Distance field:** a geodesic distance from the cup over the ball-radius raster (as `isPassable` builds it), 8-connected, integer costs 10 and 14. A resting point scores its field value; holed scores best.
+- **Candidates:** `botAngles` 72 (5° apart) × `botRolls` 10 roll distances, evenly from half a cell to the scene's full roll, each turned into power by `MiniGolfEngine.power(forRoll:)`. It simulates each with `MiniGolfCourse.tuning` and picks the best score.
+- **A human's error:** the chosen putt is played with its angle off by up to `aimNoiseDegrees` (2°) and its roll off by up to `rollNoise` (8%), uniformly, from a `SplitMix64` seeded by the hole's seed and the rollout, so a report is reproducible.
+- **Rollouts:** `botRollouts` 6 per hole, each to the cup or the 8-stroke cap.
+
+**Metrics, per hole:**
+- mean strokes, and the share of rollouts that hit the cap
+- **hole-in-one rate:** of `aceSamples` 40 noisy plays of the best first putt, the share that drop
+- **obstacle relevance:** the share of obstacles touched by some played putt (from `PhysicsEvent.ballBody`)
+- **dead fairway:** the share of fairway cells no played putt crosses, arms excluded
+- fairway cells, rooms, necks, arms, islands, obstacles by kind, slope cells, par
+
+**Output:**
+- per tier: mean, p10 and p90 of each metric, and par against the bot's mean (the share within 1)
+- a CSV, one row per hole
+- a PNG contact sheet per tier (`--sheet`): the first 24 seeds, each hole drawn plainly with Core Graphics, with the played putts' paths over it. A debug tool, not app UI, so `Theme` and `PieceArt` don't apply.
+
+**Speed:** about 720 simulations per decision. If a 300-seed run of 3 tiers takes more than about 10 minutes in release, lower `botRolls` before `botAngles`.
+
+**Tests** (`swift test`, kept short): the bot's choice and its noise are reproducible for a seed; on a straight 3-cell fairway with no obstacles the bot holes in at most 2; the distance field is 0 at the cup and grows away from it.
+
+**Report:** the baseline for today's tiers 1, 5 and 9, in this doc under "Built".
+
+### Allowed changes
+`PlayTextCore/Package.swift` (the executable target), `PlayTextCore/Sources/MiniGolfLab/` (new), public read-only accessors in `PlayTextCore` with no behavior change, `PlayTextCoreTests`, this doc. Reviewer: **no** (tooling, no game or wire change).
+
+### Built (2026-12-02)
+
+`swift run -c release MiniGolfLab --seeds 300 [--tiers 1,5,9] [--sheet] [--out DIR]`. It writes `holes.csv` and `tierN.png` to `.build/MiniGolfLab/`. 900 holes take 68 s on an 8-core Mac (holes run in parallel), so `botRolls` stays at 10.
+
+- **Core accessor:** `MiniGolfCourse.raster` (`CourseRaster`), the samples `isPassable` builds, split out of it with no behavior change. The goldens are unchanged.
+- **Bot:**
+  - The tee putt is chosen once per hole and shared by the 6 rollouts and the 40 ace samples.
+  - The search stops at the first candidate that holes, since ties go to the first anyway.
+  - `fullRoll` 10,000 mirrors `MiniGolfScene.maxRollUnits`; Part B changes both.
+- **Pieces are inferred from cells** (today's generator places none; Part D reports its own):
+  - a room cell lies in an all-fairway 2×2 block;
+  - arm cells are peeled off repeatedly: not in a room, not the tee's or cup's cell, with at most one fairway neighbor left;
+  - necks are the corridor cells left over.
+- **Relevance and dead fairway** count the rollouts' putts, not the ace samples.
+
+**Baseline** (today's generator, tiers 1, 5 and 9 = game holes 1–3; 300 seeds; mean [p10–p90]):
+
+| | T1 | T5 | T9 |
+|---|---|---|---|
+| Strokes | 1.52 [1.00–2.17] | 2.14 [1.17–3.17] | 2.93 [1.67–4.33] |
+| Hits the 8-cap | 0% | 0.2% | 0.9% |
+| Hole-in-one | 61% [18–100%] | 34% [0–78%] | 14% [0–50%] |
+| Obstacle relevance | 63% | 57% | 73% |
+| Dead fairway | 5% | 16% | 12% |
+| Fairway cells | 4.8 [3–6] | 12.1 [10–15] | 17.9 [15–21] |
+| Rooms / necks / arms | 0.3 / 0.9 / 0.8 | 1.1 / 1.2 / 1.2 | 1.3 / 1.4 / 1.3 |
+| Islands | 0 | 0.03 | 0.11 |
+| Obstacles | 0.37 | 1.9 | 3.2 (1.5 kickers) |
+| Slope cells | 0 | 0.7 | 1.7 |
+| Par | 2.0 | 4.1 | 5.0 |
+| Par within 1 of the bot | 99% | 14% | 17% |
+
+Against Part F's targets, every tier plays far too easy. Hole 1 takes 1.5 strokes (target 1.8–2.4) and drops in one 61% of the time (target 10–30%). Holes 2 and 3 take 2.1 and 2.9 (target 3.5–4.5), with hole-in-one rates of 34% and 14% (target under 3%). Par overstates the bot by 2 on the later holes.
+
+On the contact sheets, many long holes are won with full-power multi-bank shots: the bot plays the first candidate that drops, and the lenient cup catches enough of its noisy replays. The bot is still uncalibrated against people (Part F), so the mean strokes are a floor.
+
+## Part B — Bigger cells and the cup that pulls
+
+**Scale** (the shared decision): `cellSize` 1600, `cupDrawRadius` 120, and the cell-relative constants derived from `cellSize`. The current generator keeps working on the bigger cells, so the game plays between Parts. Obstacle sizes scale with the cell for now; Part E replaces them.
+
+**Thin bars:** `barHalfThickness` 50 (a bar 100 thick, half the ball). The body must still exist: retune `obstacleInset` and `cornerRadius` (about 10 and 15) so the thinnest body is over 2 × (inset + corner). The closed-gap bound (tip pullback under 75) and its test still hold.
+
+**The cup's pull** (`PhysicsTuning`, `Simulation.integrate`; not wire data):
+- **Reach:** `cupPullRadius` grows to about 3.5 ball radii (about 350, from 280), so a ball rolling by the lip curves in.
+- **Stronger nearer the center:** the pull rises linearly from `cupPull` at `cupPullRadius` to `cupPullCenter` at `cupCaptureRadius`, like a well. New knob; it defaults to `cupPull`, so 8-Ball and default tuning are bit-for-bit what they were.
+- **Medium speed drops** (Suman, 2026-12-02: the main thing): a ball that rolls over the hole drops unless it's going far too fast. A ball crosses the cup at √(2 · `rollingDecel` · d), where d is the roll it has left, so the limits read as "would have rolled on":
+  - `maxCaptureSpeed` 2800 → **4500**: a ball rolling dead at the center drops if it would have rolled up to about 3.2 cells further (was 1.2). Every half pull or softer that crosses the center drops; only a near-full pull at a near cup runs over.
+  - `cupEdgeCaptureSpeed` 1400 → **3000**: a ball clipping the rim drops with up to about 1.4 cells of roll left (was 0.3).
+  - The pull keeps today's gate, `maxCaptureSpeed`, so a ball fast enough to run over the cup is also too fast to be pulled. No separate `cupPullMaxSpeed` knob.
+  - The lip-out stays as Part E3 built it, once per crossing.
+- Starting values to tune on the phones: `cupPull` 3000, `cupPullCenter` 9000, `maxCaptureSpeed` 4500, `cupEdgeCaptureSpeed` 3000 u/s.
+
+**Roll:** `maxRollUnits` becomes `maxRollCells` 7, so a full pull rolls about 7 of the new cells (11,200 units).
+
+**Tests:**
+- **Pull, by behavior:**
+  - a ball rolling past at 2000 u/s on a line 250 from the cup's center curves in and drops;
+  - the same line at 6000 u/s bends less than 5° and doesn't drop;
+  - a ball dying 300 from the center is drawn in;
+  - **medium speed:** a half-pull putt (`power(forRoll:)` of half the full roll) rolling over the cup's center from 1, 2 and 3 cells away drops; a full pull from 1 cell away runs over;
+  - a half-pull putt whose line passes 150 from the center (clipping the rim) from 3 cells away drops;
+  - with `cupPullCenter` at its default, the simulator's goldens and 8-Ball's tests are unchanged.
+- **Scale:** the thinnest body exists for `MiniGolfCourse.tuning`; the closed-gap bound holds; the generator sweep, goldens (regenerated: the courses change) and the worst-case size test pass at 1600.
+
+### Allowed changes
+- Core: `Physics/PhysicsTuning.swift`, `Physics/Simulation.swift`, `MiniGolfCourse.swift`, `CourseGenerator.swift` (constants only), `MiniGolfEngine.swift`, and their tests
+- `MiniGolfRenderer.swift` (sizes in cells) and `MiniGolfRendererTests`
+- `MiniGolfScene.swift` (`maxRollCells`)
+- `PAYLOAD_POLICY.md` (the `mgf` row's grid), `UIUX.md` §11 rule 10, this doc
+
+Reviewer: **yes** (Core physics, wire data).
+
+### Phone checks
+1. A medium putt that rolls over the hole drops, even one that would have rolled a few cells further. A ball rolling slowly past the cup curves in and drops. Only a near-full pull runs over.
+2. Bars read as thin rails and still bounce cleanly.
+3. A full pull rolls about 7 cells.
+
+## Part C — The camera
+
+Bigger grids only work zoomed in. Scene only: the course stays one sprite under an `SKCameraNode`.
+
+**Zoom:**
+- **Play zoom:** `cameraCellsAcross` (4.5) cells fit the view's width. At the small card, the zoom also keeps at least `minCellsTall` (3) cells in the view's height, whichever is smaller.
+- **Overview:** the whole hole as large as fits, centered (today's fit, without the `maxCellPoints` cap).
+- When the overview is already at least as large as play zoom, play zoom is the overview and the camera never moves. A small hole 1 at full height plays that way.
+
+**Follow:**
+- The camera eases toward the ball, critically damped with time constant `followLag` (0.15 s). A rolling ball stays in view, and the camera settles on it when it stops.
+- It's clamped to the hole's bounds plus `cameraMargin` (half a cell). On an axis where the hole is narrower than the view, it centers.
+- An opponent's replayed putts are followed the same way.
+
+**Overview button:**
+- A round icon button in the view's bottom-right corner, in Anagrams' Shuffle style (`markCream` pill, `markDark` icon), hit-tested through the scene's tap. It toggles play zoom ↔ overview over `zoomDuration` (0.35 s).
+- A putt can be aimed and played from the overview. The camera then stays in the overview until the button is tapped again.
+- The choice lasts while the game is open; it isn't saved.
+
+**When a hole opens:**
+- My hole: the overview holds `overviewHold` (0.8 s), then zooms to the ball on the tee.
+- The opponent's replay: the overview holds, zooms to their ball, and follows each putt. When the replay moves to my hole, the cross-fade shows my hole's overview, then zooms to my tee.
+
+**Fixed on screen:** the "Hole 2 of 3 · Par 3" label, the hint strip and the button are children of the camera, so they don't zoom or move.
+
+**Input:** pull lengths stay in points (Part E2), so the zoom doesn't change how hard a pull hits. The aim line's length becomes `aimLineCells` (about 1.1 cells), drawn at the current zoom.
+
+**Reduce Motion:** zoom changes are a 0.2 s crossfade; following still moves the camera, without easing.
+
+**Bubble:** unchanged (the whole hole, fitted). The ball and cup are drawn at least `bubbleMinBallPoints` (5 pt) across, so they stay visible on an 8-wide hole.
+
+**Tuning knobs** (`MiniGolfScene`, none on the wire): `cameraCellsAcross`, `minCellsTall`, `followLag`, `cameraMargin`, `zoomDuration`, `overviewHold`, `aimLineCells`, `bubbleMinBallPoints` (renderer).
+
+### Allowed changes
+`MiniGolfScene.swift`, `MiniGolfRenderer.swift` (the bubble's minimum ball size), `MiniGolfRendererTests`, `GameViewController.swift` (only if the button's tap needs it), `UIUX.md` (§6 the overview button, §7 camera timings and Reduce Motion, §11 rule 10), this doc. Reviewer: **yes** (scene input, new behavior that only compiles in Xcode).
+
+### Phone checks
+1. Each of the 3 holes opens on its overview, then zooms to the tee; about 4½ cells span the screen.
+2. A long putt stays in view the whole way, without jerks, and the camera settles on the ball.
+3. The button toggles the overview; a putt from the overview plays normally.
+4. The opponent's replay follows their ball across the hole.
+5. At the small card, the hole is still playable: the ball in view, and the pull working.
+6. Reduce Motion: no zoom animations.
+
+## Part D — Generator v2: the shape
+
+Replaces the walk-and-widen layout with pieces. Wire data (before 1.0). Integer math and `SplitMix64` only, fixed orders, as today.
+
+**Tiers:** `MiniGolfCourse.holes` (the generator's) becomes 5. `MiniGolfEngine.courseHoles` becomes `[1, 3, 5]`. Each `HoleTier` row sets its own grid (columns × rows); `gridColumns` and `gridRows` become the largest tier's, which the engine's range check uses.
+
+**Pieces** (sets of cells):
+- **Tee pocket:** 1 cell in the bottom row with exactly one fairway neighbor, or a room's corner cell.
+- **Room:** a w × h rectangle, sizes from the tier.
+- **Neck:** a straight run 1 cell wide (2 cells with the tier's `wideNeckChance`), 1–2 long. **Both side neighbors of every neck cell are empty**, so a neck is always walled on both sides.
+- **Arm:** a dead-end run 1 wide, 1–2 long, leaving a room's side, its side neighbors empty.
+- **Cup end:** the cup cell is a dead end (exactly one fairway neighbor) or a room's corner cell (two walls beside it), the tier choosing with `cupPocketChance`.
+- **Island:** in a room at least 3 × 3, its center cell left empty, so the room becomes a ring.
+
+**Steps:**
+1. **Spine:** today's walk (up, left or right; no revisits) from the tee cell to a cup cell in the top row, its length and turns from the tier.
+2. **Rooms and necks:** the spine is cut into stretches. Each room stretch grows a rectangle around its spine cells, within the grid, never filling a neck's side cell. Each room tries its sizes and offsets in a fixed order and drops a size that doesn't fit. Neck stretches stay as runs.
+3. **Arms:** from rooms' sides, into empty cells only, up to the tier's count.
+4. **Islands:** up to the tier's count, in rooms of 3 × 3 or more.
+5. **Outline:** today's pinch fill, loop tracing and cuts, plus **funnels:** a room's convex corner on a side that a neck leaves is cut a whole cell (`funnelChance`), pointing the bank at the neck's mouth. The tee's and cup's cells are never cut.
+6. **Checks** (redraw on failure, bounded, then today's fallback): one 4-connected fairway (nothing like GP hole 1's loose rectangle), fairway cells within the tier's range, every neck walled, the tee and cup rules.
+
+**Tier table** (starting values from the GamePigeon table; Part F tunes them):
+
+| | T1 | T2 | T3 | T4 | T5 |
+|---|---|---|---|---|---|
+| Grid | 4×6 | 5×7 | 7×7 | 6×10 | 8×9 |
+| Fairway cells | 8–12 | 16–22 | 26–36 | 28–36 | 32–42 |
+| Rooms (largest side) | 0–1 (2) | 2 (2–3) | 2–3 (3) | 3 (3) | 3–4 (3) |
+| Necks | 1 | 2–3 | 2–3 | 3–4 | 3–4 |
+| Arms | 1 | 1–2 | 2–3 | 3–4 | 3–5 |
+| Islands | 0 | 0 | 1–3 | 0–1 | 0–2 |
+
+**Tests:**
+- goldens (course digests) for a few seeds of each tier
+- the validity sweep over 2,000 seeds × 5 tiers: one connected fairway, necks walled, tee and cup rules, fairway cells in range, today's checks
+- the same seed always gives the same course
+- the lab report for the new shapes, with today's obstacles still placed by today's rules
+
+### Allowed changes
+`CourseGenerator.swift`, `MiniGolfCourse.swift`, `MiniGolfEngine.swift` (`courseHoles`, the range check), their tests, `MiniGolfLab` (new piece counts), `PAYLOAD_POLICY.md` (the `mgf` row and rule 2's tier list), this doc. Reviewer: **yes** (wire data).
+
+### Phone checks
+1. The holes read as rooms joined by necks, with arms, funnels and a cup at a dead end.
+2. Hole 3 is clearly bigger than hole 1, and the camera handles it.
+
+## Part E — Generator v2: obstacles by job
+
+Replaces the scatter (`placeFeatures`, `onPathChance`). Every feature is placed by one job's rule, then must still pass `fits` (the gap rules and clearances) and the passability flood. A job that finds no legal spot in `placementTries` is dropped, unless the tier requires it.
+
+**The route:** the spine's cell centers, and in each room the segment from where the route enters to where it leaves (the **room line**).
+
+**Jobs:**
+
+| Job | Rule |
+|---|---|
+| Neck slope | Fills a neck's width and 1–2 cells of its length, pushing along it: **uphill** (against the route), **downhill** (with it), or **valley** (two cells pushing at each other; necks 2 long only). Never in a room, a cut cell, the tee's or the cup's cell |
+| Trap slope | In an arm, pushing toward its dead end |
+| Centerpiece | One large obstacle (big block, big bumper or big triangle) whose shape, widened by a ball radius, crosses the room line, leaving at least one lane of `minGap` |
+| Exit guard | A kicker or small triangle whose center lies `guardDistance` (½–1 cell) past a neck's mouth, within ½ cell of the neck's axis |
+| Deflector | A triangle beside a room line with an arm in its room: of the 24 angles, one whose edge normal points within 45° of the arm's direction |
+| Arm content | A pair of kickers, a trap slope, a bar, or a small triangle at the dead end; empty with `emptyArmChance` |
+| Wall bar | A bar near a wall, angled 15°–45° off it, its gap to the wall closed or at least `minGap` |
+| Cup guard | From tier 2, one of: an uphill slope in the cup's neck, a bar or small block ½–1½ cells in front of the cup off its axis, or a kicker beside the approach |
+| Island | A 1-cell island (Part D) counts as one job |
+| Clutter | Small blocks and triangles within ½ cell of the route |
+
+**Sizes** (cell fractions; units at 1600):
+
+| Shape | Small | Medium | Large |
+|---|---|---|---|
+| Block, side | 0.35 (560) | 0.5 (800) | 0.85 (1360) |
+| Equilateral triangle, side | 0.35 (560) | 0.6 (960) | 1.1 (1760) |
+| Right isosceles triangle, legs (a hypotenuse at one of the 24 angles, so it can line up with the 45° walls) | 0.3 (480) | 0.5 (800) | 0.9 (1440) |
+| Bar, length | 0.5 (800) | 0.8 (1280) | 1.1 (1760) |
+| Round bumper, diameter | — | 0.6 (960) | 1.0 (1600) |
+| Kicker, diameter | 0.5 (800) | — | — |
+
+A right triangle is a third vertex table under the existing `triangle` kind, so the model's kinds don't change.
+
+**Budgets per tier** (starting values; Part F tunes them):
+
+| | T1 | T2 | T3 | T4 | T5 |
+|---|---|---|---|---|---|
+| Obstacles | 2 | 3–4 | 10–14 | 8–11 | 8–12 |
+| Of which kickers | 0 | 0–1 | 2–4 | 2–3 | 2–3 |
+| Slope cells | 0 | 2–3 | 1–2 | 3–4 | 3–5 |
+| Required jobs | a centerpiece or a wall bar on the line | a neck slope, a cup guard | 2 centerpieces, an island | a deflector into an arm with a kicker pair | a valley or an uphill neck, a cup guard |
+| No straight tee→cup line | — | yes | yes | yes | yes |
+
+Tier 1 keeps a clear line a ball wide from tee to cup unless its one obstacle blocks it: the lab decides whether hole 1 needs that line to land near 2 strokes.
+
+**Par:** today's formula refitted to the lab, so that par is within 1 of the bot's mean strokes for at least 90% of holes. Par shows on the label only; scoring is total strokes.
+
+**Tests:**
+- every job's rule, on a hand-built layout: a slope never outside a neck, a valley only in a 2-long neck, a centerpiece crossing its room line, an exit guard within its window, a deflector's normal toward its arm
+- the validity sweep (2,000 seeds × 5 tiers) with the job rules, and every tier's required jobs present
+- goldens regenerated; the worst-case size test
+- the lab report against the targets in Part F
+
+### Allowed changes
+`CourseGenerator.swift`, `MiniGolfCourse.swift`, their tests, `MiniGolfLab`, `MiniGolfRenderer.swift` (shape sizes only, if it hard-codes any), this doc. Reviewer: **yes** (wire data).
+
+### Phone checks
+1. Each obstacle visibly does something: blocks a line, guards a neck's exit, guards the cup, or traps a ball in an arm.
+2. Slopes appear only in necks, walled on both sides.
+3. Obstacles come in clearly different sizes and angles.
+
+## Part F — Tuning
+
+From the lab and from phone games, tune `HoleTier` (Parts D–E), the cup's pull (Part B) and the camera's knobs (Part C) until the targets hold. Docs, constants and goldens only; no new behavior.
+
+**Targets** (bot, `aimNoiseDegrees` 2°, `rollNoise` 8%; to calibrate):
+
+| Tier (game hole) | Mean strokes | Hole-in-one rate | Obstacle relevance | Hits the 8-cap |
+|---|---|---|---|---|
+| T1 (hole 1) | 1.8–2.4 | 10–30% | — | 0% |
+| T3 (hole 2) | 3.5–4.5 | under 3% | at least 60% | under 1% |
+| T5 (hole 3) | 3.5–4.5 | under 2% | at least 60% | under 1% |
+
+T2 and T4 get the same targets as T3 and T5, for a later 5-hole game.
+
+**Calibration:** play a few games on two phones and log each hole's strokes next to the lab's mean for the same seed. If people take consistently more strokes than the bot, raise the bot's noise until the bot matches them, then retune the tiers to the targets.
+
+**Option (not built here):** if tuning can't keep the spread tight, ship a table of lab-approved seeds per tier and generate from `table[s % count]`. That table would be wire data, frozen and only appended to after 1.0.
+
+### Allowed changes
+Constants in `CourseGenerator.swift`, `MiniGolfCourse.swift` (`tuning`) and `MiniGolfScene.swift`, regenerated goldens, `MiniGolfLab`, `UIUX.md` (values), this doc. Reviewer: **no** unless a change goes beyond constants.
+
+### Phone checks
+1. Over a few full games: hole 1 takes about 2 strokes, holes 2 and 3 about 4–5.
+2. Losing strokes feels like the player's fault, not a trick: no hidden traps, no ball stuck behind a closed gap.
+
+## Acceptance
+
+- `swift test` green, including the generator sweep over 5 tiers, the pull tests and the worst-case size test.
+- The lab's report meets Part F's targets, recorded in this doc.
+- Two phones: Parts B–F's phone checks, then a full 3-hole game where each hole plays as its target says.
+- Then Phase 15 Part F (the spinner) places on tiers 4–5 and plays on game hole 3 (tier 5).
