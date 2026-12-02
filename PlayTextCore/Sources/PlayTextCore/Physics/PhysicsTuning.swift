@@ -100,13 +100,8 @@ public struct PhysicsTuning: Sendable, Equatable {
     /// Inside this radius a slow ball is pulled toward the cup's center, so
     /// a putt that dies on the lip drops instead of resting there.
     public var cupPullRadius = 500.0
-    /// The pull's acceleration (units/s²) at `cupPullRadius`.
+    /// The pull's acceleration (units/s²).
     public var cupPull = 3000.0
-    /// The pull at `cupCaptureRadius` and inside it (units/s²). Between the
-    /// two radii it rises linearly from `cupPull`, like a well, so a ball
-    /// rolling by the lip curves in harder the closer it passes. nil is
-    /// `cupPull`: an even pull, as before the knob existed.
-    public var cupPullCenter: Double?
     /// A ball rolling dead at the cup's center drops at up to this speed
     /// (units/s); faster, it lips out.
     public var maxCaptureSpeed = 4000.0
@@ -119,6 +114,11 @@ public struct PhysicsTuning: Sendable, Equatable {
     /// A lip-out turns the ball away from the cup's center by this fraction
     /// of its speed, sideways, once per crossing. Its speed is kept.
     public var lipOutDeflection = 0.15
+    /// A ball too fast to drop lips out only when its center comes this
+    /// close to the cup's, so a capture radius wider than the drawn cup
+    /// (Mini Golf's draw-in) doesn't turn a fast ball that only passes
+    /// near it. nil is `cupCaptureRadius`.
+    public var cupLipRadius: Double?
 
     public init() {}
 }

@@ -133,8 +133,8 @@ public struct MiniGolfCourse: Equatable, Sendable {
     /// An eighth of a cell across, as GamePigeon's. Everything sized to the
     /// ball (gaps, insets, capture speeds, no-tunneling) depends on it.
     public static let ballRadius = 100
-    /// The cup as drawn. It catches a ball farther out than this
-    /// (`tuning.cupCaptureRadius`), so a putt that clips the lip drops.
+    /// The cup as drawn. It draws in a ball farther out than this
+    /// (`tuning.cupCaptureRadius`), so a putt that passes near it drops.
     public static let cupDrawRadius = 120
 
     /// 1–9.
@@ -180,7 +180,7 @@ public struct MiniGolfCourse: Equatable, Sendable {
 
     /// Mini Golf's simulator preset, sized for `ballRadius` 100 (the
     /// defaults are for 225). Retuned in Part E3 from phone feel and in
-    /// Phase 15.5 Part B for the cup's pull; not wire data.
+    /// Phase 15.5 Part B for the cup's draw-in; not wire data.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
         // 83 units a tick at most, under the radius, so nothing tunnels.
@@ -200,21 +200,26 @@ public struct MiniGolfCourse: Equatable, Sendable {
         tuning.kickerMinSpeed = 6000
         // Well over the rolling decel, so a slope bends and slows a putt.
         tuning.slopePush = 4500
-        tuning.cupCaptureRadius = 180
-        // 3.5 ball radii: a ball rolling by the lip curves in (Part B).
-        tuning.cupPullRadius = 350
-        // Over the rolling decel at the edge, so a putt dying on the lip is
-        // drawn in, and three times that at the capture radius, like a well.
-        tuning.cupPull = 3000
-        tuning.cupPullCenter = 9000
-        // The limits at the capture radius. A ball crosses the cup at
-        // √(2 · rollingDecel · d), d the roll it has left, so they read as
-        // "would have rolled on": dead center about 3.2 cells (5060 units),
-        // at the rim about 1.4 (2250). So a cup 1 cell away runs over from
-        // about 60% of a full pull, 2 cells from about 75% (review). The pull keeps the same gate, so a ball too fast to
-        // drop is never pulled.
-        tuning.maxCaptureSpeed = 4500
-        tuning.cupEdgeCaptureSpeed = 3000
+        // The cup draws a ball in, as GamePigeon's does (Suman, 2026-12-02):
+        // no pull field, but a ball whose path comes within this of the
+        // cup's center drops if it's under the capture speed, and the scene
+        // slides it into the cup. 3 ball radii: its edge 80 outside the rim.
+        tuning.cupCaptureRadius = 300
+        tuning.cupPull = 0
+        // One limit on every line through the radius, checked every tick
+        // while the ball is inside it, so in effect at the speed it leaves
+        // with. A ball rolls at √(2 · rollingDecel · d), d the roll it has
+        // left, so a centered ball drops if it would have rolled on up to
+        // about 4.9 cells past the center: a cup 1 cell away runs over from
+        // about 85% of a full pull, one 2 cells away only at a full pull,
+        // and from 3 cells nothing does (review). A ball just over the limit
+        // may lip out at the hole and still drop as it slows.
+        tuning.maxCaptureSpeed = 5500
+        tuning.cupEdgeCaptureSpeed = 5500
+        // A ball too fast to drop lips out only when it rolls over the hole
+        // (its center within 180), not when it merely passes inside the
+        // draw-in radius.
+        tuning.cupLipRadius = 180
         return tuning
     }()
 

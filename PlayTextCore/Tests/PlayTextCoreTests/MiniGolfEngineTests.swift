@@ -621,6 +621,7 @@ struct MiniGolfEngineTests {
     /// The scene's mapping: a full pull rolls 7 cells, linearly.
     private static let fullPullPoints = 150.0, fullRoll = 7 * cell
     private static let halfPull = fullRoll / 2
+    private static let tuning = MiniGolfCourse.tuning
 
     /// Open fairway with only the cup, at `cup`.
     private static func cupWorld(_ cup: Vec2) -> PhysicsWorld {
@@ -631,91 +632,86 @@ struct MiniGolfEngineTests {
         Shot(ball: 0, direction: Direction(angle: 9000), speed: speed)
     }
 
-    private static func speed(forRoll roll: Double) -> Double {
-        MiniGolfEngine.speed(power: MiniGolfEngine.power(forRoll: roll), tuning: MiniGolfCourse.tuning)
-    }
-
     /// A putt straight up from (offset, 0) at a cup `cells` up the y axis,
     /// rolling `roll` on open fairway.
-    private static func cupPutt(offset: Double = 0, cells: Double, roll: Double,
-                                tuning: PhysicsTuning = MiniGolfCourse.tuning) -> SimResult {
-        simulate(cupWorld(Vec2(0, cells * cell)), balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
-                 shot: straightUp(speed(forRoll: roll)), tuning: tuning)
+    private static func cupPutt(offset: Double = 0, cells: Double, roll: Double) -> SimResult {
+        let speed = MiniGolfEngine.speed(power: MiniGolfEngine.power(forRoll: roll), tuning: tuning)
+        return simulate(cupWorld(Vec2(0, cells * cell)), balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
+                        shot: straightUp(speed), tuning: tuning)
     }
 
-    private static var noPull: PhysicsTuning {
-        var t = MiniGolfCourse.tuning
-        t.cupPull = 0
-        t.cupPullCenter = nil
-        return t
-    }
-
-    /// A ball rolling straight up from just outside the pull, its line 250
-    /// right of the cup's center: past the capture radius (180), inside the
-    /// pull's (350).
-    private static let passCup = Vec2(0, 1000)
-    private static let passStart = [BallPosition(id: 0, position: Vec2(250, 500))]
-
-    @Test("A ball rolling slowly past the cup curves in and drops; without the pull it rolls by")
-    func slowPassCurvesIn() {
-        let world = Self.cupWorld(Self.passCup)
-
-        let pulled = simulate(world, balls: Self.passStart, shot: Self.straightUp(2000), tuning: MiniGolfCourse.tuning)
-        let unpulled = simulate(world, balls: Self.passStart, shot: Self.straightUp(2000), tuning: Self.noPull)
-
-        #expect(pulled.captured.map(\.ball) == [0])
-        #expect(unpulled.captured.isEmpty)
-    }
-
-    @Test("A fast ball on the same line barely bends and doesn't drop")
-    func fastPassRunsBy() throws {
-        var simulation = Simulation(world: Self.cupWorld(Self.passCup), balls: Self.passStart,
-                                    shot: Self.straightUp(6000), tuning: MiniGolfCourse.tuning)
-
-        while let b = simulation.balls.first, b.capturedBy == nil, b.position.y < Self.passCup.y + 500, !simulation.isAtRest {
+    /// A ball rolling straight up at `speed` from 1000 below the cup at
+    /// (0, 1000), its line `offset` to the side, stepped until it's past
+    /// the cup or dropped.
+    private static func pass(offset: Double, speed: Double) -> Ball? {
+        var simulation = Simulation(world: cupWorld(Vec2(0, 1000)), balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
+                                    shot: straightUp(speed), tuning: tuning)
+        while let b = simulation.balls.first, b.capturedBy == nil, b.position.y < 1500, !simulation.isAtRest {
             simulation.step()
         }
+        return simulation.balls.first
+    }
 
-        let ball = try #require(simulation.balls.first)
+    @Test("A ball passing within the draw-in radius under the capture speed drops; one just outside rolls by")
+    func drawInRadius() throws {
+        let r = Self.tuning.cupCaptureRadius
+
+        let inside = try #require(Self.pass(offset: r - 20, speed: 3000))
+        let outside = try #require(Self.pass(offset: r + 20, speed: 3000))
+
+        #expect(inside.capturedBy == 0)
+        #expect(outside.capturedBy == nil)
+        #expect(outside.velocity.x == 0, "nothing pulls a ball that misses the radius")
+    }
+
+    @Test("A ball over the capture speed passing inside the draw-in radius, off the hole, rolls straight by")
+    func fastPassRollsStraight() throws {
+        let fast = Self.tuning.maxCaptureSpeed + 1500
+        let offset = (Self.tuning.cupCaptureRadius + (Self.tuning.cupLipRadius ?? 0)) / 2
+
+        let ball = try #require(Self.pass(offset: offset, speed: fast))
+
         #expect(ball.capturedBy == nil)
-        let bend = abs(atan2(ball.velocity.x, ball.velocity.y)) * 180 / .pi
-        #expect(bend < 5, "bent \(bend)°")
+        #expect(ball.velocity.x == 0)
     }
 
-    @Test("A putt dying 300 short of the cup's center is drawn in; without the pull it stops there")
-    func dyingPuttDrawnIn() {
-        let roll = 3 * Self.cell - 300
+    @Test("A ball over the capture speed rolling over the hole lips out: it goes on, turned away from the center")
+    func fastOverTheHoleLipsOut() throws {
+        let fast = Self.tuning.maxCaptureSpeed + 1500
 
-        #expect(Self.cupPutt(cells: 3, roll: roll).captured.map(\.ball) == [0])
-        #expect(Self.cupPutt(cells: 3, roll: roll, tuning: Self.noPull).captured.isEmpty)
+        let ball = try #require(Self.pass(offset: 100, speed: fast))
+
+        #expect(ball.capturedBy == nil)
+        #expect(ball.velocity.x > 0)
     }
 
-    @Test("A half pull rolling over the cup's center drops, from near or far", arguments: [1.0, 2, 3])
+    @Test("A putt dying within the draw-in radius drops; one dying outside it stops there")
+    func dyingPutt() {
+        let r = Self.tuning.cupCaptureRadius
+
+        // 100 off the radius: a power step rolls about 40 units further here.
+        #expect(Self.cupPutt(cells: 3, roll: 3 * Self.cell - (r - 100)).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(cells: 3, roll: 3 * Self.cell - (r + 100)).captured.isEmpty)
+    }
+
+    @Test("A half pull over the cup drops from near or far, dead center or off it", arguments: [1.0, 2, 3])
     func halfPullDrops(cells: Double) {
         #expect(Self.cupPutt(cells: cells, roll: Self.halfPull).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(offset: 250, cells: cells, roll: Self.halfPull).captured.map(\.ball) == [0])
     }
 
-    @Test("A full pull over the cup's center from 1 cell runs over")
+    @Test("A firm putt drops: three quarters of a pull from 1 cell, a full pull from 3")
+    func firmPuttDrops() {
+        #expect(Self.cupPutt(cells: 1, roll: 0.75 * Self.fullRoll).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(cells: 3, roll: Self.fullRoll).captured.map(\.ball) == [0])
+    }
+
+    @Test("A full pull over the cup from 1 cell runs over")
     func fullPullRunsOver() {
         #expect(Self.cupPutt(cells: 1, roll: Self.fullRoll).captured.isEmpty)
     }
 
-    @Test("A half pull from 3 cells that clips the rim, 150 off the center, drops")
-    func halfPullClippingRimDrops() {
-        #expect(Self.cupPutt(offset: 150, cells: 3, roll: Self.halfPull).captured.map(\.ball) == [0])
-    }
-
-    @Test("A firm putt drops dead center and lips out when it clips the rim")
-    func firmPuttNeedsTheCenter() {
-        // 2.5 cells of roll left at the cup (about 4000 u/s): within the
-        // center's limit (4500), past the rim's (3000).
-        let roll = 3 * Self.cell + 2.5 * Self.cell
-
-        #expect(!Self.cupPutt(cells: 3, roll: roll).captured.isEmpty)
-        #expect(Self.cupPutt(offset: 170, cells: 3, roll: roll).captured.isEmpty)
-    }
-
-    @Test("A centered straight putt from 3 cells drops over a band of pulls at least 50 pt wide")
+    @Test("A centered straight putt from 3 cells drops over a band of pulls at least 80 pt wide")
     func holingWindow() {
         func drops(pull: Double) -> Bool {
             !Self.cupPutt(cells: 3, roll: pull / Self.fullPullPoints * Self.fullRoll).captured.isEmpty
@@ -724,7 +720,7 @@ struct MiniGolfEngineTests {
         let dropping = stride(from: 1.0, through: Self.fullPullPoints, by: 0.5).filter(drops)
 
         let band = (dropping.last ?? 0) - (dropping.first ?? 0)
-        #expect(band >= 50, "drops from \(dropping.first ?? 0) to \(dropping.last ?? 0) pt")
+        #expect(band >= 80, "drops from \(dropping.first ?? 0) to \(dropping.last ?? 0) pt")
     }
 
     // MARK: - Payload size

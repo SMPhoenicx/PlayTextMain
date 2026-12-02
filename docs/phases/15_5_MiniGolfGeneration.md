@@ -135,26 +135,22 @@ On the contact sheets, many long holes are won with full-power multi-bank shots:
 
 **Thin bars:** `barHalfThickness` 50 (a bar 100 thick, half the ball). The body must still exist: retune `obstacleInset` and `cornerRadius` (about 10 and 15) so the thinnest body is over 2 × (inset + corner). The closed-gap bound (tip pullback under 75) and its test still hold.
 
-**The cup's pull** (`PhysicsTuning`, `Simulation.integrate`; not wire data):
-- **Reach:** `cupPullRadius` grows to about 3.5 ball radii (about 350, from 280), so a ball rolling by the lip curves in.
-- **Stronger nearer the center:** the pull rises linearly from `cupPull` at `cupPullRadius` to `cupPullCenter` at `cupCaptureRadius`, like a well. New knob; it defaults to `cupPull`, so 8-Ball and default tuning are bit-for-bit what they were.
-- **Medium speed drops** (Suman, 2026-12-02: the main thing): a ball that rolls over the hole drops unless it's going far too fast. A ball crosses the cup at √(2 · `rollingDecel` · d), where d is the roll it has left, so the limits read as "would have rolled on":
-  - `maxCaptureSpeed` 2800 → **4500**: a ball rolling dead at the center drops if it would have rolled up to about 3.2 cells further (was 1.2). Every half pull or softer that crosses the center drops; only a near-full pull at a near cup runs over.
-  - `cupEdgeCaptureSpeed` 1400 → **3000**: a ball clipping the rim drops with up to about 1.4 cells of roll left (was 0.3).
-  - The pull keeps today's gate, `maxCaptureSpeed`, so a ball fast enough to run over the cup is also too fast to be pulled. No separate `cupPullMaxSpeed` knob.
-  - The lip-out stays as Part E3 built it, once per crossing.
-- Starting values to tune on the phones: `cupPull` 3000, `cupPullCenter` 9000, `maxCaptureSpeed` 4500, `cupEdgeCaptureSpeed` 3000 u/s.
+**The cup draws the ball in** (`PhysicsTuning`, `Simulation`; not wire data). Revised by Suman on 2026-12-02 after the first phone build, whose well-shaped pull field (`cupPullCenter`) was removed: "it isn't really a gravity field; if it passes in that radius at less than a certain speed it gets immediately drawn in", and faster putts should still drop.
+- **Draw-in radius:** a ball whose path comes within `cupCaptureRadius` (**300**, 3 ball radii, from 180) of the cup's center drops if it's under the capture speed. The scene's drop slides it into the cup. Mini Golf has no pull (`cupPull` 0).
+- **One speed** on every line: `maxCaptureSpeed` = `cupEdgeCaptureSpeed` = **5500**. It's checked every tick inside the radius, so in effect against the speed the ball leaves with. A ball rolls at √(2 · `rollingDecel` · d), where d is the roll it has left, so a centered ball drops if it would have rolled on up to about 4.9 cells past the center. A cup 1 cell away runs over from about 85% of a full pull, one 2 cells away only at a full pull, and from 3 cells nothing does (review). A ball just over the limit may lip out at the hole and still drop as it slows.
+- **Drop:** the scene's slide into the cup eases out, so a ball drawn in from beside the cup keeps its momentum instead of stopping first.
+- **Lip-out only over the hole:** new knob `cupLipRadius` (nil means `cupCaptureRadius`, so 8-Ball and default tuning are bit-for-bit what they were). Mini Golf's is 180, so a fast ball lips out once when it rolls over the hole, and rolls straight by when it only passes inside the draw-in radius.
 
 **Roll:** `maxRollUnits` becomes `maxRollCells` 7, so a full pull rolls about 7 of the new cells (11,200 units).
 
 **Tests:**
-- **Pull, by behavior:**
-  - a ball rolling past at 2000 u/s on a line 250 from the cup's center curves in and drops;
-  - the same line at 6000 u/s bends less than 5° and doesn't drop;
-  - a ball dying 300 from the center is drawn in;
-  - **medium speed:** a half-pull putt (`power(forRoll:)` of half the full roll) rolling over the cup's center from 1, 2 and 3 cells away drops; a full pull from 1 cell away runs over;
-  - a half-pull putt whose line passes 150 from the center (clipping the rim) from 3 cells away drops;
-  - with `cupPullCenter` at its default, the simulator's goldens and 8-Ball's tests are unchanged.
+- **Draw-in, by behavior** (`MiniGolfCourse.tuning`, open fairway):
+  - a ball passing 20 inside the draw-in radius under the capture speed drops; 20 outside, it rolls by untouched;
+  - a ball over the capture speed passing inside the radius but off the hole rolls straight by; over the hole it lips out;
+  - a putt dying 50 inside the radius drops; one dying 50 outside it stops there;
+  - a half pull drops from 1, 2 and 3 cells, dead center and 250 off it; a firm putt drops (¾ pull from 1 cell, a full pull from 3); a full pull from 1 cell runs over;
+  - the holing window from 3 cells is at least 80 pt of the 150 pt pull;
+  - the simulator's goldens and 8-Ball's tests are unchanged.
 - **Scale:** the thinnest body exists for `MiniGolfCourse.tuning`; the closed-gap bound holds; the generator sweep, goldens (regenerated: the courses change) and the worst-case size test pass at 1600.
 
 ### Allowed changes
@@ -166,7 +162,7 @@ On the contact sheets, many long holes are won with full-power multi-bank shots:
 Reviewer: **yes** (Core physics, wire data).
 
 ### Phone checks
-1. A medium putt that rolls over the hole drops, even one that would have rolled a few cells further. A ball rolling slowly past the cup curves in and drops. Only a near-full pull runs over.
+1. Firm putts drop, even ones that would have rolled several cells further. A ball passing just beside the cup is drawn in. Only a near-full pull at a near cup runs over, and one passing beside the cup that fast rolls straight on.
 2. Bars read as thin rails and still bounce cleanly.
 3. A full pull rolls about 7 cells.
 
@@ -179,27 +175,26 @@ Reviewer: **yes** (Core physics, wire data).
   - On the same seed, a hole is E3's scaled by 1.6 unless the ball-sized gap rules reject a placement (hole 1 for seed 42 is exactly E3's × 1.6). The goldens were regenerated.
 - **Bars:** `barHalfThickness` 50; `obstacleInset` 10, `cornerRadius` 15 (the thinnest body is 50, the tip pullback 35 < 75).
   - A 100-thick bar has no point 50 deep, so replay's plausibility gate doesn't reject a reported resting point on a bar. A real ball can't rest there. Kept on purpose (Suman, 2026-12-02): `plausibilityMargin` stays 50, and the obstacle-center test skips bars.
-- **Pull:** `PhysicsTuning.cupPullCenter` is an Optional. nil means `cupPull`, so every tuning that doesn't set it (8-Ball, `PhysicsTuning()`) simulates bit-for-bit as before (the everything-shot digest is unchanged).
-  - Mini Golf's preset: `cupPullRadius` 350, `cupPull` 3000, `cupPullCenter` 9000, `maxCaptureSpeed` 4500, `cupEdgeCaptureSpeed` 3000.
-  - Measured on straight putts (review): a centered ball drops with up to about 3.3 cells of roll left, and one 150 off the center with up to 1.7. So a cup 1 cell away runs over from about 60% of a full pull and one 2 cells away from about 75%, not only at a near-full pull.
-  - The pull is strongest just under the 4500 gate: on a line 250 off the center, a ball at 4490 u/s bends about 8°, and one at 4510 doesn't bend. Watch for that jump on the phones.
+- **Cup:** first built as a pull field (`cupPullCenter`, 3000 → 9000 over 350 → 180, limits 4500 / 3000). After the phone check, a firm putt from beside the cup ran over and back down the hole. Suman asked for a draw-in instead, which is what's built (above):
+  - `cupCaptureRadius` 300, `cupPull` 0, both limits 5500, `cupLipRadius` 180.
+  - `cupPullCenter` is gone. `cupLipRadius` nil keeps every other tuning bit-for-bit (the everything-shot digest is unchanged).
 - **Roll:** `MiniGolfScene.maxRollCells` 7. The lab's `Bot.fullRoll` mirrors it (7 × `cellSize`), a one-line change outside this Part's list, as Part A said.
 - **Drawing:** the walls are `wallCells` 0.15 and the flag `flagCells` 0.42 × 0.6. The tee spot stays 140 units, sized to the ball.
 - **Tests changed on purpose:**
-  - E3's firm putt (4600 roll, 1.6 cells left) now drops at the rim. Its test is now a putt with 2.5 cells left, which drops dead center and lips out 170 off.
-  - The holing window from 3 cells is now asserted at 50 pt or more (was 20).
+  - E3's "a firm putt lips out at the rim" no longer holds (every line has the same limit). Lip-out is now tested over the hole, against a fast ball that passes beside it and rolls straight.
+  - The holing window from 3 cells is now asserted at 80 pt or more (was 20).
   - The worst-case payload uses a 7-row hole 3, so y has 5 digits. x stays 4 digits until Part D's 8 columns.
 
-**Lab** (today's generator on 1600 cells; 300 seeds; means; Part A's baseline in brackets):
+**Lab** (today's generator on 1600 cells, with the draw-in cup; 300 seeds; means; Part A's baseline in brackets):
 
 | | T1 | T5 | T9 |
 |---|---|---|---|
-| Strokes | 1.41 [1.52] | 2.36 [2.14] | 2.91 [2.93] |
-| Hits the 8-cap | 0% [0%] | 0.3% [0.2%] | 0.8% [0.9%] |
-| Hole-in-one | 64% [61%] | 22% [34%] | 10% [14%] |
+| Strokes | 1.45 [1.52] | 2.34 [2.14] | 2.92 [2.93] |
+| Hits the 8-cap | 0% [0%] | 0.3% [0.2%] | 0.6% [0.9%] |
+| Hole-in-one | 61% [61%] | 22% [34%] | 10% [14%] |
 | Dead fairway | 7% [5%] | 18% [16%] | 18% [12%] |
 
-As expected, the shapes alone don't make the holes harder. The more lenient cup offsets the smaller obstacles and the shorter roll in cells, and Parts D–F do the difficulty. A 900-hole run takes 1 min 43 s (was 68 s): the raster is 2.5 times bigger.
+The pull build measured within 0.05 strokes and 3 points of aces of this. The bot plays the first candidate that drops, so the cup's leniency barely moves it. As expected, the shapes alone don't make the holes harder. The more lenient cup offsets the smaller obstacles and the shorter roll in cells, and Parts D–F do the difficulty. A 900-hole run takes 1 min 43 s (was 68 s): the raster is 2.5 times bigger.
 
 ## Part C — The camera
 
@@ -355,7 +350,7 @@ Tier 1 keeps a clear line a ball wide from tee to cup unless its one obstacle bl
 
 ## Part F — Tuning
 
-From the lab and from phone games, tune `HoleTier` (Parts D–E), the cup's pull (Part B) and the camera's knobs (Part C) until the targets hold. Docs, constants and goldens only; no new behavior.
+From the lab and from phone games, tune `HoleTier` (Parts D–E), the cup's draw-in radius and speed (Part B) and the camera's knobs (Part C) until the targets hold. Docs, constants and goldens only; no new behavior.
 
 **Targets** (bot, `aimNoiseDegrees` 2°, `rollNoise` 8%; to calibrate):
 

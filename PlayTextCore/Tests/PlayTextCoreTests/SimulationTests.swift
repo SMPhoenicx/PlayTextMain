@@ -172,46 +172,6 @@ struct SimulationTests {
         #expect(unpulled.ticks < Simulation.maxTicks)
     }
 
-    @Test("Without a center pull the pull is even, bit-for-bit what an equal center pull gives")
-    func evenPullByDefault() {
-        var equal = tuning
-        equal.cupPullCenter = tuning.cupPull
-        let radii = [tuning.cupPullRadius, (tuning.cupPullRadius + tuning.cupCaptureRadius) / 2, tuning.cupCaptureRadius, 1]
-
-        let pulls = radii.map { Simulation.cupPull(at: $0, tuning: tuning) }
-        let equalPulls = radii.map { Simulation.cupPull(at: $0, tuning: equal) }
-
-        #expect(tuning.cupPullCenter == nil)
-        #expect(pulls == radii.map { _ in tuning.cupPull })
-        #expect(equalPulls == pulls)
-    }
-
-    @Test("A center pull rises linearly from the pull radius to the capture radius, and holds inside it")
-    func wellShapedPull() {
-        var well = tuning
-        well.cupPull = 1000
-        well.cupPullCenter = 4000
-        let mid = (well.cupPullRadius + well.cupCaptureRadius) / 2
-
-        let pulls = [well.cupPullRadius, mid, well.cupCaptureRadius, well.cupCaptureRadius / 2]
-            .map { Simulation.cupPull(at: $0, tuning: well) }
-
-        #expect(pulls.map { ($0 * 1e6).rounded() / 1e6 } == [1000, 2500, 4000, 4000])
-    }
-
-    @Test("A stronger center pull draws a dying putt in sooner")
-    func centerPullIsStronger() throws {
-        let world = PhysicsWorld(ballRadius: radius, captureZones: [CaptureZone(center: Vec2(5000, 8000), kind: .cup)])
-        let start = [ball(0, 5000 + 420, 8000)]
-        var well = tuning
-        well.cupPullCenter = 3 * tuning.cupPull
-
-        let even = try #require(simulate(world, balls: start, shot: shot(9000, 100)).captured.first)
-        let stronger = try #require(simulate(world, balls: start, shot: shot(9000, 100), tuning: well).captured.first)
-
-        #expect(stronger.tick < even.tick)
-    }
-
     /// The cup alone, at a steady speed (no friction, decel or pull), with a
     /// capture limit of 4000 on a centered line and 1000 on a grazing one.
     private var centeredCup: PhysicsTuning {
@@ -228,6 +188,23 @@ struct SimulationTests {
     private func cupPutt(offset: Double, speed: Double, tuning: PhysicsTuning) -> SimResult {
         let world = PhysicsWorld(ballRadius: radius, captureZones: [CaptureZone(center: Vec2(5000, 8000), kind: .cup)])
         return simulate(world, balls: [ball(0, 5000 + offset, 3000)], shot: shot(9000, speed), tuning: tuning)
+    }
+
+    @Test("A lip radius under the capture radius turns only a fast ball that rolls over the hole")
+    func lipRadius() throws {
+        var t = centeredCup
+        t.cupCaptureRadius = 400
+        t.cupLipRadius = 200
+        let fast = 6000.0
+
+        let beside = cupPutt(offset: 300, speed: fast, tuning: t)
+        let over = cupPutt(offset: 100, speed: fast, tuning: t)
+
+        #expect(beside.captured.isEmpty && over.captured.isEmpty)
+        let besideEnd = try #require(beside.finalPositions.first).position
+        let overEnd = try #require(over.finalPositions.first).position
+        #expect(besideEnd.x == 5300, "it rolled straight by")
+        #expect(overEnd.x > 5100 + 100, "it turned away from the center")
     }
 
     @Test("A firm putt drops when its line is centered and lips out when it clips the rim")

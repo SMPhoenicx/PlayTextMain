@@ -821,12 +821,16 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     private func drop(into cup: CoursePoint, layout: MiniGolfDrawing.Layout) {
         guard let sprite = ballSprite else { return }
         ballSprite = nil
-        let parts: [SKAction] = [.move(to: spritePosition(layout.point(cup), layout), duration: Self.dropDuration),
-                                 .scale(to: Self.dropScale, duration: Self.dropDuration),
-                                 .fadeOut(withDuration: Self.dropDuration)]
+        // The slide eases out: a ball drawn in from beside the cup (up to
+        // `cupCaptureRadius` off, rolling fast) keeps its momentum into the
+        // hole instead of stopping dead first (review, Phase 15.5 Part B).
+        let slide = SKAction.move(to: spritePosition(layout.point(cup), layout), duration: Self.dropDuration)
+        slide.timingMode = .easeOut
+        let shrink: [SKAction] = [.scale(to: Self.dropScale, duration: Self.dropDuration),
+                                  .fadeOut(withDuration: Self.dropDuration)]
         // A group's timing mode doesn't reach its actions: each eases.
-        for part in parts { part.timingMode = .easeIn }
-        sprite.run(.sequence([.group(parts), .removeFromParent()]))
+        for part in shrink { part.timingMode = .easeIn }
+        sprite.run(.sequence([.group([slide] + shrink), .removeFromParent()]))
     }
 
     /// At rest, the ball goes where the record says (a no-op on the
