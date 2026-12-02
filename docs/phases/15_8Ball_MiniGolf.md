@@ -543,6 +543,38 @@ Every `/add-game` registry site, `MiniGolfEngine.swift` (the 3 holes), `GamePayl
 2. Hole 1 feels easy and hole 3 hard; the leniency feels fair (lip drops, corner glances).
 3. The opponent's hole replays watchably.
 4. Swipe out mid-hole: on reopen the hole resumes with its strokes.
+5. The pull at the small card and at full height: the dead zone, how far a full pull rolls, the aim line's fill, and the hint.
+
+**Built (Part E2):**
+- **Only `MiniGolfScene.swift` changed in code.** The move flow was already wired by E1's registry: a putt that rests `keepsTurn` (commits), one that drops or is the 8th `passesTurn` (sends from the release), and a win celebrates, then sends. `GameViewController` already had what a drag scene needs from 8-Ball C2.
+- **Input:** a pull from anywhere. The putt goes along the pull, away from the finger. The release filter, dead zone and power curve are as the shared rules say. Lengths are in points, as Darts' flick: at the small card the course is only a few dozen points wide, so scaling by it made the whole power range about 28 pt and put the dead zone inside the pan's slop (review).
+- **Full power is capped in the scene:** `maxPuttPower` 600 of the wire's 1000. At 1000 (20 000 units/s), a putt rolls about 46 000 units on open fairway, nine course widths; 600 rolls about 22 000 in 4.5 s. It's input leniency, so Core's `speed(power:)` and `MiniGolfCourse.tuning` are unchanged.
+- **Aim line:** fixed length, from just past the ball along `Direction(angle:)`, as a faint track filled out to the power.
+- **Hint:** "Pull back and release." in a strip under the course before my first putt on a hole. The strip is always reserved; `hintStripShare` 0 removes it.
+- **Playback:** 8-Ball's pattern with one ball.
+  - Each putt of the newest turn is re-simulated from its recorded start on **its own hole's course**, then settles on the recorded result: it slides there, fades in, or drops. The scene builds the simulation itself (the same lines as `MiniGolfEngine.simulation`), because the engine's version uses `engine.course`, which is already the next hole once seat 1 holes out. A Core follow-up could give `simulation` a `course:` parameter.
+  - A render that extends the turn on screen (a chained, sent or winning putt) animates only the new putts. The entrance replays the whole turn, and a restored chain only its last putt; each replayed putt holds its aim line first.
+  - When the replay ends away from my board (my hole next, or the same hole with my ball back on the tee), it pauses, then cross-fades only what changes.
+- **Known gaps:**
+  - A simulated rest the engine finds implausible makes the release a silent no-op, as in 8-Ball.
+  - A pan still catches up a waiting replay, as in Darts and 8-Ball.
+  - The playback's clock starts at its first frame and pauses on stalls, while "Sent" runs on wall time; `settlePad` (0.15 s) covers the usual gap (8-Ball has the same).
+  - The scene's playback has no `swift test` coverage, since it lives in the extension (8-Ball C2 precedent).
+
+**Tuning knobs** (`MiniGolfScene`; none reaches the wire):
+
+| Knob | Now | What it does |
+|---|---|---|
+| `maxPuttPower` | 600 | The power of a full pull (wire 1–1000, linear to `maxBallSpeed` 20 000). Higher hits harder. |
+| `powerCurve` | 1.5 | Power = max · share^curve. Bigger softens the low and middle pulls. |
+| `maxPullPoints` | 150 pt | A full pull. Lower reaches full power sooner. |
+| `minPullPoints` | 16 pt | The dead zone; keep it past the pan's slop (about 10 pt). |
+| `releaseLookback` | 0.06 s | How far before the lift the aim and power are read. |
+| `aimLineUnits`, `aimWidthUnits` | 1800, 60 | The aim line's length and width in course units (a cell is 1000). |
+| `aimHold` | 0.35 s | How long a replayed putt shows its aim first. |
+| `puttGap`, `holeChangeHold`, `holeChangeFade` | 0.3, 0.5, 0.25 s | The beats between putts and before my hole draws. |
+| `clickMinSpeed` | 600 units/s | The slowest wall hit that clicks. |
+| Physics (`MiniGolfCourse.tuning`, Core) | friction 0.999, rollingDecel 1500, cup capture 180, pull 280/1500, lip-out 1800 | Roll length and cup leniency; retuning needs Core's allowed list. |
 
 ## Part F — Spinner
 
