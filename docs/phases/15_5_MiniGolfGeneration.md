@@ -240,6 +240,29 @@ Bigger grids only work zoomed in. Scene only: the course stays one sprite under 
 5. At the small card, the hole is still playable: the ball in view, and the pull working.
 6. Reduce Motion: no zoom animations.
 
+### Built (2026-12-02)
+
+- **Scene tree:** the course, aim line and ball sit in a `worldLayer` that the `SKCameraNode` frames. The label, the hint and the button are the camera's children, placed at `(-w/2, -h/2)` so their scene-space math is unchanged. The kicker ring moved to `ballLayer` (the label layer no longer moves with the course).
+- **Scale:** the course is drawn once per hole and size at play zoom, so play is the camera's scale 1 and the overview zooms out. `maxCellPoints` is gone, and so is `MiniGolfDrawing.layout`'s `maxPointsPerUnit` (nothing else used it).
+  - Play zoom is min(w / 4.5 cells, h / 3 cells), never smaller than the overview. When they're equal, the camera is fixed and the button hides.
+  - **Not in the spec:** the course texture is capped at `maxCourseTexturePixels` (4 M px, about 16 MB) by lowering its scale, for extension memory. Today's holes stay under it at 3×; Part D's 8 × 10 holes would be about 6 M.
+- **Camera state** is in course units, so a resize doesn't move it: the follow point and its velocity, the zoom share (0 overview, 1 play), the toggle and the opening's hold.
+  - It updates in `didFinishUpdate`, after the frame's actions, so it follows the snap and drop slides.
+  - The follow is an exact critically damped step (ω = 1 / `followLag`). The zoom interpolates the scale geometrically and the center straight.
+  - The clamp keeps the box between the label and the hint at most `cameraMargin` past the walls, and centers on an axis where the hole is narrower.
+- **A hole opens** when `draw` sees a course the camera isn't framing: the overview, the follow on the ball (or the cup once it's holed), and `overviewHold` unless the overview is chosen. That covers my hole, the entrance's hole, and the cross-fade to my hole (the reset happens while it's faded out).
+- **A replay waits for the camera:** a replayed first putt begins after the hold left plus `zoomDuration` (`cameraLead`), which `lastAnimationDuration` includes. The putt just played here never waits, so "Sent" timing is unchanged.
+- **Input:** pan points convert to the camera's space (`cameraNode.convert(_:from:)`), so pulls are in view points at any zoom. The aim line is `aimLineCells` 1.1, and its minimum width is held on screen.
+- **Button:** the tap goes through a new `MiniGolfScene.toggleOverview(atScenePoint:)`. `GameViewController.tapBoard` asks it first, before the turn and spectator guards (Sea Battle's `handleSwitchTap` pattern), so it works on my turn, during the opponent's replay and for spectators. It's dead while "Sent" or the waiting scrim covers the board. No haptic (UIUX §8). The disc fits the hint strip (`buttonShare` 1), so it stays off the overview's course.
+- **Review fixes:**
+  - Once the ball drops, the follow keeps chasing the cup, so it settles there.
+  - After the damped step, `keptInView` keeps the ball a radius inside the box. Without it, the follow trails a ball by about 2 · `followLag` · v: 1.25 cells for a full pull, and up to 3.75 for a kicked ball, against a view 2.25 cells to either side (about 1.1 on the small card).
+  - A replayed putt's aim line shows only once the camera lead is over.
+  - The button fades with a new hole.
+  - A transient empty layout no longer restarts the hold.
+- **Same hole:** when player 2's entrance replays player 1's putts on their shared hole, the hole doesn't reopen. The camera cuts to player 2's tee during the cross-fade. "When the replay moves to my hole" is read as a different hole; if the same hole should reopen on its overview too, it's a small change.
+- **Bubble:** `bubbleMinBallPoints` 5 for the ball, and `drawCourse(minCupPoints:)` for the cup through `MiniGolfDrawing.cupRadius(layout:minPoints:)`.
+
 ## Part D — Generator v2: the shape
 
 Replaces the walk-and-widen layout with pieces. Wire data (before 1.0). Integer math and `SplitMix64` only, fixed orders, as today.

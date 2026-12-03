@@ -1231,6 +1231,12 @@ final class GameViewController: UIViewController {
     /// A tap at `viewPoint` in the SKView, from either recognizer.
     private func tapBoard(at viewPoint: CGPoint) {
         guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
+        // Mini Golf's overview button belongs to the view, not the game: it
+        // works on any turn, mid-replay, and for spectators too.
+        if let miniGolf = scene as? MiniGolfScene,
+           miniGolf.toggleOverview(atScenePoint: scene.convertPoint(fromView: viewPoint)) {
+            return
+        }
         // In chess and checkers a preview locks the board: Undo is the only
         // way back, Send the only way forward.
         if case .previewing = mode, gameType.hasUndo { return }

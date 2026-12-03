@@ -94,13 +94,12 @@ public enum MiniGolfDrawing {
     }
 
     /// The hole's own cells and walls (`bounds(of:)`) as large as fit `box`,
-    /// at most `maxPointsPerUnit`, centered in it. Each hole gets its own
-    /// scale, as GamePigeon's do (Part E3): fitting the whole 5-column grid
-    /// left a one-column hole a thin strip at the side. `yUp` is for SpriteKit.
-    public static func layout(fitting box: CGRect, course: MiniGolfCourse,
-                              maxPointsPerUnit: CGFloat = .greatestFiniteMagnitude, yUp: Bool = false) -> Layout {
+    /// centered in it. Each hole gets its own scale, as GamePigeon's do
+    /// (Part E3): fitting the whole 5-column grid left a one-column hole a
+    /// thin strip at the side. `yUp` is for SpriteKit.
+    public static func layout(fitting box: CGRect, course: MiniGolfCourse, yUp: Bool = false) -> Layout {
         let units = bounds(of: course)
-        let s = max(min(box.width / units.width, box.height / units.height, maxPointsPerUnit), 0)
+        let s = max(min(box.width / units.width, box.height / units.height), 0)
         // The bounds' center goes to the box's center.
         let tx = box.midX - units.midX * s
         let transform = yUp
@@ -132,9 +131,10 @@ public enum MiniGolfDrawing {
     /// The whole hole, outside in: the walls' ledge and bone, the fairway,
     /// the islands' felt and walls, the slopes, the obstacles and kickers,
     /// the tee spot, then the cup's well and the flag. The ledge hangs
-    /// `wallLedgePoints` below `layout.outer`, so leave room.
+    /// `wallLedgePoints` below `layout.outer`, so leave room. The cup is
+    /// drawn at least `minCupPoints` across.
     public static func drawCourse(_ course: MiniGolfCourse, layout: Layout, ctx: CGContext,
-                                  traits: UITraitCollection) {
+                                  traits: UITraitCollection, minCupPoints: CGFloat = 0) {
         let theme = Theme.current
         func color(_ c: UIColor) -> CGColor { c.resolvedColor(with: traits).cgColor }
         let wall = wallUnits * layout.pointsPerUnit
@@ -203,11 +203,17 @@ public enum MiniGolfDrawing {
         ctx.fillEllipse(in: CGRect(x: tee.x - teeRadius, y: tee.y - teeRadius, width: 2 * teeRadius, height: 2 * teeRadius))
 
         let cup = layout.point(course.cup)
-        let cupRadius = CGFloat(MiniGolfCourse.cupDrawRadius) * layout.pointsPerUnit
+        let cupRadius = cupRadius(layout: layout, minPoints: minCupPoints)
         BoardDrawing.well(CGRect(x: cup.x - cupRadius, y: cup.y - cupRadius, width: 2 * cupRadius, height: 2 * cupRadius),
                           shape: .round, colors: theme.wells(on: fairwayStyle), ctx: ctx, traits: traits)
         PieceArt.draw(.flag, color: theme.tile(hue: GameType.golfFlagHue), in: flagRect(cup: cup, layout: layout),
                       ctx: ctx, traits: traits)
+    }
+
+    /// The cup's drawn radius in points: its size in course units, but at
+    /// least `minPoints` across, so it stays visible on a wide hole's bubble.
+    public static func cupRadius(layout: Layout, minPoints: CGFloat) -> CGFloat {
+        max(CGFloat(MiniGolfCourse.cupDrawRadius) * layout.pointsPerUnit, minPoints / 2)
     }
 
     /// The flag's rect (y down), its pole's foot on `cup`.
@@ -294,6 +300,14 @@ enum MiniGolfRenderer {
     private static let marginFraction: CGFloat = 0.03
     /// Bubble images are at most this tall (CLAUDE.md, "Extension memory").
     private static let maxHeight: CGFloat = 300
+    /// The ball and the cup are never drawn smaller than this across (Phase
+    /// 15.5 Part C): on an 8-column hole they'd be about 4 pt.
+    static let bubbleMinBallPoints: CGFloat = 5
+
+    /// The ball's diameter in the bubble: its true size, or the minimum.
+    static func ballDiameter(_ layout: MiniGolfDrawing.Layout) -> CGFloat {
+        max(layout.ballDiameter, bubbleMinBallPoints)
+    }
 
     /// The image's size and the hole's layout in it, for an image `size`
     /// wide: the hole as large as fits that width and `maxHeight`.
@@ -321,11 +335,12 @@ enum MiniGolfRenderer {
             let ctx = context.cgContext
             ctx.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             ctx.fill(CGRect(origin: .zero, size: canvas))
-            MiniGolfDrawing.drawCourse(shown.course, layout: layout, ctx: ctx, traits: traits)
+            MiniGolfDrawing.drawCourse(shown.course, layout: layout, ctx: ctx, traits: traits,
+                                       minCupPoints: bubbleMinBallPoints)
             if let ball = shown.ball {
                 // The golf ball is the cue ball's drawing, so it shares its rect.
                 PieceArt.draw(.golfBall, color: theme.markCream,
-                              in: PoolTableDrawing.ballRect(center: layout.point(ball), diameter: layout.ballDiameter),
+                              in: PoolTableDrawing.ballRect(center: layout.point(ball), diameter: ballDiameter(layout)),
                               ctx: ctx, traits: traits)
             }
         }
