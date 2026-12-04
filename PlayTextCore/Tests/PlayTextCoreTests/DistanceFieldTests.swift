@@ -3,7 +3,7 @@
 //  PlayTextCoreTests
 //
 //  The course lab's distance field (Phase 15.5 Part A), on the generator's
-//  fallback hole: a straight 3-cell fairway with nothing on it.
+//  fallback hole: a straight fairway with nothing on it.
 //
 
 @testable import MiniGolfLab

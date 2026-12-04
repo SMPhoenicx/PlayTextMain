@@ -5,7 +5,7 @@
 //  The course lab (Phase 15.5 Part A): plays the generator's holes with a
 //  putting bot and reports how they play. macOS only; never in the app.
 //
-//    swift run -c release MiniGolfLab --seeds 300 [--tiers 1,5,9] [--sheet] [--out DIR]
+//    swift run -c release MiniGolfLab --seeds 300 [--tiers 1,3,5] [--sheet] [--out DIR]
 //
 
 import Foundation
@@ -24,7 +24,7 @@ struct LabCommand {
         let description: String
     }
 
-    static let usage = "usage: MiniGolfLab [--seeds N] [--tiers 1,5,9] [--sheet] [--out DIR]"
+    static let usage = "usage: MiniGolfLab [--seeds N] [--tiers 1,3,5] [--sheet] [--out DIR]"
 
     static func main() async {
         do {

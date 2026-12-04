@@ -119,7 +119,7 @@ struct MiniGolfEngineTests {
         #expect(afterFirst.hole == 1)
         #expect(afterSecond.currentPlayerNumber == 1)
         #expect(afterSecond.hole == 2)
-        #expect(afterSecond.course == MiniGolfCourse.hole(5, seed: Self.seed))
+        #expect(afterSecond.course == MiniGolfCourse.hole(MiniGolfEngine.courseHoles[1], seed: Self.seed))
     }
 
     @Test("A resting putt keeps the turn and moves the ball")
@@ -214,10 +214,10 @@ struct MiniGolfEngineTests {
         #expect(engine.hole == 3)
     }
 
-    @Test("A game is 3 holes, easy to hard: generator holes 1, 5 and 9")
+    @Test("A game is 3 holes, easy to hard: generator tiers 1, 3 and 5")
     func threeHoles() {
         #expect(MiniGolfEngine.holes == 3)
-        #expect(MiniGolfEngine.courseHoles == [1, 5, 9])
+        #expect(MiniGolfEngine.courseHoles == [1, 3, 5])
         for hole in 1...MiniGolfEngine.holes {
             let engine = Self.engine(atHole: hole)
             #expect(engine.hole == hole)
@@ -731,16 +731,17 @@ struct MiniGolfEngineTests {
 
     @Test("The longest game fits the URL budget: 5 collapsed turns and an 8-putt hole 3")
     func worstCasePayloadFits() throws {
-        // A hole 3 using every row, so a resting point's y reaches 5 digits
-        // (7 rows of 1600); x tops out at 4 (5 columns of 1600 is 8000).
-        let seed = try #require((0..<500 as Range<UInt64>).first {
-            MiniGolfEngine.course(hole: MiniGolfEngine.holes, seed: $0).rows == MiniGolfCourse.gridRows
-        })
+        // Hole 3 (tier 5) is 8 columns by up to 9 rows of 1600, so a resting
+        // point's x and y both reach 5 digits.
+        func farthest(on engine: MiniGolfEngine) -> CoursePoint? {
+            (100..<128).lazy.flatMap { x in (100..<144).lazy.map { CoursePoint(x: x * 100, y: $0 * 100) } }
+                .first { engine.isLegal(Self.putt($0)) }
+        }
+        let seed = try #require((0..<500 as Range<UInt64>).first { farthest(on: Self.engine(atHole: MiniGolfEngine.holes, seed: $0)) != nil })
         var engine = MiniGolfEngine(seed: seed)
         var moves: [String] = []
         for _ in 0..<5 { moves += Self.turn(8, pickup: true, on: &engine) }
-        let far = try #require((10..<80).lazy.flatMap { x in (100..<112).lazy.map { CoursePoint(x: x * 100, y: $0 * 100) } }
-            .first { engine.isLegal(Self.putt($0)) }, "no resting point with a 4-digit x and a 5-digit y on hole 3")
+        let far = try #require(farthest(on: engine), "no resting point with a 5-digit x and y on hole 3")
         moves += (0..<8).map { _ in Self.rest(far, angle: 35999, power: 1000) }
         let stripped = try #require(MiniGolfEngine.stripped(moves, seed: seed))
         let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max)

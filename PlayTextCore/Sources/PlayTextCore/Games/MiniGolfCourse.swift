@@ -4,8 +4,9 @@
 //
 //  A Mini Golf hole (Phase 15 Part D1): the drawn shapes, in integer course
 //  units, x right and y up, the origin at the grid's bottom-left corner. A
-//  cell is `cellSize` units; a hole uses columns 0..<gridColumns and rows
-//  0..<rows, the tee in row 0 and the cup in the top row.
+//  cell is `cellSize` units; a hole uses columns 0..<columns and rows
+//  0..<rows, the tee in row 0 and the cup in the top row. Since Phase 15.5
+//  Part D it's built from pieces: rooms joined by walled necks, with arms.
 //
 //  Generated from the payload's seed by CourseGenerator. The generator is
 //  wire data, frozen once 1.0 ships (PAYLOAD_POLICY.md rule 2). The physics
@@ -14,6 +15,35 @@
 //
 
 import Foundation
+
+/// One piece of a hole's fairway (Phase 15.5 Part D). Pieces touch only
+/// where the generator joined them, so a neck is walled on both sides and an
+/// arm is a dead end.
+public struct CoursePiece: Equatable, Sendable {
+    public enum Kind: Int, Sendable, CaseIterable {
+        /// The tee's 1-cell pocket in the bottom row, with one fairway neighbor.
+        case tee
+        /// An open rectangle, 2–3 cells a side; a 3×3 room may be a ring
+        /// around a 1-cell island. The cup may be one of its top corners.
+        case room
+        /// A straight run 1–2 cells long and 1 or 2 wide, between the tee,
+        /// rooms and the cup.
+        case neck
+        /// A dead-end run 1 wide and 1–2 long off a room's side.
+        case arm
+        /// The cup's 1-cell pocket, a dead end. Absent when the cup is a room's corner.
+        case cup
+    }
+
+    public let kind: Kind
+    /// By row, then column.
+    public let cells: [CourseCell]
+
+    public init(kind: Kind, cells: [CourseCell]) {
+        self.kind = kind
+        self.cells = cells
+    }
+}
 
 /// A point on the course, in course units.
 public struct CoursePoint: Equatable, Hashable, Sendable {
@@ -127,9 +157,11 @@ public struct MiniGolfCourse: Equatable, Sendable {
     /// Phase 15.5 Part B: 1600, with the ball unchanged, for GamePigeon's
     /// proportions (a ball an eighth of a cell across, the cup 0.15).
     public static let cellSize = 1600
-    public static let gridColumns = 5
-    public static let gridRows = 7
-    public static let holes = 9
+    /// The largest tier's grid (Phase 15.5 Part D): every hole fits in it.
+    public static let gridColumns = 8
+    public static let gridRows = 10
+    /// The generator's difficulty tiers. A game plays 3 of them (`MiniGolfEngine.courseHoles`).
+    public static let holes = 5
     /// An eighth of a cell across, as GamePigeon's. Everything sized to the
     /// ball (gaps, insets, capture speeds, no-tunneling) depends on it.
     public static let ballRadius = 100
@@ -137,12 +169,17 @@ public struct MiniGolfCourse: Equatable, Sendable {
     /// (`tuning.cupCaptureRadius`), so a putt that passes near it drops.
     public static let cupDrawRadius = 120
 
-    /// 1–9.
+    /// The tier, 1–`holes`.
     public let hole: Int
+    /// The tier's grid width. The fairway may use fewer columns.
+    public let columns: Int
     /// Rows used, from 0. The cup is in row `rows - 1`.
     public let rows: Int
     /// The fairway's cells, by row, then column.
     public let cells: [CourseCell]
+    /// The tee's pocket, then the rooms and necks in order to the cup, the
+    /// cup's pocket if it has one, then the arms. Together they're `cells`.
+    public let pieces: [CoursePiece]
     /// The generator's walk from the tee's cell to the cup's.
     public let path: [CourseCell]
     /// Heading changes along `path`.
@@ -173,7 +210,7 @@ public struct MiniGolfCourse: Equatable, Sendable {
 
     /// The ball-radius raster the generator's passability check uses.
     public var raster: CourseRaster {
-        CourseGenerator.raster(walls: walls, obstacles: obstacles, rows: rows)
+        CourseGenerator.raster(walls: walls, obstacles: obstacles, columns: columns, rows: rows)
     }
 
     // MARK: Physics

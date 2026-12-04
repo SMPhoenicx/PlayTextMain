@@ -40,10 +40,10 @@ struct BotTests {
         #expect((drawsA + drawsB).allSatisfy { (-1...1).contains($0) })
     }
 
-    @Test("On a straight 3-cell fairway with no obstacles the bot holes in at most 2")
+    @Test("On a straight fairway with no obstacles the bot holes in at most 2")
     func holesAStraightFairway() throws {
         let course = CourseGenerator.fallback(hole: 1, tier: CourseGenerator.tiers[0])
-        #expect(course.rows == 3 && course.obstacles.isEmpty)
+        #expect(course.cells.count == CourseGenerator.tiers[0].minRows && course.obstacles.isEmpty)
         let bot = Self.smallBot(course)
         var noise = Bot.noise(seed: 0, tier: 1, rollout: 0)
 

@@ -309,6 +309,58 @@ Replaces the walk-and-widen layout with pieces. Wire data (before 1.0). Integer 
 1. The holes read as rooms joined by necks, with arms, funnels and a cup at a dead end.
 2. Hole 3 is clearly bigger than hole 1, and the camera handles it.
 
+### Built (2026-12-03)
+
+- **Model:**
+  - `MiniGolfCourse.holes` is 5 (tiers), and `gridColumns` × `gridRows` is 8 × 10.
+  - New `columns` (the tier's grid width). `raster` and `isPassable` take it, so a 4-wide hole isn't rastered 8 wide.
+  - New public `pieces: [CoursePiece]` (tee, room, neck, arm, cup), in order: the tee, the rooms and necks to the cup, the cup's pocket, then the arms. The lab and the sweep read them; Part E will place by them.
+  - `MiniGolfEngine.courseHoles` is `[1, 3, 5]`.
+- **One rule does most of the walling:** every cell is owned by one piece, and two pieces may touch only at a joint the generator made (a spine step, an arm's root, a wide neck's lane end), with no two cells touching only at a corner (`Board.isConsistent`). That walls every neck, keeps the tee's and cup's pockets to one neighbor, keeps rooms apart and arms dead ends. Each placement is checked in a window around what it changed, then kept or undone.
+- **The cut:**
+  - Rooms and necks alternate. A stretch's length is drawn from the lengths that keep the next neck straight (one stretch of lookahead), so a neck never sits on a turn.
+  - A room that holds the cup is entered before the cup's cell, so the cup keeps two walls.
+  - Sizes are tried largest first (a size upright or turned, in random order), then offsets from a random start.
+- **Deviations:**
+  - **The tee is always a pocket**, as in every GamePigeon hole; the "or a room's corner" case isn't built.
+  - **T1 has 1 room, not 0–1:** with no room, a tee, one neck of at most 2 and the cup can't reach 8 cells.
+  - **Arm and island counts are drawn from the tier's range and enforced** (the shape is redrawn under the minimum) rather than "up to".
+  - **Pinches are rejected, not filled:** filling would join two pieces at a corner. `fillPinches` is gone.
+  - **The tee's and cup's cells are never cut**, half cuts included (E3 cut them half a cell). The sweep now asserts every wall is at least half a cell from their centers.
+- **Funnels:** a room's corner on a side a neck leaves is cut a whole cell with `funnelChance` 60, when each wall is 2 cells, or 1 ending at a concave corner. The bank's other end often lands on an arm's or a pocket's mouth too (the reviewer counted ~900 of ~3,900 bank ends on concave corners at T5 over 3,000 seeds). Kept, since it's still a whole-cell bank toward the neck.
+- **Tuned:** spines `pathCells` 5–6 / 8–11 / 10–14 / 12–16 / 13–18 by tier; `wideNeckChance` 0 / 20 / 25 / 25 / 25; `cupPocketChance` 50 / 60 / 60 / 60 / 60. Since corners fail more often, the cup is a pocket in about 80% of T1 holes and about 50–65% of the others. Fairways land low in their ranges (T3 28 of 26–36, T5 35 of 32–42) because a 3 × 3 room often doesn't fit beside the spine; Part F can push them up.
+- **Obstacles:** today's `placeFeatures`, with Part E3's tiers 1, 3, 5, 7 and 9 as tiers 1–5.
+- **Tests:**
+  - goldens for 3 seeds × 5 tiers and tier 1 for seed 42 in full
+  - the sweep (2,000 seeds × 5 tiers, in 4 chunks each) adds the pieces' rules:
+    - pieces partition the fairway, in the tier's counts
+    - one connected fairway
+    - the tee's pocket, and the cup's pocket or room corner
+    - rooms as rectangles or rings, never touching each other
+    - necks walled and open at both ends; arms dead ends off a room
+    - no 45° cut touching another wall
+  - a test that funnels end on a neck's corner
+- **Cost:** 0 fallbacks over 2,000 seeds per tier. A big tier's hole takes about 10 ms in a debug build (0.2–2.3 ms in release). `swift test` takes about 1.5 times as long: 39 s → 62 s, mostly the sweep. The 300-seed lab run takes 17 min 42 s (was 1 min 43 s), over Part A's 10-minute guide: Part F may lower `botRolls`.
+
+**Lab** (the new shapes with E3's obstacles; 300 seeds; mean [p10–p90]; Part B's means in brackets):
+
+| | T1 (hole 1) | T3 (hole 2) | T5 (hole 3) |
+|---|---|---|---|
+| Strokes | 1.44 [1.45] (1.00–2.00) | 3.42 [2.34] (2.50–4.33) | 4.25 [2.92] (3.17–5.33) |
+| Hits the 8-cap | 0% | 0.7% | 1.8% |
+| Hole-in-one | 64% [61%] | 0.2% [22%] | 0% [10%] |
+| Obstacle relevance | 18% | 66% | 77% |
+| Dead fairway | 24% | 34% | 26% |
+| Fairway cells | 8.7 (8–10) | 28.0 (26–30) | 35.2 (32–39) |
+| Rooms / necks / arms | 1 / 1 / 1 | 2.9 / 2.2 / 2.3 | 3.2 / 3.3 / 3.7 |
+| Islands | 0 | 1.1 | 0.6 |
+| Obstacles | 0.5 | 2.8 | 3.9 (1.6 kickers) |
+| Slope cells | 0 | 0.6 | 1.5 |
+| Par | 2.0 | 4.9 | 5.0 |
+| Par within 1 of the bot | 100% | 27% | 61% |
+
+The shapes alone bring holes 2 and 3 near Part F's targets (3.5–4.5 strokes, aces under 3%). Hole 1 is still too easy (1.4 strokes, 64% aces, against 1.8–2.4 and 10–30%): it's short and straight, and its one obstacle rarely touches a putt. Hole 3 hits the cap a bit over the target (1.8% against under 1%). Par still overstates holes 2 and 3; Part E refits it.
+
 ## Part E — Generator v2: obstacles by job
 
 Replaces the scatter (`placeFeatures`, `onPathChance`). Every feature is placed by one job's rule, then must still pass `fits` (the gap rules and clearances) and the passability flood. A job that finds no legal spot in `placementTries` is dropped, unless the tier requires it.

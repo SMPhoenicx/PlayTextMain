@@ -69,14 +69,7 @@ struct HoleReport: Sendable {
     }
 }
 
-/// Rooms, necks and arms read off the fairway's cells. Today's generator
-/// places no pieces (Part D's will), so the lab infers them:
-/// - a room cell lies in some all-fairway 2×2 block; rooms are their
-///   4-connected components
-/// - arm cells are peeled off repeatedly: not a room cell, not the tee's or
-///   the cup's cell, and at most one fairway neighbor left; arms are their
-///   components
-/// - necks are the components of the cells left over
+/// Rooms, necks and arms, as the generator built them (`MiniGolfCourse.pieces`).
 struct Pieces: Sendable {
     let rooms: Int
     let necks: Int
@@ -84,59 +77,10 @@ struct Pieces: Sendable {
     let armCells: Set<CourseCell>
 
     init(_ course: MiniGolfCourse) {
-        let fairway = Set(course.cells)
-        let ends: Set<CourseCell> = [course.path[0], course.path[course.path.count - 1]]
-
-        let roomCells = Set(course.cells.filter { c in
-            [(-1, -1), (0, -1), (-1, 0), (0, 0)].contains { dc, dr in
-                [(0, 0), (1, 0), (0, 1), (1, 1)].allSatisfy { x, y in
-                    fairway.contains(CourseCell(column: c.column + dc + x, row: c.row + dr + y))
-                }
-            }
-        })
-
-        var remaining = fairway
-        var arms = Set<CourseCell>()
-        var changed = true
-        while changed {
-            changed = false
-            // `course.cells` is in a fixed order, so the peel is too.
-            for c in course.cells where remaining.contains(c) && !roomCells.contains(c) && !ends.contains(c) {
-                if Self.neighbors(c).filter(remaining.contains).count <= 1 {
-                    remaining.remove(c)
-                    arms.insert(c)
-                    changed = true
-                }
-            }
-        }
-        let necks = fairway.subtracting(roomCells).subtracting(arms)
-
-        rooms = Self.components(roomCells)
-        self.necks = Self.components(necks)
-        self.arms = Self.components(arms)
-        armCells = arms
-    }
-
-    private static func neighbors(_ c: CourseCell) -> [CourseCell] {
-        [CourseCell(column: c.column + 1, row: c.row), CourseCell(column: c.column - 1, row: c.row),
-         CourseCell(column: c.column, row: c.row + 1), CourseCell(column: c.column, row: c.row - 1)]
-    }
-
-    /// 4-connected components of `cells`.
-    private static func components(_ cells: Set<CourseCell>) -> Int {
-        var unseen = cells
-        var count = 0
-        while let first = unseen.first {
-            count += 1
-            unseen.remove(first)
-            var stack = [first]
-            while let c = stack.popLast() {
-                for n in neighbors(c) where unseen.contains(n) {
-                    unseen.remove(n)
-                    stack.append(n)
-                }
-            }
-        }
-        return count
+        func count(_ kind: CoursePiece.Kind) -> Int { course.pieces.filter { $0.kind == kind }.count }
+        rooms = count(.room)
+        necks = count(.neck)
+        arms = count(.arm)
+        armCells = Set(course.pieces.filter { $0.kind == .arm }.flatMap(\.cells))
     }
 }

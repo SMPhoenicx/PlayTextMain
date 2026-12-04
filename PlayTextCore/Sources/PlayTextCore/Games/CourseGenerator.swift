@@ -2,10 +2,11 @@
 //  CourseGenerator.swift
 //  PlayTextCore
 //
-//  Mini Golf holes from the payload's seed (Phase 15 Part D1), after the
-//  GamePigeon courses in Suman's screenshots (IMG_0168–0174): unions of grid
-//  cells with 45° cuts, the tee at the bottom and the cup at the top, stubs
-//  and walled islands, scattered obstacles, harder hole by hole.
+//  Mini Golf holes from the payload's seed (Phase 15 Part D1; shapes
+//  rebuilt in Phase 15.5 Part D after Suman's GamePigeon screenshots):
+//  rooms joined by walled necks, dead-end arms off the rooms, 45° cuts and
+//  funnels, the tee in a pocket at the bottom and the cup at a dead end or
+//  a room's corner at the top, then scattered obstacles, harder tier by tier.
 //
 //  Wire data: both phones must build the same hole from the same seed, so
 //  this uses integers and SplitMix64 only, arrays in fixed orders, and no
@@ -22,19 +23,29 @@ enum HoleFeature: Sendable, Equatable {
     case slope
 }
 
-/// One hole's difficulty.
+/// One tier's difficulty.
 struct HoleTier: Sendable {
-    /// The walk's length, tee and cup included.
+    /// The grid the hole is built in.
+    let columns: Int
+    let rows: Int
+    /// The spine's length, tee and cup included.
     let pathCells: ClosedRange<Int>
     let turns: ClosedRange<Int>
-    /// The fewest rows the walk may span, so the cup is up the course from
+    /// The fewest rows the spine may span, so the cup is up the course from
     /// the tee, never beside it.
     let minRows: Int
-    /// Percent chance that each of the path's empty neighbors joins.
-    let widenChance: Int
-    /// Percent chance that one of the path's inner cells opens into a 2×2
-    /// room, so the hole mixes open rooms with narrow necks.
-    let roomChance: Int
+    let fairwayCells: ClosedRange<Int>
+    let rooms: ClosedRange<Int>
+    /// A room's longer side. Its shorter side is 2 up to it.
+    let roomSide: ClosedRange<Int>
+    let necks: ClosedRange<Int>
+    let arms: ClosedRange<Int>
+    /// 3×3 rooms whose center is left empty.
+    let islands: ClosedRange<Int>
+    /// Percent chance a neck between two rooms is 2 cells wide.
+    let wideNeckChance: Int
+    /// Percent chance the cup is a dead-end pocket rather than a room's top corner.
+    let cupPocketChance: Int
     /// Obstacles and slopes, together.
     let features: ClosedRange<Int>
     let kinds: [HoleFeature]
@@ -50,32 +61,34 @@ enum CourseGenerator {
     private static let statics: [HoleFeature] = [.block, .triangle, .bar, .bumper]
     private static let all: [HoleFeature] = [.block, .triangle, .bar, .bumper, .kicker, .slope]
 
-    /// Hole 1 to 9. Hole 1 is short and open (often a hole in one); hole 9
-    /// is long and winding, with kickers and slopes.
+    /// Tiers 1 to 5; a game plays 1, 3 and 5. The shapes follow the
+    /// GamePigeon table in the Phase 15.5 spec. The features are Part E3's
+    /// tiers 1, 3, 5, 7 and 9 until Part E places them by job.
     static let tiers: [HoleTier] = [
-        HoleTier(pathCells: 3...4, turns: 0...1, minRows: 3, widenChance: 25, roomChance: 0, features: 0...2,
-                 kinds: [.block, .bumper], required: [], lineOfSight: true),
-        HoleTier(pathCells: 4...6, turns: 0...2, minRows: 3, widenChance: 30, roomChance: 0, features: 1...2,
-                 kinds: [.block, .triangle, .bumper], required: [], lineOfSight: false),
-        HoleTier(pathCells: 5...7, turns: 1...2, minRows: 3, widenChance: 30, roomChance: 40, features: 1...3,
-                 kinds: statics, required: [], lineOfSight: false),
-        HoleTier(pathCells: 6...8, turns: 1...3, minRows: 4, widenChance: 35, roomChance: 40, features: 2...3,
-                 kinds: statics + [.kicker], required: [], lineOfSight: false),
-        HoleTier(pathCells: 7...9, turns: 2...3, minRows: 4, widenChance: 35, roomChance: 40, features: 2...5,
-                 kinds: all, required: [], lineOfSight: false),
-        HoleTier(pathCells: 8...10, turns: 2...4, minRows: 4, widenChance: 35, roomChance: 40, features: 3...4,
-                 kinds: all, required: [], lineOfSight: false),
-        HoleTier(pathCells: 9...11, turns: 2...4, minRows: 5, widenChance: 40, roomChance: 40, features: 3...5,
-                 kinds: all, required: [.slope], lineOfSight: false),
-        HoleTier(pathCells: 10...12, turns: 3...4, minRows: 5, widenChance: 40, roomChance: 40, features: 4...5,
-                 kinds: all, required: [.kicker], lineOfSight: false),
-        HoleTier(pathCells: 11...13, turns: 3...5, minRows: 5, widenChance: 40, roomChance: 40, features: 4...7,
-                 kinds: all, required: [.kicker, .slope], lineOfSight: false),
+        HoleTier(columns: 4, rows: 6, pathCells: 5...6, turns: 0...1, minRows: 5, fairwayCells: 8...12,
+                 rooms: 1...1, roomSide: 2...2, necks: 1...1, arms: 1...1, islands: 0...0,
+                 wideNeckChance: 0, cupPocketChance: 50,
+                 features: 0...2, kinds: [.block, .bumper], required: [], lineOfSight: true),
+        HoleTier(columns: 5, rows: 7, pathCells: 8...11, turns: 1...3, minRows: 5, fairwayCells: 16...22,
+                 rooms: 2...2, roomSide: 2...3, necks: 2...3, arms: 1...2, islands: 0...0,
+                 wideNeckChance: 20, cupPocketChance: 60,
+                 features: 1...3, kinds: statics, required: [], lineOfSight: false),
+        HoleTier(columns: 7, rows: 7, pathCells: 10...14, turns: 1...4, minRows: 6, fairwayCells: 26...36,
+                 rooms: 2...3, roomSide: 3...3, necks: 2...3, arms: 2...3, islands: 1...3,
+                 wideNeckChance: 25, cupPocketChance: 60,
+                 features: 2...5, kinds: all, required: [], lineOfSight: false),
+        HoleTier(columns: 6, rows: 10, pathCells: 12...16, turns: 1...4, minRows: 8, fairwayCells: 28...36,
+                 rooms: 3...3, roomSide: 3...3, necks: 3...4, arms: 3...4, islands: 0...1,
+                 wideNeckChance: 25, cupPocketChance: 60,
+                 features: 3...5, kinds: all, required: [.slope], lineOfSight: false),
+        HoleTier(columns: 8, rows: 9, pathCells: 13...18, turns: 2...5, minRows: 7, fairwayCells: 32...42,
+                 rooms: 3...4, roomSide: 3...3, necks: 3...4, arms: 3...5, islands: 0...2,
+                 wideNeckChance: 25, cupPocketChance: 60,
+                 features: 4...7, kinds: all, required: [.kicker, .slope], lineOfSight: false),
     ]
 
     // MARK: Constants (wire data)
 
-    private static let columns = MiniGolfCourse.gridColumns
     private static let cell = MiniGolfCourse.cellSize
     static let ballRadius = MiniGolfCourse.ballRadius
 
@@ -86,10 +99,13 @@ enum CourseGenerator {
     /// The cut's legs along each wall, half a cell...
     static let chamferLeg = cell / 2
     /// ...or a whole cell, a long 45° bank, when both walls are at least
-    /// `longChamferWall` (two cells) long and the corner's cell holds
-    /// neither the tee nor the cup (the long cut runs through its cell's center).
+    /// `longChamferWall` (two cells) long. The tee's and the cup's cells are
+    /// never cut.
     static let longChamferLeg = cell
     static let longChamferWall = 2 * cell
+    /// Percent chance a room's corner beside a side a neck leaves is cut a
+    /// whole cell, a funnel banking the ball toward the neck's mouth.
+    static let funnelChance = 60
     /// Percent chance an obstacle is tried on one of the path's inner cells,
     /// where the ball must travel, rather than anywhere on the fairway.
     static let onPathChance = 70
@@ -129,9 +145,15 @@ enum CourseGenerator {
     static let sampleStep = ballRadius
 
     private static let walkAttempts = 200
+    /// Shapes are cheap grid work, so most are drawn and thrown away.
+    private static let shapeAttempts = 400
     private static let layoutAttempts = 20
     private static let featureAttempts = 20
     private static let placementTries = 40
+    private static let armTries = 30
+    private static let maxNeckLength = 2
+    /// The most spine cells a room's stretch takes: a staircase across a 3×3 room.
+    private static let maxRoomStretch = 5
 
     // MARK: Generate
 
@@ -143,16 +165,15 @@ enum CourseGenerator {
         var rng = SplitMix64(seed: mixer.next())
 
         for _ in 0..<layoutAttempts {
-            guard let walk = walk(tier, &rng) else { continue }
-            let layout = layout(walk, widenChance: tier.widenChance, roomChance: tier.roomChance,
-                                chamferChance: chamferChance, rng: &rng)
+            guard let (walk, layout) = shapedLayout(tier, &rng) else { continue }
             let tee = walk.path[0].center
             let cup = walk.path[walk.path.count - 1].center
             if tier.lineOfSight, !isClearLine(from: tee, to: cup, walls: layout.walls, obstacles: []) { continue }
 
             for _ in 0..<featureAttempts {
                 guard let (obstacles, slopes) = placeFeatures(tier, layout: layout, path: walk.path, rng: &rng),
-                      isPassable(walls: layout.walls, obstacles: obstacles, rows: layout.rows, from: tee, to: cup)
+                      isPassable(walls: layout.walls, obstacles: obstacles, columns: layout.columns, rows: layout.rows,
+                                 from: tee, to: cup)
                 else { continue }
                 if tier.lineOfSight, !isClearLine(from: tee, to: cup, walls: layout.walls, obstacles: obstacles) { continue }
                 return course(hole: hole, walk: walk, layout: layout, obstacles: obstacles, slopes: slopes)
@@ -164,11 +185,18 @@ enum CourseGenerator {
     /// A straight fairway with nothing on it, which every check passes. The
     /// validity sweep expects never to see it.
     static func fallback(hole: Int, tier: HoleTier) -> MiniGolfCourse {
-        let rows = min(tier.pathCells.lowerBound, MiniGolfCourse.gridRows)
-        let walk = Walk(path: (0..<rows).map { CourseCell(column: columns / 2, row: $0) }, turns: 0)
+        let column = tier.columns / 2
+        let path = (0..<tier.minRows).map { CourseCell(column: column, row: $0) }
+        var board = Board(columns: tier.columns, rows: path.count)
+        for (i, c) in path.enumerated() {
+            board.set(c, i == 0 ? 0 : i == path.count - 1 ? 2 : 1)
+        }
+        let pieces = [CoursePiece(kind: .tee, cells: [path[0]]),
+                      CoursePiece(kind: .neck, cells: Array(path.dropFirst().dropLast())),
+                      CoursePiece(kind: .cup, cells: [path[path.count - 1]])]
         var unused = SplitMix64(seed: 0)
-        let layout = layout(walk, widenChance: 0, roomChance: 0, chamferChance: 0, rng: &unused)
-        return course(hole: hole, walk: walk, layout: layout, obstacles: [], slopes: [])
+        let layout = layout(board, pieces: pieces, keep: [], funnels: [], chamferChance: 0, rng: &unused)
+        return course(hole: hole, walk: Walk(path: path, turns: 0), layout: layout, obstacles: [], slopes: [])
     }
 
     private static func course(hole: Int, walk: Walk, layout: Layout,
@@ -176,9 +204,22 @@ enum CourseGenerator {
         let features = obstacles.count + slopes.count
         let par = hole == 1 ? 2 : min(5, max(2, 2 + (walk.path.count - 3) / 4 + walk.turns / 2 + features / 4))
         return MiniGolfCourse(
-            hole: hole, rows: layout.rows, cells: layout.cells, path: walk.path, turns: walk.turns,
-            outline: layout.outline, islands: layout.islands, obstacles: obstacles, slopes: slopes,
+            hole: hole, columns: layout.columns, rows: layout.rows, cells: layout.cells, pieces: layout.pieces,
+            path: walk.path, turns: walk.turns, outline: layout.outline, islands: layout.islands,
+            obstacles: obstacles, slopes: slopes,
             tee: walk.path[0].center, cup: walk.path[walk.path.count - 1].center, par: par)
+    }
+
+    /// A spine cut into pieces and laid out, drawn until one passes.
+    private static func shapedLayout(_ tier: HoleTier, _ rng: inout SplitMix64) -> (Walk, Layout)? {
+        for _ in 0..<shapeAttempts {
+            guard let walk = walk(tier, &rng), let shape = shape(tier, walk, &rng) else { continue }
+            let ends = [walk.path[0], walk.path[walk.path.count - 1]]
+            let layout = layout(shape.board, pieces: shape.pieces, keep: ends, funnels: shape.funnels,
+                                chamferChance: chamferChance, rng: &rng)
+            return (walk, layout)
+        }
+        return nil
     }
 
     // MARK: Walk
@@ -191,38 +232,40 @@ enum CourseGenerator {
     private enum Heading {
         case up, left, right
 
-        var step: (dc: Int, dr: Int) {
+        var step: CoursePoint {
             switch self {
-            case .up: (0, 1)
-            case .left: (-1, 0)
-            case .right: (1, 0)
+            case .up: CoursePoint(x: 0, y: 1)
+            case .left: CoursePoint(x: -1, y: 0)
+            case .right: CoursePoint(x: 1, y: 0)
             }
         }
     }
 
-    private static func canMove(_ c: CourseCell, _ h: Heading) -> Bool {
+    private static func canMove(_ c: CourseCell, _ h: Heading, _ tier: HoleTier) -> Bool {
         let s = h.step
-        return (0..<columns).contains(c.column + s.dc) && c.row + s.dr < MiniGolfCourse.gridRows
+        let column = c.column + s.x
+        return column >= 0 && column < tier.columns && c.row + s.y < tier.rows
     }
 
     /// Up, left or right, never down and never back the way it came, so it
     /// never revisits a cell: each row is entered once, from below, and run
-    /// along one way. The cup, its last cell, is in its top row.
+    /// along one way. Its first step is up, out of the tee's pocket. The
+    /// cup, its last cell, is in its top row.
     private static func walk(_ tier: HoleTier, _ rng: inout SplitMix64) -> Walk? {
         for _ in 0..<walkAttempts {
             let length = rng.pick(tier.pathCells)
-            var cell = CourseCell(column: rng.below(columns), row: 0)
+            var cell = CourseCell(column: rng.below(tier.columns), row: 0)
             var path = [cell]
             var heading = Heading.up
             var turns = 0
             while path.count < length {
-                let canContinue = canMove(cell, heading)
+                let canContinue = canMove(cell, heading, tier)
                 var next: Heading?
-                if canContinue, rng.chance(keepHeadingChance) {
+                if canContinue, path.count == 1 || rng.chance(keepHeadingChance) {
                     next = heading
                 } else {
                     let options: [Heading] = heading == .up ? [.left, .right] : [.up]
-                    let open = options.filter { canMove(cell, $0) }
+                    let open = options.filter { canMove(cell, $0, tier) }
                     if !open.isEmpty {
                         next = open[rng.below(open.count)]
                     } else if canContinue {
@@ -231,11 +274,10 @@ enum CourseGenerator {
                 }
                 guard let h = next else { break }
                 if h != heading {
-                    // Leaving the tee sideways is the walk's heading, not a corner.
-                    if path.count > 1 { turns += 1 }
+                    turns += 1
                     heading = h
                 }
-                cell = CourseCell(column: cell.column + h.step.dc, row: cell.row + h.step.dr)
+                cell = offset(cell, h.step)
                 path.append(cell)
             }
             if path.count == length, tier.turns.contains(turns), cell.row + 1 >= tier.minRows {
@@ -245,11 +287,411 @@ enum CourseGenerator {
         return nil
     }
 
+    // MARK: Pieces
+
+    /// The cells of a hole being built, each owned by one piece (an index
+    /// into the pieces) or empty, and the pairs of cells where two pieces
+    /// are joined.
+    struct Board {
+        let columns: Int
+        let rows: Int
+        private var owners: [Int]
+        /// `key(a, b)` of each joined pair. Only tested for membership.
+        private var joints: Set<Int> = []
+
+        init(columns: Int, rows: Int) {
+            self.columns = columns
+            self.rows = rows
+            owners = Array(repeating: -1, count: columns * rows)
+        }
+
+        func contains(_ c: CourseCell) -> Bool {
+            (0..<columns).contains(c.column) && (0..<rows).contains(c.row)
+        }
+
+        /// The owning piece, or -1 when empty or off the grid.
+        func owner(_ c: CourseCell) -> Int {
+            contains(c) ? owners[c.row * columns + c.column] : -1
+        }
+
+        func isFilled(_ c: Int, _ r: Int) -> Bool {
+            owner(CourseCell(column: c, row: r)) >= 0
+        }
+
+        mutating func set(_ c: CourseCell, _ piece: Int) {
+            owners[c.row * columns + c.column] = piece
+        }
+
+        private func key(_ a: CourseCell, _ b: CourseCell) -> Int {
+            let i = a.row * columns + a.column, j = b.row * columns + b.column
+            return min(i, j) * owners.count + max(i, j)
+        }
+
+        mutating func join(_ a: CourseCell, _ b: CourseCell) {
+            joints.insert(key(a, b))
+        }
+
+        mutating func unjoin(_ a: CourseCell, _ b: CourseCell) {
+            joints.remove(key(a, b))
+        }
+
+        /// Pieces touch only at their joints, and no two cells touch only
+        /// at a corner, which would pinch the outline to a point. This one
+        /// rule walls every neck, keeps the tee's and cup's pockets to one
+        /// neighbor, keeps rooms apart and arms dead ends. With `near`, only
+        /// around those cells: what a placement could have broken.
+        func isConsistent(near changed: [CourseCell]? = nil) -> Bool {
+            var c0 = 0, c1 = columns - 1, r0 = 0, r1 = rows - 1
+            if let changed, let first = changed.first {
+                c0 = first.column
+                c1 = first.column
+                r0 = first.row
+                r1 = first.row
+                for c in changed {
+                    c0 = min(c0, c.column)
+                    c1 = max(c1, c.column)
+                    r0 = min(r0, c.row)
+                    r1 = max(r1, c.row)
+                }
+                c0 = max(0, c0 - 1)
+                r0 = max(0, r0 - 1)
+                c1 = min(columns - 1, c1 + 1)
+                r1 = min(rows - 1, r1 + 1)
+            }
+            // Raw indices: this runs for every candidate placement, and
+            // unoptimized test builds don't inline CourseCell's helpers.
+            func at(_ c: Int, _ r: Int) -> Int {
+                c < columns && r < rows ? owners[r * columns + c] : -1
+            }
+            for r in r0...r1 {
+                for c in c0...c1 {
+                    let i = r * columns + c, o = owners[i]
+                    let right = at(c + 1, r), up = at(c, r + 1)
+                    if o >= 0 {
+                        if right >= 0, right != o, !joints.contains(i * owners.count + i + 1) { return false }
+                        if up >= 0, up != o, !joints.contains(i * owners.count + i + columns) { return false }
+                    }
+                    let a = o >= 0, b = right >= 0, d = up >= 0, e = at(c + 1, r + 1) >= 0
+                    if (a && e && !b && !d) || (b && d && !a && !e) { return false }
+                }
+            }
+            return true
+        }
+
+        /// The filled cells, by row, then column.
+        var cells: [CourseCell] {
+            (0..<rows).flatMap { r in (0..<columns).map { CourseCell(column: $0, row: r) } }.filter { owner($0) >= 0 }
+        }
+    }
+
+    private struct Rect {
+        let x0: Int, y0: Int, w: Int, h: Int
+
+        func contains(_ c: CourseCell) -> Bool {
+            (x0..<(x0 + w)).contains(c.column) && (y0..<(y0 + h)).contains(c.row)
+        }
+
+        var cells: [CourseCell] {
+            (y0..<(y0 + h)).flatMap { r in (x0..<(x0 + w)).map { CourseCell(column: $0, row: r) } }
+        }
+    }
+
+    private struct Piece {
+        let kind: CoursePiece.Kind
+        var cells: [CourseCell]
+        /// A room's rectangle, once grown.
+        var rect: Rect?
+    }
+
+    private struct Shape {
+        let board: Board
+        let pieces: [CoursePiece]
+        /// Room corners that may be cut a whole cell toward a neck.
+        let funnels: [CoursePoint]
+    }
+
+    /// Unit steps on the grid, as (column, row) offsets: up, down, left, right.
+    private static let sides = [CoursePoint(x: 0, y: 1), CoursePoint(x: 0, y: -1),
+                                CoursePoint(x: -1, y: 0), CoursePoint(x: 1, y: 0)]
+
+    private static func step(_ a: CourseCell, _ b: CourseCell) -> CoursePoint {
+        CoursePoint(x: b.column - a.column, y: b.row - a.row)
+    }
+
+    private static func offset(_ c: CourseCell, _ d: CoursePoint, by k: Int = 1) -> CourseCell {
+        CourseCell(column: c.column + d.x * k, row: c.row + d.y * k)
+    }
+
+    /// Cuts the spine into pieces and grows them; nil when the draw doesn't fit.
+    private static func shape(_ tier: HoleTier, _ walk: Walk, _ rng: inout SplitMix64) -> Shape? {
+        let path = walk.path, n = path.count
+        let cupCell = path[n - 1]
+        let rows = cupCell.row + 1
+
+        // The stretches between the tee and the cup: rooms and necks, alternating.
+        let cupPocket = rng.chance(tier.cupPocketChance)
+        let roomCount = rng.pick(tier.rooms), neckCount = rng.pick(tier.necks)
+        guard abs(roomCount - neckCount) <= 1 else { return nil }
+        let startsWithRoom = roomCount == neckCount ? rng.chance(50) : roomCount > neckCount
+        let kinds: [CoursePiece.Kind] = (0..<(roomCount + neckCount)).map { ($0 % 2 == 0) == startsWithRoom ? .room : .neck }
+        if !cupPocket, kinds.last != .room { return nil }
+        // Spine cells after the tee, through the last stretch; a room at the
+        // end takes the cup's cell as its corner.
+        let end = cupPocket ? n - 2 : n - 1
+        // steps[i] is the step into spine cell i.
+        let steps = [CoursePoint(x: 0, y: 0)] + (1..<n).map { step(path[$0 - 1], path[$0]) }
+        /// A neck over spine cells first...last is straight, into it and out of it.
+        func isStraight(_ first: Int, _ last: Int) -> Bool {
+            var i = first + 1
+            while i <= last + 1 {
+                if steps[i] != steps[first] { return false }
+                i += 1
+            }
+            return true
+        }
+        /// A stretch may end at `last` if the stretches after it can still
+        /// fill the spine to `end`, a neck straight.
+        func canEnd(_ kind: CoursePiece.Kind, from first: Int, at last: Int, piece k: Int) -> Bool {
+            let after = kinds.count - 1 - k
+            guard after == 0 ? last == end : last + after <= end else { return false }
+            // A room holding the cup is entered before it, so the cup keeps
+            // a wall on both outer sides.
+            if after == 0, !cupPocket, last == first { return false }
+            if kind == .neck, !isStraight(first, last) { return false }
+            // One stretch ahead: a room leaves room for a straight neck after it.
+            guard after > 0, kinds[k + 1] == .neck else { return true }
+            return (1...maxNeckLength).contains { length in
+                let neckLast = last + length
+                return (after == 1 ? neckLast == end : neckLast + after - 1 <= end) && isStraight(last + 1, neckLast)
+            }
+        }
+
+        var board = Board(columns: tier.columns, rows: rows)
+        var pieces = [Piece(kind: .tee, cells: [path[0]])]
+        board.set(path[0], 0)
+        /// Each neck's piece and its spine indices.
+        var necks: [(piece: Int, first: Int, last: Int)] = []
+        var first = 1
+        for (k, kind) in kinds.enumerated() {
+            let longest = kind == .neck ? maxNeckLength : maxRoomStretch
+            let options = (1...longest).filter { canEnd(kind, from: first, at: first + $0 - 1, piece: k) }
+            guard !options.isEmpty else { return nil }
+            let last = first + options[rng.below(options.count)] - 1
+            if kind == .neck { necks.append((pieces.count, first, last)) }
+            for i in first...last {
+                board.set(path[i], pieces.count)
+            }
+            pieces.append(Piece(kind: kind, cells: Array(path[first...last])))
+            first = last + 1
+        }
+        if cupPocket {
+            board.set(cupCell, pieces.count)
+            pieces.append(Piece(kind: .cup, cells: [cupCell]))
+        }
+        for i in 1..<n where board.owner(path[i - 1]) != board.owner(path[i]) {
+            board.join(path[i - 1], path[i])
+        }
+        guard board.isConsistent() else { return nil }
+
+        // Rooms: each grows a rectangle around its stretch, the largest size
+        // first so a room is as big as fits, each size upright or turned in
+        // either order.
+        var sizes: [(long: Int, short: Int)] = []
+        for long in tier.roomSide {
+            for short in 2...long {
+                sizes.append((long, short))
+            }
+        }
+        // No ties, so the order never rests on an unstable sort.
+        sizes.sort { ($0.long * $0.short, $0.long) > ($1.long * $1.short, $1.long) }
+        for p in pieces.indices where pieces[p].kind == .room {
+            let order = sizes.flatMap { s -> [(w: Int, h: Int)] in
+                if s.long == s.short { return [(s.long, s.short)] }
+                return rng.chance(50) ? [(s.long, s.short), (s.short, s.long)] : [(s.short, s.long), (s.long, s.short)]
+            }
+            let isCupRoom = !cupPocket && p == pieces.count - 1
+            guard let rect = grow(pieces[p].cells, piece: p, sizes: order, cup: isCupRoom ? cupCell : nil,
+                                  board: &board, rng: &rng)
+            else { return nil }
+            pieces[p].rect = rect
+            pieces[p].cells = rect.cells
+        }
+
+        // Wide necks: a second lane beside the first, opening into the same rooms.
+        for neck in necks where rng.chance(tier.wideNeckChance) {
+            let back = path[neck.first - 1], front = path[neck.last + 1]
+            guard pieces[board.owner(back)].kind == .room, pieces[board.owner(front)].kind == .room else { continue }
+            let axis = step(back, path[neck.first])
+            let across = axis.x == 0 ? [sides[2], sides[3]] : [sides[1], sides[0]]
+            let order = rng.chance(50) ? across : across.reversed()
+            for side in order {
+                let lane = pieces[neck.piece].cells.map { offset($0, side) }
+                let laneBack = offset(back, side), laneFront = offset(front, side)
+                guard laneBack != cupCell, laneFront != cupCell,
+                      board.owner(laneBack) == board.owner(back), board.owner(laneFront) == board.owner(front),
+                      lane.allSatisfy({ board.contains($0) && board.owner($0) < 0 })
+                else { continue }
+                for c in lane {
+                    board.set(c, neck.piece)
+                }
+                board.join(lane[0], laneBack)
+                board.join(lane[lane.count - 1], laneFront)
+                if board.isConsistent(near: lane) {
+                    pieces[neck.piece].cells += lane
+                    break
+                }
+                for c in lane {
+                    board.set(c, -1)
+                }
+                board.unjoin(lane[0], laneBack)
+                board.unjoin(lane[lane.count - 1], laneFront)
+            }
+        }
+
+        // Arms: dead ends off a room's side, never off the cup's cell.
+        var roots: [(cell: CourseCell, side: CoursePoint)] = []
+        for piece in pieces where piece.kind == .room {
+            guard let rect = piece.rect else { continue }
+            for c in rect.cells where c != cupCell {
+                for side in sides where !rect.contains(offset(c, side)) {
+                    roots.append((c, side))
+                }
+            }
+        }
+        let armTarget = rng.pick(tier.arms)
+        var armCount = 0
+        for _ in 0..<armTries where armCount < armTarget && !roots.isEmpty {
+            let root = roots[rng.below(roots.count)]
+            let arm = (1...(1 + rng.below(2))).map { offset(root.cell, root.side, by: $0) }
+            guard arm.allSatisfy({ board.contains($0) && board.owner($0) < 0 }) else { continue }
+            for c in arm {
+                board.set(c, pieces.count)
+            }
+            board.join(root.cell, arm[0])
+            if board.isConsistent(near: arm) {
+                pieces.append(Piece(kind: .arm, cells: arm))
+                armCount += 1
+            } else {
+                for c in arm {
+                    board.set(c, -1)
+                }
+                board.unjoin(root.cell, arm[0])
+            }
+        }
+        guard armCount >= tier.arms.lowerBound else { return nil }
+
+        // Islands: a 3×3 room's center, where the spine doesn't run.
+        var ringable = pieces.indices.filter { p in
+            guard let r = pieces[p].rect, r.w >= 3, r.h >= 3 else { return false }
+            return !path.contains(CourseCell(column: r.x0 + r.w / 2, row: r.y0 + r.h / 2))
+        }
+        let islandTarget = rng.pick(tier.islands)
+        var islandCount = 0
+        while islandCount < islandTarget, !ringable.isEmpty {
+            let p = ringable.remove(at: rng.below(ringable.count))
+            guard let r = pieces[p].rect else { continue }
+            let center = CourseCell(column: r.x0 + r.w / 2, row: r.y0 + r.h / 2)
+            board.set(center, -1)
+            pieces[p].cells.removeAll { $0 == center }
+            islandCount += 1
+        }
+        guard islandCount >= tier.islands.lowerBound else { return nil }
+
+        let cells = board.cells
+        guard tier.fairwayCells.contains(cells.count), isConnected(cells) else { return nil }
+
+        return Shape(board: board,
+                     pieces: pieces.map { CoursePiece(kind: $0.kind, cells: $0.cells.sorted { ($0.row, $0.column) < ($1.row, $1.column) }) },
+                     funnels: funnels(pieces, board: board))
+    }
+
+    /// The stretch's room: the first size, then offset, that holds the
+    /// stretch, takes only empty cells and keeps the board consistent. A
+    /// room ending at the cup has it on a top corner.
+    private static func grow(_ stretch: [CourseCell], piece p: Int, sizes: [(w: Int, h: Int)], cup: CourseCell?,
+                             board: inout Board, rng: inout SplitMix64) -> Rect? {
+        let columns = stretch.map(\.column), rows = stretch.map(\.row)
+        let minC = columns.min() ?? 0, maxC = columns.max() ?? 0, minR = rows.min() ?? 0, maxR = rows.max() ?? 0
+        for size in sizes {
+            let xLo = max(0, maxC - size.w + 1), xHi = min(minC, board.columns - size.w)
+            let yLo = max(0, maxR - size.h + 1), yHi = min(minR, board.rows - size.h)
+            guard xLo <= xHi, yLo <= yHi else { continue }
+            let offsets = (xLo...xHi).flatMap { x in (yLo...yHi).map { (x, $0) } }
+            let start = rng.below(offsets.count)
+            for k in offsets.indices {
+                let (x0, y0) = offsets[(start + k) % offsets.count]
+                if let cup, cup.row != y0 + size.h - 1 || (cup.column != x0 && cup.column != x0 + size.w - 1) { continue }
+                var added: [CourseCell] = []
+                var free = true
+                for r in y0..<(y0 + size.h) where free {
+                    for c in x0..<(x0 + size.w) {
+                        let cell = CourseCell(column: c, row: r), o = board.owner(cell)
+                        if o == p { continue }
+                        if o >= 0 {
+                            free = false
+                            break
+                        }
+                        added.append(cell)
+                    }
+                }
+                guard free else { continue }
+                for c in added {
+                    board.set(c, p)
+                }
+                if board.isConsistent(near: added) { return Rect(x0: x0, y0: y0, w: size.w, h: size.h) }
+                for c in added {
+                    board.set(c, -1)
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func isConnected(_ cells: [CourseCell]) -> Bool {
+        guard let first = cells.first else { return false }
+        var seen: Set<CourseCell> = [first]
+        var stack = [first]
+        while let c = stack.popLast() {
+            for side in sides {
+                let n = offset(c, side)
+                if cells.contains(n), !seen.contains(n) {
+                    seen.insert(n)
+                    stack.append(n)
+                }
+            }
+        }
+        return seen.count == cells.count
+    }
+
+    /// The outline corners of rooms on a side that a neck leaves, in course
+    /// units. A neck cell beside a room is always a joint (`isConsistent`).
+    private static func funnels(_ pieces: [Piece], board: Board) -> [CoursePoint] {
+        var out: [CoursePoint] = []
+        for piece in pieces {
+            guard let r = piece.rect else { continue }
+            func neckLeaves(_ side: CoursePoint) -> Bool {
+                r.cells.contains { c in
+                    let n = offset(c, side)
+                    return !r.contains(n) && board.owner(n) >= 0 && pieces[board.owner(n)].kind == .neck
+                }
+            }
+            let up = neckLeaves(sides[0]), down = neckLeaves(sides[1]), left = neckLeaves(sides[2]), right = neckLeaves(sides[3])
+            let x0 = r.x0 * cell, x1 = (r.x0 + r.w) * cell, y0 = r.y0 * cell, y1 = (r.y0 + r.h) * cell
+            if down || left { out.append(CoursePoint(x: x0, y: y0)) }
+            if down || right { out.append(CoursePoint(x: x1, y: y0)) }
+            if up || right { out.append(CoursePoint(x: x1, y: y1)) }
+            if up || left { out.append(CoursePoint(x: x0, y: y1)) }
+        }
+        return out
+    }
+
     // MARK: Layout
 
     struct Layout {
+        let columns: Int
         let rows: Int
         let cells: [CourseCell]
+        let pieces: [CoursePiece]
         let outline: [CoursePoint]
         let islands: [[CoursePoint]]
         /// Cells with a corner cut off, which slopes skip.
@@ -257,67 +699,13 @@ enum CourseGenerator {
         let walls: [CourseSegment]
     }
 
-    private struct Grid {
-        let rows: Int
-        private var filled: [Bool]
-
-        init(rows: Int) {
-            self.rows = rows
-            filled = Array(repeating: false, count: CourseGenerator.columns * rows)
-        }
-
-        func isFilled(_ c: Int, _ r: Int) -> Bool {
-            (0..<CourseGenerator.columns).contains(c) && (0..<rows).contains(r) && filled[r * CourseGenerator.columns + c]
-        }
-
-        mutating func fill(_ c: Int, _ r: Int) {
-            filled[r * CourseGenerator.columns + c] = true
-        }
-    }
-
-    private static func layout(_ walk: Walk, widenChance: Int, roomChance: Int, chamferChance: Int,
-                               rng: inout SplitMix64) -> Layout {
-        let rows = walk.path[walk.path.count - 1].row + 1
-        var grid = Grid(rows: rows)
-        for c in walk.path { grid.fill(c.column, c.row) }
-
-        // A room: one inner path cell opens into one of the four 2×2 blocks
-        // around it that fits the grid's columns and the path's rows.
-        if walk.path.count > 2, rng.chance(roomChance) {
-            let c = walk.path[1 + rng.below(walk.path.count - 2)]
-            let blocks = [(-1, -1), (0, -1), (-1, 0), (0, 0)].filter { dc, dr in
-                (0..<(columns - 1)).contains(c.column + dc) && (0..<(rows - 1)).contains(c.row + dr)
-            }
-            if !blocks.isEmpty {
-                let (dc, dr) = blocks[rng.below(blocks.count)]
-                for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    grid.fill(c.column + dc + x, c.row + dr + y)
-                }
-            }
-        }
-
-        // Widen within the path's rows, so the cup stays in the top row.
-        for c in walk.path {
-            for (dc, dr) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
-                let nc = c.column + dc, nr = c.row + dr
-                guard (0..<columns).contains(nc), (0..<rows).contains(nr), !grid.isFilled(nc, nr) else { continue }
-                if rng.chance(widenChance) { grid.fill(nc, nr) }
-            }
-        }
-        fillPinches(&grid)
-
-        var cells: [CourseCell] = []
-        for r in 0..<rows {
-            for c in 0..<columns where grid.isFilled(c, r) {
-                cells.append(CourseCell(column: c, row: r))
-            }
-        }
-
+    private static func layout(_ board: Board, pieces: [CoursePiece], keep: [CourseCell], funnels: [CoursePoint],
+                               chamferChance: Int, rng: inout SplitMix64) -> Layout {
         // The filled cells are 4-connected and pinch-free, so their boundary
         // is one counterclockwise outline plus a clockwise loop per island.
         var outline: [CoursePoint] = []
         var islands: [[CoursePoint]] = []
-        for loop in traceLoops(grid) {
+        for loop in traceLoops(board) {
             if doubledArea(loop) > 0 {
                 outline = loop
             } else {
@@ -325,59 +713,36 @@ enum CourseGenerator {
             }
         }
         precondition(!outline.isEmpty, "a fairway always has an outline")
-        let (cut, chamfered) = chamfer(outline, chance: chamferChance,
-                                       keepCenters: [walk.path[0], walk.path[walk.path.count - 1]], rng: &rng)
+        let (cut, chamfered) = chamfer(outline, chance: chamferChance, keep: keep, funnels: funnels, rng: &rng)
 
-        return Layout(rows: rows, cells: cells, outline: cut, islands: islands, chamfered: chamfered,
-                      walls: segments(of: [cut] + islands))
-    }
-
-    /// Two cells touching only at a corner would pinch the outline to a
-    /// point; filling one of the other two keeps every wall loop simple.
-    private static func fillPinches(_ grid: inout Grid) {
-        var changed = true
-        while changed {
-            changed = false
-            for r in 0..<(grid.rows - 1) {
-                for c in 0..<(columns - 1) {
-                    let a = grid.isFilled(c, r), b = grid.isFilled(c + 1, r)
-                    let d = grid.isFilled(c, r + 1), e = grid.isFilled(c + 1, r + 1)
-                    if a, e, !b, !d {
-                        grid.fill(c + 1, r)
-                        changed = true
-                    } else if b, d, !a, !e {
-                        grid.fill(c, r)
-                        changed = true
-                    }
-                }
-            }
-        }
+        return Layout(columns: board.columns, rows: board.rows, cells: board.cells, pieces: pieces,
+                      outline: cut, islands: islands, chamfered: chamfered, walls: segments(of: [cut] + islands))
     }
 
     /// Every boundary edge with the fairway on its left, chained into loops,
     /// collinear runs merged, each loop starting at its lowest, then
     /// leftmost corner.
-    private static func traceLoops(_ grid: Grid) -> [[CoursePoint]] {
+    private static func traceLoops(_ board: Board) -> [[CoursePoint]] {
         var starts: [CoursePoint] = []
         var ends: [CoursePoint] = []
         func edge(_ a: (Int, Int), _ b: (Int, Int)) {
             starts.append(CoursePoint(x: a.0 * cell, y: a.1 * cell))
             ends.append(CoursePoint(x: b.0 * cell, y: b.1 * cell))
         }
-        for r in 0..<grid.rows {
-            for c in 0..<columns where grid.isFilled(c, r) {
-                if !grid.isFilled(c, r - 1) { edge((c, r), (c + 1, r)) }
-                if !grid.isFilled(c + 1, r) { edge((c + 1, r), (c + 1, r + 1)) }
-                if !grid.isFilled(c, r + 1) { edge((c + 1, r + 1), (c, r + 1)) }
-                if !grid.isFilled(c - 1, r) { edge((c, r + 1), (c, r)) }
+        for r in 0..<board.rows {
+            for c in 0..<board.columns where board.isFilled(c, r) {
+                if !board.isFilled(c, r - 1) { edge((c, r), (c + 1, r)) }
+                if !board.isFilled(c + 1, r) { edge((c + 1, r), (c + 1, r + 1)) }
+                if !board.isFilled(c, r + 1) { edge((c + 1, r + 1), (c, r + 1)) }
+                if !board.isFilled(c - 1, r) { edge((c, r + 1), (c, r)) }
             }
         }
 
-        let stride = columns + 1
+        let stride = board.columns + 1
         func vertex(_ p: CoursePoint) -> Int { (p.y / cell) * stride + p.x / cell }
-        var outgoing = Array(repeating: -1, count: stride * (grid.rows + 1))
+        var outgoing = Array(repeating: -1, count: stride * (board.rows + 1))
         for i in starts.indices {
-            precondition(outgoing[vertex(starts[i])] == -1, "pinches are filled before tracing")
+            precondition(outgoing[vertex(starts[i])] == -1, "a shape has no pinches")
             outgoing[vertex(starts[i])] = i
         }
 
@@ -424,34 +789,53 @@ enum CourseGenerator {
         }
     }
 
-    /// Cuts convex corners at 45°, `chamferLeg` along each wall or
-    /// `longChamferLeg` where both walls are long and the corner's cell isn't
-    /// in `keepCenters`, and names the cell each cut corner belonged to.
-    private static func chamfer(_ outline: [CoursePoint], chance: Int, keepCenters: [CourseCell],
+    /// Cuts convex corners at 45°, except in the `keep` cells: a funnel
+    /// corner a whole cell with `funnelChance`, otherwise with `chance`,
+    /// `chamferLeg` along each wall or `longChamferLeg` where both walls are
+    /// long. Names the cell each cut corner belonged to.
+    private static func chamfer(_ outline: [CoursePoint], chance: Int, keep: [CourseCell], funnels: [CoursePoint],
                                 rng: inout SplitMix64) -> ([CoursePoint], [CourseCell]) {
         let n = outline.count
+        func turn(_ i: Int) -> Int {
+            let p = outline[(i + n - 1) % n], v = outline[i], q = outline[(i + 1) % n]
+            return (v - p).cross(q - v)
+        }
+        func length(_ a: CoursePoint, _ b: CoursePoint) -> Int { abs((b - a).x + (b - a).y) }
         var out: [CoursePoint] = []
         var cells: [CourseCell] = []
         for i in outline.indices {
             let p = outline[(i + n - 1) % n], v = outline[i], q = outline[(i + 1) % n]
-            guard (v - p).cross(q - v) > 0, rng.chance(chance) else {
-                out.append(v)
-                continue
-            }
             let alongP = (p - v).sign, alongQ = (q - v).sign
             let inside = v + (alongP + alongQ) * (cell / 2)
             let corner = CourseCell(column: inside.x / cell, row: inside.y / cell)
-            // A wall of two cells or more takes a whole-cell cut from each end
-            // and stays simple: two cuts meeting at its middle are merged below.
-            let isLong = abs((p - v).x + (p - v).y) >= longChamferWall
-                && abs((q - v).x + (q - v).y) >= longChamferWall
-                && !keepCenters.contains(corner)
-            let leg = isLong ? longChamferLeg : chamferLeg
+            guard turn(i) > 0, !keep.contains(corner) else {
+                out.append(v)
+                continue
+            }
+            // A whole-cell funnel stays simple if each wall is two cells, or
+            // one ending at a concave corner (the neck's mouth), which is
+            // never cut.
+            let wallP = length(p, v), wallQ = length(v, q)
+            let funnelFits = [(wallP, (i + n - 1) % n), (wallQ, (i + 1) % n)].allSatisfy { wall, far in
+                wall >= longChamferWall || (wall >= longChamferLeg && turn(far) < 0)
+            }
+            let leg: Int
+            if funnels.contains(v), funnelFits, rng.chance(funnelChance) {
+                leg = longChamferLeg
+            } else if rng.chance(chance) {
+                // A wall of two cells or more takes a whole-cell cut from each
+                // end and stays simple: two cuts meeting at its middle are merged below.
+                leg = wallP >= longChamferWall && wallQ >= longChamferWall ? longChamferLeg : chamferLeg
+            } else {
+                out.append(v)
+                continue
+            }
             out.append(v + alongP * leg)
             out.append(v + alongQ * leg)
             cells.append(corner)
         }
-        // Two cuts on a one-cell wall meet at its middle.
+        // Two cuts on a one-cell wall meet at its middle, and a funnel ends
+        // on the neck's mouth.
         var deduped: [CoursePoint] = []
         for p in out where deduped.last != p {
             deduped.append(p)
@@ -653,9 +1037,9 @@ enum CourseGenerator {
     /// wall and obstacle, and a 4-connected flood from the tee reaches the
     /// cup. No inside test is needed: a wall blocks a band 2 radii wide,
     /// which no 1-radius step can cross.
-    static func isPassable(walls: [CourseSegment], obstacles: [CourseObstacle], rows: Int,
+    static func isPassable(walls: [CourseSegment], obstacles: [CourseObstacle], columns: Int, rows: Int,
                            from tee: CoursePoint, to cup: CoursePoint) -> Bool {
-        let raster = raster(walls: walls, obstacles: obstacles, rows: rows)
+        let raster = raster(walls: walls, obstacles: obstacles, columns: columns, rows: rows)
         let nx = raster.width, ny = raster.height, step = raster.step
         // `blocked` doubles as the seen set.
         var blocked = raster.blocked
@@ -697,7 +1081,7 @@ enum CourseGenerator {
 
     /// The samples, every `sampleStep`, where a ball centered there would
     /// touch a wall or an obstacle.
-    static func raster(walls: [CourseSegment], obstacles: [CourseObstacle], rows: Int) -> CourseRaster {
+    static func raster(walls: [CourseSegment], obstacles: [CourseObstacle], columns: Int, rows: Int) -> CourseRaster {
         let r = ballRadius, step = sampleStep
         let nx = columns * cell / step + 1, ny = rows * cell / step + 1
         var blocked = Array(repeating: false, count: nx * ny)
