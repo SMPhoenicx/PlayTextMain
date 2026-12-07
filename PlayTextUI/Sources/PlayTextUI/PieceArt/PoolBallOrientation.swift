@@ -16,26 +16,12 @@ import simd
 
 public enum PoolBallOrientation {
 
-    /// How far a resting ball's disc leans off straight-on, in radians,
-    /// and how much the lean's direction turns from one id to the next. The
-    /// golden angle spreads the 16 directions evenly, so neighbors in the
-    /// rack never lean alike. Tuned on the phone.
-    static let restTilt: Float = 0.35
-    static let restTurnStep: Float = 2.39996
-
-    /// Disc 1 facing the viewer, north up: the ball turned -90° about x,
-    /// which takes its -y to the viewer and its north to the screen's up.
+    /// The orientation every ball starts in: disc 1 facing the viewer, north
+    /// up, so each number reads straight on (Suman, 2026-12-07). The ball
+    /// turned -90° about x, which takes its -y to the viewer and its north to
+    /// the screen's up.
     public static var front: simd_quatf {
         simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
-    }
-
-    /// The orientation a ball starts in: `front`, leaned `restTilt` about
-    /// an axis in the screen's plane that turns with the id. A lean keeps
-    /// the digits near upright (a whole-ball spin would turn a 6 into a 9).
-    public static func resting(_ id: Int) -> simd_quatf {
-        let turn = Float(id) * restTurnStep
-        let lean = simd_quatf(angle: restTilt, axis: SIMD3(cos(turn), sin(turn), 0))
-        return (lean * front).normalized
     }
 
     /// `q` after the ball rolls `d` (scene points, y up) without slipping:

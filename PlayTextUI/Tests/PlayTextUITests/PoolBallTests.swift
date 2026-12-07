@@ -33,7 +33,7 @@ struct PoolBallTests {
     func fullTurnReturns(direction: CGVector) {
         let radius: CGFloat = 12, steps = 100
         let step = 2 * .pi * radius / CGFloat(steps)
-        let start = PoolBallOrientation.resting(3)
+        let start = PoolBallOrientation.front
         var q = start
         for _ in 0..<steps {
             q = PoolBallOrientation.rolled(q, by: CGVector(dx: direction.dx * step, dy: direction.dy * step),
@@ -57,21 +57,9 @@ struct PoolBallTests {
 
     @Test("No move leaves the orientation as it was")
     func zeroRoll() {
-        let start = PoolBallOrientation.resting(5)
+        let start = PoolBallOrientation.front
 
         #expect(PoolBallOrientation.rolled(start, by: .zero, radius: 10).vector == start.vector)
-    }
-
-    @Test("Resting orientations differ by id, and each keeps north near the screen's up")
-    func restingVaries() {
-        let rests = (0...15).map(PoolBallOrientation.resting)
-
-        #expect(Set(rests.map(\.vector)).count == 16)
-        for rest in rests {
-            // A lean, not a spin: north stays within the tilt of straight up.
-            let north = rest.act(SIMD3(0, 0, 1))
-            #expect(north.y > cos(PoolBallOrientation.restTilt) - 1e-4)
-        }
     }
 
     // MARK: - Skins
@@ -206,21 +194,10 @@ struct PoolBallTests {
 
     // MARK: - Shared with the bubble's tests
 
-    /// A point on ball `id` at rest, in radii from its center (x right, y
-    /// up), that shows its plain skin color: lit, clear of the highlight, and
-    /// off both discs. Each candidate is lit and highlight-free; a disc leans
-    /// at most `restTilt`, so one of the four is always far enough from it.
-    static func plainPoint(_ id: Int) -> CGPoint? {
-        let rest = PoolBallOrientation.resting(id)
-        let discs = [SIMD3<Float>(0, -1, 0), SIMD3<Float>(0, 1, 0)].map { rest.act($0) }
-        let candidates: [SIMD2<Float>] = [SIMD2(0.5, 0), SIMD2(0, -0.5), SIMD2(-0.5, 0), SIMD2(0, 0.5)]
-        for candidate in candidates {
-            let n = SIMD3(candidate.x, candidate.y, (1 - simd_length_squared(candidate)).squareRoot())
-            // The disc's 0.5 rad and a margin for filtering.
-            if discs.allSatisfy({ acos(min(simd_dot($0, n), 1)) > 0.62 }) {
-                return CGPoint(x: CGFloat(candidate.x), y: CGFloat(candidate.y))
-            }
-        }
-        return nil
-    }
+    /// A point on a ball at rest, in radii from its center (x right, y up),
+    /// that shows its plain skin color: lit (n · L ≈ 0.8), clear of the
+    /// highlight, on the equator (a stripe's band), and 0.85 rad from the
+    /// front disc's center, past its 0.5 rad and a margin for filtering.
+    /// Touching rack neighbors' shadows don't reach it.
+    static let plainPoint = CGPoint(x: -0.75, y: 0)
 }

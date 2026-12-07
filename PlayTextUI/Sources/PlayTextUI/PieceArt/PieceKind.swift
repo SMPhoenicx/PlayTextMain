@@ -49,7 +49,7 @@ public enum PieceKind: Hashable, Sendable {
     /// with no letter, when `letter` is nil.
     case letterTile(Character?)
     /// An 8-Ball ball by id (0 the cue, 1–7 solids, 8, 9–15 stripes): a
-    /// lit sphere with its number discs, at its resting orientation, over a
+    /// lit sphere with a number disc facing the viewer, over a
     /// contact shadow (`color` is ignored; `PieceArt.poolBallColor`).
     case poolBall(Int)
     /// Mini Golf's ball: a flat cream ball with a soft drop shadow, in the

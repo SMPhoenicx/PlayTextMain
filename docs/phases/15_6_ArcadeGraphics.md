@@ -80,7 +80,7 @@ Handoff §2a, "The skins" and "Chat bubbles". After this Part, every pool ball i
 - Cached by id and `userInterfaceStyle`.
 
 **The orientation:** a new `PoolBallOrientation` in PlayTextUI, built on `simd_quatf`:
-- `resting(_ id:)`: the orientation a ball starts in. A disc faces the viewer with north up, then it turns by an angle fixed per id, so the rack doesn't look stamped. The constants `restTilt` and `restTurnStep` are tuned on the phone.
+- `front`: the orientation every ball starts in. Disc 1 faces the viewer with north up, so each number reads straight on.
 - `rolled(_ q:, by d: CGVector, radius:)`: the handoff's update, q ← normalize(q(â, |d|/r) · q) with â = (−d_y, d_x, 0)/|d|, scene y up. It returns q unchanged when |d| is 0.
 
 **The CPU ball:** a new `PoolBallRaster` in PlayTextUI.
@@ -90,7 +90,7 @@ Handoff §2a, "The skins" and "Chat bubbles". After this Part, every pool ball i
 
 **PieceArt `.poolBall(id)`:**
 - The contact shadow: an ellipse of 0.95 r × 0.82 r in `poolBallShadow`, offset (+0.22 r, +0.30 r) in PieceArt's y-down rect.
-- Then the raster at `resting(id)`.
+- Then the raster at `front`.
 - `poolBallShadowDrop` becomes the room the shadow needs inside the rect, so a ball and its shadow still fit the piece's rect.
 - The rim stroke and the oval highlight go.
 - `.golfBall` keeps today's drawing, moved into its own `drawGolfBall` unchanged.
@@ -121,14 +121,14 @@ Handoff §2a, "The skins" and "Chat bubbles". After this Part, every pool ball i
 
 **Phone checks:**
 1. A bubble and the table at rest show spheres lit from the top left, with numbers readable on both phones.
-2. The rack doesn't look stamped: discs are turned differently.
+2. Every ball at rest faces the viewer, its number upright.
 3. Dark mode looks the same: the balls don't change with the theme.
 4. Screenshot the table at rest and a bubble.
 
 ### Built (2026-12-06)
 
 - **Files:** `PieceArt/PoolBallOrientation.swift` and `PieceArt/PoolBallRaster.swift` (beside `PieceArt.swift`, not at the module's top level), and `PoolBallTests`.
-- **The rest orientation leans; it doesn't spin.** `resting(id)` is `front` (disc 1 straight on, north up) leaned `restTilt` (0.35 rad) about an axis in the screen's plane that turns `restTurnStep` (the golden angle) per id. Each disc leans a different way, so the rack isn't stamped, and every digit stays near upright: a spin about the view axis would turn some 6s into 9s.
+- **Every ball rests facing the viewer, number upright** (`front`, Suman 2026-12-07). The first build leaned each disc 0.35 rad in a direction fixed per id so the rack wasn't stamped; that was dropped for straight-on numbers.
 - **The raster samples the skin bilinearly,** as the Part B shader's linear-filtered texture does, not nearest as in `pool_ball_skins.html`.
 - **`poolBallShadowDrop` is 0.17,** derived from the shadow's constants: the shadow reaches 0.17 r right of the ball, and a square sprite splits its extra width either side. `PoolTableDrawing.ballRect` is now that same square (the ball at its top), so the bubble and the scene fit the shadow alike.
 - **The golf ball** keeps today's drawing (`drawGolfBall`, its own 0.12 drop) and sizes itself by the pool ball's room, so it draws exactly as before through `ballRect` and `ballSprite`. A plain square rect (its header avatar) now draws it about 4% smaller, and in the cup's shrink the ball sits 0.085 D above the sprite's anchor instead of 0.06 D, so it drifts about 0.02 D more as it shrinks. The comments in `MiniGolfRenderer` and `MiniGolfScene` that call it "the cue ball's drawing" are outside this Part's files and go stale until Phase 15.5 Part G.
@@ -158,7 +158,7 @@ Handoff §2a, "The shader", "The sprite" and "Rolling".
 - `moveBalls` rolls each ball by its move with `PoolBallOrientation.rolled` and sets `a_rot`.
 - The end-of-replay slide to the recorded spots rolls through the same update.
 - Pocket drops keep today's shrink and fade.
-- Orientations persist across redraws for the scene's life, so a settle never snaps a face. A new game's history resets them to `resting`.
+- Orientations persist across redraws for the scene's life, so a settle never snaps a face. A new game's history resets them to `front`.
 - English is drawn as plain rolling.
 
 **Tests (`PlayTextUITests`):** the shader is built with the `a_rot` attribute and the `u_aa` uniform, and a skin texture is the skin's size.

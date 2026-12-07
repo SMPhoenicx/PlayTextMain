@@ -159,12 +159,10 @@ struct EightBallRendererTests {
         let one = try #require(PoolTable.rack.first { $0.id == 1 }).point
 
         // On each ball where its plain color shows: lit, off its discs and its highlight.
-        let plainEight = try #require(PoolBallTests.plainPoint(8))
-        let plainOne = try #require(PoolBallTests.plainPoint(1))
-        let plainCue = try #require(PoolBallTests.plainPoint(0))
-        #expect(near(pixel(at: eight, offset: plainEight), rgb(Theme.current.markDark)))
-        #expect(near(pixel(at: one, offset: plainOne), rgb(PieceArt.poolBallColor(1))))
-        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), offset: plainCue), rgb(Theme.current.markCream)))
+        let plain = PoolBallTests.plainPoint
+        #expect(near(pixel(at: eight, offset: plain), rgb(Theme.current.markDark)))
+        #expect(near(pixel(at: one, offset: plain), rgb(PieceArt.poolBallColor(1))))
+        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), offset: plain), rgb(Theme.current.markCream)))
         // The cloth far from its lighter middle, the top cushion behind its
         // nose line, the wood between grain lines and sights, a side cap
         // beside its hole, and a pocket.

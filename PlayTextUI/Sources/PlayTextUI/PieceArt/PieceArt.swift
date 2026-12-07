@@ -138,7 +138,7 @@ public enum PieceArt {
 
     // A pool ball is a lit sphere (Phase 15.6 Part A, UIUX §2's one
     // exception to the matte rule): a contact shadow cast away from the
-    // light, then `PoolBallRaster`'s ball at its resting orientation. Its
+    // light, then `PoolBallRaster`'s ball facing the viewer (`PoolBallOrientation.front`). Its
     // markings come from a skin, an equirectangular (2:1) map of its surface.
 
     /// The contact shadow: an ellipse with these semi-axes (fractions of
@@ -187,7 +187,7 @@ public enum PieceArt {
         let device = ctx.userSpaceToDeviceSpaceTransform
         let pixels = Int((diameter * hypot(device.a, device.b)).rounded())
         guard let image = PoolBallRaster.image(id: id, diameter: pixels,
-                                               orientation: PoolBallOrientation.resting(id), traits: traits)
+                                               orientation: PoolBallOrientation.front, traits: traits)
         else { return }
         // `draw(_:in:)` paints y up; the context is y down.
         ctx.saveGState()
