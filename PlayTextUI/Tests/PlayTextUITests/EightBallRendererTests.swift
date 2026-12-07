@@ -144,10 +144,11 @@ struct EightBallRendererTests {
         let bitmap = try #require(Bitmap(EightBallRenderer.image(for: engine, size: size,
                                                                  traits: traits(.light, scale: scale))))
         let layout = EightBallRenderer.layout(size: size).layout
-        func pixel(at p: PoolPoint, right fraction: CGFloat = 0) -> [UInt8] {
+        func pixel(at p: PoolPoint, offset: CGPoint = .zero) -> [UInt8] {
             let point = layout.point(p)
-            return bitmap.pixel(x: Int((point.x + fraction * layout.ballDiameter) * scale),
-                                y: Int(point.y * scale)).rgb
+            let r = layout.ballDiameter / 2
+            return bitmap.pixel(x: Int((point.x + offset.x * r) * scale),
+                                y: Int((point.y - offset.y * r) * scale)).rgb
         }
         func rgb(_ color: UIColor) -> [UInt8] {
             let c = resolve(color, .light)
@@ -157,10 +158,13 @@ struct EightBallRendererTests {
         let eight = try #require(PoolTable.rack.first { $0.id == 8 }).point
         let one = try #require(PoolTable.rack.first { $0.id == 1 }).point
 
-        // Inside each ball's body, clear of its rim (0.44) and its glint (upper left).
-        #expect(near(pixel(at: eight, right: 0.3), rgb(Theme.current.markDark)))
-        #expect(near(pixel(at: one, right: 0.3), rgb(PieceArt.poolBallColor(1))))
-        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), right: 0.3), rgb(Theme.current.markCream)))
+        // On each ball where its plain color shows: lit, off its discs and its highlight.
+        let plainEight = try #require(PoolBallTests.plainPoint(8))
+        let plainOne = try #require(PoolBallTests.plainPoint(1))
+        let plainCue = try #require(PoolBallTests.plainPoint(0))
+        #expect(near(pixel(at: eight, offset: plainEight), rgb(Theme.current.markDark)))
+        #expect(near(pixel(at: one, offset: plainOne), rgb(PieceArt.poolBallColor(1))))
+        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), offset: plainCue), rgb(Theme.current.markCream)))
         // The cloth far from its lighter middle, the top cushion behind its
         // nose line, the wood between grain lines and sights, a side cap
         // beside its hole, and a pocket.

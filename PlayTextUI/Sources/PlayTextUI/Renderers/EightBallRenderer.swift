@@ -158,12 +158,13 @@ public enum PoolTableDrawing {
 
     // MARK: Balls
 
-    /// `PieceArt` draws a ball `1 + poolBallShadowDrop` of its diameter tall,
-    /// its shadow below. The rect (y down) that centers a ball `diameter`
-    /// wide on `center`.
+    /// `PieceArt` draws a ball at the top center of a square
+    /// `1 + poolBallShadowDrop` of its diameter wide, its shadow below and to
+    /// the right inside it. That square (y down), placed so the ball is
+    /// `diameter` wide and centered on `center`: the same one `ballSprite` gives.
     public static func ballRect(center: CGPoint, diameter: CGFloat) -> CGRect {
-        CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
-               width: diameter, height: diameter * (1 + PieceArt.poolBallShadowDrop))
+        let side = diameter * (1 + PieceArt.poolBallShadowDrop)
+        return CGRect(x: center.x - side / 2, y: center.y - diameter / 2, width: side, height: side)
     }
 
     /// For a square sprite (y up): its side, and where it goes so the ball

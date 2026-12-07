@@ -125,6 +125,17 @@ Handoff §2a, "The skins" and "Chat bubbles". After this Part, every pool ball i
 3. Dark mode looks the same: the balls don't change with the theme.
 4. Screenshot the table at rest and a bubble.
 
+### Built (2026-12-06)
+
+- **Files:** `PieceArt/PoolBallOrientation.swift` and `PieceArt/PoolBallRaster.swift` (beside `PieceArt.swift`, not at the module's top level), and `PoolBallTests`.
+- **The rest orientation leans; it doesn't spin.** `resting(id)` is `front` (disc 1 straight on, north up) leaned `restTilt` (0.35 rad) about an axis in the screen's plane that turns `restTurnStep` (the golden angle) per id. Each disc leans a different way, so the rack isn't stamped, and every digit stays near upright: a spin about the view axis would turn some 6s into 9s.
+- **The raster samples the skin bilinearly,** as the Part B shader's linear-filtered texture does, not nearest as in `pool_ball_skins.html`.
+- **`poolBallShadowDrop` is 0.17,** derived from the shadow's constants: the shadow reaches 0.17 r right of the ball, and a square sprite splits its extra width either side. `PoolTableDrawing.ballRect` is now that same square (the ball at its top), so the bubble and the scene fit the shadow alike.
+- **The golf ball** keeps today's drawing (`drawGolfBall`, its own 0.12 drop) and sizes itself by the pool ball's room, so it draws exactly as before through `ballRect` and `ballSprite`. A plain square rect (its header avatar) now draws it about 4% smaller, and in the cup's shrink the ball sits 0.085 D above the sprite's anchor instead of 0.06 D, so it drifts about 0.02 D more as it shrinks. The comments in `MiniGolfRenderer` and `MiniGolfScene` that call it "the cue ball's drawing" are outside this Part's files and go stale until Phase 15.5 Part G.
+- **Signatures:** `poolBallSkin(_:traits:)` and `PoolBallRaster.image(...)` return optionals (nil only if Core Graphics can't make a bitmap), and the raster's `diameter` is in pixels. `PieceArt.purge()` also drops the skin and raster caches.
+- **Memory:** a skin keeps only its bytes (512 KB at `skinWidth` 512, so 8 MB for the set per style), from the first ball drawn (the home menu's 8-Ball tile draws the rack) until `purge()`. `poolBallSkin` makes its image from them on request. `skinWidth` 256 would cut that to 2 MB.
+- **Known:** in the bubble a ball's shadow can reach 0.17 r onto a touching neighbor drawn before it. The scene gets its own shadow layer in Part B.
+
 ---
 
 ## Part B — Rolling balls in the scene
@@ -133,7 +144,7 @@ Handoff §2a, "The shader", "The sprite" and "Rolling".
 
 **The shader:** a new `PoolBallShader` in PlayTextUI.
 - `static let shared: SKShader`, built from source embedded as a string (the `.fsh`'s body), so there's no bundle lookup.
-- Its attribute is `a_rot` (vectorFloat4), and its uniform is `u_aa`, set to 1.5 ÷ the table ball's diameter in pixels whenever the layout changes. Every shaded ball is the table's size, so one uniform serves all of them.
+- Its attribute is `a_rot` (vectorFloat4), and its uniform is `u_aa`, set to 1.5 ÷ the table ball's radius in pixels (3 ÷ its diameter) whenever the layout changes. `p` spans −1…1, so 1.5 px is 1.5 ÷ the radius, as in `pool_ball_skins.html` and `PoolBallRaster`; the handoff's "÷ the diameter" would make the table's rims half as soft as the bubble's. Every shaded ball is the table's size, so one uniform serves all of them.
 - `texture(id:traits:)`: a standalone `SKTexture(image: skin)` per id with linear filtering, cached. No atlas.
 
 **The sprite (`EightBallScene` and `PoolTableDrawing.ballSprite`):**

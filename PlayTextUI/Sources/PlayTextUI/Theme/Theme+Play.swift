@@ -50,7 +50,15 @@ extension Theme {
         // Both inside sRGB, so neither clips, and clear of the seat chips'
         // blue and red. Tuned from screenshots.
         poolYellow:    oklch(0.85, 0.16, 92),
+        // The arcade handoff's ball colors (Phase 15.6 Part A) in OKLCH,
+        // with red's chroma brought down from 0.18 to 0.16.
+        poolBlue:      oklch(0.58, 0.16, 259),
+        poolRed:       oklch(0.59, 0.16, 28),
         poolPurple:    oklch(0.46, 0.15, 305),
+        poolOrange:    oklch(0.73, 0.15, 55),
+        poolGreen:     oklch(0.57, 0.11, 156),
+        poolMaroon:    oklch(0.46, 0.11, 23),
+        poolBallShadow: black(0.34),
         // A pocket is black: darker than every slab, the 8 included.
         poolPocket:    oklch(0.18, 0.008, 60),
         poolPocketShadow: oklch(0.10, 0, 0),

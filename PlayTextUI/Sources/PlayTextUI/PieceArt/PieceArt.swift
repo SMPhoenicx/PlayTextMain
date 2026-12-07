@@ -9,12 +9,14 @@
 //
 //  Game Night style (UIUX §11): matte chips (a contact shadow, a darker edge,
 //  a raised face, an optional ring) and marks with a darker drop, no
-//  highlights, gloss or gradients. Chess pieces are flat silhouettes over the
+//  highlights, gloss or gradients, except 8-Ball's balls, which are lit
+//  spheres (see `drawPoolBall`). Chess pieces are flat silhouettes over the
 //  same drop, cream ones outlined in `markDark` (see `drawChessPiece`).
 //  Crazy 8 cards are cream with a `line` hairline (see `drawCardFace`).
 //
 
 import CoreText
+import os
 import PlayTextCore
 import SpriteKit
 import UIKit
@@ -116,7 +118,7 @@ public enum PieceArt {
         case .poolBall(let id):
             drawPoolBall(id, in: rect, ctx: ctx, traits: traits)
         case .golfBall:
-            drawPoolBall(0, in: rect, ctx: ctx, traits: traits)
+            drawGolfBall(in: rect, ctx: ctx, traits: traits)
         case .flag:
             drawFlag(in: rect, base: base, ctx: ctx, traits: traits)
         case .sounding(let count):
@@ -134,55 +136,223 @@ public enum PieceArt {
 
     // MARK: - Pool balls
 
-    /// The shadow sits this fraction of the diameter below the ball.
-    public static let poolBallShadowDrop: CGFloat = 0.12
-    /// The rim's darkening and width, as a fraction of the diameter.
-    private static let poolRimLightness = -0.12
-    private static let poolRimWidth: CGFloat = 0.06
-    /// A soft highlight up and to the left: its size, its top-left corner
-    /// from the ball's, and its height over its width.
-    private static let poolHighlightAlpha: CGFloat = 0.35
-    private static let poolHighlightSize: CGFloat = 0.3
-    private static let poolHighlightOffset = CGPoint(x: 0.2, y: 0.14)
-    private static let poolHighlightAspect: CGFloat = 0.8
+    // A pool ball is a lit sphere (Phase 15.6 Part A, UIUX §2's one
+    // exception to the matte rule): a contact shadow cast away from the
+    // light, then `PoolBallRaster`'s ball at its resting orientation. Its
+    // markings come from a skin, an equirectangular (2:1) map of its surface.
 
-    /// A ball's color: yellow for the 1 to the 7, purple for the 9 to the
-    /// 15, `markDark` for the 8 and cream for the cue.
+    /// The contact shadow: an ellipse with these semi-axes (fractions of
+    /// the ball's radius), its center this far right and down of the ball's.
+    private static let poolShadowSize = CGSize(width: 0.95, height: 0.82)
+    private static let poolShadowOffset = CGPoint(x: 0.22, y: 0.30)
+
+    /// The room a ball's rect leaves for its shadow, as a fraction of the
+    /// diameter: the rect is `1 + poolBallShadowDrop` diameters tall, the
+    /// ball at its top, and a square sprite splits the extra width either
+    /// side, so the shadow's reach right counts double. 0.17 today.
+    public static let poolBallShadowDrop: CGFloat = max(
+        poolShadowOffset.x + poolShadowSize.width - 1,
+        (poolShadowOffset.y + poolShadowSize.height - 1) / 2)
+
+    /// A ball's color: 1 to 7 yellow, blue, red, purple, orange, green and
+    /// maroon, 9 to 15 the same as stripes, `markDark` for the 8 and cream
+    /// for the cue.
     public static func poolBallColor(_ id: Int) -> UIColor {
         let theme = Theme.current
         switch id {
-        case 1...7:  return theme.poolYellow
-        case 9...15: return theme.poolPurple
+        case 1, 9:   return theme.poolYellow
+        case 2, 10:  return theme.poolBlue
+        case 3, 11:  return theme.poolRed
+        case 4, 12:  return theme.poolPurple
+        case 5, 13:  return theme.poolOrange
+        case 6, 14:  return theme.poolGreen
+        case 7, 15:  return theme.poolMaroon
         case 8:      return theme.markDark
         default:     return theme.markCream
         }
     }
 
-    /// A plain ball in its color, with no number or stripe, so it looks
-    /// the same however it turns: a rolling ball needs no spin.
     private static func drawPoolBall(_ id: Int, in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
+        let r = diameter / 2
+        let ball = CGRect(x: rect.midX - r, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
+                          width: diameter, height: diameter)
+
+        ctx.setFillColor(Theme.current.poolBallShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillEllipse(in: CGRect(x: ball.midX + r * (poolShadowOffset.x - poolShadowSize.width),
+                                   y: ball.midY + r * (poolShadowOffset.y - poolShadowSize.height),
+                                   width: 2 * r * poolShadowSize.width, height: 2 * r * poolShadowSize.height))
+
+        // At the device's pixel size, so the raster is drawn 1:1.
+        let device = ctx.userSpaceToDeviceSpaceTransform
+        let pixels = Int((diameter * hypot(device.a, device.b)).rounded())
+        guard let image = PoolBallRaster.image(id: id, diameter: pixels,
+                                               orientation: PoolBallOrientation.resting(id), traits: traits)
+        else { return }
+        // `draw(_:in:)` paints y up; the context is y down.
+        ctx.saveGState()
+        ctx.translateBy(x: ball.minX, y: ball.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(origin: .zero, size: ball.size))
+        ctx.restoreGState()
+    }
+
+    // MARK: Skins
+
+    /// A skin's width in pixels at scale 1; it is half as tall. May drop to
+    /// 256 if digits shimmer in the scene (Part B).
+    public static let skinWidth = 512
+    /// A stripe's band, either side of the equator, as a fraction of the
+    /// skin's height (±32° of latitude).
+    private static let stripeBand: CGFloat = 0.18
+    /// A number disc's angular radius in radians: on a 2:1 map it's this
+    /// over π of the height, the same both ways.
+    private static let discRadius: CGFloat = 0.5
+    /// The discs' longitudes, as fractions of the width. Nothing goes near
+    /// 0 or 1, where the map's two edges meet on the ball.
+    private static let discPositions: [CGFloat] = [0.25, 0.75]
+    /// The digits' font size over the disc's radius, for one digit and two.
+    private static let oneDigitSize: CGFloat = 1.3
+    private static let twoDigitSize: CGFloat = 1.05
+    /// The cue ball's red dots, over the disc's radius.
+    private static let cueDotRadius: CGFloat = 0.35
+
+    private struct SkinKey: Hashable {
+        let id: Int
+        let style: UIUserInterfaceStyle
+    }
+
+    private static let skinCache = OSAllocatedUnfairLock<[SkinKey: PoolBallSkin]>(uncheckedState: [:])
+
+    /// Ball `id`'s skin (Phase 15.6 Part A): `skinWidth` × `skinWidth / 2`
+    /// pixels at scale 1, north up, longitude left to right. Solids are their
+    /// color all over; stripes are cream with the color in a band round the
+    /// equator; two cream discs on the equator hold the number in `markDark`;
+    /// the cue has a `danger` dot at each disc. nil only if Core Graphics
+    /// can't make the bitmap.
+    public static func poolBallSkin(_ id: Int, traits: UITraitCollection) -> UIImage? {
+        poolBallSkinPixels(id, traits: traits)?.image.map { UIImage(cgImage: $0, scale: 1, orientation: .up) }
+    }
+
+    /// The skin's bytes, cached per id and style. Only the bytes are kept
+    /// (512 KB a skin at 512 wide): the raster reads them, and an image is
+    /// made from them on request.
+    static func poolBallSkinPixels(_ id: Int, traits: UITraitCollection) -> PoolBallSkin? {
+        let key = SkinKey(id: id, style: traits.userInterfaceStyle)
+        if let cached = skinCache.withLockUnchecked({ $0[key] }) { return cached }
+
+        let width = skinWidth, height = skinWidth / 2
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let drew = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            // y down, like every other PieceArt drawing: row 0 is north.
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            drawSkin(id, size: CGSize(width: width, height: height), ctx: ctx, traits: traits)
+            return true
+        }
+        guard drew else { return nil }
+        let skin = PoolBallSkin(bytes: bytes, width: width, height: height)
+        skinCache.withLockUnchecked { $0[key] = skin }
+        return skin
+    }
+
+    private static func drawSkin(_ id: Int, size: CGSize, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let cream = theme.markCream.resolvedColor(with: traits).cgColor
+        let color = poolBallColor(id).resolvedColor(with: traits).cgColor
+        let striped = id > 8
+
+        ctx.setFillColor(striped ? cream : color)
+        ctx.fill(CGRect(origin: .zero, size: size))
+        if striped {
+            ctx.setFillColor(color)
+            ctx.fill(CGRect(x: 0, y: size.height * (0.5 - stripeBand), width: size.width,
+                            height: size.height * 2 * stripeBand))
+        }
+
+        let radius = discRadius / .pi * size.height
+        for u in discPositions {
+            let center = CGPoint(x: u * size.width, y: size.height / 2)
+            func disc(_ r: CGFloat) -> CGRect { CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r) }
+            if id == 0 {
+                ctx.setFillColor(theme.danger.resolvedColor(with: traits).cgColor)
+                ctx.fillEllipse(in: disc(radius * cueDotRadius))
+                continue
+            }
+            ctx.setFillColor(cream)
+            ctx.fillEllipse(in: disc(radius))
+            let font = Theme.sceneFont(.title, size: radius * (id > 9 ? twoDigitSize : oneDigitSize))
+            drawSkinDigits(String(id), font: font, color: theme.markDark.resolvedColor(with: traits),
+                           at: center, ctx: ctx)
+        }
+    }
+
+    /// `text` at its font size, its ink centered on `center`, upright in a
+    /// y-down context.
+    private static func drawSkinDigits(_ text: String, font: UIFont, color: UIColor, at center: CGPoint,
+                                       ctx: CGContext) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: -ink.midX, y: -ink.midY)
+        ctx.textMatrix = .identity
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
+
+    // MARK: - Mini Golf's ball
+
+    /// Today's flat ball, until Phase 15.5 Part G makes it a chip: cream
+    /// with a darker rim, a soft glint at the top left and a shadow
+    /// `golfBallShadowDrop` of its diameter below. It shares the pool ball's
+    /// rect (`PoolTableDrawing.ballRect` and `ballSprite`), so it sizes
+    /// itself by the pool ball's room and sits at the rect's top.
+    private static let golfBallShadowDrop: CGFloat = 0.12
+    /// The rim's darkening and width, as a fraction of the diameter.
+    private static let golfRimLightness = -0.12
+    private static let golfRimWidth: CGFloat = 0.06
+    /// The glint: its alpha, its size, its top-left corner from the ball's,
+    /// and its height over its width.
+    private static let golfHighlightAlpha: CGFloat = 0.35
+    private static let golfHighlightSize: CGFloat = 0.3
+    private static let golfHighlightOffset = CGPoint(x: 0.2, y: 0.14)
+    private static let golfHighlightAspect: CGFloat = 0.8
+
+    private static func drawGolfBall(in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
-        let drop = diameter * poolBallShadowDrop
-        let ball = CGRect(x: rect.midX - diameter / 2, y: rect.midY - (diameter + drop) / 2,
+        let drop = diameter * golfBallShadowDrop
+        let ball = CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
                           width: diameter, height: diameter)
-        let color = poolBallColor(id).resolvedColor(with: traits)
+        let color = theme.markCream.resolvedColor(with: traits)
 
         ctx.setFillColor(theme.contactShadow.resolvedColor(with: traits).cgColor)
         ctx.fillEllipse(in: ball.offsetBy(dx: 0, dy: drop))
         ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: ball)
 
-        let rimWidth = diameter * poolRimWidth
-        ctx.setStrokeColor(color.adjustingOKLCHLightness(by: poolRimLightness).cgColor)
+        let rimWidth = diameter * golfRimWidth
+        ctx.setStrokeColor(color.adjustingOKLCHLightness(by: golfRimLightness).cgColor)
         ctx.setLineWidth(rimWidth)
         ctx.strokeEllipse(in: ball.insetBy(dx: rimWidth / 2, dy: rimWidth / 2))
 
-        let glint = diameter * poolHighlightSize
-        ctx.setFillColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(poolHighlightAlpha).cgColor)
-        ctx.fillEllipse(in: CGRect(x: ball.minX + diameter * poolHighlightOffset.x,
-                                   y: ball.minY + diameter * poolHighlightOffset.y,
-                                   width: glint, height: glint * poolHighlightAspect))
+        let glint = diameter * golfHighlightSize
+        ctx.setFillColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(golfHighlightAlpha).cgColor)
+        ctx.fillEllipse(in: CGRect(x: ball.minX + diameter * golfHighlightOffset.x,
+                                   y: ball.minY + diameter * golfHighlightOffset.y,
+                                   width: glint, height: glint * golfHighlightAspect))
     }
 
     // MARK: - Mini Golf's flag
@@ -1351,11 +1521,13 @@ public enum PieceArt {
         return texture
     }
 
-    /// Drops every cached texture. `GameViewController` calls it on teardown
-    /// and on a memory warning.
+    /// Drops every cached texture, pool skin and pool ball. `GameViewController`
+    /// calls it on teardown and on a memory warning.
     @MainActor
     public static func purge() {
         cache.removeAll()
+        skinCache.withLockUnchecked { $0.removeAll() }
+        PoolBallRaster.purge()
     }
 }
 

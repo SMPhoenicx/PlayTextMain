@@ -176,33 +176,41 @@ struct PieceArtTests {
         #expect(resolve(PieceArt.suitColor(.clubs)) == resolve(theme.markDark))
     }
 
-    @Test("Solids are yellow, stripes purple, the 8 markDark and the cue cream")
+    @Test("Balls take the standard set, the stripes repeating the solids; the 8 markDark and the cue cream")
     func poolBallColors() {
         let resolve = { (color: UIColor) in RGBA8(color.resolvedColor(with: light)) }
+        let solids = [theme.poolYellow, theme.poolBlue, theme.poolRed, theme.poolPurple,
+                      theme.poolOrange, theme.poolGreen, theme.poolMaroon]
 
-        for id in 1...7 {
-            #expect(resolve(PieceArt.poolBallColor(id)) == resolve(theme.poolYellow))
-            #expect(resolve(PieceArt.poolBallColor(id + 8)) == resolve(theme.poolPurple))
+        for (index, color) in solids.enumerated() {
+            #expect(resolve(PieceArt.poolBallColor(index + 1)) == resolve(color))
+            #expect(resolve(PieceArt.poolBallColor(index + 9)) == resolve(color))
         }
+        #expect(Set(solids.map(resolve)).count == 7)
         #expect(resolve(PieceArt.poolBallColor(8)) == resolve(theme.markDark))
         #expect(resolve(PieceArt.poolBallColor(0)) == resolve(theme.markCream))
     }
 
-    @Test("Balls of one group draw alike; the groups draw differently")
-    func poolBallsByGroup() throws {
-        func png(_ id: Int) throws -> Data { try #require(render(.poolBall(id), color: theme.markCream).pngData()) }
+    @Test("Every pool ball draws differently")
+    func poolBallsDiffer() throws {
+        let images = try (0...15).map { try #require(render(.poolBall($0), color: theme.markCream).pngData()) }
 
-        #expect(try png(1) == png(7))
-        #expect(try png(9) == png(15))
-        #expect(try png(1) != png(9))
+        #expect(Set(images).count == 16)
     }
 
-    @Test("The golf ball is the cue ball's drawing")
-    func golfBallIsCueBall() throws {
-        let golf = try #require(render(.golfBall, color: theme.markP1).pngData())
+    @Test("The golf ball is a flat cream ball, unlike the cue ball")
+    func golfBall() throws {
+        let image = render(.golfBall, color: theme.markP1)
+        let golf = try #require(Bitmap(image))
+        let golfPNG = try #require(image.pngData())
         let cue = try #require(render(.poolBall(0), color: theme.markCream).pngData())
+        let cream = RGBA8(theme.markCream.resolvedColor(with: light))
+        // Right of center, clear of the glint at the top left and the rim.
+        let side = 60 / (1 + PieceArt.poolBallShadowDrop)
+        let body = golf.pixel(x: Int(30 + side * 0.15), y: Int(side / 2))
 
-        #expect(golf == cue)
+        #expect(zip(body.rgb, [cream.r, cream.g, cream.b]).allSatisfy { abs(Int($0) - Int($1)) <= 2 })
+        #expect(golfPNG != cue)
     }
 
     @Test("The flag's pennant takes its color; its pole stands at the foot")

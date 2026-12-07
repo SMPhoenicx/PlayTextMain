@@ -71,6 +71,11 @@ let tokenFixtures: [TokenFixture] = [
     TokenFixture("pebbles[2]", { $0.pebbles[2] }, OKLCHFixture(l: 0.951, c: 0.025, h: 87, hex: 0xF6EEDC)),
     TokenFixture("poolYellow", { $0.poolYellow }, OKLCHFixture(l: 0.85, c: 0.16, h: 92, hex: 0xF3C935)),
     TokenFixture("poolPurple", { $0.poolPurple }, OKLCHFixture(l: 0.46, c: 0.15, h: 305, hex: 0x6C3C9A)),
+    TokenFixture("poolBlue", { $0.poolBlue }, OKLCHFixture(l: 0.58, c: 0.16, h: 259, hex: 0x3A78D7)),
+    TokenFixture("poolRed", { $0.poolRed }, OKLCHFixture(l: 0.59, c: 0.16, h: 28, hex: 0xCB4F44)),
+    TokenFixture("poolOrange", { $0.poolOrange }, OKLCHFixture(l: 0.73, c: 0.15, h: 55, hex: 0xEE8B3E)),
+    TokenFixture("poolGreen", { $0.poolGreen }, OKLCHFixture(l: 0.57, c: 0.11, h: 156, hex: 0x358A5B)),
+    TokenFixture("poolMaroon", { $0.poolMaroon }, OKLCHFixture(l: 0.46, c: 0.11, h: 23, hex: 0x8B3B3A)),
     TokenFixture("poolPocket", { $0.poolPocket }, OKLCHFixture(l: 0.18, c: 0.008, h: 60, hex: 0x14110E)),
     TokenFixture("poolPocketShadow", { $0.poolPocketShadow }, OKLCHFixture(l: 0.10, c: 0, h: 0, hex: 0x030303)),
     TokenFixture("poolRail", { $0.poolRail }, OKLCHFixture(l: 0.36, c: 0.085, h: 32, hex: 0x62291F)),
@@ -111,6 +116,7 @@ let alphaTokenFixtures: [AlphaTokenFixture] = [
     AlphaTokenFixture(name: "hint", token: { $0.hint }, hex: 0xFFFFFF, alpha: 0.40),
     AlphaTokenFixture(name: "scrim", token: { $0.scrim }, hex: 0x000000, alpha: 0.45),
     AlphaTokenFixture(name: "contactShadow", token: { $0.contactShadow }, hex: 0x000000, alpha: 0.28),
+    AlphaTokenFixture(name: "poolBallShadow", token: { $0.poolBallShadow }, hex: 0x000000, alpha: 0.34),
 ]
 
 // MARK: - Color helpers
