@@ -28,6 +28,39 @@ struct PoolBallShaderTests {
         #expect(shader.uniformNamed(PoolBallShader.rimUniform) != nil)
     }
 
+    /// The ball `ball(...)` makes, rendered by SpriteKit with no shadow. A
+    /// shader that fails to compile draws the bare skin: a square, opaque to
+    /// its corners.
+    private func rendered(_ id: Int, diameter: CGFloat = 60) throws -> Bitmap {
+        let view = SKView(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        let scene = SKScene(size: view.bounds.size)
+        scene.backgroundColor = .clear
+        view.presentScene(scene)
+        let ball = try #require(PoolBallShader.ball(id: id, diameter: diameter, orientation: PoolBallOrientation.front,
+                                                    scale: 1, traits: light))
+        ball.removeAllChildren()
+        ball.position = CGPoint(x: diameter / 2, y: diameter / 2)
+        scene.addChild(ball)
+        PoolBallShader.setRimSoftening(radiusInPixels: diameter / 2)
+        let texture = try #require(view.texture(from: ball), "SpriteKit rendered nothing")
+        return try #require(Bitmap(UIImage(cgImage: texture.cgImage())))
+    }
+
+    @Test("SpriteKit compiles the shader: a ball is round, clear at its corners", arguments: [1, 9])
+    func shaderDraws(id: Int) throws {
+        let ball = try rendered(id)
+        let last = ball.width - 1
+
+        for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
+            #expect(ball.pixel(x: x, y: y).a == 0, "corner (\(x), \(y)): the shader didn't run")
+        }
+        #expect(ball.pixel(x: ball.width / 2, y: ball.height / 2).a == 255)
+        // Inside the front disc, left of its digits, lit: cream.
+        let cream = RGBA8(Theme.current.markCream.resolvedColor(with: light))
+        let disc = ball.pixel(x: Int(Double(ball.width) * (1 - 0.39) / 2), y: ball.height / 2)
+        #expect(zip(disc.rgb, [cream.r, cream.g, cream.b]).allSatisfy { abs(Int($0) - Int($1)) <= 8 }, "\(disc.rgb)")
+    }
+
     @Test("The shader lights with the CPU ball's constants")
     func sharedConstants() throws {
         let source = try #require(PoolBallShader.shared.source)

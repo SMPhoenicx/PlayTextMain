@@ -190,7 +190,8 @@ Handoff §2a, "The shader", "The sprite" and "Rolling".
 - **The reset** is on a racked table (`latestPositions` equal to a new engine's), not on every new history: the owner swaps stripped and full moves mid-game, which would snap faces.
 - **`ballSprite` is unchanged:** Mini Golf and the slots still use it. The table balls sit on their centers, so the scene's `spritePosition` went. UIUX §11's "the scene's `ballSprite`" for the ball's rect now holds only for the slots and the spin pad.
 - **Memory:** the scene's skin textures are a second copy of the skins (8 MB a style at 512 wide, maybe more if SpriteKit keeps the source image), beside PieceArt's bytes. `PieceArt.purge()` releases both. `skinWidth` 256 would quarter it, if the phones need it.
-- **Untested off the phone:** SpriteKit compiles the shader on first draw, so a source error shows only on a device (as a blank or pink ball).
+- **The first port didn't run on the phone (2026-12-07):** the balls drew as their bare skins, squares of the whole map, SpriteKit's fallback for a shader that doesn't compile. The source is now the same math in the plainest GLSL: one `main`, no helper function, no early `return` (outside the circle the rim's alpha is already 0), no `?:` (the crescent is a `step`), and the highlight's reflect written out as 2 (n · L) n.z − L.z.
+- **SpriteKit compiles the shader on first draw,** so `PoolBallShaderTests` renders a ball through an `SKView` and checks it's round (clear corners) and cream on its front disc; a shader that fails draws an opaque square and fails it on the simulator.
 - **Outside the allowed list:** `PieceArt.swift`'s shadow constants lost `private` (the shadow sprite reads them), and `PieceArt.purge()` also drops `PoolBallShader`'s textures, so teardown and memory warnings release them.
 
 ---

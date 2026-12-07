@@ -27,43 +27,41 @@ public enum PoolBallShader {
     /// isn't cut by the texture's.
     static let shadowMargin: CGFloat = 1
 
-    /// `docs/design/arcade/reference/PoolBallShader.fsh`, line for line,
-    /// with `PoolBallRaster`'s constants written in, so tuning one tunes the
-    /// table, the bubble and the slots alike. The last lines differ, as
-    /// `PoolBallRaster` does: the lit color is clamped to 1 before the alpha,
-    /// so the highlight doesn't glow through a fade, and it multiplies by
-    /// `v_color_mix.a`, the node's alpha (its parents' included), which a
-    /// custom shader otherwise drops, so pots, the placement and the snap
-    /// still fade.
-    private static var source: String {
+    /// `docs/design/arcade/reference/PoolBallShader.fsh`'s math, with
+    /// `PoolBallRaster`'s constants written in, so tuning one tunes the
+    /// table, the bubble and the slots alike. Written in the plainest GLSL
+    /// SpriteKit translates to Metal: one `main` with no helper function, no
+    /// early `return` and no `?:`. The `.fsh` as first ported drew the bare
+    /// texture on the phone, SpriteKit's fallback for a shader that doesn't
+    /// compile (2026-12-07). So:
+    /// - outside the circle the rim's alpha is already 0, so there's no branch;
+    /// - the crescent is a `step`, and the highlight uses
+    ///   reflect(-L, n).z = 2 (n · L) n.z - L.z;
+    /// - as `PoolBallRaster` does, the lit color is clamped to 1 before the
+    ///   alpha, so the highlight doesn't glow through a fade;
+    /// - it multiplies by `v_color_mix.a`, the node's alpha (its parents'
+    ///   included), which a custom shader otherwise drops, so pots, the
+    ///   placement and the snap still fade.
+    static var source: String {
         typealias R = PoolBallRaster
         let light = R.light
         return """
-    vec3 unrotate(vec4 q, vec3 v) {
-        vec3 u = -q.xyz;
-        return v + 2.0 * cross(u, cross(u, v) + q.w * v);
-    }
-
     void main() {
         vec2 p = v_tex_coord * 2.0 - 1.0;
-        float q = dot(p, p);
-        if (q > 1.0) { gl_FragColor = vec4(0.0); return; }
-
-        vec3 n = vec3(p, sqrt(1.0 - q));
-        vec3 b = unrotate(a_rot, n);
-
+        float r2 = dot(p, p);
+        vec3 n = vec3(p, sqrt(1.0 - min(r2, 1.0)));
+        vec3 u = -a_rot.xyz;
+        vec3 b = n + 2.0 * cross(u, cross(u, n) + a_rot.w * n);
         vec2 uv = vec2(atan(b.y, b.x) / 6.2831853 + 0.5,
                        asin(clamp(b.z, -1.0, 1.0)) / 3.1415927 + 0.5);
         vec3 skin = texture2D(u_texture, uv).rgb;
-
         vec3 L = vec3(\(glsl(light.x)), \(glsl(light.y)), \(glsl(light.z)));
-        float shade = dot(n, L) > \(glsl(R.crescentStep)) ? 1.0 : \(glsl(R.crescentShade));
-        float spec = smoothstep(\(glsl(R.highlightStart)), \(glsl(R.highlightEnd)),
-                                dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)));
-
-        float alpha = 1.0 - smoothstep(1.0 - u_aa, 1.0, sqrt(q));
-        vec3 lit = min(skin * shade + spec * \(glsl(R.highlightStrength)), vec3(1.0));
-        gl_FragColor = vec4(lit, 1.0) * alpha * v_color_mix.a;
+        float nl = dot(n, L);
+        float shade = mix(\(glsl(R.crescentShade)), 1.0, step(\(glsl(R.crescentStep)), nl));
+        float spec = smoothstep(\(glsl(R.highlightStart)), \(glsl(R.highlightEnd)), 2.0 * nl * n.z - L.z);
+        float alpha = 1.0 - smoothstep(1.0 - u_aa, 1.0, sqrt(r2));
+        vec3 lit = min(skin * shade + vec3(spec * \(glsl(R.highlightStrength))), vec3(1.0));
+        gl_FragColor = vec4(lit, 1.0) * (alpha * v_color_mix.a);
     }
     """
     }
