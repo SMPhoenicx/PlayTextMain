@@ -180,6 +180,19 @@ Handoff §2a, "The shader", "The sprite" and "Rolling".
 5. A replayed turn and the final slide roll as well.
 6. Screen-record one break.
 
+### Built (2026-12-07)
+
+- **`PoolBallShader`** sits in `PieceArt/` beside `PoolBallRaster`. Besides `shared` and `texture(id:traits:)` it builds the whole table ball (`ball(id:diameter:orientation:scale:traits:)`: the shaded sprite and its shadow) and turns one (`setOrientation`), so the geometry lives in PlayTextUI where tests reach it. The scene's `ballNode` stays its one ball factory and calls it.
+- **The shader's source writes in `PoolBallRaster`'s constants** (the light, the crescent's step and shade, the highlight's range and strength, the rim), so tuning one tunes the table, the bubble and the slots alike.
+- **Two changes from the `.fsh`, both as `PoolBallRaster` does:** the lit color is clamped to 1 before the alpha, so the highlight doesn't glow brighter than its ball through a fade; and the output is multiplied by `v_color_mix.a`, the node's alpha, which a custom shader drops otherwise, so the pot, placement and snap fades show. `u_aa` starts at a 36 px radius's value until the scene sets it (`smoothstep` over an empty range is undefined).
+- **The shadow is a child of its ball at z −0.5,** not a sibling layer. SpriteKit sorts the scene by summed z, so every shadow still draws under every ball and over the guide, and the ball's moves, pot shrink and fades carry it for free. Its edge is antialiased, not blurred: the bubble's ellipse, which passed Part A's check.
+- **Rolling happens in `didEvaluateActions`:** each ball turns by how far its sprite moved since it last turned, which covers `moveBalls` (in `update`) and the snap's `.move` alike. A newly made sprite records its spot without turning, so redraws never change a face.
+- **The reset** is on a racked table (`latestPositions` equal to a new engine's), not on every new history: the owner swaps stripped and full moves mid-game, which would snap faces.
+- **`ballSprite` is unchanged:** Mini Golf and the slots still use it. The table balls sit on their centers, so the scene's `spritePosition` went. UIUX §11's "the scene's `ballSprite`" for the ball's rect now holds only for the slots and the spin pad.
+- **Memory:** the scene's skin textures are a second copy of the skins (8 MB a style at 512 wide, maybe more if SpriteKit keeps the source image), beside PieceArt's bytes. `PieceArt.purge()` releases both. `skinWidth` 256 would quarter it, if the phones need it.
+- **Untested off the phone:** SpriteKit compiles the shader on first draw, so a source error shows only on a device (as a blank or pink ball).
+- **Outside the allowed list:** `PieceArt.swift`'s shadow constants lost `private` (the shadow sprite reads them), and `PieceArt.purge()` also drops `PoolBallShader`'s textures, so teardown and memory warnings release them.
+
 ---
 
 ## Part C — 8-Ball UI

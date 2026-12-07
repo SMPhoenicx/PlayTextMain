@@ -32,11 +32,19 @@
 //  to the recorded positions, which are authoritative. Any redraw settles
 //  into the static board.
 //
+//  The table's balls are shaded spheres that roll (Phase 15.6 Part B):
+//  `PoolBallShader` paints each one's skin through its orientation, which
+//  `didEvaluateActions` turns by every move the ball makes, a shot's or the
+//  end-of-replay slide's. Faces persist for the scene's life (a redraw never
+//  turns one) and reset to `PoolBallOrientation.front` on a racked table.
+//  The slots and the spin pad keep PieceArt's ball.
+//
 //  The owner hands over raw histories (the payload's stripped moves plus
 //  this turn's full ones), which replay rejects as they stand, so `render`
 //  strips them first, as the send path does.
 //
 
+import simd
 import SpriteKit
 import UIKit
 import PlayTextCore
@@ -79,6 +87,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private let controlsLayer = SKNode()
     /// The ball sprites in `ballLayer`, by id.
     private var ballSprites: [Int: SKSpriteNode] = [:]
+    /// Each table ball's orientation (presentation only: each phone turns
+    /// its balls through the shots it animated), and where its sprite was
+    /// when it was last turned, by id.
+    private var orientation: [Int: simd_quatf] = [:]
+    private var lastPosition: [Int: CGPoint] = [:]
 
     /// The aim, in hundredths of a degree counterclockwise from table +x.
     /// Set to a default each new history (`defaultAim`), then by the finger.
@@ -300,6 +313,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         engine = Self.engine(for: moves)
         shownMoves = moves
         beforeEntrance = false
+        // A racked table is a new game: every face back to the front. Not on
+        // every new history: the owner swaps stripped and full moves mid-game.
+        if engine.latestPositions == EightBallEngine().latestPositions { orientation = [:] }
         // Only for the shooter: a covered spot's search is slow.
         if isPlayer, engine.currentPlayerNumber == viewpoint {
             if engine.ballInHand, placement == nil { placement = defaultPlacement }
@@ -729,9 +745,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         CGPoint(x: v.x, y: v.y).applying(layout.toPoints)
     }
 
-    /// Where a ball's sprite goes so the ball itself is centered on `center`.
-    private func spritePosition(_ center: CGPoint, _ layout: PoolTableDrawing.Layout) -> CGPoint {
-        PoolTableDrawing.ballSprite(center: center, diameter: layout.ballDiameter).position
+    /// Pixels a point: the traits', or the view's before `applyTheme` sets them.
+    private var pixelScale: CGFloat {
+        traits.displayScale > 0 ? traits.displayScale : view?.contentScaleFactor ?? 1
     }
 
     // MARK: - Drawing
@@ -745,6 +761,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             ballSprites = [:]
             return
         }
+        PoolBallShader.setRimSoftening(radiusInPixels: layout.ballDiameter / 2 * pixelScale)
         drawTable(layout)
         drawStatic()
     }
@@ -822,6 +839,24 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         controlsLayer.addChild(dot)
     }
 
+    /// Rolls each table ball by how far its sprite moved since it was last
+    /// turned, without slipping. Here, after `update` (`moveBalls`) and the
+    /// actions (the snap's slide) have moved them, so both roll alike. A
+    /// potted ball has left `ballSprites`: its drop only shrinks and fades.
+    override func didEvaluateActions() {
+        guard let layout = tableLayout else { return }
+        let radius = layout.ballDiameter / 2
+        for (id, sprite) in ballSprites {
+            guard let last = lastPosition[id], sprite.position != last else { continue }
+            let move = CGVector(dx: sprite.position.x - last.x, dy: sprite.position.y - last.y)
+            let turned = PoolBallOrientation.rolled(orientation[id] ?? PoolBallOrientation.front, by: move,
+                                                    radius: radius)
+            orientation[id] = turned
+            lastPosition[id] = sprite.position
+            PoolBallShader.setOrientation(turned, of: sprite)
+        }
+    }
+
     /// The balls, and the rows that count the ones not among them.
     private func drawBalls(_ balls: [PoolBall], layout: PoolTableDrawing.Layout) {
         ballLayer.removeAllChildren()
@@ -834,12 +869,32 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         drawRows(layout)
     }
 
-    /// The scene's one ball factory: a table ball, or at `diameter` a ball in a row's slot.
+    /// The scene's one ball factory. A table ball is a shaded sphere on its
+    /// center, at its orientation, its shadow a child under every ball; it
+    /// starts here, so it hasn't rolled. At `diameter`, a ball in a row's
+    /// slot or the spin pad: PieceArt's.
     private func ballNode(_ id: Int, center: CGPoint, layout: PoolTableDrawing.Layout,
                           diameter: CGFloat? = nil) -> SKSpriteNode {
-        let sprite = PoolTableDrawing.ballSprite(center: center, diameter: diameter ?? layout.ballDiameter)
-        return BoardNodes.piece(.poolBall(id), color: Theme.current.markCream, diameter: sprite.side,
-                                at: sprite.position, traits: traits)
+        let size = diameter ?? layout.ballDiameter
+        if diameter == nil, let ball = PoolBallShader.ball(id: id, diameter: size,
+                                                           orientation: orientation[id] ?? PoolBallOrientation.front,
+                                                           scale: pixelScale, traits: traits) {
+            ball.position = center
+            lastPosition[id] = center
+            return ball
+        }
+        let sprite = PoolTableDrawing.ballSprite(center: center, diameter: size)
+        let node = BoardNodes.piece(.poolBall(id), color: Theme.current.markCream, diameter: sprite.side,
+                                    at: sprite.position, traits: traits)
+        if diameter == nil {
+            // No skin (Core Graphics out of memory). PieceArt's ball needs
+            // the skin too, so this draws only its shadow, but on the ball's
+            // center (at the texture's top), so the table still plays.
+            node.anchorPoint = CGPoint(x: 0.5, y: 1 - size / 2 / sprite.side)
+            node.position = center
+            lastPosition[id] = center
+        }
+        return node
     }
 
     /// Each seat's seven slots over the table, the viewpoint's on the left
@@ -1338,7 +1393,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             if let previous, previous.indices.contains(index) {
                 position = previous[index] + (ball.position - previous[index]) * share
             }
-            ballSprites[ball.id]?.position = spritePosition(scenePoint(position, layout), layout)
+            ballSprites[ball.id]?.position = scenePoint(position, layout)
         }
     }
 
@@ -1359,7 +1414,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 guard let sprite = ballSprites.removeValue(forKey: ball), PoolTable.pockets.indices.contains(zone)
                 else { continue }
-                let pocket = spritePosition(layout.point(PoolTable.pockets[zone]), layout)
+                let pocket = layout.point(PoolTable.pockets[zone])
                 let parts: [SKAction] = [.move(to: pocket, duration: Self.potDuration),
                                          .scale(to: Self.potScale, duration: Self.potDuration),
                                          .fadeOut(withDuration: Self.potDuration)]
@@ -1380,7 +1435,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         playback.finished = true
         var leftover = ballSprites
         for ball in engine.latestPositions {
-            let target = spritePosition(layout.point(ball.point), layout)
+            let target = layout.point(ball.point)
             if let sprite = leftover.removeValue(forKey: ball.id) {
                 if hypot(sprite.position.x - target.x, sprite.position.y - target.y) > Self.snapThreshold {
                     sprite.run(.move(to: target, duration: Self.snapDuration))

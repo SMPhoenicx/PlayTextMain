@@ -143,8 +143,9 @@ public enum PieceArt {
 
     /// The contact shadow: an ellipse with these semi-axes (fractions of
     /// the ball's radius), its center this far right and down of the ball's.
-    private static let poolShadowSize = CGSize(width: 0.95, height: 0.82)
-    private static let poolShadowOffset = CGPoint(x: 0.22, y: 0.30)
+    /// The scene's shadow sprite (`PoolBallShader.shadowTexture`) reads them too.
+    static let poolShadowSize = CGSize(width: 0.95, height: 0.82)
+    static let poolShadowOffset = CGPoint(x: 0.22, y: 0.30)
 
     /// The room a ball's rect leaves for its shadow, as a fraction of the
     /// diameter: the rect is `1 + poolBallShadowDrop` diameters tall, the
@@ -1521,13 +1522,15 @@ public enum PieceArt {
         return texture
     }
 
-    /// Drops every cached texture, pool skin and pool ball. `GameViewController`
+    /// Drops every cached texture, pool skin, pool ball and the scene's pool
+    /// skins and shadows (`PoolBallShader`). `GameViewController`
     /// calls it on teardown and on a memory warning.
     @MainActor
     public static func purge() {
         cache.removeAll()
         skinCache.withLockUnchecked { $0.removeAll() }
         PoolBallRaster.purge()
+        PoolBallShader.purge()
     }
 }
 
