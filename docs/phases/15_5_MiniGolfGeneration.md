@@ -1,6 +1,6 @@
 # Phase 15.5 — Mini Golf courses like GamePigeon's
 
-**Ships:** bigger holes played through a zoomed camera that follows the ball, the ball and cup at GamePigeon's proportions, a cup that draws the ball in, and a new course generator in which every obstacle has a job. Order: A → B → C → D → E → F. One Part per session, one commit per Part. Runs after Phase 15 Part E3 and before Phase 15 Part F (the spinner), which then builds on this generator.
+**Ships:** bigger holes played through a zoomed camera that follows the ball, the ball and cup at GamePigeon's proportions, a cup that draws the ball in, and a new course generator in which every obstacle has a job. Order: A → B → C → D → E → F → G. One Part per session, one commit per Part. Runs after Phase 15 Part E3 and before Phase 15 Part F (the spinner), which then builds on this generator.
 
 Written 2026-12-02 from Suman's picks, after his GamePigeon screenshots and recording of one 5-hole game (holes 1–5 in order, and a video of hole 4). Before 1.0, so the generator, the grid and the cell size may change freely (`PAYLOAD_POLICY.md` rule 2). As with Part E3, Mini Golf games started before a Part that changes the courses may fail to load.
 
@@ -447,6 +447,22 @@ Constants in `CourseGenerator.swift`, `MiniGolfCourse.swift` (`tuning`) and `Min
 ### Phone checks
 1. Over a few full games: hole 1 takes about 2 strokes, holes 2 and 3 about 4–5.
 2. Losing strokes feels like the player's fault, not a trick: no hidden traps, no ball stuck behind a closed gap.
+
+## Part G — The pieces' look (from the arcade handoff)
+
+Added 2026-12-06 (Phase 15.6 sends Mini Golf's pieces here). Build `docs/design/arcade/SPEC.md` §3 (image `minigolf_pieces.png`): the fairway OKLCH(0.66, 0.09, 125), bone bounce pieces in three layers, the kicker as a `tile(320)` chip with a six-arrow burst and two hit rings, slopes shaded by their push with one chevron each, and the cup, flag, ball (a `markCream` chip, no longer pool ball 0) and tee.
+
+**Sizes:** Part E's size table governs, not §3's. §3 assumes 1000-unit cells. At 1600, its bumper (radius 300, 0.6 of a cell across) matches Part E's medium bumper, and its kicker (0.44 across) is close to Part E's 0.5. So the §3 decision about bigger bumpers and kickers is already made by Part E.
+
+Then update Mini Golf's home tile mini (Phase 15.6 Part E) to the new fairway and slope colors.
+
+### Allowed changes
+`MiniGolfRenderer.swift`, `MiniGolfScene.swift`, `PieceArt.swift` (`.golfBall`, `.flag`), `GameType+Appearance.swift`, `Theme+Play.swift`, `HomeMenuView.swift` (the mini only), UIUX (Mini Golf's paragraphs), PlayTextUI tests, this doc. Reviewer: no (drawing only).
+
+### Phone checks
+1. The fairway stands apart from the felt. Bone pieces read as walls; the kicker is the one colored piece.
+2. Slopes read as tilted by their shading, each with one chevron the way it pushes.
+3. The kicker's hit rings, the flag and the cup in light and dark mode.
 
 ## Acceptance
 

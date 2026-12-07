@@ -1,0 +1,300 @@
+# Phase 15.6 — Arcade graphics: 8-Ball, Darts, home tiles
+
+**Ships:**
+- 8-Ball's balls become shaded spheres that roll, and 8-Ball gets a new UI around a table that stays as it is.
+- Darts and the four arcade home tiles move to the Game Night look.
+- No engine, payload or wire-format change.
+
+**Order:** A → B → C → D → E. One Part per session, one commit per Part.
+
+**Timing:** written 2026-12-06 from Suman's picks. It runs while Phase 15.5 waits for its Part D phone check, and Phase 15.5 Part E follows.
+
+**Visual reference:** `docs/design/arcade/` (the arcade handoff). `SPEC.md` there holds the rules and numbers, `images/` holds what to match, and `reference/` holds the shader and its CPU port. Build each Part from that `SPEC.md` section, with the differences below. Where this doc and the handoff disagree, this doc wins.
+
+**Suman's picks (2026-12-06):**
+- **Pool comes first:** the balls, then the UI.
+- **Keep today's table:** the rail, its grain and bevels, the cloth's lighter middle, the cushions, the pockets and `PoolTable`'s geometry.
+- **Darts and the home tiles** come after the pool Parts.
+- **Mini Golf's pieces** (handoff §3) go to Phase 15.5 as a new Part G, because their sizes feed the generator.
+
+---
+
+## Differences from the handoff
+
+- **The table is kept.** Handoff §2's "Rail and cloth finish" isn't built:
+  - no walnut rail;
+  - the grain, bevel and cloth-glow constants stay;
+  - `poolRail`, `poolRailEdge` and `poolRailGrain` stay in use;
+  - UIUX §2's exception for the cloth's lighter middle stays.
+- **The cue's butt** keeps today's dark wood (`poolCueButt`) instead of walnut `coloredSlab(75)`, so it matches the kept rail. Its edge layer is `poolCueButt` at L −0.12. Only `poolCueShaft` goes, because the shaft is now `bone`.
+- **8-Ball's home tile** frames its cloth in `poolRail` instead of walnut, as the table does.
+- **`creamChip` doesn't exist.** A cream chip's edge is `markCream` at L −0.12, the chip rule's edge (UIUX §11 rule 4). Use that wherever the handoff says `creamChip` edge.
+- **Point sizes:** every size the handoff gives in points is at a 390 pt panel. The scenes multiply it by `panelScale`, which is the scene's width ÷ 390, clamped to 0.8…1.3. Each value is a named constant in points.
+- **Sizes in the other units stay as given:**
+  - Darts' sizes relative to the board scale with the slab, as today.
+  - The held dart's 150-unit box scales with its box.
+- **The cue ball's path after contact stays in the guide**, drawn as five dots like the object ball's path. The handoff draws only the object ball's path, but players use the cue's path to plan position.
+- **The spin dot is `brand`** on both the chip and the big pad. Today it's `markP2`.
+- **Ball tests probe pixels** instead of comparing snapshots. The repo has no snapshot library, and adding one isn't worth a dependency.
+- **Orientation is per phone.** A ball's starting orientation is fixed by its id, so a freshly opened table shows the same faces on both phones. After that, each phone turns the balls through the shots it animated, so the faces may differ. They're presentation only.
+- **Mini Golf's ball** keeps today's flat drawing. Today `.golfBall` draws as pool ball 0, which would give it the cue ball's red dots. Phase 15.5 Part G makes it a `markCream` chip.
+
+## Shared rules
+
+- **No logic change.** Physics, aim math, power math (`powerCurve`, `powerFloor`, `minPowerShare`), move strings and the move flow stay as they are.
+- **Colors:** values only in `Theme+Play.swift` (OKLCH), and per-game hues only in `GameType+Appearance.swift`.
+- **Pieces:** only from `PieceArt`, drawn by one factory per scene and one draw block per renderer.
+- **Tuning:** every size and opacity is a named constant, tuned from phone screenshots.
+
+---
+
+## Part A — Ball skins and the CPU ball
+
+Handoff §2a, "The skins" and "Chat bubbles". After this Part, every pool ball is a lit sphere at a fixed tilt: on the table, in the slots, on the spin pad and in bubbles. Nothing rolls yet.
+
+**Colors (`Theme+Play.swift`):**
+- The standard set, the same in both themes, as the current pool colors are.
+- `poolYellow` and `poolPurple` keep their values, which match the handoff's 1 and 4.
+
+| Token | Ball | Starting value |
+|---|---|---|
+| `poolYellow` | 1, 9 | today's: oklch(0.85, 0.16, 92) |
+| `poolBlue` | 2, 10 | oklch(0.58, 0.16, 259) |
+| `poolRed` | 3, 11 | oklch(0.59, 0.16, 28) |
+| `poolPurple` | 4, 12 | today's: oklch(0.46, 0.15, 305) |
+| `poolOrange` | 5, 13 | oklch(0.73, 0.15, 55) |
+| `poolGreen` | 6, 14 | oklch(0.57, 0.11, 156) |
+| `poolMaroon` | 7, 15 | oklch(0.46, 0.11, 23) |
+| `poolBallShadow` | the contact shadow | black at 34% |
+
+- These are the demo's hex values converted to OKLCH, except red, whose chroma comes down from 0.18 to 0.16.
+- The 8 is `markDark`, and the cue ball and the cream on the balls are `markCream`.
+- `PieceArt.poolBallColor(_:)` returns this set and replaces the two-group version.
+
+**The skin:** `PieceArt.poolBallSkin(_ id: Int, traits:) -> UIImage` draws the layout from handoff §2a.
+- Equirectangular: `skinWidth` × `skinWidth / 2` pixels at scale 1. `skinWidth` starts at 512 and may drop to 256 if digits shimmer (Part B).
+- Solid balls are their color all over. Stripes are cream with a band ±`stripeBand` (0.18) of the height either side of the equator.
+- Two number discs at u = 0.25 and 0.75, with radius `discRadius` (0.5 rad).
+- Each disc holds its digits in Bricolage ExtraBold, already bundled, upright. Their size is 1.3 × the disc radius for one digit and 1.05 × for two.
+- The cue ball has `danger` dots of 0.35 × the disc radius at the two disc positions.
+- Cached by id and `userInterfaceStyle`.
+
+**The orientation:** a new `PoolBallOrientation` in PlayTextUI, built on `simd_quatf`:
+- `resting(_ id:)`: the orientation a ball starts in. A disc faces the viewer with north up, then it turns by an angle fixed per id, so the rack doesn't look stamped. The constants `restTilt` and `restTurnStep` are tuned on the phone.
+- `rolled(_ q:, by d: CGVector, radius:)`: the handoff's update, q ← normalize(q(â, |d|/r) · q) with â = (−d_y, d_x, 0)/|d|, scene y up. It returns q unchanged when |d| is 0.
+
+**The CPU ball:** a new `PoolBallRaster` in PlayTextUI.
+- `image(id:diameter:orientation:traits:) -> CGImage` ports the shader line for line, as `reference/pool_ball_skins.html` does: one light, the flat crescent step, the sharp highlight and the softened rim.
+- It samples the skin with the same flip (`sy = (1 − v) × height`).
+- Cached by id, pixel diameter, orientation and style. Bubble and slot balls are small, so it's cheap.
+
+**PieceArt `.poolBall(id)`:**
+- The contact shadow: an ellipse of 0.95 r × 0.82 r in `poolBallShadow`, offset (+0.22 r, +0.30 r) in PieceArt's y-down rect.
+- Then the raster at `resting(id)`.
+- `poolBallShadowDrop` becomes the room the shadow needs inside the rect, so a ball and its shadow still fit the piece's rect.
+- The rim stroke and the oval highlight go.
+- `.golfBall` keeps today's drawing, moved into its own `drawGolfBall` unchanged.
+
+**Tests (`PlayTextUITests`):**
+- Rolling 2πr in a straight line, in 100 steps, returns q to where it started, within 1e-4, along x, along y and diagonally.
+- Moving +x carries the point facing the viewer toward +x, and moving +y carries it toward +y.
+- **Skin pixels:**
+  - ball 1's disc is cream, off its digits;
+  - ball 9's band is yellow at the equator and cream near a pole;
+  - ball 0 has a `danger` dot at u = 0.25 on the equator;
+  - ball 8 is `markDark` off its discs.
+- **Raster pixels at a known orientation (ids 0, 1, 8, 9):**
+  - the pixels outside the circle are clear;
+  - the front disc's center is cream;
+  - a pixel on the far side (the crescent) is about 0.78 × its mirror on the lit side;
+  - the brightest pixel is in the top-left quadrant.
+
+**Allowed changes:**
+- `Theme.swift` and `Theme+Play.swift`: the new tokens.
+- `PieceArt.swift`, plus the new `PoolBallOrientation.swift` and `PoolBallRaster.swift` in PlayTextUI.
+- `EightBallRenderer.swift`: only if the ball's rect or shadow room changes.
+- PlayTextUI tests.
+- UIUX §2 and §11: balls are spheres, the one exception to the matte rule. The exception covers only the crescent, the highlight and the contact shadow. Note the skin layout beside the other pieces.
+- This doc.
+
+**Reviewer:** yes, because the new files compile only in Xcode.
+
+**Phone checks:**
+1. A bubble and the table at rest show spheres lit from the top left, with numbers readable on both phones.
+2. The rack doesn't look stamped: discs are turned differently.
+3. Dark mode looks the same: the balls don't change with the theme.
+4. Screenshot the table at rest and a bubble.
+
+---
+
+## Part B — Rolling balls in the scene
+
+Handoff §2a, "The shader", "The sprite" and "Rolling".
+
+**The shader:** a new `PoolBallShader` in PlayTextUI.
+- `static let shared: SKShader`, built from source embedded as a string (the `.fsh`'s body), so there's no bundle lookup.
+- Its attribute is `a_rot` (vectorFloat4), and its uniform is `u_aa`, set to 1.5 ÷ the table ball's diameter in pixels whenever the layout changes. Every shaded ball is the table's size, so one uniform serves all of them.
+- `texture(id:traits:)`: a standalone `SKTexture(image: skin)` per id with linear filtering, cached. No atlas.
+
+**The sprite (`EightBallScene` and `PoolTableDrawing.ballSprite`):**
+- Each table ball is an `SKSpriteNode(texture:)`, sized to its diameter, with the shared shader. Its `zRotation` stays 0.
+- Its contact shadow is a separate sprite in a layer under every ball, so a shadow never covers a neighbor. It's a soft ellipse texture, drawn once per size, offset (+0.22 r, −0.30 r) in scene coordinates (y up), and it never rotates.
+- Moves, pots, fades and the placement fade apply to the ball and its shadow together.
+- The slots and the spin pad keep using PieceArt (Part A's CPU ball), which avoids a second `u_aa`.
+
+**Rolling:**
+- The scene holds `orientation: [Int: simd_quatf]` and `lastPosition: [Int: CGPoint]`.
+- `moveBalls` rolls each ball by its move with `PoolBallOrientation.rolled` and sets `a_rot`.
+- The end-of-replay slide to the recorded spots rolls through the same update.
+- Pocket drops keep today's shrink and fade.
+- Orientations persist across redraws for the scene's life, so a settle never snaps a face. A new game's history resets them to `resting`.
+- English is drawn as plain rolling.
+
+**Tests (`PlayTextUITests`):** the shader is built with the `a_rot` attribute and the `u_aa` uniform, and a skin texture is the skin's size.
+
+**Allowed changes:**
+- The new `PoolBallShader.swift` in PlayTextUI.
+- `EightBallScene.swift`: sprites, shadows, orientation state and `moveBalls`.
+- `EightBallRenderer.swift`: `ballSprite`.
+- `PieceArt.swift`: `skinWidth` only.
+- PlayTextUI tests, and this doc.
+
+**Reviewer:** yes (a shader, Xcode-only code).
+
+**Phone checks:**
+1. On the break and on slow shots, the numbers and stripes turn the way each ball moves and never slide.
+2. The light stays at the top left, and the shadows sit to the bottom right.
+3. Digits don't shimmer at rest or while rolling. If they do, set `skinWidth` to 256.
+4. No dropped frames on the break, on both phones.
+5. A replayed turn and the final slide roll as well.
+6. Screen-record one break.
+
+---
+
+## Part C — 8-Ball UI
+
+Handoff §2's layout, power bar, spin chip, aim guide, cue stick and pocketed slots (images `eightball_layout_rest.png`, `eightball_layout_drawn.png` and `eightball_parts.png`). Without "Rail and cloth finish".
+
+**Layout:**
+- The left column goes.
+- The table, a 14 pt gap and one right-hand column are centered together across the scene.
+- The column holds the spin chip above the power bar, 14 pt apart, the pair centered on the table's middle.
+- The same column is used when the table is landscape.
+- The column is reserved on every turn, so the table doesn't jump.
+
+**Power bar:**
+- **Track:** a sunken capsule, 30 pt wide and `trackHeightFraction` × the table's height. The fraction starts at 0.55. Its fill is black at 20% and its shadow black at 38%, depth 4.
+- **Knob:** a `markCream` chip, radius 15, with two grip lines 12 wide and 5 apart.
+- **Hint:** at rest, the knob's center sits 19 pt from the track's top, with three down-chevrons under it at 32%, 23% and 14%.
+- **Drag:**
+  - A drag that starts on the track, or within a 44 pt wide target around it, moves the knob with the finger.
+  - The travel is the track's height − 38.
+  - Above the knob, the track fills `brand` (inset 4, fully rounded).
+  - The share is the knob's travel over the full travel, through today's power math.
+- **Release:** letting go shoots. Under `minPowerShare`, the knob springs back to the top.
+- **Removed:**
+  - the bar's cue;
+  - the yellow → red gradient (`barGradient`, `barGradientMid`, its cache);
+  - `trackWidthFraction`, `barCueWidthFraction` and `barCueLengthFraction`.
+
+**Spin chip:**
+- A `markCream` chip, radius 15, with a `brand` dot of radius 3.6 at the spin offset.
+- It can be tapped within 22 pt, and a tap opens today's spin pad, unchanged apart from the dot's color.
+
+**Aim guide:**
+- **Line to the ghost ball:** dots of radius 2.3, `markCream` at 85%, 12 pt apart, from the cue ball's edge to the ghost.
+- **Ghost ball:** a ring the ball's size, stroke 2, `markCream` at 80%.
+- **Object ball's path:** five dots of radius 2, 11 pt apart, with opacity from 0.50 to 0.18.
+- **Cue ball's path:** the same, along the cue's path after contact.
+- **Shadow:** none. The guide's `contactShadow` goes.
+- **Geometry:** the guide's geometry (`guideHit`) is unchanged.
+
+**Cue stick, flat:**
+- **Tip:** 5 × 5, radius 1.5, `markP1`.
+- **Shaft:** `bone`, from the tip to 62% of the length, widening from 5.6 to 9.2.
+- **Butt:** `poolCueButt`, widening to 12.
+- **Layers:** a shadow (black 28%, 4 down), then the edge layer 1.5 down (`markP1`, `boneLedge` and `poolCueButt`, each at L −0.12), then the faces.
+- **Pull:** the stick sits behind the cue ball by 16 pt + share × 40 pt, along the aim.
+- **Removed:** the bands, the shine, `poolCueShaft` and the stick's table-unit gap and pull constants.
+
+**Pocketed slots:**
+- Seven wells per seat, radius 8.5, 21 apart, drawn with `BoardNodes.wells`. Fill black 22%, shadow black 40%, depth 2.
+- The two seats' rows sit side by side, 30 pt apart, centered on the scene 12 pt under the pills, the viewpoint's on the left. Potted balls come from PieceArt.
+
+**Tests:** none new. The scene compiles only in Xcode, and its hit tests and drawing are what the phone checks cover.
+
+**Allowed changes:**
+- `EightBallScene.swift`: layout, drawing, the power bar's input geometry.
+- `Theme+Play.swift` and `Theme.swift`: remove `poolCueShaft`.
+- UIUX §2 (remove the power gradient exception) and §6 (rewrite the 8-Ball paragraph: the right-hand column, the draw-back knob, the chevrons, the spin chip, the dotted guide).
+- This doc.
+
+**Reviewer:** yes (the scene's input).
+
+**Phone checks:**
+1. Portrait and the small card: the table, the gap and the column fit, and nothing overlaps the header.
+2. At rest, the knob is at the top with three chevrons.
+3. Dragging down fills `brand` above the knob. The stick pulls back with it, from 16 pt at rest to 56 at full power. A short drag springs back without shooting.
+4. Soft and hard shots feel as before, since the power math is unchanged.
+5. The spin chip opens the pad. The dot matches on the chip and the pad.
+6. The guide's dots, ghost ring and both paths are readable on the cloth.
+7. Slots fill as balls drop.
+8. Screenshot at rest, at 60% drawn, and with the spin pad open.
+
+---
+
+## Part D — Darts
+
+Handoff §1 as written (images `darts_throw.png` and `darts_bust.png`).
+- **Slab and well:** the bone slab with the board set into a well.
+- **Board:** single-hue rings in violet (`marking(270)` and `coloredSlab(270)`), replacing `dartsRingHues` and `dartsRingColors`, and the numbers on the bone.
+- **Darts:** the stuck dart, with its gold last-dart ring and a `danger` ring on a bust dart, and the held dart with its chevron hint.
+- **The round's three slots** under the header replace the per-dart badges (`badge*`).
+- **Bust:** the active pill's ring turns `danger`, and "Bust" / "back to N" shows under the board.
+- **Fonts:** Bricolage 700 is the bundled `BricolageGrotesque-Bold`.
+- **Copy:** "back to N" is the score the seat had before the round, which the scene already knows. If it doesn't, the engine's existing state gives it, with no engine change.
+
+**Tests:**
+- PlayTextUI: the ring colors per region, at the handoff's lightness and chroma, for a dark sector and a cream one.
+- The bubble still renders with no score badges.
+
+**Allowed changes:**
+- `DartsRenderer.swift`, `DartsScene.swift`, `PieceArt.swift` (`.dart`), `GameType+Appearance.swift`, `Theme+Play.swift`.
+- UIUX (Darts' paragraphs), PlayTextUI tests, and this doc.
+
+**Reviewer:** yes (the slots and the bust state are new UI with logic).
+
+**Phone checks:**
+1. Throw three darts: the slots fill with each dart's score.
+2. Bust: the pill ring and the last slot turn `danger`, and "Bust / back to N" shows under the board.
+3. The rings read violet on both kinds of sector.
+4. The held dart and its chevrons look right.
+5. The bubble.
+6. Screenshot throwing and bust.
+
+---
+
+## Part E — Home tiles
+
+Handoff §4 as written (image `home_tiles.png`): Darts, Anagrams, 8-Ball and Mini Golf.
+- **8-Ball's inset** is `poolRail`, not walnut, and its six balls are Part A's PieceArt balls.
+- **Mini Golf's mini** uses today's fairway and slope colors until Phase 15.5 Part G changes them. Part G then updates the mini.
+
+**Tests:** none. Drawing only, checked on the phone.
+
+**Allowed changes:** `HomeMenuView.swift` (`GameTileArt`), `GameType+Appearance.swift`, and this doc.
+
+**Reviewer:** no (drawing only).
+
+**Phone checks:**
+1. The four tiles in light and dark mode, at both heights.
+2. Each mini reads as its game at 96 pt.
+3. Screenshot the home menu.
+
+---
+
+## Acceptance
+
+- `swift test` is still green, since nothing in Core changes.
+- The PlayTextUI tests from Parts A, B and D pass on the simulator (run by Suman).
+- On two phones: Parts A–E's phone checks, then a full 8-Ball game and a Darts game in each mode.
