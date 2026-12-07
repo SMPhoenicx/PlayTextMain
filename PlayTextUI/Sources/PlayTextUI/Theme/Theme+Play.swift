@@ -67,7 +67,6 @@ extension Theme {
         poolRail:      oklch(0.36, 0.085, 32),
         poolRailEdge:  oklch(0.46, 0.09, 38),
         poolRailGrain: oklch(0.31, 0.075, 30),
-        poolCueShaft:  oklch(0.84, 0.07, 75),
         poolCueButt:   oklch(0.33, 0.08, 35),
         // Off the spec's 0.937 / 0.262 at chroma 0.002 so they land on
         // #E9E9EB / #262628, the Messages chat's own grays.

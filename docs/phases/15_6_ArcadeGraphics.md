@@ -266,6 +266,22 @@ Handoff §2's layout, power bar, spin chip, aim guide, cue stick and pocketed sl
 7. Slots fill as balls drop.
 8. Screenshot at rest, at 60% drawn, and with the spin pad open.
 
+### Built (2026-12-07)
+
+- **The pull is relative,** as before: the share is how far the finger moved down from where the drag started, over the knob's travel, so a grab below the knob doesn't jump it to the finger. A grab on the knob follows it exactly.
+- **Touch targets aren't scaled:** the bar's 44 pt target (the track widened to 44, and grown as much above and below: 7 pt at scale 1) and the spin chip's 22 pt reach are finger sizes, so `panelScale` leaves them alone. The spin chip is checked first where the two meet on a small panel.
+- **The chips are PieceArt's `.disc`** in `markCream`, sized so its chip radius is 15 (PieceArt's 2.168 radii a rect, named `chipRectPerRadius` in the scene), so the edge and contact shadow follow UIUX §11 rule 4. The grip lines and spin dot sit `chipFaceRise` (1 pt) above the sprite's center, on the face.
+- **The spin chip's dot** reaches 0.7 of the chip's radius at full spin (`spinChipDotReach`), so it stays on the face.
+- **The chevrons** sit 44, 55 and 66 pt under the knob's center and are 5 pt tall, measured from `eightball_parts.png`.
+- **The guide's dots** start half a step off the cue ball's edge and stop half a step short of the ghost ring; each path's first dot is half a step off its ball. The paths are always five dots: the old deflection lines' length by share of the hit is gone. The line caps at 200 dots.
+- **The stick's length** stays `stickLengthUnits` (9000 table units); its widths and pull are points. Its parts overlap 0.5 pt (`stickSeam`) so joins show no edge color, and its shadow is one outline.
+- **The slots** sit at the scene's top (`rowsTopInset` 0), not 12 pt under the pills: the status line (8 pt, a line, 6 pt) already sits between the header and the scene. `rowsGap` (12) is the least room between them and the table; a tall portrait table centers in its box, lower.
+- **Outside the allowed list:** `UIColor.adjustingOKLCHLightness(by:)` in `OKLCH.swift` is now `public`, for the stick's and grips' L −0.12 edges; `ThemeFixtures` lost `poolCueShaft`'s fixture; UIUX §11 rules 1 and 9 lost the power gradient and the GamePigeon cue.
+- **A replay's swing closes the rest gap** (`drawStick`'s `rest`), so the stick reaches the ball as it strikes; the aiming pose stays 16 pt + share × 40.
+- **Chevrons that don't fit a short track** (the small card) aren't drawn.
+- **Known:** the knob's travel is the track's height − 38, so it's short on the small card (about 44 pt at 390 × 200) and would be 0 under a table about 69 pt tall.
+- **Known:** the spin pad's cue ball is Part A's, whose red `danger` dot faces the viewer at its center, under the `brand` spin dot.
+
 ---
 
 ## Part D — Darts

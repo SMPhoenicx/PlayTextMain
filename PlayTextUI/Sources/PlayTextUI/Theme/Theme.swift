@@ -94,8 +94,7 @@ public struct Theme: Sendable {
     public let poolRail: UIColor
     public let poolRailEdge: UIColor
     public let poolRailGrain: UIColor
-    /// The cue stick's maple shaft and dark wooden butt.
-    public let poolCueShaft: UIColor
+    /// The cue stick's dark wooden butt.
     public let poolCueButt: UIColor
     /// The live bubble's caption bar and its text: dynamic, because the bar
     /// sits in the chat rather than on the felt.
