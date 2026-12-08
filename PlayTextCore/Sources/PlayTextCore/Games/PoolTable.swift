@@ -129,8 +129,8 @@ public enum PoolTable {
         // at any speed we could measure (Suman's recording, 2026-12-01), so
         // the drag that grows with speed is light and the constant part does
         // most of the stopping: soft shots glide, and a break rests in ~7 s.
-        tuning.friction = 0.9998
-        tuning.rollingDecel = 1260
+        tuning.friction = 0.99975
+        tuning.rollingDecel = 1320
         tuning.maxBallSpeed = 60_000
         // Spin (Part C3), first guesses to tune from a Miniclip recording:
         // full draw on a full hit brings the cue back at most of its speed,
