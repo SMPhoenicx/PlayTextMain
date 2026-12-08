@@ -53,6 +53,8 @@ public struct Theme: Sendable {
     public let winLedge: UIColor
     public let lastMove: UIColor
     public let danger: UIColor
+    /// A pale `danger` for text on a `danger`-tinted fill (Darts' bust slot).
+    public let dangerTint: UIColor
     public let markP1: UIColor
     public let markP2: UIColor
     public let markDark: UIColor

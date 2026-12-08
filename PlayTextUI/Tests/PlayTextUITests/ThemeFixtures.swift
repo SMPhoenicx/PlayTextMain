@@ -55,6 +55,7 @@ let tokenFixtures: [TokenFixture] = [
     TokenFixture("winLedge", { $0.winLedge }, OKLCHFixture(l: 0.711, c: 0.138, h: 85, hex: 0xC99A1E)),
     TokenFixture("lastMove", { $0.lastMove }, OKLCHFixture(l: 0.853, c: 0.152, h: 89, hex: 0xF6C945)),
     TokenFixture("danger", { $0.danger }, OKLCHFixture(l: 0.60, c: 0.20, h: 25, hex: 0xDE3B3D)),
+    TokenFixture("dangerTint", { $0.dangerTint }, OKLCHFixture(l: 0.916, c: 0.043, h: 23, hex: 0xFFD9D6)),
     // Hue 259.5, not the spec's 259: at 259 the red channel misses #3C by 1.5.
     TokenFixture("markP1", { $0.markP1 }, OKLCHFixture(l: 0.582, c: 0.160, h: 259.5, hex: 0x3C78D8)),
     TokenFixture("markP2", { $0.markP2 }, OKLCHFixture(l: 0.681, c: 0.170, h: 34, hex: 0xEE6A4C)),

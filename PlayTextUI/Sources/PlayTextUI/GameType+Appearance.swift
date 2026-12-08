@@ -110,8 +110,9 @@ public extension GameType {
         case .mancala:                                       return .colored(hue: 75)
         case .seaBattle:                                     return .colored(hue: 249)
         case .crazy8:                                        return .colored(hue: 20)
-        // The cabinet the round board hangs on, in the tile's violet.
-        case .darts:                                         return .colored(hue: 270)
+        // Bone, with the round board set into a well (Phase 15.6 Part D);
+        // the violet is in its rings.
+        case .darts:                                         return .bone
         // The tile rack's slab, in the tile's red, under cream letter tiles.
         case .anagrams:                                      return .colored(hue: 0)
         // The rail's mahogany, approximately; the cloth is `poolCloth`.
@@ -139,19 +140,6 @@ public extension GameType {
     static let golfKickerHue: Double = 320
     static let golfSlopeHue: Double = 200
     static let golfFlagHue: Double = 20
-
-    /// Darts' treble, double and bull rings alternate these two hues, red
-    /// on the dark sectors and green on the cream ones, as on a real board.
-    /// The red sits clear of P2's coral (34) so a dart on it still reads.
-    /// Tuned from screenshots.
-    static let dartsRingHues: (onDark: Double, onCream: Double) = (10, 150)
-
-    /// Darts' ring colors: the tile ledge's shade (L 0.60, C 0.13), strong
-    /// enough against both `markDark` and `markCream` sectors.
-    static var dartsRingColors: (onDark: UIColor, onCream: UIColor) {
-        let theme = Theme.current
-        return (theme.tileLedge(hue: dartsRingHues.onDark), theme.tileLedge(hue: dartsRingHues.onCream))
-    }
 
     /// Piece colors for seats 1 and 2. Mancala's stones are drawn in accent
     /// shades instead; its marks color pit ownership and the pills.

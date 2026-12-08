@@ -296,15 +296,17 @@ public enum BoardDrawing {
     /// A sunken hole (UIUX §11 rule 3): the shadow shape, then the well
     /// shape `WellShape.depth` lower, clipped to the first, which leaves a
     /// dark crescent along the top. `colors` come from `Theme.wells(on:)`.
+    /// `depth` nil = `WellShape.depth`; a hole far bigger than a piece (Darts'
+    /// board) passes its own, which the formula would make a chasm.
     public static func well(_ rect: CGRect, shape: WellShape, colors: (well: UIColor, shadow: UIColor),
-                     ctx: CGContext, traits: UITraitCollection) {
+                            depth: CGFloat? = nil, ctx: CGContext, traits: UITraitCollection) {
         let path = shape.path(in: rect)
         ctx.saveGState()
         ctx.addPath(path)
         ctx.clip()
         ctx.setFillColor(colors.shadow.resolvedColor(with: traits).cgColor)
         ctx.fill(rect)
-        ctx.translateBy(x: 0, y: WellShape.depth(for: rect))
+        ctx.translateBy(x: 0, y: depth ?? WellShape.depth(for: rect))
         ctx.addPath(path)
         ctx.setFillColor(colors.well.resolvedColor(with: traits).cgColor)
         ctx.fillPath()

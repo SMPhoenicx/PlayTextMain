@@ -30,6 +30,9 @@ extension Theme {
         // Gold, like a win: there's one highlight.
         lastMove:      oklch(0.853, 0.152, 89),
         danger:        oklch(0.60, 0.20, 25),
+        // The arcade handoff's #FFD9D6: `danger`'s hue at low chroma, since
+        // `danger` itself raised to this lightness would clip.
+        dangerTint:    oklch(0.916, 0.043, 23),
         // Hue 259.5 rather than 259 so it lands on the mockup's #3C78D8.
         markP1:        oklch(0.582, 0.160, 259.5),
         // The same coral as `brand`: the Send button belongs to the table,

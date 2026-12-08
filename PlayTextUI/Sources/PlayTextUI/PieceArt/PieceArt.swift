@@ -110,7 +110,7 @@ public enum PieceArt {
             drawMine(in: rect, base: base, ctx: ctx, traits: traits)
         case .dart(let view):
             switch view {
-            case .held:  drawHeldDart(in: rect, base: base, ctx: ctx)
+            case .held:  drawHeldDart(in: rect, base: base, ctx: ctx, traits: traits)
             case .stuck: drawStuckDart(in: rect, base: base, ctx: ctx, traits: traits)
             }
         case .letterTile(let letter):
@@ -468,131 +468,130 @@ public enum PieceArt {
 
     // MARK: - Dart
 
-    // Every view is drawn once in the edge color `markDrop` lower, then in
-    // the base color (rule 5, like the marks). Fractions are of the rect's
-    // short side, and every part stays inside half of it, so the corners
-    // stay clear.
+    // The arcade handoff's darts (Phase 15.6 Part D). Every part draws three
+    // times, top layer last: a `contactShadow` copy, the edge color (the base
+    // at `edgeLightness`) a little lower, then the face.
 
-    /// The held dart's needle width.
-    private static let dartNeedleWidth: CGFloat = 0.025
+    /// Stuck, end on: the radius r of the X as a fraction of the rect's side.
+    /// The flights reach 1.1 r and the shadow another 0.22 r, inside the
+    /// rect at any twist.
+    public static let stuckDartRadius: CGFloat = 0.34
+    /// Each flight is an ellipse this wide and long (semi-axes, per r),
+    /// centered `stuckFlightCenter` r out from the shaft.
+    private static let stuckFlightHalfWidth: CGFloat = 0.22
+    private static let stuckFlightHalfLength: CGFloat = 0.55
+    private static let stuckFlightCenter: CGFloat = 0.55
+    /// The shaft's end at the center, `markDark`, per r.
+    private static let stuckHub: CGFloat = 0.2
+    /// The shadow's offset (right, down) and the edge's drop, per r: the
+    /// handoff's (1.4, 2) and 1.2 pt at r = 11.
+    private static let stuckShadowOffset = CGSize(width: 0.127, height: 0.182)
+    private static let stuckEdgeDrop: CGFloat = 0.109
 
-    /// In hand, from behind (y down from the rect's top): the needle and a
-    /// foreshortened barrel and shaft, then the hub the flights spread from.
-    private static let heldNeedle: (top: CGFloat, end: CGFloat) = (0.05, 0.15)
+    /// In hand, top down, tip up: the handoff's shape in a box `heldDartBox`
+    /// units tall (its 150 plus the shadow's drop), which fills the rect's
+    /// height. x is from the center line, y down from the tip.
+    private static let heldDartBox: CGFloat = 155
+    /// Half the flights' span, the dart's widest part.
+    private static let heldDartHalfWidth: CGFloat = 22
+    private static let heldShadowDrop: CGFloat = 5
+    private static let heldEdgeDrop: CGFloat = 2
+    private static let heldNeedle: [CGPoint] = [CGPoint(x: -1.6, y: 0), CGPoint(x: 1.6, y: 0),
+                                                CGPoint(x: 2.4, y: 34), CGPoint(x: -2.4, y: 34)]
+    private static let heldBarrel = CGRect(x: -7, y: 34, width: 14, height: 44)
+    private static let heldBarrelCorner: CGFloat = 5
+    private static let heldShaft = CGRect(x: -3, y: 78, width: 6, height: 24)
+    private static let heldFlights: [CGPoint] = [CGPoint(x: 0, y: 92), CGPoint(x: 22, y: 124),
+                                                 CGPoint(x: 22, y: 150), CGPoint(x: 0, y: 136),
+                                                 CGPoint(x: -22, y: 150), CGPoint(x: -22, y: 124)]
+    /// The barrel's grip lines (their tops) and height, in cream's edge color.
+    private static let heldGripTops: [CGFloat] = [44, 52, 60, 68]
+    private static let heldGripHeight: CGFloat = 2.2
+    /// The flights' center line, in the seat's edge color.
+    private static let heldSpine: (top: CGFloat, bottom: CGFloat, width: CGFloat) = (96, 140, 2)
     /// How far above the rect's center the held dart's tip is, as a fraction
-    /// of the side, so a scene can measure a throw from the tip.
-    public static var heldDartTip: CGFloat { 0.5 - heldNeedle.top }
-    private static let heldBarrel: (top: CGFloat, bottom: CGFloat, half: CGFloat) = (0.13, 0.36, 0.05)
-    private static let heldShaft: (bottom: CGFloat, half: CGFloat) = (0.64, 0.022)
-    private static let heldHub: CGFloat = 0.62
-    /// The near flights reach down and out, the far ones up and out behind
-    /// the shaft: each (angle from straight down, length, half-width).
-    private static let heldNearFlight: (angle: CGFloat, length: CGFloat, half: CGFloat) = (0.62, 0.33, 0.11)
-    private static let heldFarFlight: (angle: CGFloat, length: CGFloat, half: CGFloat) = (2.3, 0.22, 0.08)
+    /// of the rect's height, so a scene can place the hint above it.
+    public static let heldDartTip: CGFloat = 0.5
+    /// The held dart's box units per point for a rect `height` tall, so a
+    /// scene can size what it draws around the dart in the same units.
+    public static func heldDartUnit(height: CGFloat) -> CGFloat { height / heldDartBox }
 
-    /// Stuck, end on: each flight's length and half-width, the round end of
-    /// the shaft at the center, and the shadow's offset down and right.
-    private static let stuckFlight: (length: CGFloat, half: CGFloat) = (0.36, 0.10)
-    private static let stuckHub: CGFloat = 0.07
-    private static let stuckShadow: CGFloat = 0.05
-
-    /// A flight as a kite from `hub` along `angle` (radians clockwise from
-    /// straight down, y down), widest at 0.6 of its length, with a flat back.
-    private static func flight(from hub: CGPoint, angle: CGFloat, length: CGFloat, half: CGFloat) -> CGPath {
-        let along = CGPoint(x: -sin(angle), y: cos(angle))
-        let across = CGPoint(x: -along.y, y: along.x)
-        func point(_ a: CGFloat, _ c: CGFloat) -> CGPoint {
-            CGPoint(x: hub.x + along.x * a + across.x * c, y: hub.y + along.y * a + across.y * c)
-        }
-        let path = CGMutablePath()
-        path.addLines(between: [point(0, 0), point(length * 0.6, half), point(length, half * 0.7),
-                                point(length, -half * 0.7), point(length * 0.6, -half)])
-        path.closeSubpath()
-        return path
-    }
-
-    /// Fills `parts` in order, each `[(path, color)]` pass shifted down by
-    /// its offset. One fill per part, so their windings can't cancel where
-    /// they overlap.
-    private static func fill(_ passes: [(offset: CGFloat, parts: [(CGPath, UIColor)])], ctx: CGContext) {
-        for pass in passes {
-            ctx.saveGState()
-            ctx.translateBy(x: 0, y: pass.offset)
-            for (path, color) in pass.parts {
-                ctx.setFillColor(color.cgColor)
-                ctx.addPath(path)
-                ctx.fillPath()
-            }
-            ctx.restoreGState()
-        }
-    }
-
-    /// In hand, from behind: the needle, barrel and shaft pointing up the
-    /// rect, the far flights behind them in the edge color and the near
-    /// flights over them in the base color.
-    private static func drawHeldDart(in rect: CGRect, base: UIColor, ctx: CGContext) {
-        let side = min(rect.width, rect.height)
-        let origin = CGPoint(x: rect.midX - side / 2, y: rect.midY - side / 2)
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: origin.x + x * side, y: origin.y + y * side) }
-        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
-        let hub = at(0.5, heldHub)
-
-        let needle = CGPath(rect: CGRect(x: at(0.5, 0).x - side * dartNeedleWidth / 2, y: at(0, heldNeedle.top).y,
-                                         width: side * dartNeedleWidth,
-                                         height: (heldNeedle.end - heldNeedle.top) * side), transform: nil)
-        let barrelRect = CGRect(x: at(0.5 - heldBarrel.half, 0).x, y: at(0, heldBarrel.top).y,
-                                width: 2 * heldBarrel.half * side, height: (heldBarrel.bottom - heldBarrel.top) * side)
-        let barrel = CGPath(roundedRect: barrelRect, cornerWidth: heldBarrel.half * side,
-                            cornerHeight: heldBarrel.half * side, transform: nil)
-        let shaft = CGPath(rect: CGRect(x: at(0.5 - heldShaft.half, 0).x, y: barrelRect.maxY,
-                                        width: 2 * heldShaft.half * side,
-                                        height: at(0, heldShaft.bottom).y - barrelRect.maxY), transform: nil)
-        let far = [-1, 1].map { flight(from: hub, angle: CGFloat($0) * heldFarFlight.angle,
-                                       length: heldFarFlight.length * side, half: heldFarFlight.half * side) }
-        let near = [-1, 1].map { flight(from: hub, angle: CGFloat($0) * heldNearFlight.angle,
-                                        length: heldNearFlight.length * side, half: heldNearFlight.half * side) }
-
-        let drop = side * markDrop
-        let shape: [CGPath] = far + [needle, shaft, barrel] + near
-        let outline: [(CGPath, UIColor)] = shape.map { ($0, edge) }
-        var face: [(CGPath, UIColor)] = far.map { ($0, edge) }
-        face += [(needle, edge), (shaft, base), (barrel, base)]
-        face += near.map { ($0, base) }
-        fill([(drop, outline), (0, face)], ctx: ctx)
-    }
-
-    /// Stuck, end on: a soft shadow down and right, then an X of flights
-    /// around the shaft's round end at the rect's center. The two flights
-    /// of one plane are a shade darker, so the X reads as two planes.
-    private static func drawStuckDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
-        let side = min(rect.width, rect.height)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
-        let shade = base.adjustingOKLCHLightness(by: edgeLightness / 2)
-        let flights = (0..<4).map { index in
-            flight(from: center, angle: .pi / 4 + CGFloat(index) * .pi / 2,
-                   length: stuckFlight.length * side, half: stuckFlight.half * side)
-        }
-        let hubRadius = stuckHub * side
-        let hub = CGPath(ellipseIn: CGRect(x: center.x - hubRadius, y: center.y - hubRadius,
-                                           width: 2 * hubRadius, height: 2 * hubRadius), transform: nil)
-
-        let shadow = stuckShadow * side
+    /// Fills each `(path, color)` in order, shifted by `offset`. One fill per
+    /// part, so their windings can't cancel where they overlap.
+    private static func fill(_ parts: [(CGPath, UIColor)], offset: CGSize, ctx: CGContext) {
         ctx.saveGState()
-        ctx.translateBy(x: shadow, y: shadow)
-        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
-        for path in flights + [hub] {
+        ctx.translateBy(x: offset.width, y: offset.height)
+        for (path, color) in parts {
+            ctx.setFillColor(color.cgColor)
             ctx.addPath(path)
             ctx.fillPath()
         }
         ctx.restoreGState()
+    }
 
-        let drop = side * markDrop
-        let colors = [base, shade, base, shade]
-        let outline: [(CGPath, UIColor)] = (flights + [hub]).map { ($0, edge) }
-        var face: [(CGPath, UIColor)] = zip(flights, colors).map { ($0, $1) }
-        face.append((hub, edge))
-        fill([(drop, outline), (0, face)], ctx: ctx)
+    /// In hand, from above: the needle, the barrel and shaft, and the
+    /// flights in the seat color, pointing up the rect.
+    private static func drawHeldDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let u = min(rect.height / heldDartBox, rect.width / (2 * heldDartHalfWidth))
+        let tip = CGPoint(x: rect.midX, y: rect.midY - heldDartBox * u / 2)
+        var toRect = CGAffineTransform(a: u, b: 0, c: 0, d: u, tx: tip.x, ty: tip.y)
+        func polygon(_ points: [CGPoint]) -> CGPath {
+            let path = CGMutablePath()
+            path.addLines(between: points, transform: toRect)
+            path.closeSubpath()
+            return path
+        }
+        let needle = polygon(heldNeedle)
+        let barrel = CGPath(roundedRect: heldBarrel, cornerWidth: heldBarrelCorner, cornerHeight: heldBarrelCorner,
+                            transform: &toRect)
+        let shaft = CGPath(rect: heldShaft, transform: &toRect)
+        let flights = polygon(heldFlights)
+
+        let dark = theme.markDark.resolvedColor(with: traits)
+        let cream = theme.markCream.resolvedColor(with: traits)
+        let parts: [(CGPath, UIColor)] = [(needle, dark), (barrel, cream), (shaft, cream), (flights, base)]
+        let shadow = theme.contactShadow.resolvedColor(with: traits)
+        fill(parts.map { ($0.0, shadow) }, offset: CGSize(width: 0, height: heldShadowDrop * u), ctx: ctx)
+        fill(parts.map { ($0.0, $0.1.adjustingOKLCHLightness(by: edgeLightness)) },
+             offset: CGSize(width: 0, height: heldEdgeDrop * u), ctx: ctx)
+        fill(parts, offset: .zero, ctx: ctx)
+
+        let grips = heldGripTops.map {
+            CGPath(rect: CGRect(x: heldBarrel.minX, y: $0, width: heldBarrel.width, height: heldGripHeight),
+                   transform: &toRect)
+        }
+        fill(grips.map { ($0, cream.adjustingOKLCHLightness(by: edgeLightness)) }, offset: .zero, ctx: ctx)
+        ctx.setStrokeColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
+        ctx.setLineWidth(heldSpine.width * u)
+        ctx.move(to: CGPoint(x: 0, y: heldSpine.top).applying(toRect))
+        ctx.addLine(to: CGPoint(x: 0, y: heldSpine.bottom).applying(toRect))
+        ctx.strokePath()
+    }
+
+    /// Stuck, end on: four elliptical flights in an X around the shaft's
+    /// `markDark` end at the rect's center.
+    private static func drawStuckDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let r = min(rect.width, rect.height) * stuckDartRadius
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        // One flight pointing up from the center, turned to each arm of the X.
+        let flight = CGRect(x: -stuckFlightHalfWidth * r, y: -(stuckFlightCenter + stuckFlightHalfLength) * r,
+                            width: 2 * stuckFlightHalfWidth * r, height: 2 * stuckFlightHalfLength * r)
+        let flights = (0..<4).map { index in
+            var turn = CGAffineTransform(translationX: center.x, y: center.y)
+                .rotated(by: .pi / 4 + CGFloat(index) * .pi / 2)
+            return CGPath(ellipseIn: flight, transform: &turn)
+        }
+        let shadow = theme.contactShadow.resolvedColor(with: traits)
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+        fill(flights.map { ($0, shadow) },
+             offset: CGSize(width: stuckShadowOffset.width * r, height: stuckShadowOffset.height * r), ctx: ctx)
+        fill(flights.map { ($0, edge) }, offset: CGSize(width: 0, height: stuckEdgeDrop * r), ctx: ctx)
+        fill(flights.map { ($0, base) }, offset: .zero, ctx: ctx)
+        let hub = stuckHub * r
+        fill([(CGPath(ellipseIn: CGRect(x: center.x - hub, y: center.y - hub, width: 2 * hub, height: 2 * hub),
+                      transform: nil), theme.markDark.resolvedColor(with: traits))], offset: .zero, ctx: ctx)
     }
 
     /// Spikes in the edge color radiating to the rect's edge, under a ringless

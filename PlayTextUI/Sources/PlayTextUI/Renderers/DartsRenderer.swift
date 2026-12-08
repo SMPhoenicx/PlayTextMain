@@ -19,62 +19,108 @@ import PlayTextCore
 
 public enum DartboardDrawing {
 
-    // MARK: Layout (fractions, tuned from screenshots)
+    // MARK: Layout (board units, tuned from screenshots)
 
-    /// The black surround's radius in board units: the number ring between
-    /// the double ring's edge (1000) and here. Off the board, still a miss.
-    /// Kept narrow so the scoring board fills most of the slab.
+    // The arcade handoff's board (Phase 15.6 Part D): a bone slab with the
+    // board set into a well, the numbers on the bone. Its point sizes are at
+    // a 358 pt slab, where a board unit is 0.146 pt; they're board units
+    // here, so they scale with the slab.
+
+    /// The drawing's radius in board units, numbers included: the scale, as
+    /// a fraction (`surroundFill`) of half the slab's side. It puts the
+    /// double ring 146 pt out on a 358 pt slab, as in the handoff.
     public static let surroundUnits: CGFloat = 1150
-    /// The surround's radius as a fraction of half the slab's side.
     public static let surroundFill: CGFloat = 0.94
-    /// Where the sector numbers sit, and their font size, in board units.
-    public static let numberRadiusUnits: CGFloat = 1075
-    public static let numberSizeUnits: CGFloat = 120
-    /// A stuck dart's texture side, in board units (the landing point sits
-    /// at its center).
-    public static let stuckDartUnits: CGFloat = 260
+    /// The well the board sits in: this far past the double ring (5 pt), and
+    /// this deep (4 pt). `WellShape.depth`'s formula is for piece-sized holes.
+    public static let wellMarginUnits: CGFloat = 34
+    public static let wellDepthUnits: CGFloat = 27
+    /// The well is `wellShadow`, its crescent `wellShadow` this much darker
+    /// in OKLCH lightness: the handoff's #B7A684 over #9D8C6C. Darker than
+    /// a bone slab's usual hole, so the board reads as set in.
+    private static let wellShadowLightness = -0.08
+    /// Where the sector numbers sit (15.5 pt outside the double ring) and
+    /// their font size (12 pt), in board units; `markDark` at `numberAlpha`.
+    public static let numberRadiusUnits: CGFloat = 1106
+    public static let numberSizeUnits: CGFloat = 82
+    public static let numberAlpha: CGFloat = 0.75
+    /// A stuck dart's radius r (11 pt) in board units; its texture side
+    /// follows from PieceArt's r per side. The landing point is its center.
+    public static let stuckDartRadiusUnits: CGFloat = 75
+    public static var stuckDartUnits: CGFloat { stuckDartRadiusUnits / PieceArt.stuckDartRadius }
+    /// The newest dart's ring: this far outside r (5 pt) and this wide
+    /// (2.5 pt), gold, or `danger` on a bust dart.
+    public static let lastDartRingGapUnits: CGFloat = 34
+    public static let lastDartRingWidthUnits: CGFloat = 17
     /// A stuck dart's twist reaches this far either way (radians), so the
     /// X's don't all line up.
     public static let twistRange: CGFloat = 20 * .pi / 180
     /// A flight path keeps finger points at least this far apart (points),
     /// so touch jitter doesn't become wobble when the path is scaled up.
     public static let flightPathStep: CGFloat = 4
-    /// A dart's score badge: its font size, its padding around the text and
-    /// how far below the tip its center sits, in board units.
-    public static let badgeFontUnits: CGFloat = 110
-    public static let badgePaddingUnits = CGSize(width: 45, height: 18)
-    public static let badgeDropUnits: CGFloat = 150
     /// Straight segments per sector's arc.
     private static let arcSteps = 6
     /// A dart that landed past this radius (board units) is drawn pinned at
-    /// it, toward where it landed, so it and its badge stay inside a 300 pt
+    /// it, toward where it landed, so it and its ring stay inside a 300 pt
     /// bubble. Display only: the move keeps its real point.
     public static let displayRadiusUnits: CGFloat = 1100
 
-    /// Board units per point for a surround fitting a slab `side` points wide.
+    /// Points per board unit on a slab `side` points wide.
     public static func pointsPerUnit(slabSide side: CGFloat) -> CGFloat {
         side / 2 * surroundFill / surroundUnits
     }
 
     // MARK: Regions
 
-    /// The board's painted areas, in drawing order.
+    /// The board's painted areas, in drawing order, over its well.
     public enum Region: CaseIterable, Sendable {
-        case surround, darkSectors, creamSectors, ringsOnDark, ringsOnCream, outerBull, innerBull
+        case darkSectors, creamSectors, ringsOnDark, ringsOnCream, outerBull, innerBull
     }
 
-    /// Sectors alternate `markDark` (20 is dark) and `markCream`; each
-    /// sector's treble and double take the ring hue for its color, the outer
-    /// bull the cream sectors' and the inner bull the dark sectors'.
+    /// Sectors alternate `markDark` (20 is dark) and `markCream`. The rings
+    /// are Darts' violet, one hue at the shared marking and slab shades: the
+    /// lighter `marking` on the dark sectors and the inner bull, the darker
+    /// `coloredSlab` on the cream sectors and the outer bull.
     public static func color(_ region: Region) -> UIColor {
         let theme = Theme.current
-        let rings = GameType.dartsRingColors
+        let hue = GameType.darts.accentHue
         switch region {
-        case .surround, .darkSectors:   return theme.markDark
+        case .darkSectors:              return theme.markDark
         case .creamSectors:             return theme.markCream
-        case .ringsOnDark, .innerBull:  return rings.onDark
-        case .ringsOnCream, .outerBull: return rings.onCream
+        case .ringsOnDark, .innerBull:  return theme.marking(hue: hue)
+        case .ringsOnCream, .outerBull: return theme.coloredSlab(hue: hue)
         }
+    }
+
+    /// The well's rect in board units (y up, centered on the bull).
+    public static var wellRect: CGRect { circle(CGFloat(DartboardGeometry.boardRadius) + wellMarginUnits) }
+
+    /// The well's face and crescent, resolved for `traits` (the crescent is
+    /// a lightness shift, which needs a resolved color).
+    public static func wellColors(traits: UITraitCollection) -> (well: UIColor, shadow: UIColor) {
+        let face = Theme.current.wellShadow.resolvedColor(with: traits)
+        return (face, face.adjustingOKLCHLightness(by: wellShadowLightness))
+    }
+
+    /// The newest dart's ring color: `lastMove` gold, or `danger` if it
+    /// busted; nil for any other dart.
+    public static func ringColor(for index: Int, in engine: DartsEngine) -> UIColor? {
+        guard index == engine.history.count - 1 else { return nil }
+        return ringColor(for: engine.history[index])
+    }
+
+    /// A ringed dart's color, whichever dart holds the ring: the scene hands
+    /// it from dart to dart as a turn flies in.
+    public static func ringColor(for dart: DartsEngine.Throw) -> UIColor {
+        dart.busted ? Theme.current.danger : Theme.current.lastMove
+    }
+
+    /// When the newest turn ended in a 301 bust: the score it went back to,
+    /// the thrower's score before the round (the engine has already put it
+    /// back). Nil otherwise.
+    public static func bustScore(_ engine: DartsEngine) -> Int? {
+        guard let last = engine.history.last, last.busted else { return nil }
+        return engine.score(for: last.player)
     }
 
     /// A region's shape in board units, y up.
@@ -83,8 +129,6 @@ public enum DartboardDrawing {
         let sectors = DartboardGeometry.sectorNumbers.indices
         let board = CGFloat(DartboardGeometry.boardRadius)
         switch region {
-        case .surround:
-            path.addEllipse(in: circle(surroundUnits))
         case .darkSectors, .creamSectors:
             let parity = region == .darkSectors ? 0 : 1
             for index in sectors where index % 2 == parity {
@@ -227,20 +271,6 @@ public enum DartboardDrawing {
         return engine.history[start...]
     }
 
-    /// A dart's badge: "T20", "D16", "5", "25", "50", "Miss", or "Bust" for
-    /// the 301 dart that went under.
-    public static func label(for dart: DartsEngine.Throw) -> String {
-        guard !dart.busted else { return "Bust" }
-        switch dart.segment {
-        case .miss:              return "Miss"
-        case .single(let n):     return "\(n)"
-        case .double(let n):     return "D\(n)"
-        case .treble(let n):     return "T\(n)"
-        case .outerBull:         return "25"
-        case .innerBull:         return "50"
-        }
-    }
-
     // MARK: Geometry helpers
 
     private static func circle(_ radius: CGFloat) -> CGRect {
@@ -285,9 +315,11 @@ enum DartsRenderer {
     /// The felt margin around the slab, as a fraction of the image.
     private static let marginFraction: CGFloat = 0.03
 
-    /// The board with the newest turn's darts and their badges. Nothing in
+    /// The board with the newest turn's darts, the newest ringed. Nothing in
     /// Darts is hidden, and the board has no sides, so every viewer's image
-    /// is the same. `style` is the game's slab (`boardStyle(config:)`).
+    /// is the same. `style` is the game's slab (`boardStyle(config:)`). No
+    /// scores on the board: the scene's slots carry them, and the caption
+    /// the totals.
     static func image(for engine: DartsEngine, style: BoardStyle, size: CGFloat = 300,
                       traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
@@ -306,6 +338,9 @@ enum DartsRenderer {
             ctx.setFillColor(theme.background.resolvedColor(with: traits).cgColor)
             ctx.fill(CGRect(origin: .zero, size: canvas))
             BoardDrawing.slab(slab, game: .darts, style: style, ctx: ctx, traits: traits)
+            BoardDrawing.well(DartboardDrawing.wellRect.applying(toImage), shape: .round,
+                              colors: DartboardDrawing.wellColors(traits: traits),
+                              depth: DartboardDrawing.wellDepthUnits * unit, ctx: ctx, traits: traits)
 
             for region in DartboardDrawing.Region.allCases {
                 ctx.addPath(DartboardDrawing.path(region).copy(using: [toImage]) ?? CGMutablePath())
@@ -314,14 +349,16 @@ enum DartsRenderer {
             }
 
             let numberFont = Theme.sceneFont(.score, size: DartboardDrawing.numberSizeUnits * unit)
+            let numberColor = theme.markDark.withAlphaComponent(DartboardDrawing.numberAlpha)
             for (index, number) in DartboardGeometry.sectorNumbers.enumerated() {
-                drawText("\(number)", font: numberFont, color: theme.markCream,
+                drawText("\(number)", font: numberFont, color: numberColor,
                          at: DartboardDrawing.numberCenter(index).applying(toImage), traits: traits)
             }
 
             let dartSide = DartboardDrawing.stuckDartUnits * unit
-            let badgeFont = Theme.sceneFont(.score, size: DartboardDrawing.badgeFontUnits * unit)
-            for dart in DartboardDrawing.newestTurn(engine) {
+            let turn = DartboardDrawing.newestTurn(engine)
+            for index in turn.indices {
+                let dart = engine.history[index]
                 let tip = DartboardDrawing.displayPoint(dart.dart).applying(toImage)
                 ctx.saveGState()
                 // y down here, so the y-up twist turns the other way.
@@ -332,29 +369,15 @@ enum DartsRenderer {
                               in: CGRect(x: -dartSide / 2, y: -dartSide / 2, width: dartSide, height: dartSide),
                               ctx: ctx, traits: traits)
                 ctx.restoreGState()
-                drawBadge(DartboardDrawing.label(for: dart), font: badgeFont, unit: unit,
-                          under: tip, ctx: ctx, traits: traits)
+                if let ring = DartboardDrawing.ringColor(for: index, in: engine) {
+                    let radius = (DartboardDrawing.stuckDartRadiusUnits + DartboardDrawing.lastDartRingGapUnits) * unit
+                    ctx.setStrokeColor(ring.resolvedColor(with: traits).cgColor)
+                    ctx.setLineWidth(DartboardDrawing.lastDartRingWidthUnits * unit)
+                    ctx.strokeEllipse(in: CGRect(x: tip.x - radius, y: tip.y - radius,
+                                                 width: 2 * radius, height: 2 * radius))
+                }
             }
         }
-    }
-
-    /// A score badge: `markCream` text on a `markDark` capsule, centered
-    /// `badgeDropUnits` below the dart's tip.
-    private static func drawBadge(_ text: String, font: UIFont, unit: CGFloat, under tip: CGPoint,
-                                  ctx: CGContext, traits: UITraitCollection) {
-        let theme = Theme.current
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let textSize = (text as NSString).size(withAttributes: attributes)
-        let padding = DartboardDrawing.badgePaddingUnits
-        let badge = CGSize(width: textSize.width + 2 * padding.width * unit,
-                           height: textSize.height + 2 * padding.height * unit)
-        let center = CGPoint(x: tip.x, y: tip.y + DartboardDrawing.badgeDropUnits * unit)
-        let rect = CGRect(x: center.x - badge.width / 2, y: center.y - badge.height / 2,
-                          width: badge.width, height: badge.height)
-        ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: badge.height / 2).cgPath)
-        ctx.setFillColor(theme.markDark.resolvedColor(with: traits).cgColor)
-        ctx.fillPath()
-        drawText(text, font: font, color: theme.markCream, at: center, traits: traits)
     }
 
     private static func drawText(_ text: String, font: UIFont, color: UIColor, at center: CGPoint,

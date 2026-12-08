@@ -313,6 +313,26 @@ Handoff §1 as written (images `darts_throw.png` and `darts_bust.png`).
 5. The bubble.
 6. Screenshot throwing and bust.
 
+### Built (2026-12-07)
+
+- **No pill ring on a bust (Suman, 2026-12-07):** the header isn't in this Part's files, and after a bust the turn has already passed, so the active pill is the opponent's. The bust shows in the slot, the dart's `danger` ring and the text.
+- **"Bust / back to N" on the next thrower's screen** takes the chevrons' place over their dart (Suman) until their first dart. There the two sit side by side on one line, 4 pt over the tip: stacked, they'd have shrunk to half size ("back to N" about 6 pt) to fit under the ledge. One line only shrinks to about 0.85. With no dart in hand it's centered in the strip under the board. N is `engine.score(for:)` of the buster, which the engine has already put back to the round's start (`DartboardDrawing.bustScore`).
+- **Darts' slab is `.bone`** (`boardStyle`), not `.colored(hue: 270)`. The violet is only in the rings, read straight from `marking` and `coloredSlab` at `accentHue`; `dartsRingHues` and `dartsRingColors` are gone.
+- **The scale is kept:** `surroundUnits` 1150 at `surroundFill` 0.94 already puts the double ring at 146 pt on a 358 pt slab, as in the handoff, so `pointsPerUnit` and the flick math don't move. The `.surround` region is gone; the board sits in a well `wellMarginUnits` (34) past the double ring, `wellDepthUnits` (27) deep. Point sizes at a 358 pt slab became board units: numbers at 1106 / 82, the stuck dart's r at 75, the ring 34 out and 17 wide.
+- **The newest dart's ring** is on the newest dart in history only (`ringColor(for:in:)`), gold, or `danger` if it busted, in the scene and the bubble. While a turn flies in, the ring stays on the newest dart already shown and passes to each dart as it lands (popping), so no dart goes unringed mid-chain. "Sent" also waits out the bust text's 0.2 s fade.
+- **The slots sit at the scene's top** (`slotsTopInset` 0), not 18 pt under the pills: the status line already sits between, as with 8-Ball's slot rows. Their 48 pt band (× `panelScale`) comes out of the slab's height on a height-limited card, so the small card's board is about 35 pt smaller.
+- **The slots show the newest turn**, as the board does: at the start of my turn they hold the opponent's round until my first dart. Each dart's score is `segment.points` (a miss is 0). An animated dart's slot starts empty and fills, popping, as it lands.
+- **The dart in hand is smaller** (`handHeightFraction` 0.34 → 0.28) so the chevrons fit over it in the strip; the dart and the chevrons are centered there together. The chevrons are in the held dart's box units (20 wide, 8 tall, 12 apart, the lowest 10 over the tip, stroke 2.6), children of the dart so they fade with it. The pitch is the reference's 11, not 12.
+- **The throw's feel is unchanged:** the drift used to be measured from the dart's tip, which now sits lower. It's measured from `throwOriginDrop` (0.037 of the slab under the ledge), where the Phase 14 tip sat, so `flickSteer` needs no retune.
+- **The stuck dart** is the handoff's: four ellipses in an X (twisted by `DartboardDrawing.twist`), r = 0.34 of PieceArt's rect, so `stuckDartUnits` (the texture side) is derived from r. All four flights are the face color; the old two-tone planes are gone.
+- **The held dart** draws in a 155-unit box (the handoff's 150 plus the shadow's 5) filling the rect's height, so its tip is at the rect's top (`heldDartTip` 0.5). `PieceArt.heldDartUnit(height:)` lets the scene draw the chevrons in the same units.
+- **Removed:** the badges (`badge*`, `drawBadge`) and `DartboardDrawing.label(for:)`, which only they used.
+- **Outside the allowed list:**
+  - `BoardDrawing.well` and `BoardNodes.wells` take an optional `depth:`. `WellShape.depth`'s formula would make the board's well 21 pt deep.
+  - `Theme.swift`, `Theme+Play.swift` and `ThemeFixtures` have a new token, `dangerTint` (oklch 0.916, 0.043, 23: the handoff's #FFD9D6), for a bust slot's score. `danger` raised to that lightness keeps its 0.20 chroma and clips.
+  - `BoardImageTests`' comment, and `GameTypeAppearanceTests`' board style for darts.
+- **Known until Part E:** the Darts home tile's inset is now bone (it reads `boardStyle`), and its mini loses the black surround and takes the violet rings and the new stuck darts.
+
 ---
 
 ## Part E — Home tiles

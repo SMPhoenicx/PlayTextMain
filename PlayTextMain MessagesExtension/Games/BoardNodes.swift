@@ -236,17 +236,18 @@ enum BoardNodes {
     /// Every hole on a board (UIUX §11 rule 3) as two shape nodes: one
     /// compound path of shadow shapes and, over it, one of well faces, each
     /// `WellShape.depth` lower and clipped to its hole. Two nodes for the
-    /// whole board rather than two per hole: Sea Battle has 100.
+    /// whole board rather than two per hole: Sea Battle has 100. `depth` nil
+    /// = `WellShape.depth`, as in `BoardDrawing.well`.
     static func wells(_ rects: [CGRect], shape: WellShape, colors: (well: UIColor, shadow: UIColor),
-                      traits: UITraitCollection) -> SKNode {
+                      depth: CGFloat? = nil, traits: UITraitCollection) -> SKNode {
         let shadows = CGMutablePath()
         let faces = CGMutablePath()
         for rect in rects where rect.width > 0 && rect.height > 0 {
             let hole = shape.path(in: rect)
             shadows.addPath(hole)
             // SpriteKit's y grows up, so "lower" is −y.
-            let depth = WellShape.depth(for: rect)
-            faces.addPath(hole.intersection(shape.path(in: rect.offsetBy(dx: 0, dy: -depth))))
+            let drop = depth ?? WellShape.depth(for: rect)
+            faces.addPath(hole.intersection(shape.path(in: rect.offsetBy(dx: 0, dy: -drop))))
         }
         let node = SKNode()
         for (path, color) in [(shadows, colors.shadow), (faces, colors.well)] {

@@ -249,6 +249,25 @@ struct PieceArtTests {
         }
     }
 
+    // In a 60 pt rect the held dart's box is 155 units tall (u ≈ 0.39 pt):
+    // the scene places its chevrons and the bust text from the tip.
+    @Test("The held dart's tip is at its rect's top, and its flights take the seat color")
+    func heldDart() throws {
+        let bitmap = try #require(Bitmap(render(.dart(.held), color: theme.markP1)))
+        let firstRow = (0..<bitmap.height).first { y in
+            (0..<bitmap.width).contains { bitmap.pixel(x: $0, y: y).a > 0 }
+        }
+        let seat = RGBA8(theme.markP1.resolvedColor(with: traits(.light, scale: 1)))
+        // 9 units right of center and 128 down: inside the flights, clear of
+        // their center line.
+        let flight = bitmap.pixel(x: 33, y: 49)
+
+        #expect(PieceArt.heldDartTip == 0.5)
+        #expect(firstRow == 0)
+        #expect(bitmap.pixel(x: 30, y: 1).a > 0)
+        #expect(zip(flight.rgb, [seat.r, seat.g, seat.b]).allSatisfy { abs(Int($0) - Int($1)) <= 8 })
+    }
+
     @Test("A letter tile shows its letter: face down, and each letter, draw differently")
     func letterTilesDiffer() throws {
         let down = try #require(render(.letterTile(nil), color: theme.markCream).pngData())
