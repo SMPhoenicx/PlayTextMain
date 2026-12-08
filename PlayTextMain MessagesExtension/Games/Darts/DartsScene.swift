@@ -203,9 +203,25 @@ final class DartsScene: SKScene, GameSceneProtocol {
     /// The next dart in hand fades in this long once the last flight settles.
     private static let handReturn: TimeInterval = 0.15
 
+    /// The score a dart got, popping up over it as it lands (Suman,
+    /// 2026-12-07): `markCream` on a `markDark` capsule, which reads on both
+    /// sector colors, in board units so it scales with the slab. Its bottom
+    /// sits `scoreGapUnits` past the ring; it flips under the dart where it
+    /// would leave the slab. It holds `scoreHold`, then drifts
+    /// `scoreRiseUnits` away from the dart as it fades over `scoreFade`.
+    /// Momentary: the slots keep the scores.
+    private static let scoreFontUnits: CGFloat = 110
+    private static let scorePaddingUnits = CGSize(width: 45, height: 18)
+    private static let scoreGapUnits: CGFloat = 20
+    private static let scoreRiseUnits: CGFloat = 60
+    private static let scoreHold: TimeInterval = 0.6
+    private static let scoreFade: TimeInterval = 0.25
+
     /// Layering in `dartLayer`: stuck darts at 0, then the dart in hand
     /// (and a flying one).
     private static let handZ: CGFloat = 6
+    /// Over the darts and the dart in hand, so a later dart never hides it.
+    private static let scoreZ: CGFloat = 7
 
     // MARK: - Lifecycle
 
@@ -662,6 +678,7 @@ final class DartsScene: SKScene, GameSceneProtocol {
             let points = gesture.map { DartboardDrawing.flightPath(finger: $0, from: restPoint, to: stuck.position) }
                 ?? [restPoint, stuck.position]
             let arrives = fly(dart, along: points, departing: departs, stuck: stuck)
+            popScore(of: dart, over: stuck.position, at: arrives)
             ring?.run(.sequence([.wait(forDuration: arrives), .removeFromParent()]))
             ring = stuck.childNode(withName: "ring")
             if slots.indices.contains(index - turnStart) {
@@ -744,6 +761,40 @@ final class DartsScene: SKScene, GameSceneProtocol {
             BoardNodes.landingPop(ring, after: arrives)
         }
         return arrives
+    }
+
+    /// The dart's score over where it landed, popping in `arrives` from now,
+    /// then rising and fading away. A bust's score is `danger`.
+    private func popScore(of dart: DartsEngine.Throw, over point: CGPoint, at arrives: TimeInterval) {
+        let theme = Theme.current
+        let font = Theme.sceneFont(.title, size: Self.scoreFontUnits * unit)
+        let label = text("\(dart.segment.points)", font: font, color: dart.busted ? theme.danger : theme.markCream)
+        let size = CGSize(width: label.frame.width + 2 * Self.scorePaddingUnits.width * unit,
+                          height: font.lineHeight + 2 * Self.scorePaddingUnits.height * unit)
+        let capsule = SKShapeNode(rect: CGRect(x: -size.width / 2, y: -size.height / 2,
+                                               width: size.width, height: size.height),
+                                  cornerRadius: size.height / 2)
+        capsule.fillColor = theme.markDark.resolvedColor(with: traits)
+        capsule.strokeColor = .clear
+        capsule.addChild(label)
+
+        let ring = (DartboardDrawing.stuckDartRadiusUnits + DartboardDrawing.lastDartRingGapUnits
+                    + DartboardDrawing.lastDartRingWidthUnits / 2 + Self.scoreGapUnits) * unit
+        let offset = ring + size.height / 2
+        let rise = Self.scoreRiseUnits * unit
+        // Flipped under the dart if it would rise off the slab's top.
+        let above = point.y + offset + size.height / 2 + rise <= slabRect.maxY
+        capsule.position = CGPoint(x: point.x, y: point.y + (above ? offset : -offset))
+        capsule.zPosition = Self.scoreZ
+        dartLayer.addChild(capsule)
+
+        BoardNodes.landingPop(capsule, after: arrives)
+        // Away from the dart: up over it, down under it.
+        let away = SKAction.group([.moveBy(x: 0, y: above ? rise : -rise, duration: Self.scoreFade),
+                                   .fadeOut(withDuration: Self.scoreFade)])
+        away.timingMode = .easeIn
+        capsule.run(.sequence([.wait(forDuration: arrives + BoardNodes.landingDuration + Self.scoreHold),
+                               away, .removeFromParent()]))
     }
 
     private func mark(for player: Int) -> UIColor {

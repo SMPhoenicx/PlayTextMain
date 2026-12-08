@@ -327,6 +327,7 @@ Handoff §1 as written (images `darts_throw.png` and `darts_bust.png`).
 - **The stuck dart** is the handoff's: four ellipses in an X (twisted by `DartboardDrawing.twist`), r = 0.34 of PieceArt's rect, so `stuckDartUnits` (the texture side) is derived from r. All four flights are the face color; the old two-tone planes are gone.
 - **The held dart** draws in a 155-unit box (the handoff's 150 plus the shadow's 5) filling the rect's height, so its tip is at the rect's top (`heldDartTip` 0.5). `PieceArt.heldDartUnit(height:)` lets the scene draw the chevrons in the same units.
 - **Removed:** the badges (`badge*`, `drawBadge`) and `DartboardDrawing.label(for:)`, which only they used.
+- **A momentary score over each dart** (Suman, 2026-12-07, after the first phone run, overriding the handoff's "no score badges"): as a dart lands, its points pop up over it on a `markDark` capsule (under it where it would leave the slab's top; `danger` on a bust), hold 0.6 s, then drift away and fade. Only on a flight: a static redraw, the bubble and Reduce Motion show none, and a redraw (the next throw) clears it. Its sizes are board units in `DartsScene` (`score*`).
 - **Outside the allowed list:**
   - `BoardDrawing.well` and `BoardNodes.wells` take an optional `depth:`. `WellShape.depth`'s formula would make the board's well 21 pt deep.
   - `Theme.swift`, `Theme+Play.swift` and `ThemeFixtures` have a new token, `dangerTint` (oklch 0.916, 0.043, 23: the handoff's #FFD9D6), for a bust slot's score. `danger` raised to that lightness keeps its 0.20 chroma and clips.
