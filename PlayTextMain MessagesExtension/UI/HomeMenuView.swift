@@ -645,15 +645,17 @@ private struct GameTileArt: View {
 /// The minis, ported from the "Home menu" frame in
 /// `docs/design/GameNight_Mockups.html`. Sizes are in the mockup's points on
 /// an inset `mockupWidth` wide, and `Mini` scales them to the real tile.
+/// The four arcade minis (Phase 15.6 Part E) come from the arcade handoff
+/// (`docs/design/arcade/SPEC.md` §4) instead, in its points on an inset
+/// `handoffWidth` wide (`Mini.inHandoffPoints`).
 private enum TileMini {
     static let mockupWidth: CGFloat = 86.67
+    static let handoffWidth: CGFloat = 72
     /// The inset's ledge and corner radius, in points (not scaled).
     static let insetLedge: CGFloat = 3
     static let insetRadius: CGFloat = 12
     /// Mancala's board is wide: its inset is this fraction of the width tall.
     static let mancalaHeight: CGFloat = 0.74
-    /// 8-Ball's table is wide too.
-    static let eightBallHeight: CGFloat = 0.62
     /// Crazy 8 keeps today's card mini, which sat 18 pt inside the tile.
     static let crazy8Inset: CGFloat = 6
 
@@ -671,10 +673,13 @@ private enum TileMini {
         case .checkers:     checkers(pen.inset(in: box, style: style), pen, hue: game.accentHue)
         case .seaBattle:    seaBattle(pen.inset(in: box, style: style), pen)
         case .crazy8:       crazy8(box.insetBy(dx: crazy8Inset, dy: crazy8Inset), pen, hue: game.accentHue)
-        case .darts:        darts(pen.inset(in: box, style: style), pen)
-        case .anagrams:     anagrams(pen.inset(in: box, style: style), pen, style: style)
-        case .eightBall:    eightBall(pen.inset(in: box, style: style, heightFraction: eightBallHeight), pen)
-        case .miniGolf:     miniGolf(pen.inset(in: box, style: style), pen)
+        case .darts:        darts(pen.inset(in: box, style: style).inHandoffPoints, pen)
+        // No inset: the letter tiles sit on the tile itself.
+        case .anagrams:     anagrams(Mini(origin: box.origin, scale: box.width / handoffWidth), pen)
+        // The rail's own color, as the table draws it, not the slab's approximation.
+        case .eightBall:    eightBall(pen.inset(in: box, style: style, face: Theme.current.poolRail).inHandoffPoints, pen)
+        // Bone, with the fairway inside: the scene's slab (`boardStyle`) is the fairway.
+        case .miniGolf:     miniGolf(pen.inset(in: box, style: .bone).inHandoffPoints, pen)
         }
     }
 
@@ -906,155 +911,118 @@ private enum TileMini {
         }
     }
 
-    /// The board without its numbers (too small to read), its surround this
-    /// fraction of the inset's half-width, with a P1 dart in the treble 20
-    /// and a P2 dart by the bull. Darts are at board coordinates.
-    private static let dartsSurround: CGFloat = 0.9
-    private static let dartsMiniDarts: [(x: CGFloat, y: CGFloat, isP1: Bool)] = [(40, 600, true), (-180, -120, false)]
-    /// The tile's darts are drawn larger than the board's, to read at tile size.
-    private static let dartsMiniDartScale: CGFloat = 1.8
+    /// Darts: the board as on the slab (Part D's sectors and violet rings),
+    /// without its numbers or well, its double ring `dartsBoard` out. The
+    /// rings keep `DartboardGeometry`'s radii (16–19 and 27–30 here); only the
+    /// bull is enlarged, to `dartsBull`, so it reads at tile size. One coral
+    /// (P2) stuck dart lands between the bull and the treble near the 20, at
+    /// board units (y up), with radius r. Handoff points.
+    private static let dartsBoard: CGFloat = 30
+    private static let dartsBull: CGFloat = 5
+    private static let dartsMiniDart = CGPoint(x: 180, y: 380)
+    private static let dartsMiniDartRadius: CGFloat = 7
 
     private static func darts(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current
-        let center = m.pt(mockupWidth / 2, mockupWidth / 2)
-        let unit = m.px(mockupWidth / 2 * dartsSurround) / DartboardDrawing.surroundUnits
+        let center = m.pt(handoffWidth / 2, handoffWidth / 2)
+        let unit = m.px(dartsBoard) / CGFloat(DartboardGeometry.boardRadius)
         // Board units (y up) to tile points (y down).
         let toTile = CGAffineTransform(a: unit, b: 0, c: 0, d: -unit, tx: center.x, ty: center.y)
-        for region in DartboardDrawing.Region.allCases {
+        let regions: [DartboardDrawing.Region] = [.darkSectors, .creamSectors, .ringsOnDark, .ringsOnCream]
+        for region in regions {
             guard let path = DartboardDrawing.path(region).copy(using: [toTile]) else { continue }
             pen.fill(path, DartboardDrawing.color(region))
         }
-        let side = DartboardDrawing.stuckDartUnits * unit * dartsMiniDartScale
-        for dart in dartsMiniDarts {
-            let tip = CGPoint(x: dart.x, y: dart.y).applying(toTile)
-            pen.piece(.dart(.stuck), dart.isP1 ? theme.markP1 : theme.markP2,
-                      in: CGRect(x: tip.x - side / 2, y: tip.y - side / 2, width: side, height: side))
-        }
+        let bull = m.px(dartsBull)
+        let innerBull = bull * CGFloat(DartboardGeometry.innerBullRadius) / CGFloat(DartboardGeometry.outerBullRadius)
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: center, bull), transform: nil),
+                 DartboardDrawing.color(.outerBull))
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: center, innerBull), transform: nil),
+                 DartboardDrawing.color(.innerBull))
+        // PieceArt's stuck dart is centered on its rect, r a share of its side.
+        let side = m.px(dartsMiniDartRadius) / PieceArt.stuckDartRadius
+        pen.piece(.dart(.stuck), theme.markP2, in: MiniPen.square(around: dartsMiniDart.applying(toTile), side / 2))
     }
 
-    /// Two rows of three tiles in their wells: "cat" face up over three face
-    /// down, the letters a game hides until Start. Mockup points: the
-    /// well's side and the gap between wells.
-    private static let anagramsWell: CGFloat = 22
-    private static let anagramsGap: CGFloat = 5
-    private static let anagramsWord: [Character] = ["c", "a", "t"]
+    /// Anagrams: "TEA" in three cream letter tiles on the bare tile, over a
+    /// white rule. Handoff points on the box: the tiles' side, the gap
+    /// between them and their top; the rule's top, size and opacity.
+    private static let anagramsTile: CGFloat = 22
+    private static let anagramsGap: CGFloat = 2
+    private static let anagramsTileTop: CGFloat = 20
+    private static let anagramsRuleTop: CGFloat = 54
+    private static let anagramsRule = CGSize(width: 70, height: 4)
+    private static let anagramsRuleAlpha: CGFloat = 0.35
+    private static let anagramsWord: [Character] = ["T", "E", "A"]
 
-    private static func anagrams(_ m: Mini, _ pen: MiniPen, style: BoardStyle) {
+    private static func anagrams(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current
-        let span = 3 * anagramsWell + 2 * anagramsGap
-        let left = (mockupWidth - span) / 2
-        let top = (mockupWidth - (2 * anagramsWell + anagramsGap)) / 2
-        for row in 0..<2 {
-            for col in 0..<3 {
-                let well = m.rect(left + CGFloat(col) * (anagramsWell + anagramsGap),
-                                  top + CGFloat(row) * (anagramsWell + anagramsGap), anagramsWell, anagramsWell)
-                pen.well(well, AnagramsDrawing.wellShape(for: well), on: style)
-                pen.piece(.letterTile(row == 0 ? anagramsWord[col] : nil), theme.markCream,
-                          in: AnagramsDrawing.tileRect(in: well))
-            }
+        let rule = m.rect((handoffWidth - anagramsRule.width) / 2, anagramsRuleTop,
+                          anagramsRule.width, anagramsRule.height)
+        pen.fill(MiniPen.rounded(rule, rule.height / 2),
+                 pen.resolved(theme.onAccent).withAlphaComponent(anagramsRuleAlpha))
+        let count = CGFloat(anagramsWord.count)
+        let left = (handoffWidth - (count * anagramsTile + (count - 1) * anagramsGap)) / 2
+        for (index, letter) in anagramsWord.enumerated() {
+            let x = left + CGFloat(index) * (anagramsTile + anagramsGap)
+            pen.piece(.letterTile(letter), theme.markCream, in: m.rect(x, anagramsTileTop, anagramsTile, anagramsTile))
         }
     }
 
-    /// The inset is the mahogany rail with bone caps at the pockets, the
-    /// felt bed and the cushions with their jaws (`PoolTable.cushions`, as
-    /// on the table), six black holes over the jaws' tips, the head string with the cue behind
-    /// it, and a six-ball rack. No grain or sights: they'd be mush at this
-    /// size. Mockup points: the rail's width (the cushion included), the
-    /// ball's radius and the caps' rim. The holes are the table's, scaled.
-    private static let eightBallRail: CGFloat = 6
-    private static let eightBallBall: CGFloat = 4.2
-    private static let eightBallCapRim: CGFloat = 1.2
+    /// 8-Ball: the rail, then the cloth `eightBallRail` inside it, and a
+    /// six-ball rack, apex up, of PieceArt's shaded balls. Handoff points:
+    /// the rail's width, the cloth's corner radius and a ball's radius.
+    private static let eightBallRail: CGFloat = 7
+    private static let eightBallClothRadius: CGFloat = 5
+    private static let eightBallBall: CGFloat = 6
     private static let eightBallRack: [[Int]] = [[1], [10, 2], [3, 8, 11]]
-    /// The rack's apex, as a fraction of the width.
-    private static let eightBallApex: CGFloat = 0.66
 
     private static func eightBall(_ m: Mini, _ pen: MiniPen) {
-        let theme = Theme.current
-        let w = mockupWidth, h = mockupWidth * eightBallHeight
-        let e = eightBallRail
-        // Table units to mockup points: the noses on the rail's inner edge.
-        let kx = (w - 2 * e) / CGFloat(PoolTable.width), ky = (h - 2 * e) / CGFloat(PoolTable.height)
-        func at(_ p: PoolPoint) -> CGPoint { m.pt(e + CGFloat(p.x) * kx, h - e - CGFloat(p.y) * ky) }
-
-        let face = MiniPen.rounded(m.rect(0, 0, w, h), insetRadius)
-        pen.fill(face, theme.poolRail)
-        // Everything on the rail stays inside the inset's rounded face.
-        pen.ctx.saveGState()
-        pen.ctx.addPath(face)
-        pen.ctx.clip()
-        let r = PoolTableDrawing.pocketRadiusUnits * min(kx, ky), rim = r + eightBallCapRim
-        for (index, pocket) in PoolTable.pockets.enumerated() {
-            let c = at(pocket)
-            let top = c.y < m.pt(0, h / 2).y
-            let ys = top ? (m.pt(0, 0).y, c.y + m.px(rim)) : (c.y - m.px(rim), m.pt(0, h).y)
-            let xs: (CGFloat, CGFloat)
-            if index == 1 || index == 4 {
-                xs = (c.x - m.px(rim), c.x + m.px(rim))
-            } else if c.x < m.pt(w / 2, 0).x {
-                xs = (m.pt(0, 0).x, c.x + m.px(rim))
-            } else {
-                xs = (c.x - m.px(rim), m.pt(w, 0).x)
-            }
-            let cap = CGRect(x: xs.0, y: ys.0, width: xs.1 - xs.0, height: ys.1 - ys.0)
-            pen.fill(MiniPen.rounded(cap, m.px(1)), theme.bone)
-        }
-        let d = CGFloat(PoolTable.cushionDepth)
-        let bed = CGRect(x: m.pt(e - d * kx, 0).x, y: m.pt(0, e - d * ky).y,
-                         width: m.px(w - 2 * e + 2 * d * kx), height: m.px(h - 2 * e + 2 * d * ky))
-        pen.fill(CGPath(rect: bed, transform: nil), PoolTableDrawing.clothColor)
-        for cushion in PoolTable.cushions {
-            let path = CGMutablePath()
-            path.addLines(between: cushion.map(at))
-            path.closeSubpath()
-            pen.fill(path, PoolTableDrawing.cushionColor(pen.traits))
-        }
-        for pocket in PoolTable.pockets {
-            let c = at(pocket)
-            BoardDrawing.well(CGRect(x: c.x - m.px(r), y: c.y - m.px(r), width: m.px(2 * r), height: m.px(2 * r)),
-                              shape: .round, colors: PoolTableDrawing.pocketColors, ctx: pen.ctx, traits: pen.traits)
-        }
-        pen.ctx.restoreGState()
-        let headX = e + (w - 2 * e) / 4
-        pen.fill(CGPath(rect: m.rect(headX - 0.4, e, 0.8, h - 2 * e), transform: nil), PoolTableDrawing.markingColor)
-
-        let b = eightBallBall
-        func ball(_ id: Int, _ x: CGFloat, _ y: CGFloat) {
-            pen.piece(.poolBall(id), Theme.current.markCream,
-                      in: PoolTableDrawing.ballRect(center: m.pt(x, y), diameter: m.px(2 * b)))
-        }
-        ball(0, headX - 2 * b, h / 2)
-        // Rows step back by the rack's spacing, a diameter × √3/2, as on the table.
-        let apex = w * eightBallApex, step = 2 * b * 3.squareRoot() / 2
+        let w = handoffWidth, e = eightBallRail, b = eightBallBall
+        pen.fill(MiniPen.rounded(m.rect(e, e, w - 2 * e, w - 2 * e), m.px(eightBallClothRadius)),
+                 PoolTableDrawing.clothColor)
+        // Rows step down by the rack's spacing, a diameter × √3/2, as on the table.
+        let step = 2 * b * 3.squareRoot() / 2
         for (row, ids) in eightBallRack.enumerated() {
             for (column, id) in ids.enumerated() {
-                ball(id, apex + CGFloat(row) * step, h / 2 + (CGFloat(column) * 2 - CGFloat(row)) * b)
+                let center = m.pt(w / 2 + (CGFloat(column) * 2 - CGFloat(row)) * b,
+                                  w / 2 + (CGFloat(row) - 1) * step)
+                pen.piece(.poolBall(id), Theme.current.markCream,
+                          in: PoolTableDrawing.ballRect(center: center, diameter: m.px(2 * b)))
             }
         }
     }
 
-    /// Mini Golf: the inset is the fairway, bent around a bone wall from
-    /// the ball's corner to the cup and flag, with a kicker on the way.
-    /// Mockup points: the wall (x, y, length, thickness), its ledge, the
-    /// cup, flag, ball and kicker.
-    private static let golfWall = CGRect(x: 0, y: 40, width: 58, height: 7)
-    private static let golfWallLedge: CGFloat = 1.5
-    private static let golfCup = (x: CGFloat(22), y: CGFloat(22), r: CGFloat(6))
+    /// Mini Golf: the fairway `golfFairwayInset` inside the bone, one slope
+    /// band across it, the cup and flag top left, a bone bumper (with an
+    /// inner ring) top right and the ball bottom right. Today's fairway and
+    /// slope colors until Phase 15.5 Part G. Handoff points.
+    private static let golfFairwayInset: CGFloat = 6
+    private static let golfFairwayRadius: CGFloat = 4
+    private static let golfSlope = (top: CGFloat(34), height: CGFloat(14))
+    private static let golfCup = (x: CGFloat(22), y: CGFloat(24), r: CGFloat(5.5))
     private static let golfFlag = CGSize(width: 16, height: 24)
-    private static let golfBall = (x: CGFloat(20), y: CGFloat(66), r: CGFloat(4.5))
-    private static let golfKicker = (x: CGFloat(70), y: CGFloat(58), r: CGFloat(5))
+    private static let golfBumper = (x: CGFloat(48), y: CGFloat(22), r: CGFloat(8))
+    private static let golfBumperLedge: CGFloat = 1.5
+    /// The bumper's inner ring: its radius as a share of r, and its width.
+    private static let golfBumperRing: CGFloat = 0.55
+    private static let golfBumperRingWidth: CGFloat = 1
+    private static let golfBall = (x: CGFloat(44), y: CGFloat(55), r: CGFloat(5))
 
     private static func miniGolf(_ m: Mini, _ pen: MiniPen) {
         let theme = Theme.current
-        let wall = m.rect(golfWall.minX, golfWall.minY, golfWall.width, golfWall.height)
-        pen.fill(CGPath(rect: wall.offsetBy(dx: 0, dy: m.px(golfWallLedge)), transform: nil), theme.boneLedge)
-        pen.fill(CGPath(rect: wall, transform: nil), theme.bone)
+        let w = handoffWidth, e = golfFairwayInset
+        pen.fill(MiniPen.rounded(m.rect(e, e, w - 2 * e, w - 2 * e), m.px(golfFairwayRadius)),
+                 theme.slab(MiniGolfDrawing.fairwayStyle))
+        pen.fill(CGPath(rect: m.rect(e, golfSlope.top, w - 2 * e, golfSlope.height), transform: nil),
+                 theme.coloredSlab(hue: GameType.golfSlopeHue))
 
-        let kicker = m.pt(golfKicker.x, golfKicker.y)
-        let kickerHue = GameType.golfKickerHue
-        pen.fill(CGPath(ellipseIn: MiniPen.square(around: kicker, m.px(golfKicker.r))
-            .offsetBy(dx: 0, dy: m.px(golfWallLedge)), transform: nil), theme.tileLedge(hue: kickerHue))
-        pen.fill(CGPath(ellipseIn: MiniPen.square(around: kicker, m.px(golfKicker.r)), transform: nil),
-                 theme.tile(hue: kickerHue))
+        let bumper = m.pt(golfBumper.x, golfBumper.y), r = m.px(golfBumper.r)
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: bumper, r).offsetBy(dx: 0, dy: m.px(golfBumperLedge)),
+                        transform: nil), theme.boneLedge)
+        pen.fill(CGPath(ellipseIn: MiniPen.square(around: bumper, r), transform: nil), theme.bone)
+        pen.stroke(CGPath(ellipseIn: MiniPen.square(around: bumper, r * golfBumperRing), transform: nil),
+                   theme.boneLedge, width: m.px(golfBumperRingWidth), cap: .butt)
 
         let cup = m.pt(golfCup.x, golfCup.y)
         pen.well(MiniPen.square(around: cup, m.px(golfCup.r)), .round, on: MiniGolfDrawing.fairwayStyle)
@@ -1092,6 +1060,10 @@ private struct Mini {
     }
     func rect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
         CGRect(origin: pt(x, y), size: CGSize(width: width * scale, height: height * scale))
+    }
+    /// The same inset, measured in the arcade handoff's points instead.
+    var inHandoffPoints: Mini {
+        Mini(origin: origin, scale: scale * TileMini.mockupWidth / TileMini.handoffWidth)
     }
 }
 
@@ -1132,14 +1104,15 @@ private struct MiniPen {
     /// The tile's inset (C.1 rule 2 at mini scale): a ledge, the slab in its
     /// board's colors and the 1 pt highlight, no drop shadow. It's as wide as
     /// `box` and `heightFraction` of that tall, centered with its ledge.
-    func inset(in box: CGRect, style: BoardStyle, heightFraction: CGFloat = 1) -> Mini {
+    /// `face` replaces the slab's color on the face, the ledge kept.
+    func inset(in box: CGRect, style: BoardStyle, heightFraction: CGFloat = 1, face faceColor: UIColor? = nil) -> Mini {
         let theme = Theme.current
         let height = box.width * heightFraction
         let face = CGRect(x: box.minX, y: box.midY - (height + TileMini.insetLedge) / 2,
                           width: box.width, height: height)
         let radius = TileMini.insetRadius
         fill(Self.rounded(face.offsetBy(dx: 0, dy: TileMini.insetLedge), radius), theme.slabLedge(style))
-        fill(Self.rounded(face, radius), theme.slab(style))
+        fill(Self.rounded(face, radius), faceColor ?? theme.slab(style))
         stroke(Self.rounded(face.insetBy(dx: 0.5, dy: 0.5), radius - 0.5),
                resolved(theme.onAccent).withAlphaComponent(BoardDrawing.slabHighlightAlpha), width: 1, cap: .butt)
         return Mini(origin: face.origin, scale: face.width / TileMini.mockupWidth)

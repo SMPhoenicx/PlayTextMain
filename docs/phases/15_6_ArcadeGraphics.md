@@ -353,6 +353,14 @@ Handoff §4 as written (image `home_tiles.png`): Darts, Anagrams, 8-Ball and Min
 2. Each mini reads as its game at 96 pt.
 3. Screenshot the home menu.
 
+### Built (2026-12-07)
+
+- **Units:** the arcade minis are in the handoff's points on a 72 pt inset (`TileMini.handoffWidth`, `Mini.inHandoffPoints`); the other minis keep the old mockup's 86.67. The tile (96 pt, inset 72 at 12, radius 12, ledge 3) already matched §4.
+- **Darts:** the rings keep `DartboardGeometry`'s radii, so at a 30 pt double ring the treble is 16–19, not the handoff's 17–20. Only the bull is enlarged to the handoff's 5 (the inner bull in proportion). No numbers or well. The dart is `markP2` (coral), r 7, between the bull and the treble near the 20.
+- **Anagrams:** no inset, as the handoff says; positions read off `home_tiles.png` (tiles 22 wide, 2 apart, top at 20; the rule at 54, `onAccent` at 0.35).
+- **8-Ball:** the inset's face is `poolRail` through a new `face:` on `MiniPen.inset` (the ledge stays `boardStyle`'s); the cloth is square now, not the old wide table, with corner radius 5. Rack ids 1 / 10 2 / 3 8 11.
+- **Mini Golf:** the inset is `.bone` here (the game's `boardStyle` is the fairway, which the scene uses). Slope band at 34–48 as in the image (dead center would cover the cup), in today's `coloredSlab(golfSlopeHue)`, no chevrons. The bumper is bone over `boneLedge` with an inner `boneLedge` ring. The ball is still `.golfBall` (red-dotted) until Phase 15.5 Part G.
+
 ---
 
 ## Acceptance
