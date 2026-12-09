@@ -272,7 +272,7 @@ class MessagesViewController: MSMessagesAppViewController {
         isTransitioning = false
         // A reused controller reopens on the grid, with Send live again.
         if let menu = currentChild as? HomeMenuViewController {
-            menu.model.setupGame = nil
+            menu.model.setup = nil
             menu.model.isSending = false
         }
         // A placement left by closing the extension: a reused controller
@@ -529,6 +529,13 @@ class MessagesViewController: MSMessagesAppViewController {
             self?.sendInvite(gameType, config: config)
         }, onOpenSettings: { [weak self] in
             self?.showSheet(.settings)
+        }, onShowDetails: { [weak self] in
+            // The setup card's Details: the one place the menu asks for full
+            // height (UIUX §4). willTransition re-routes, and the kept menu
+            // lays the open card out at full height with its picks. A gear
+            // tap whose expansion Messages dropped mustn't open Settings here.
+            self?.pendingSheet = nil
+            self?.requestPresentationStyle(.expanded)
         })
         setChild(menu)
     }

@@ -19,8 +19,11 @@
 //  Setup card (Phase 9 Part D): a tile opens its game's card, a screen of
 //  its own over the grid at either height, whose Send sends the invite, so
 //  a mis-tap can't post to the chat. Phase 10 adds the game's options as
-//  chip rows. Which card is open lives in `HomeMenuModel`, which the owner
-//  keeps across re-routes, so a resize doesn't close it.
+//  chip rows. Phase 15.7 Part B fits it to the small tray: the tile, this
+//  device's record, Details and Send; the options and rules move to full
+//  height, which Details asks for. Which card is open, and its picks, live
+//  in `HomeMenuModel`, which the owner keeps across re-routes, so a resize
+//  neither closes it nor drops the picks.
 //
 //  Intro (Phase 10): the same card, read-only, is what a joiner sees on
 //  opening an invite: the options the creator picked and Start
@@ -36,12 +39,23 @@ import PlayTextUI
 /// presentation style changes under an open card without closing it.
 @MainActor @Observable
 final class HomeMenuModel {
+    /// An open setup card: the picks, kept here so moving between the tray
+    /// and full height keeps them, and this device's record in the game,
+    /// read once when the card opens.
+    struct Setup {
+        var config: GameConfig
+        let record: GameStats.Tally
+    }
+
     /// The small tray: the menu moves by `DragScroll`, and the card is compact.
     var isCompact: Bool
-    /// The game whose setup card is open, or nil for the grid.
-    var setupGame: GameType?
+    /// The open setup card, or nil for the grid.
+    var setup: Setup?
     /// An invite is going out: Send stays disabled so it can't go twice.
     var isSending = false
+
+    /// The game whose setup card is open, or nil for the grid.
+    var setupGame: GameType? { setup?.config.gameType }
 
     init(isCompact: Bool) {
         self.isCompact = isCompact
@@ -52,6 +66,8 @@ struct HomeMenuView: View {
     let model: HomeMenuModel
     let onSendInvite: (GameType, GameConfig) -> Void
     let onOpenSettings: () -> Void
+    /// The tray card's Details: asks Messages for full height.
+    let onShowDetails: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,11 +87,12 @@ struct HomeMenuView: View {
             .opacity(cardOpen ? 0 : 1)
             .allowsHitTesting(!cardOpen)
             .accessibilityHidden(cardOpen)
-            if let game = model.setupGame {
-                GameSetupCard(game: game, config: GameConfig(defaultsFor: game), isCompact: model.isCompact,
-                              mode: .setup(isSending: model.isSending, onSend: { onSendInvite(game, $0) },
-                                           onClose: { show(nil) }))
-                    // A fresh card, back on the defaults, for each game opened.
+            if let setup = model.setup {
+                let game = setup.config.gameType
+                GameSetupCard(game: game, config: pickedConfig(fallback: setup.config), isCompact: model.isCompact,
+                              mode: .setup(record: setup.record, isSending: model.isSending,
+                                           onSend: { onSendInvite(game, $0) },
+                                           onDetails: onShowDetails, onClose: { show(nil) }))
                     .id(game)
                     .transition(reduceMotion ? .opacity
                                              : .scale(scale: Self.cardEntranceScale).combined(with: .opacity))
@@ -84,11 +101,28 @@ struct HomeMenuView: View {
         .background(FeltBackground().ignoresSafeArea())
     }
 
-    /// Opens `game`'s card, or closes the card for nil.
+    /// Opens `game`'s card on the defaults, or closes the card for nil.
     private func show(_ game: GameType?) {
-        withAnimation(reduceMotion ? nil : Self.cardAnimation) {
-            model.setupGame = game
+        let setup = game.map {
+            HomeMenuModel.Setup(config: GameConfig(defaultsFor: $0), record: GameStats.stats(for: $0))
         }
+        withAnimation(reduceMotion ? nil : Self.cardAnimation) {
+            model.setup = setup
+        }
+    }
+
+    /// The open card's picks, only while they're still `fallback`'s game's:
+    /// a card animating out can be read after another tile opened, and
+    /// another game's config would trip `GameConfig`'s key preconditions.
+    private func pickedConfig(fallback: GameConfig) -> Binding<GameConfig> {
+        let game = fallback.gameType
+        return Binding(get: {
+            guard let config = model.setup?.config, config.gameType == game else { return fallback }
+            return config
+        }, set: { config in
+            guard model.setup?.config.gameType == game else { return }
+            model.setup?.config = config
+        })
     }
 
     private var menu: some View {
@@ -361,42 +395,45 @@ private struct TileSlab: View {
 // MARK: - Setup card (Phase 9 Part D, Phase 10)
 
 /// A game's setup card: a secondary screen (UIUX §4) with its name, its
-/// tile, its options, who moves first, and the primary action pinned at the
-/// bottom. The same screen at both heights; the small tray only sets the
-/// tile beside the note, and the middle moves by `DragScroll` there, like
-/// the menu, when the options don't fit.
-/// `.setup` is the creator's: one chip row per option, a close button and
-/// Send. `.intro` is a joiner's, read-only: a line per option and Start.
+/// tile and the primary action pinned at the bottom.
+/// `.setup` is the creator's. In the small tray (Phase 15.7 Part B) it's
+/// the tile with this device's record beside it, then Details and Send;
+/// Details asks for full height, where the card shows the record, one chip
+/// row per option and How to play. Send sends the picks as they stand.
+/// `.intro` is a joiner's, read-only, always at full height: a line per
+/// option and Start.
 private struct GameSetupCard: View {
     enum Mode {
-        case setup(isSending: Bool, onSend: (GameConfig) -> Void, onClose: () -> Void)
+        case setup(record: GameStats.Tally, isSending: Bool, onSend: (GameConfig) -> Void,
+                   onDetails: () -> Void, onClose: () -> Void)
         case intro(onStart: () -> Void)
     }
 
     let game: GameType
+    /// The creator's picks, kept by `HomeMenuModel`; the invite's options on the intro.
+    @Binding var config: GameConfig
     let isCompact: Bool
     let mode: Mode
-    /// The creator's picks; the invite's options on the intro.
-    @State private var config: GameConfig
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(game: GameType, config: GameConfig, isCompact: Bool, mode: Mode) {
-        self.game = game
-        self.isCompact = isCompact
-        self.mode = mode
-        _config = State(initialValue: config)
-    }
-
-    /// Seat 0, the first to join, moves first in every game (invariant 8).
-    static let setupNote = "Whoever joins moves first."
-    static let introNote = "You move first."
     /// The intro's line for a game with every option at its default.
     static let classicRules = "Classic rules."
     /// The tile's side in the small tray, and its widest at full height.
     private static let compactArt: CGFloat = 64
     private static let fullArt: CGFloat = 180
-    /// From the top to the title row, and from the button to the bottom.
+    /// From the top to the title row, and from the buttons to the bottom:
+    /// tighter in the small tray, so the card fits on the smallest phone.
     private static let edgeInset: CGFloat = 22
+    private static let compactEdgeInset: CGFloat = 14
+    /// Inside the tray's summary card (full height uses the margin).
+    private static let compactCardPadding: CGFloat = 12
+    /// Between the tray tile and its record, and between the record's lines.
+    private static let compactArtSpacing: CGFloat = 14
+    private static let recordLineSpacing: CGFloat = 2
+    /// Between Details and Send.
+    private static let buttonRowSpacing: CGFloat = 10
+    /// Between the full card's tile and its Played/Won row.
+    private static let recordRowSpacing: CGFloat = 14
     /// Between the summary card and the option rows, and between rows.
     private static let sectionSpacing: CGFloat = 16
     /// A chip: its height, the gap between chips, its side padding and the
@@ -412,10 +449,12 @@ private struct GameSetupCard: View {
             HStack(alignment: .center) {
                 title
                 Spacer(minLength: 8)
-                if case .setup(_, _, let onClose) = mode {
+                if case .setup(_, _, _, _, let onClose) = mode {
                     closeButton(onClose)
                 }
             }
+            // The middle moves by the menu's drag in the tray only if it
+            // doesn't fit (the largest text sizes); at the default sizes it fits.
             Group {
                 if isCompact {
                     DragScroll { content }
@@ -423,24 +462,28 @@ private struct GameSetupCard: View {
                     ScrollView { content }
                 }
             }
-            primaryButton
+            buttons
         }
         .padding(.horizontal, theme.metrics.margin)
-        .padding(.vertical, Self.edgeInset)
+        .padding(.vertical, isCompact ? Self.compactEdgeInset : Self.edgeInset)
     }
 
-    /// The summary card, then the options: chips to pick, or the picks.
+    /// The summary card, then at full height the options and How to play
+    /// (chips to pick, or the intro's picks).
     private var content: some View {
         VStack(alignment: .leading, spacing: Self.sectionSpacing) {
             SurfaceCard {
                 summary
                     .frame(maxWidth: .infinity, alignment: isCompact ? .leading : .center)
-                    .padding(Theme.current.metrics.margin)
+                    .padding(isCompact ? Self.compactCardPadding : Theme.current.metrics.margin)
             }
             switch mode {
             case .setup:
-                ForEach(game.options, id: \.key) { option in
-                    optionRow(option)
+                if !isCompact {
+                    ForEach(game.options, id: \.key) { option in
+                        optionRow(option)
+                    }
+                    howToPlay
                 }
             case .intro:
                 introLines
@@ -448,23 +491,96 @@ private struct GameSetupCard: View {
         }
     }
 
-    /// The tile and who moves first: side by side in the small tray, where
-    /// height is short, and stacked at full height.
+    /// The tile, beside the record in the small tray, where height is
+    /// short, and over it at full height. The intro shows the tile alone.
     @ViewBuilder private var summary: some View {
-        if isCompact {
-            HStack(spacing: 14) {
+        switch mode {
+        case .setup(let record, _, _, _, _) where isCompact:
+            HStack(spacing: Self.compactArtSpacing) {
                 TileSlab(game: game, config: config)
                     .frame(width: Self.compactArt, height: Self.compactArt)
                     .accessibilityHidden(true)
-                note
+                trayRecord(record)
             }
-        } else {
-            VStack(spacing: 16) {
-                TileSlab(game: game, config: config)
-                    .aspectRatio(1, contentMode: .fit)
-                    .frame(maxWidth: Self.fullArt)
-                    .accessibilityHidden(true)
-                note
+        case .setup(let record, _, _, _, _):
+            VStack(spacing: Self.recordRowSpacing) {
+                fullTile
+                recordRow(record)
+            }
+        case .intro:
+            fullTile
+        }
+    }
+
+    private var fullTile: some View {
+        TileSlab(game: game, config: config)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: Self.fullArt)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: Record
+
+    /// "12 wins" over "30 played", then the picked variant ("Misère") when
+    /// it isn't the default. House-rule toggles stay off it, as in the caption.
+    private func trayRecord(_ record: GameStats.Tally) -> some View {
+        let theme = Theme.current
+        return VStack(alignment: .leading, spacing: Self.recordLineSpacing) {
+            Text(Self.wins(record.won))
+                .font(.theme(.pill, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+            Text("\(record.played) played")
+                .font(.theme(.body, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.inkMuted))
+            if let variant = config.variantName {
+                Text(variant)
+                    .font(.theme(.body, dynamicTypeSize))
+                    .foregroundStyle(Color(uiColor: theme.ink))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The full card's Played and Won, side by side.
+    private func recordRow(_ record: GameStats.Tally) -> some View {
+        HStack(spacing: 0) {
+            stat(record.played, "Played")
+            stat(record.won, "Won")
+        }
+    }
+
+    private func stat(_ value: Int, _ label: String) -> some View {
+        let theme = Theme.current
+        return VStack(spacing: Self.recordLineSpacing) {
+            Text("\(value)")
+                .font(.theme(.score, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+            Text(label)
+                .font(.theme(.caption, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.inkMuted))
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(value)")
+    }
+
+    /// "1 win", "12 wins".
+    private static func wins(_ count: Int) -> String {
+        count == 1 ? "1 win" : "\(count) wins"
+    }
+
+    /// The rules, as Settings shows them, under a caption heading.
+    private var howToPlay: some View {
+        let theme = Theme.current
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("How to play")
+                .font(.theme(.caption, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.inkMuted))
+                .accessibilityAddTraits(.isHeader)
+            SurfaceCard {
+                GameRulesText(game: game)
+                    .padding(theme.metrics.margin)
             }
         }
     }
@@ -476,18 +592,6 @@ private struct GameSetupCard: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private var note: some View {
-        let text: String
-        switch mode {
-        case .setup: text = Self.setupNote
-        case .intro: text = Self.introNote
-        }
-        return Text(text)
-            .font(.theme(.body, dynamicTypeSize))
-            .foregroundStyle(Color(uiColor: Theme.current.inkMuted))
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Options
@@ -591,15 +695,43 @@ private struct GameSetupCard: View {
         .accessibilityLabel("Close")
     }
 
-    /// Send on the creator's card, Start on the intro.
-    @ViewBuilder private var primaryButton: some View {
+    /// In the tray, Details beside a half-width Send; at full height, Send
+    /// alone. Start on the intro.
+    @ViewBuilder private var buttons: some View {
         switch mode {
-        case .setup(let isSending, let onSend, _):
-            primary("Send", hint: "Sends the invite to the chat.") { onSend(config) }
+        case .setup(_, let isSending, let onSend, let onDetails, _):
+            let send = primary("Send", hint: "Sends the invite to the chat.") { onSend(config) }
                 .disabled(isSending)
+            if isCompact {
+                HStack(spacing: Self.buttonRowSpacing) {
+                    // Off with Send: the card mustn't resize under an invite going out.
+                    detailsButton(onDetails)
+                        .disabled(isSending)
+                    send
+                }
+            } else {
+                send
+            }
         case .intro(let onStart):
             primary("Start", hint: "Starts the game.", action: onStart)
         }
+    }
+
+    /// A secondary button: not filled, so Send stays the one filled button
+    /// (UIUX §5). `surfaceSunken` on the `line` ledge, like the chips.
+    private func detailsButton(_ onDetails: @escaping () -> Void) -> some View {
+        let theme = Theme.current
+        return Button(action: onDetails) {
+            Text("Details")
+                .font(.theme(.button, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: theme.metrics.buttonHeight)
+        }
+        .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
+                                      cornerRadius: theme.radius.button))
+        .accessibilityHint("Shows the options and the rules.")
     }
 
     private func primary(_ title: String, hint: String, action: @escaping () -> Void) -> some View {
@@ -1164,11 +1296,11 @@ final class HomeMenuViewController: UIHostingController<HomeMenuView> {
     let model: HomeMenuModel
 
     init(isCompact: Bool, onSendInvite: @escaping (GameType, GameConfig) -> Void,
-         onOpenSettings: @escaping () -> Void) {
+         onOpenSettings: @escaping () -> Void, onShowDetails: @escaping () -> Void) {
         let model = HomeMenuModel(isCompact: isCompact)
         self.model = model
         super.init(rootView: HomeMenuView(model: model, onSendInvite: onSendInvite,
-                                          onOpenSettings: onOpenSettings))
+                                          onOpenSettings: onOpenSettings, onShowDetails: onShowDetails))
     }
 
     @available(*, unavailable)
@@ -1232,7 +1364,7 @@ struct GameIntroView: View {
     let onStart: () -> Void
 
     var body: some View {
-        GameSetupCard(game: game, config: config, isCompact: false, mode: .intro(onStart: onStart))
+        GameSetupCard(game: game, config: .constant(config), isCompact: false, mode: .intro(onStart: onStart))
             .background(FeltBackground().ignoresSafeArea())
     }
 }

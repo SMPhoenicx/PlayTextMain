@@ -189,23 +189,9 @@ struct SettingsView: View {
             .accessibilityHint(isOpen ? "Hides the rules." : "Shows the rules.")
 
             if isOpen {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(game.rules)
-                        .font(.theme(.body, dynamicTypeSize))
-                        .foregroundStyle(Color(uiColor: theme.ink))
-                        .fixedSize(horizontal: false, vertical: true)
-                    // The rules are the default game's; each variant adds its line.
-                    ForEach(game.options, id: \.key) { option in
-                        ForEach(option.choices.dropFirst(), id: \.value) { choice in
-                            Text("\(choice.label): \(choice.summary)")
-                                .font(.theme(.body, dynamicTypeSize))
-                                .foregroundStyle(Color(uiColor: theme.inkMuted))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .padding(.horizontal, theme.metrics.margin)
-                .padding(.bottom, 14)
+                GameRulesText(game: game)
+                    .padding(.horizontal, theme.metrics.margin)
+                    .padding(.bottom, 14)
             }
         }
     }
@@ -216,6 +202,32 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "Version \(version) (\(build))"
+    }
+}
+
+/// A game's How to play: its rules, then a line per variant. Shared by
+/// Settings and the full-height setup card, so the copy lives in one place.
+struct GameRulesText: View {
+    let game: GameType
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let theme = Theme.current
+        VStack(alignment: .leading, spacing: 8) {
+            Text(game.rules)
+                .font(.theme(.body, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .fixedSize(horizontal: false, vertical: true)
+            // The rules are the default game's; each variant adds its line.
+            ForEach(game.options, id: \.key) { option in
+                ForEach(option.choices.dropFirst(), id: \.value) { choice in
+                    Text("\(choice.label): \(choice.summary)")
+                        .font(.theme(.body, dynamicTypeSize))
+                        .foregroundStyle(Color(uiColor: theme.inkMuted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 

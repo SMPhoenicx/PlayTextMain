@@ -86,7 +86,7 @@
 
 **Details:** asks Messages for `.expanded` (`requestPresentationStyle`), through a new `HomeMenuView` callback to `MessagesViewController`. This reverses UIUX §4's "nothing asks for expanded" for the setup card only. The menu still opens at whatever height Messages picks.
 
-**Picks survive a resize:** the open card and its picks live in `HomeMenuModel`, so moving between the tray and full height keeps them. Today `config` is the card's `@State`: move it if the resize rebuilds the card.
+**Picks survive a resize:** the open card and its picks live in `HomeMenuModel`, so moving between the tray and full height keeps them. Today `config` is the card's `@State`: move it if the resize rebuilds the card. Built as `HomeMenuModel.setup` (the picks and the record, read once when the card opens; `setupGame` is now derived from it), with the card's `config` a binding into it. The variant label is `GameConfig.variantName`, so house-rule toggles don't show in the tray, as in the caption. The rules view is `GameRulesText`, in `SettingsView.swift`.
 
 **Intro (joiner):** as today, without "You move first." It keeps its option lines (or "Classic rules.") and Start.
 
