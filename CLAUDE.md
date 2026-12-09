@@ -62,5 +62,5 @@ PlayText is a GamePigeon-style collection of games that runs entirely inside Mes
 - Simulator Messages testing has been unreliable for this project. Two real phones are the acceptance bar.
 - Bubble images render from P1's perspective and never show hidden information (ships, hands, unrevealed scores).
 - Seat-claim races in group chats come from the transport itself. Always trust the tapped message.
-- Crazy 8 is hidden from the menu (`HomeMenuView.listedGames`) while testers have the app. Its bubbles still open. Phase 13 replaces it.
+- Crazy 8 is hidden from the menu (`HomeMenuView.listedGames`) while testers have the app. Its bubbles still open. Phase 13 replaces it. Mini Golf is hidden the same way until Phase 15.5 finishes its courses.
 - After 1.0 ships, changes to the wire format follow `docs/PAYLOAD_POLICY.md`. Older app versions are in the wild.
