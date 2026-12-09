@@ -163,7 +163,8 @@ struct GameLoadTests {
 
     @Test("Every game's invite loads with its replayed state", arguments: GameType.allCases)
     func inviteLoads(gameType: GameType) throws {
-        let payload = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
+        let payload = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID,
+                                             config: .onTheWire(for: gameType))
         let snapshot = try #require(gameType.snapshot(payload: payload))
 
         #expect(GameLoad.load(url: try url(payload)) == .game(gameType, payload, snapshot))
@@ -214,13 +215,13 @@ struct GameLoadTests {
         #expect(snapshot.outcome == .won(by: 2))
     }
 
-    @Test("A default invite writes no c and loads as before")
+    @Test("A default invite writes no c, only its game id, and loads as before")
     func defaultInviteHasNoConfig() throws {
-        let payload = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42)
+        let payload = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
 
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any]
 
-        #expect(json.map { Set($0.keys) } == ["v", "g", "p", "m"])
+        #expect(json.map { Set($0.keys) } == ["v", "g", "p", "m", "i"])
         let snapshot = try #require(GameType.ticTacToe.snapshot(payload: payload))
         #expect(GameLoad.load(url: try url(payload)) == .game(.ticTacToe, payload, snapshot))
     }
@@ -238,7 +239,7 @@ struct GameLoadTests {
         }.sorted()
         let round = AnagramsEngine.encodeRound(found)
         let tokens = [String(repeating: "A", count: 36), String(repeating: "B", count: 36)]
-        let payload = GamePayload(g: "ana", p: tokens, m: [], s: .max, su: [round, round], c: "l=\(rack)")
+        let payload = GamePayload(g: "ana", p: tokens, m: [], s: .max, su: [round, round], c: "l=\(rack)", i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 

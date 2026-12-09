@@ -1019,7 +1019,7 @@ struct EightBallEngineTests {
         moves += (11...15).map { table.shot(35999, 1000, spin: spin, pot: [$0], fc: $0) }
         moves.append(table.shot(35999, 1000, spin: spin, pot: [8], fc: 8))
         let stripped = try #require(EightBallEngine.stripped(moves))
-        let payload = GamePayload(g: "8bl", p: Self.fullSeats, m: stripped)
+        let payload = GamePayload(g: "8bl", p: Self.fullSeats, m: stripped, i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 

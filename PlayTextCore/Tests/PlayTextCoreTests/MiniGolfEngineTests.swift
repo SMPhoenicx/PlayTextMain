@@ -744,7 +744,7 @@ struct MiniGolfEngineTests {
         let far = try #require(farthest(on: engine), "no resting point with a 5-digit x and y on hole 3")
         moves += (0..<8).map { _ in Self.rest(far, angle: 35999, power: 1000) }
         let stripped = try #require(MiniGolfEngine.stripped(moves, seed: seed))
-        let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max)
+        let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max, i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 

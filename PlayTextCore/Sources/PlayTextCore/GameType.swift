@@ -327,17 +327,20 @@ public enum GameType: String, CaseIterable, Identifiable, Sendable {
     /// leaves its open seats in front of the creator's. A game that
     /// `usesSeed` keeps `seed`, which the caller draws from the system RNG:
     /// only replay must be deterministic. It's required even where unused,
-    /// so no seeded game can ship a fixed deal. `config` (this game's) goes
-    /// in `c`, canonical; nil or the defaults leave `c` out.
-    public func invitePayload(creatorToken: String, seed: UInt64, config: GameConfig? = nil) -> GamePayload {
+    /// so no seeded game can ship a fixed deal. `id` (`GamePayload.newGameID`)
+    /// goes in `i`, required for the same reason: an invite without one
+    /// would never count in `GameStats`. `config` (this game's) goes in `c`,
+    /// canonical; nil or the defaults leave `c` out.
+    public func invitePayload(creatorToken: String, seed: UInt64, id: String,
+                              config: GameConfig? = nil) -> GamePayload {
         precondition(config.map { $0.gameType == self } ?? true, "a config for another game")
         let seed = usesSeed ? seed : nil
         let c = config?.encoded
         guard !joinsBeforePlaying else {
-            return GamePayload(g: rawValue, p: [creatorToken], m: [], s: seed, su: [nil], c: c)
+            return GamePayload(g: rawValue, p: [creatorToken], m: [], s: seed, su: [nil], c: c, i: id)
         }
         let open = [String?](repeating: nil, count: seatCount.lowerBound - 1)
-        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: seed, c: c)
+        return GamePayload(g: rawValue, p: open + [creatorToken], m: [], s: seed, c: c, i: id)
     }
 
     /// Whether a room has dealt: 2 or more seats, none open, every one

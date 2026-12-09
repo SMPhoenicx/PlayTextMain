@@ -15,6 +15,8 @@ struct GamePayload: Codable, Equatable, Sendable {
     var s: UInt64?          // seed, for games with shared randomness
     var su: [String?]?      // per-seat setup, set once and immutable (e.g. ship placement)
     var c: String?          // game config, set at creation and immutable (see "The config string")
+    var i: String?          // game id (Phase 15.7): 8 base64url chars from the creator's system RNG, set on the
+                            // invite and copied unchanged by every message; replay ignores it; nil on older games
 }
 ```
 

@@ -119,11 +119,12 @@ struct PlayerRoleTests {
           arguments: GameType.allCases.filter { !$0.usesSeed })
     func joinMatchesPhase2(gameType: GameType) {
         let config = GameConfig.onTheWire(for: gameType)
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: config)
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID, config: config)
 
         let joined = gameType.preparePayloadForAppend(
             payload: invite.claimingOpenSeat(for: "alice"), newMove: "0")
 
-        #expect(joined == GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: ["0"], c: config.encoded))
+        #expect(joined == GamePayload(g: gameType.rawValue, p: ["alice", "bob"], m: ["0"], c: config.encoded,
+                                      i: testGameID))
     }
 }

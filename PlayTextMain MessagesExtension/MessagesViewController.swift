@@ -625,16 +625,16 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     /// A fresh invite with the creator in the last seat, its generated
-    /// options (Anagrams' letters) dealt fresh, so a Rematch gets new ones.
-    /// Only replay needs the seed and the deal to be deterministic, so both
-    /// come from the system RNG. nil, with a toast, if the deal's word list
+    /// options (Anagrams' letters) dealt fresh, so a Rematch gets new ones,
+    /// and a new game id. Only replay needs the seed and the deal to be
+    /// deterministic, so all three come from the system RNG. nil, with a toast, if the deal's word list
     /// won't load.
     private func newInvite(_ gameType: GameType, config: GameConfig) -> GamePayload? {
         var rng = SystemRandomNumberGenerator()
         do {
             let dealt = try config.dealingGeneratedKeys(using: &rng)
             return gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max),
-                                          config: dealt)
+                                          id: GamePayload.newGameID(using: &rng), config: dealt)
         } catch {
             Self.log.error("Dealing an invite failed: \(error.localizedDescription, privacy: .public)")
             showToast("Couldn't start the game. Try again.")
@@ -832,6 +832,9 @@ class MessagesViewController: MSMessagesAppViewController {
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
                           display: GameDisplay = .opened, base: String?, unsentRound: GamePayload? = nil) {
+        // Every board shown passes here, so this is where a finished game
+        // opened from its bubble counts (a sent one counts in `didSend`).
+        countIfFinished(gameType: gameType, payload: payload, snapshot: snapshot)
         let gameVC: GameViewController
         let scores = gameType.scores(payload: payload, viewer: role.playerNumber)
         let canPlay = role.playerNumber.map { gameType.canPlay(payload: payload, player: $0) } ?? false
@@ -1287,6 +1290,9 @@ class MessagesViewController: MSMessagesAppViewController {
                          in conversation: MSConversation, base: String?) {
         if let base { SavedTurns.clear(base: base) }
         SavedTurns.removeExpired()
+        // Before the screen check below, so a win counts even if the board
+        // moved on before the send finished.
+        countIfFinished(gameType: gameType, payload: payload, snapshot: snapshot)
         // Every round is in: this device's copy has nothing left to repair.
         if gameType.playsRounds, snapshot.outcome != .inProgress, let key = Self.roundKey(payload, in: conversation) {
             FinishedRounds.clear(game: key)
@@ -1318,6 +1324,16 @@ class MessagesViewController: MSMessagesAppViewController {
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
                  session: session, conversation: conversation, display: .finishingSend, base: nil)
+    }
+
+    /// Adds a finished game to this device's stats. `GameStats.record`
+    /// decides whether it counts (once per game id, from my seat); the
+    /// outcome check only spares an in-progress board the store read and
+    /// second replay on every route.
+    private func countIfFinished(gameType: GameType, payload: GamePayload, snapshot: GameType.Snapshot) {
+        guard snapshot.outcome != .inProgress,
+              GameStats.record(payload: payload, token: PlayerIdentity.token) else { return }
+        Self.log.notice("Counted a finished \(gameType.rawValue, privacy: .public) game")
     }
 
     // MARK: - Child VC swapping

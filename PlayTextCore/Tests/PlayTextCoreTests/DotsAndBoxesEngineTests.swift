@@ -208,7 +208,7 @@ struct DotsAndBoxesEngineTests {
 
     @Test("The longest game (40 moves) fits in the URL budget")
     func worstCasePayloadFits() {
-        let payload = GamePayload(g: "dab", p: Self.fullSeats, m: encoded(Self.p1WinGame))
+        let payload = GamePayload(g: "dab", p: Self.fullSeats, m: encoded(Self.p1WinGame), i: testGameID)
 
         let url = payload.encodeToURL()
 
@@ -372,7 +372,8 @@ struct DotsAndBoxesEngineTests {
 
     @Test("The longest 6×6 game (84 moves) fits in the URL budget")
     func sixWorstCasePayloadFits() {
-        let payload = GamePayload(g: "dab", p: Self.fullSeats, m: Array(repeating: "83", count: 84), c: "b=6")
+        let payload = GamePayload(g: "dab", p: Self.fullSeats, m: Array(repeating: "83", count: 84), c: "b=6",
+                                  i: testGameID)
 
         let url = payload.encodeToURL()
 

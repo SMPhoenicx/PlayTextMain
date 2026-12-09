@@ -34,7 +34,7 @@
 ## Part A — Game id and the stats store
 
 **Wire:** `GamePayload.i: String?`, the game id: 8 characters of base64url from the system RNG (one device makes it, and it travels, so it may use the system RNG). Optional, so older test builds still decode a payload, and it's nil on every game made before this Part.
-- `GameType.invitePayload` takes the id. A new invite and a Rematch each get a new one. Every message of a game copies it unchanged, as `c` does.
+- `GameType.invitePayload` takes the id (`id:`, required like the seed; `GamePayload.newGameID(using:)` makes it). A new invite and a Rematch each get a new one. Every message of a game copies it unchanged, as `c` does.
 - Replay ignores it. Changing it changes nothing but this device's count (security is out of scope).
 - Every worst-case payload-size test includes it.
 
@@ -42,9 +42,9 @@
 - Per `GameType`: `played` and `won`.
 - `counted`: the ids already counted, each with its date. Kept for 365 days, and at most the newest 1,000.
 - `record(payload:, token:) -> Bool`: if the payload is finished, has an id not yet counted, and has my token in a seat, it adds to `played` (and to `won` if that seat won) and returns true; otherwise false.
-- Reading: `stats(for: GameType) -> (played: Int, won: Int)`.
+- Reading: `stats(for: GameType) -> GameStats.Tally` (`played`, `won`). Built as a struct rather than the tuple first drafted, so it's `Equatable`.
 
-**Hook:** `MessagesViewController` calls `GameStats.record` wherever it shows a game board with its snapshot: one call site if the code allows it. The spot is up to the implementation; the rule above decides what counts.
+**Hook:** `MessagesViewController` calls `GameStats.record` wherever it shows a game board with its snapshot: one call site if the code allows it. The spot is up to the implementation; the rule above decides what counts. Built as two calls through one helper (`countIfFinished`): in `showGame`, and in `didSend` before its screen check, so a win counts even when the board moved on before the send finished. A win staged after a failed send counts when its bubble is opened.
 
 **Tests (PlayTextCore):**
 - A finished game counts once: recording the same payload again returns false.
@@ -61,7 +61,7 @@
 
 **Reviewer:** yes (wire format and routing).
 
-**Phone checks:**
+**Phone checks** (until Part B shows the count, read the extension's log, `Counted a finished … game`):
 1. Win a game: its card's count goes up by one, on both phones (won on one, played on the other once it opens the result).
 2. Reopen the finished bubble: no change.
 3. A game started before the update: no change when it ends.

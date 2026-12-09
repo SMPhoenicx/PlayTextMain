@@ -249,7 +249,7 @@ struct MancalaEngineTests {
     @Test("A 400-move game of two-digit moves fits in the URL budget")
     func worstCasePayloadFits() {
         let payload = GamePayload(g: "man", p: Self.fullSeats,
-                                  m: Array(repeating: "12", count: 400))
+                                  m: Array(repeating: "12", count: 400), i: testGameID)
 
         let url = payload.encodeToURL()
 
@@ -422,7 +422,7 @@ struct MancalaEngineTests {
     @Test("A 400-move Avalanche game of two-digit moves fits in the URL budget")
     func avalancheWorstCasePayloadFits() {
         let payload = GamePayload(g: "man", p: Self.fullSeats,
-                                  m: Array(repeating: "12", count: 400), c: "m=ava")
+                                  m: Array(repeating: "12", count: 400), c: "m=ava", i: testGameID)
 
         let url = payload.encodeToURL()
 

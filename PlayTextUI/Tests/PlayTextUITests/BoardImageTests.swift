@@ -236,7 +236,7 @@ struct BoardImageTests {
     @Test("An open Sea Battle invite draws the empty grid")
     func seaBattleInviteDrawsEmptyGrid() throws {
         let light = traits(.light, scale: 2)
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, id: "AAAAAAAA")
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 
@@ -251,7 +251,7 @@ struct BoardImageTests {
     func skirmishInviteDrawsEightByEight() throws {
         let light = traits(.light, scale: 2)
         let config = GameConfig(defaultsFor: .seaBattle).setting("f", to: "sk")
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, config: config)
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, id: "AAAAAAAA", config: config)
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 

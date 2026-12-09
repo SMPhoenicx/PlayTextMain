@@ -33,7 +33,7 @@ struct GamePayloadTests {
     @Test("A payload with every optional field round-trips")
     func roundTripWithEveryOptionalField() throws {
         let payload = GamePayload(g: "ttt", p: ["alice", nil, "bob"], m: ["4", "0", "8"],
-                                  s: .max, su: ["ships-a", nil, "ships-b"], c: "config")
+                                  s: .max, su: ["ships-a", nil, "ships-b"], c: "config", i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 
@@ -58,6 +58,7 @@ struct GamePayloadTests {
         #expect(!json.contains(#""s""#))
         #expect(!json.contains(#""su""#))
         #expect(!json.contains(#""c""#))
+        #expect(!json.contains(#""i""#))
     }
 
     @Test("New payloads are version 2")
@@ -83,6 +84,37 @@ struct GamePayloadTests {
         let result = GamePayload.decode(from: url)
 
         #expect(result == .payload(GamePayload(g: "ttt", p: [nil, "bob"], m: [])))
+    }
+
+    @Test("A game made before game ids decodes with no id")
+    func payloadWithoutIDDecodes() {
+        let url = messageURL(json: #"{"v":2,"g":"ttt","p":[null,"bob"],"m":["4"],"c":"m=mis"}"#)
+
+        let result = GamePayload.decode(from: url)
+
+        #expect(result == .payload(GamePayload(g: "ttt", p: [nil, "bob"], m: ["4"], c: "m=mis")))
+    }
+
+    // MARK: - Game id
+
+    @Test("A game id is 8 characters of base64url")
+    func gameIDShape() {
+        var rng = SystemRandomNumberGenerator()
+        let alphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
+        let ids = (0..<200).map { _ in GamePayload.newGameID(using: &rng) }
+
+        #expect(ids.allSatisfy { $0.count == 8 && $0.allSatisfy(alphabet.contains) })
+    }
+
+    @Test("Game ids from the system RNG differ")
+    func gameIDsDiffer() {
+        var rng = SystemRandomNumberGenerator()
+
+        let ids = (0..<200).map { _ in GamePayload.newGameID(using: &rng) }
+
+        // 48 random bits each: a repeat in 200 draws is about 1 in 10^10.
+        #expect(Set(ids).count == ids.count)
     }
 
     @Test("The encoded data is unpadded base64url", arguments: [0, 1, 2])
@@ -212,7 +244,7 @@ struct GamePayloadTests {
 
     @Test("A full Tic-Tac-Toe game fits in the URL budget, with its longest config")
     func ticTacToeWorstCaseFits() {
-        let payload = GamePayload(g: "ttt", p: fullSeats, m: Array(repeating: "8", count: 9), c: "m=mis")
+        let payload = GamePayload(g: "ttt", p: fullSeats, m: Array(repeating: "8", count: 9), c: "m=mis", i: testGameID)
 
         let url = payload.encodeToURL()
 
@@ -221,7 +253,7 @@ struct GamePayloadTests {
 
     @Test("A full Connect Four game fits in the URL budget")
     func connectFourWorstCaseFits() {
-        let payload = GamePayload(g: "c4", p: fullSeats, m: Array(repeating: "6", count: 42))
+        let payload = GamePayload(g: "c4", p: fullSeats, m: Array(repeating: "6", count: 42), i: testGameID)
 
         let url = payload.encodeToURL()
 

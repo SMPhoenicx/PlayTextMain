@@ -276,7 +276,7 @@ struct AnagramsEngineTests {
         let round = AnagramsEngine.encodeRound(found)
         let engine = try replayed([round, round], letters: richest.rack)
         let payload = GamePayload(g: "ana", p: Self.fullSeats, m: [], s: .max, su: [round, round],
-                                  c: "l=\(richest.rack)")
+                                  c: "l=\(richest.rack)", i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 

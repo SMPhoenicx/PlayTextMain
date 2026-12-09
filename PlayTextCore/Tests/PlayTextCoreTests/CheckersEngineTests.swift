@@ -764,7 +764,7 @@ struct CheckersEngineTests {
     func worstCasePayloadFits() {
         let chain = Array(repeating: "31", count: 24).joined(separator: ":")
         let moves = Array(repeating: "31-27", count: 299) + [chain]
-        let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves)
+        let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves, i: testGameID)
 
         let url = payload.encodeToURL()
 
@@ -777,7 +777,7 @@ struct CheckersEngineTests {
     func worstCasePayloadFitsWithHouseRules() {
         let chain = Array(repeating: "31", count: 24).joined(separator: ":")
         let moves = Array(repeating: "31-27", count: 299) + [chain]
-        let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves, c: "f=0;k=1;b=1")
+        let payload = GamePayload(g: "chk", p: Self.fullSeats, m: moves, c: "f=0;k=1;b=1", i: testGameID)
 
         let url = payload.encodeToURL()
 

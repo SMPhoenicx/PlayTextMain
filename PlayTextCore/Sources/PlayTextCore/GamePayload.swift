@@ -35,6 +35,11 @@ public struct GamePayload: Codable, Equatable, Sendable {
     public var su: [String?]?
     /// Game config, set at creation and immutable.
     public var c: String?
+    /// Game id (Phase 15.7): `newGameID`, set on the invite and copied
+    /// unchanged by every message of the game, as `c` is. Replay ignores
+    /// it; it only lets `GameStats` count a game once. nil on games made
+    /// before it.
+    public var i: String?
 
     public static let currentVersion = 2
     /// Messages starts truncating around 5,000 characters; keep a margin.
@@ -43,13 +48,24 @@ public struct GamePayload: Codable, Equatable, Sendable {
 
     // Public structs don't get a public memberwise init.
     public init(g: String, p: [String?], m: [String],
-                s: UInt64? = nil, su: [String?]? = nil, c: String? = nil) {
+                s: UInt64? = nil, su: [String?]? = nil, c: String? = nil, i: String? = nil) {
         self.g = g
         self.p = p
         self.m = m
         self.s = s
         self.su = su
         self.c = c
+        self.i = i
+    }
+
+    /// A fresh game id: 6 random bytes as 8 characters of base64url (no
+    /// padding at that length). Only the creator's device makes it, so it
+    /// may come from the system RNG.
+    public static func newGameID<R: RandomNumberGenerator>(using rng: inout R) -> String {
+        let bytes = (0..<6).map { _ in UInt8.random(in: .min ... .max, using: &rng) }
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
     }
 
     /// Encodes the payload into a query-safe URL for `MSMessage.url`, or nil
