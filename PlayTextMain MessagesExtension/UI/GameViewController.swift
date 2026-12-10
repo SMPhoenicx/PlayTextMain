@@ -156,6 +156,10 @@ final class GameViewController: UIViewController {
     /// A move joined the chain → owner saves the whole chain, so it survives
     /// swiping out until the turn is sent.
     var onChainChanged: (([String]) -> Void)?
+    /// My result (the celebration, or `lose`) has played → owner shows the
+    /// achievement toasts, so they can't give the result away first.
+    /// One-shot: cleared as it fires.
+    var onResultShown: (() -> Void)?
     /// The scene's Start, in a game with a `turnClock` → owner saves the
     /// deadline and sets `turnDeadline`.
     var onStartClock: (() -> Void)?
@@ -901,6 +905,7 @@ final class GameViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.view.window != nil else { return }
             SoundPlayer.shared.play(.lose)
+            self.reportResultShown()
         }
     }
 
@@ -919,7 +924,14 @@ final class GameViewController: UIViewController {
             self.view.bringSubviewToFront(self.rotateScreen)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             SoundPlayer.shared.play(.win)
+            self.reportResultShown()
         }
+    }
+
+    private func reportResultShown() {
+        let report = onResultShown
+        onResultShown = nil
+        report?()
     }
 
     // MARK: - Owner-driven state

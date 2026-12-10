@@ -146,6 +146,17 @@ struct MancalaEngineTests {
         #expect(engine.store(for: 1) == 1)
     }
 
+    @Test("The last move's capture counts the opponent's stones it took, and resets on the next move")
+    func lastCaptured() {
+        let capturing = play([4, 7, 0])
+        let next = play([4, 7, 0, 10])
+
+        // Pit 8's 6 stones, not the capturing stone.
+        #expect(capturing.lastCaptured == 6)
+        #expect(next.lastCaptured == 0)
+        #expect(play([5, 7, 1]).lastCaptured == 0)
+    }
+
     // MARK: - End, sweep and outcome
 
     @Test("Emptying one side sweeps the other side into its store")

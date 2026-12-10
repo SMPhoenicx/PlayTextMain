@@ -62,6 +62,9 @@ public struct MancalaEngine: SetupGameEngine, Equatable {
     /// `lastSowingPath`, not pit numbers, since a pit can recur in the path.
     /// The stone at each index landed, then the pit's stones were sown on.
     public private(set) var lastPickups: [Int] = []
+    /// The opponent's stones the last move captured (Capture), 0 if none.
+    /// Read-only bookkeeping for achievements (Phase 15.7 Part C).
+    public private(set) var lastCaptured = 0
 
     public init(rules: Rules = Rules()) {
         self.rules = rules
@@ -124,8 +127,10 @@ public struct MancalaEngine: SetupGameEngine, Equatable {
         // The pit held 0 before this stone exactly when it now holds 1. That
         // includes the origin pit after a full lap.
         let opposite = 12 - index
+        lastCaptured = 0
         if rules.mode == .capture, Self.pitRange(for: mover).contains(index), pits[index] == 1,
            pits[opposite] > 0 {
+            lastCaptured = pits[opposite]
             pits[ownStore] += 1 + pits[opposite]
             pits[index] = 0
             pits[opposite] = 0

@@ -39,8 +39,9 @@ struct GameStatsTests {
         try body(defaults)
     }
 
+    /// Whether it counted; `AchievementTests` covers what it unlocked.
     private func record(_ payload: GamePayload, in defaults: UserDefaults, at date: Date? = nil) -> Bool {
-        GameStats.record(payload: payload, token: Self.me, in: defaults, now: date ?? now)
+        GameStats.record(payload: payload, token: Self.me, in: defaults, now: date ?? now) != nil
     }
 
     @Test("A win counts as played and won")
