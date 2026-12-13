@@ -400,10 +400,12 @@ private struct TileSlab: View {
 /// A game's setup card: a secondary screen (UIUX §4) with its name, its
 /// tile and the primary action pinned at the bottom.
 /// `.setup` is the creator's. In the small tray (Phase 15.7 Part B) it's
-/// the tile with this device's record and achievement count beside it,
-/// then Details and Send; Details asks for full height, where the card
-/// shows the record, one chip row per option, the achievements (Part C)
-/// and How to play. Send sends the picks as they stand.
+/// the tile with this device's record beside it as three icon counts (wins,
+/// played, achievements) over a one-line hint, then Details and Send;
+/// Details asks for full height, where the card shows the record, one chip
+/// row per option and the achievements (Part C, collapsed under their
+/// count), with How to play behind a corner button. Send sends the picks as
+/// they stand.
 /// `.intro` is a joiner's, read-only, always at full height: a line per
 /// option and Start.
 private struct GameSetupCard: View {
@@ -418,7 +420,13 @@ private struct GameSetupCard: View {
     @Binding var config: GameConfig
     let isCompact: Bool
     let mode: Mode
+    /// How to play replaces the card at full height. Local state, so
+    /// dropping to the tray (which rebuilds or compacts the card) closes it.
+    @State private var showsRules = false
+    /// The achievement rows under their count; collapsed when the card opens.
+    @State private var showsAchievements = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The intro's line for a game with every option at its default.
     static let classicRules = "Classic rules."
@@ -434,13 +442,20 @@ private struct GameSetupCard: View {
     /// Between the tray tile and its record, and between the record's lines.
     private static let compactArtSpacing: CGFloat = 14
     private static let recordLineSpacing: CGFloat = 2
+    /// The tray's icon counts: a number over its symbol, and the gap from
+    /// the tile row down to the hint line.
+    private static let trayStatSpacing: CGFloat = 2
+    private static let trayHintSpacing: CGFloat = 8
+    /// The corner buttons: the symbol inside the 36 pt face.
+    private static let cornerSymbol: CGFloat = 14
+    private static let rulesSymbol: CGFloat = 16
     /// Between Details and Send.
     private static let buttonRowSpacing: CGFloat = 10
     /// Between the full card's tile and its Played/Won row.
     private static let recordRowSpacing: CGFloat = 14
-    /// Between the Achievements heading and its card, between rows, and
+    /// Between the Achievements header and the rows, between rows, and
     /// between a row's check and its text.
-    private static let achievementHeadingSpacing: CGFloat = 8
+    private static let achievementHeadingSpacing: CGFloat = 12
     private static let achievementRowSpacing: CGFloat = 12
     private static let achievementCheckSpacing: CGFloat = 10
     /// Between the summary card and the option rows, and between rows.
@@ -454,12 +469,19 @@ private struct GameSetupCard: View {
 
     var body: some View {
         let theme = Theme.current
+        let rulesOpen = showsRules && !isCompact
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
-                title
+                if rulesOpen {
+                    cornerButton("chevron.left", size: Self.cornerSymbol, label: "Back") { setRules(false) }
+                }
+                title(rulesOpen ? "How to play" : game.displayName)
                 Spacer(minLength: 8)
-                if case .setup(_, _, _, _, _, let onClose) = mode {
-                    closeButton(onClose)
+                if case .setup(_, _, _, _, _, let onClose) = mode, !rulesOpen {
+                    if !isCompact {
+                        cornerButton("questionmark", size: Self.rulesSymbol, label: "How to play") { setRules(true) }
+                    }
+                    cornerButton("xmark", size: Self.cornerSymbol, label: "Close", action: onClose)
                 }
             }
             // The middle moves by the menu's drag in the tray only if it
@@ -467,17 +489,22 @@ private struct GameSetupCard: View {
             Group {
                 if isCompact {
                     DragScroll { content }
+                } else if rulesOpen {
+                    ScrollView { rulesPage }
                 } else {
                     ScrollView { content }
                 }
             }
-            buttons
+            // How to play is a page of its own: no Send under the rules.
+            if !rulesOpen {
+                buttons
+            }
         }
         .padding(.horizontal, theme.metrics.margin)
         .padding(.vertical, isCompact ? Self.compactEdgeInset : Self.edgeInset)
     }
 
-    /// The summary card, then at full height the options and How to play
+    /// The summary card, then at full height the options and achievements
     /// (chips to pick, or the intro's picks).
     private var content: some View {
         VStack(alignment: .leading, spacing: Self.sectionSpacing) {
@@ -495,7 +522,6 @@ private struct GameSetupCard: View {
                     if !game.achievements.isEmpty {
                         achievementList(unlocked)
                     }
-                    howToPlay
                 }
             case .intro:
                 introLines
@@ -508,11 +534,14 @@ private struct GameSetupCard: View {
     @ViewBuilder private var summary: some View {
         switch mode {
         case .setup(let record, let unlocked, _, _, _, _) where isCompact:
-            HStack(spacing: Self.compactArtSpacing) {
-                TileSlab(game: game, config: config)
-                    .frame(width: Self.compactArt, height: Self.compactArt)
-                    .accessibilityHidden(true)
-                trayRecord(record, unlocked: unlocked)
+            VStack(alignment: .leading, spacing: Self.trayHintSpacing) {
+                HStack(spacing: Self.compactArtSpacing) {
+                    TileSlab(game: game, config: config)
+                        .frame(width: Self.compactArt, height: Self.compactArt)
+                        .accessibilityHidden(true)
+                    trayStats(record, unlocked: unlocked)
+                }
+                trayHint
             }
         case .setup(let record, _, _, _, _, _):
             VStack(spacing: Self.recordRowSpacing) {
@@ -533,31 +562,55 @@ private struct GameSetupCard: View {
 
     // MARK: Record
 
-    /// "12 wins" over "30 played" and "3 of 9 achievements", then the picked
-    /// variant ("Misère") when it isn't the default. House-rule toggles stay
-    /// off it, as in the caption.
-    private func trayRecord(_ record: GameStats.Tally, unlocked: Set<String>) -> some View {
-        let theme = Theme.current
-        return VStack(alignment: .leading, spacing: Self.recordLineSpacing) {
-            Text(Self.wins(record.won))
-                .font(.theme(.pill, dynamicTypeSize))
-                .foregroundStyle(Color(uiColor: theme.ink))
-            Text("\(record.played) played")
-                .font(.theme(.body, dynamicTypeSize))
-                .foregroundStyle(Color(uiColor: theme.inkMuted))
-            if !game.achievements.isEmpty {
-                Text("\(unlocked.count) of \(game.achievements.count) achievements")
-                    .font(.theme(.body, dynamicTypeSize))
-                    .foregroundStyle(Color(uiColor: theme.inkMuted))
-            }
-            if let variant = config.variantName {
-                Text(variant)
-                    .font(.theme(.body, dynamicTypeSize))
-                    .foregroundStyle(Color(uiColor: theme.ink))
+    /// Wins, played and achievements, each a number over its symbol, spread
+    /// across the space beside the tile. One VoiceOver element reads all three.
+    private func trayStats(_ record: GameStats.Tally, unlocked: Set<String>) -> some View {
+        let total = game.achievements.count
+        var spoken = "\(Self.wins(record.won)), \(record.played) played"
+        if total > 0 { spoken += ", \(unlocked.count) of \(total) achievements" }
+        return HStack(spacing: 0) {
+            iconStat("\(record.won)", symbol: "trophy.fill")
+            iconStat("\(record.played)", symbol: "gamecontroller.fill")
+            if total > 0 {
+                iconStat("\(unlocked.count)/\(total)", symbol: "rosette")
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private func iconStat(_ value: String, symbol: String) -> some View {
+        let theme = Theme.current
+        return VStack(spacing: Self.trayStatSpacing) {
+            Text(value)
+                .font(.theme(.score, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.ink))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Image(systemName: symbol)
+                .font(.theme(.pill, dynamicTypeSize))
+                .foregroundStyle(Color(uiColor: theme.inkMuted))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// One small line under the tile row: where the rest is. With a variant
+    /// picked (at full height) it leads with it ("Misère"), since Send here
+    /// sends it. House-rule toggles stay off it, as in the caption.
+    private var trayHint: some View {
+        let theme = Theme.current
+        let hint = game.options.isEmpty ? "Expand for achievements and rules."
+                                        : "Expand for game modes and details."
+        let line: Text
+        if let variant = config.variantName {
+            line = Text("\(Text(variant).foregroundStyle(Color(uiColor: theme.ink))) · \(hint)")
+        } else {
+            line = Text(hint)
+        }
+        return line
+            .font(.theme(.caption, dynamicTypeSize))
+            .foregroundStyle(Color(uiColor: theme.inkMuted))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The full card's Played and Won, side by side.
@@ -585,24 +638,47 @@ private struct GameSetupCard: View {
 
     // MARK: Achievements
 
-    /// Every achievement under a caption heading: unlocked ones in `ink`
-    /// with a `win` check, locked ones in `inkMuted` with an empty circle.
+    /// One card: a header row ("Achievements", the unlocked count "2/5" and
+    /// a chevron) that shows or hides the rows. Unlocked rows are `ink` with
+    /// a `win` check, locked ones `inkMuted` with an empty circle.
     private func achievementList(_ unlocked: Set<String>) -> some View {
         let theme = Theme.current
-        return VStack(alignment: .leading, spacing: Self.achievementHeadingSpacing) {
-            Text("Achievements")
-                .font(.theme(.caption, dynamicTypeSize))
-                .foregroundStyle(Color(uiColor: theme.inkMuted))
-                .accessibilityAddTraits(.isHeader)
-            SurfaceCard {
-                VStack(alignment: .leading, spacing: Self.achievementRowSpacing) {
-                    ForEach(game.achievements, id: \.id) { achievement in
-                        achievementRow(achievement, isUnlocked: unlocked.contains(achievement.id))
+        let total = game.achievements.count
+        return SurfaceCard {
+            VStack(alignment: .leading, spacing: Self.achievementHeadingSpacing) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        showsAchievements.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Text("Achievements")
+                            .font(.theme(.pill, dynamicTypeSize))
+                            .foregroundStyle(Color(uiColor: theme.ink))
+                        Spacer(minLength: 8)
+                        Text("\(unlocked.count)/\(total)")
+                            .font(.theme(.score, dynamicTypeSize))
+                            .foregroundStyle(Color(uiColor: theme.ink))
+                        Image(systemName: showsAchievements ? "chevron.up" : "chevron.down")
+                            .font(.theme(.caption, dynamicTypeSize))
+                            .foregroundStyle(Color(uiColor: theme.inkMuted))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Achievements, \(unlocked.count) of \(total) unlocked")
+                .accessibilityValue(showsAchievements ? "Expanded" : "Collapsed")
+                .accessibilityHint(showsAchievements ? "Hides the list." : "Shows the list.")
+                if showsAchievements {
+                    VStack(alignment: .leading, spacing: Self.achievementRowSpacing) {
+                        ForEach(game.achievements, id: \.id) { achievement in
+                            achievementRow(achievement, isUnlocked: unlocked.contains(achievement.id))
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(theme.metrics.margin)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(theme.metrics.margin)
         }
     }
 
@@ -632,23 +708,23 @@ private struct GameSetupCard: View {
         count == 1 ? "1 win" : "\(count) wins"
     }
 
-    /// The rules, as Settings shows them, under a caption heading.
-    private var howToPlay: some View {
-        let theme = Theme.current
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("How to play")
-                .font(.theme(.caption, dynamicTypeSize))
-                .foregroundStyle(Color(uiColor: theme.inkMuted))
-                .accessibilityAddTraits(.isHeader)
-            SurfaceCard {
-                GameRulesText(game: game)
-                    .padding(theme.metrics.margin)
-            }
+    /// How to play's page: the rules, as Settings shows them.
+    private var rulesPage: some View {
+        SurfaceCard {
+            GameRulesText(game: game)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.current.metrics.margin)
         }
     }
 
-    private var title: some View {
-        Text(game.displayName)
+    private func setRules(_ open: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            showsRules = open
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text)
             .font(.theme(.title, dynamicTypeSize))
             .foregroundStyle(Color(uiColor: Theme.current.ink))
             .lineLimit(1)
@@ -739,14 +815,16 @@ private struct GameSetupCard: View {
 
     // MARK: Buttons
 
-    /// The home menu's gear, as an `xmark`.
-    private func closeButton(_ onClose: @escaping () -> Void) -> some View {
+    /// The home menu's gear, with another symbol: Close (`xmark`), How to
+    /// play (`questionmark`) and its Back (`chevron.left`).
+    private func cornerButton(_ symbol: String, size: CGFloat, label: String,
+                              action: @escaping () -> Void) -> some View {
         let theme = Theme.current
-        return Button(action: onClose) {
-            Image(systemName: "xmark")
+        return Button(action: action) {
+            Image(systemName: symbol)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 14, height: 14)
+                .frame(width: size, height: size)
                 .foregroundStyle(Color(uiColor: theme.ink))
                 .frame(width: 36, height: 36)
         }
@@ -754,7 +832,7 @@ private struct GameSetupCard: View {
                                       cornerRadius: theme.radius.icon))
         .padding(4)
         .contentShape(Rectangle())
-        .accessibilityLabel("Close")
+        .accessibilityLabel(label)
     }
 
     /// In the tray, Details beside a half-width Send; at full height, Send
@@ -793,7 +871,7 @@ private struct GameSetupCard: View {
         }
         .buttonStyle(LedgeButtonStyle(face: theme.surfaceSunken, ledge: theme.line,
                                       cornerRadius: theme.radius.button))
-        .accessibilityHint("Shows the options, the achievements and the rules.")
+        .accessibilityHint("Shows the options, the achievements and How to play.")
     }
 
     private func primary(_ title: String, hint: String, action: @escaping () -> Void) -> some View {
