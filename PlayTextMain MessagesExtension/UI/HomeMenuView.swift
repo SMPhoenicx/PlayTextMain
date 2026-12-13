@@ -190,9 +190,15 @@ struct HomeMenuView: View {
 
     /// The games the menu and the rules list offer. Crazy 8 is hidden while
     /// testers have the app: it moves to the live server (ROADMAP Phase 13).
-    /// Mini Golf is hidden until its courses are finished (Phase 15.5).
-    /// Their bubbles still open, so a game already in a chat isn't stranded.
+    /// Mini Golf is hidden from testers until its courses are finished
+    /// (Phase 15.5), but listed in DEBUG builds so the courses can be checked
+    /// on phones. Their bubbles still open, so a game already in a chat isn't
+    /// stranded.
+    #if DEBUG
+    static let listedGames = GameType.allCases.filter { $0 != .crazy8 }
+    #else
     static let listedGames = GameType.allCases.filter { $0 != .crazy8 && $0 != .miniGolf }
+    #endif
 
     /// The listed games in rows of `columnCount`, in registry order.
     private static let tileRows: [[GameType]] = stride(from: 0, to: listedGames.count, by: columnCount).map {
