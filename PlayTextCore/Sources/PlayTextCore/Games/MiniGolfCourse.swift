@@ -45,6 +45,37 @@ public struct CoursePiece: Equatable, Sendable {
     }
 }
 
+/// Why an obstacle or a slope is where it is (Phase 15.5 Part E): every
+/// feature is placed by one job's rule.
+enum CourseJob: Sendable, Equatable {
+    enum Hill: Sendable, Equatable {
+        /// One cell pushing against the route.
+        case uphill
+        /// One or two cells pushing with it.
+        case downhill
+        /// A 2-long neck's two cells pushing at each other.
+        case valley
+    }
+
+    case neckSlope(Hill)
+    /// An arm's root cell pushing toward its dead end.
+    case trapSlope
+    /// A large obstacle across a room's line.
+    case centerpiece
+    /// Just past a neck's mouth, near its axis.
+    case exitGuard
+    /// A triangle beside a room's line, an edge facing an arm.
+    case deflector
+    /// A kicker of a pair, a bar, or a small triangle, in an arm.
+    case armContent
+    /// A bar angled off a wall near it.
+    case wallBar
+    /// An uphill out of the cup's neck, or something in front of or beside the cup.
+    case cupGuard
+    /// A small block or triangle near the route.
+    case clutter
+}
+
 /// A point on the course, in course units.
 public struct CoursePoint: Equatable, Hashable, Sendable {
     public var x: Int
@@ -196,6 +227,11 @@ public struct MiniGolfCourse: Equatable, Sendable {
     public let cup: CoursePoint
     /// 2–5.
     public let par: Int
+    /// Each obstacle's and each slope's job, in their orders (Phase 15.5
+    /// Part E). Derived with the hole, never sent: the validity sweep checks
+    /// every one against its rule.
+    let obstacleJobs: [CourseJob]
+    let slopeJobs: [CourseJob]
 
     /// The hole for a game's seed (`GamePayload.s`). The same seed always gives the same course.
     public static func hole(_ hole: Int, seed: UInt64) -> MiniGolfCourse {

@@ -423,6 +423,62 @@ Tier 1 keeps a clear line a ball wide from tee to cup unless its one obstacle bl
 2. Slopes appear only in necks, walled on both sides.
 3. Obstacles come in clearly different sizes and angles.
 
+### Built (2026-12-13)
+
+- **Model:**
+  - `HoleTier` drops `features/kinds/required` and gains `obstacles`, `kickers` and `slopeCells` (ranges), `required: [Requirement]`, and `lineOfSight`. True on T1: the walls leave a clear line, which the obstacles may block. False on the others: no clear line may be left once placed.
+  - `MiniGolfCourse` keeps an internal job record, `obstacleJobs` and `slopeJobs` (`CourseJob`). It's built with the hole, never sent.
+  - `CourseGenerator.Route` is built from the pieces and the path alone, so the sweep can rebuild it from a finished course. It holds the route's segments, each room's line, the necks (axis, exit mouth, slices across), the arms (root first, direction), the approach into the cup, and the cup's neck.
+- **Placement:** required jobs first, then slopes up to the drawn slope-cell count, then kickers, then the other jobs, weighted, up to the drawn obstacle count. Each candidate must keep its job's rule and pass `fit`, the old `fits` returning whether any gap is closed.
+  - A required job gets `placementTries` (40) candidates. A job drawn to fill a budget gets `fillTries` (8), then another job is drawn, `fillJobs` (30) times per budget.
+  - In a ring room the room line can cross the island, so clutter, deflectors and on-route wall bars aimed at it may sit beside the island rather than on the ball's way.
+  - **Sliding (not in the spec):** a candidate whose gap to an axis wall is banned (51–599) slides along that wall's normal, flush (25) or a lane off (600), whichever is nearer, at most twice, and must still keep its rule. Without it, most candidates in a 1-cell neck or arm failed: with a 600 lane each side, anything wider than 400 fits a 1600 corridor only when closed against a wall. Arm content and T3's centerpieces went from about 0.4% and 2% of candidates placed to several times that. 45° cuts aren't slid along.
+  - **Passability, incrementally:** the walls are rastered once per layout and each obstacle stamped in. The flood runs only after a placement with a closed gap: every other gap is a lane of `minGap`, which can't seal the way. One flood at the end is the backstop.
+  - **`canHost`:** a layout with nowhere for a required job (too few centerpiece rooms, no 2-long arm facing a room line, no island) is redrawn before any feature is tried.
+- **Sizes:** the spec's table. Two exceptions:
+  - **Kicker radius 390, not 400.** Centers sit on the 80-unit lattice, so a 400 kicker's gaps to an axis wall are 0 or 80, both banned. At 390 it closes at 10. An arm's kicker pair sits `cell / 4` off the arm's middle, each closed 10 from a side wall.
+  - The right isosceles triangle's `center` is its centroid rounded (legs / 3).
+- **Slopes are whole cells,** one `CourseSlope` per cell, so a wide neck's slope row is 2 and the lab's slope-cell count stays `slopes.count`.
+  - **Uphill and trap slopes are 1 cell.** A whole-cell hill costs about 3½ cells of roll at `slopePush` 4500, so 2 cells of uphill need about a full pull from their foot, and a 2-cell trap would take one to climb out. Downhills are 1–2 cells, valleys both cells of a 2-long neck.
+  - A trap slope is the arm's root cell (the tip may be cut).
+  - Whole cells double E3's push per slope: Part F may retune `slopePush`.
+- **Jobs, as built:**
+  - **Centerpiece:** a large block, bumper, or equilateral or right triangle, near a point a quarter to three quarters along a room's line, its shape within a ball radius of the line. One per room. Not in a ring room (its island is that room's job), nor on a line under 1½ cells (`centerpieceLine`): that line turns through one corner cell, where no large shape crosses it and keeps its gaps.
+  - **Exit guard:** a kicker or small triangle, as the spec.
+  - **Deflector:** a medium or large triangle near the room line's point closest to the arm's root.
+  - **Arm content:** a kicker pair (2-long arms only: a 1-long arm can't hold two at the gap rules), a trap slope, a small or medium bar angled 15°–45° off the arm, or a small right triangle wedged into a dead-end corner, closed (25) against both walls.
+  - **Wall bar:** 15°–45° off its wall, within half a cell of it (`wallBarReach`).
+  - **Cup guard:** the uphill, a small block or a bar 800–2400 back along the approach and 160–800 off it, or a kicker 400–1600 back and 400–1200 off.
+  - **Clutter:** a small block or triangle within half a cell of the route.
+- **Budgets, changed:** T3's obstacles are **8–12**, not 10–14. Our T3 fairway averages 28 cells, against GamePigeon's hole 3 at ~35, and at 10–14 a quarter of the draws stalled at 6–9 obstacles. Islands count toward the obstacle budget.
+- **Par is not refit.** The bot's mean on tiers 3 and 5 is above 5, par's ceiling (p90 near 7), so no fit lands within 1 on 90% of holes. The refit waits for Part F, once the holes come down to their targets. The formula now counts islands.
+- **Speed:** a T5 hole takes about 30 ms in a debug build, half of it Part D's shapes. `swift test` went from 62 s to 148 s. To keep it there, the generator's hottest loops (raster, stamp, `loopContains`, `CourseShape`'s tests) became index loops; unoptimized builds turn ranges, tuples and closures into generic runtime calls. Same results: the goldens didn't move.
+- **Tests:**
+  - every job on a hand-built hole (the route; neck slopes, valleys, trap slopes, centerpieces, exit guards, deflectors, arm kickers and cup guards over 100 seeds each; the budgets)
+  - the sweep rechecks every feature's job rule from the course, plus the budgets, the required jobs and the straight line
+  - the closed-gap bound for the 45° tip; the thinnest bodies (small bar, small right triangle); the kicker's closed gap
+  - goldens regenerated
+  - "a putt down the clear line drops" now uses the fallback hole, since T1's line holds an obstacle
+  - `featuresOnThePath` is gone: every feature has its job's place now
+  - outside this Part's list: `MiniGolfEngineTests.polygonCore` measures its block's half side from the block, since `blockHalfSide` is gone
+
+**Lab** (300 seeds; mean [p10–p90]; Part D's means in brackets):
+
+| | T1 (hole 1) | T3 (hole 2) | T5 (hole 3) |
+|---|---|---|---|
+| Strokes | 2.29 [1.44] (1.17–3.17) | 5.27 [3.42] (3.83–6.67) | 5.52 [4.25] (4.33–6.67) |
+| Hits the 8-cap | 0% | 9.0% [0.7%] | 9.8% [1.8%] |
+| Hole-in-one | 22% [64%] | 0% [0.2%] | 0% [0%] |
+| Obstacle relevance | 59% [18%] | 76% [66%] | 72% [77%] |
+| Dead fairway | 8% [24%] | 19% [34%] | 18% [26%] |
+| Fairway cells | 8.7 | 28.1 | 35.2 |
+| Obstacles, islands not counted | 2.0 [0.5] | 9.1 [2.8] (2.6 kickers) | 9.3 [3.9] (2.5 kickers) |
+| Slope cells | 0 | 1.4 [0.6] | 3.9 [1.5] |
+| Par | 2.0 | 5.0 | 5.0 |
+| Par within 1 of the bot | 88% | 68% | 66% |
+
+Hole 1 now meets Part F's targets (1.8–2.4 strokes, 10–30% aces, no cap hits): its centerpiece or wall bar on the line did it. Holes 2 and 3 overshoot: 5.3 and 5.5 strokes against 3.5–4.5, and 9–10% of rollouts hit the cap against under 1%. On the contact sheets most of the extra strokes are kicker ricochets: a kicker sends a ball off at `kickerMinSpeed` (6000), about 5½ cells of roll, so a putt that clips an exit guard caroms around the room. Whole-cell slopes add some (strokes correlate 0.24 with slope cells). Part F's levers: `kickerMinSpeed`, `slopePush`, and the kicker and obstacle budgets. The 300-seed run takes 50 min (was 18), since harder holes mean more putts to simulate.
+
 ## Part F — Tuning
 
 From the lab and from phone games, tune `HoleTier` (Parts D–E), the cup's draw-in radius and speed (Part B) and the camera's knobs (Part C) until the targets hold. Docs, constants and goldens only; no new behavior.

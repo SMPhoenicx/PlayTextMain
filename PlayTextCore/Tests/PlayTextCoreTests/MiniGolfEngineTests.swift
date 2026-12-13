@@ -393,8 +393,9 @@ struct MiniGolfEngineTests {
         let margin = MiniGolfEngine.plausibilityMargin
         let a = block.vertices[0], b = block.vertices[1]
         let mid = CoursePoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-        // A block's center is its half side in from each edge's midpoint.
-        let half = CourseGenerator.blockHalfSide
+        // A block's center is its half side in from each edge's midpoint;
+        // blocks come in three sizes (Phase 15.5 Part E).
+        let half = Int(hypot(Double(block.center.x - mid.x), Double(block.center.y - mid.y)).rounded())
         func at(_ depth: Int) -> MiniGolfEngine.Move {
             Self.putt(CoursePoint(x: mid.x + (block.center.x - mid.x) * depth / half,
                                   y: mid.y + (block.center.y - mid.y) * depth / half))
