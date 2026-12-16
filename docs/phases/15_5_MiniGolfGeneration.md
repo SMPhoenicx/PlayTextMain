@@ -505,6 +505,43 @@ Constants in `CourseGenerator.swift`, `MiniGolfCourse.swift` (`tuning`) and `Min
 1. Over a few full games: hole 1 takes about 2 strokes, holes 2 and 3 about 4–5.
 2. Losing strokes feels like the player's fault, not a trick: no hidden traps, no ball stuck behind a closed gap.
 
+### Built: the lab pass (2026-12-16)
+
+Tuned from the lab alone, before any phone games. The calibration against people is still to come. Nothing about tier 1 changed, and it still meets its targets.
+
+- **Physics (`MiniGolfCourse.tuning`, not wire data):**
+  - `kickerMinSpeed` 6000 → **3500**: a kick now rolls about 2 cells on, not 5½. This was the biggest lever. At 40 seeds, T3 went from 5.25 → 4.68 strokes and its cap hits from 13% → 1.7%. 3000 played the same as 3500 (within noise), so the kick keeps more punch.
+  - `slopePush` 4500 → **3000**, so a whole-cell slope pushes about as much as E3's strips did. It's worth about 0.2 strokes on T5, and still above the rolling decel (2000), so a downhill still speeds a ball up.
+- **Budgets (`CourseGenerator.tiers`, wire data):**
+  - T3: obstacles 8–12 → **7–10**, kickers 2–4 → **1–2**, `cupPocketChance` 60 → **30**.
+  - T5: rooms 3–4 → **3**, arms 3–5 → **3–4**, obstacles 8–12 → **6–9**, kickers 2–3 → **1–2**, `cupPocketChance` 60 → **30**.
+  - Why: a 4-room T5 played 0.8 strokes harder than a 3-room one and held most of the cap hits. 5-arm T5s were the next hardest. Cutting T3's necks to 2 showed no clear gain at 60 seeds, so necks stayed 2–3. T2 and T4 are untouched until a 5-hole game needs them.
+- **Lab (`MiniGolfLab`):** what-if flags `--kicker-min-speed`, `--slope-push`, `--aim-noise` and `--roll-noise` play the same holes with other values, without editing the game. The noise flags are for calibration.
+- **Par is not refit.** Par 5 is within 1 of the bot on 75% of T3 and T5 holes, and par 4 would be within 1 on about the same share. No formula reaches 90%: a hole's bot mean spreads over about 2.5 strokes (p10–p90), and none of the counts (rooms, necks, arms, obstacles, slopes) correlates above about 0.3 with it. Par only labels the hole, so it stays.
+- **Speed:** `swift test` takes about 6 minutes (was about 2½), and a 300-seed lab run on 3 tiers takes 58 minutes. A sweep at 40–60 seeds on T3 and T5 takes 5–8 minutes.
+
+**Lab** (300 seeds; mean [p10–p90]; Part E's means in brackets):
+
+| | T1 (hole 1) | T3 (hole 2) | T5 (hole 3) |
+|---|---|---|---|
+| Strokes | 2.28 (1.17–3.17) | 4.55 [5.27] (3.50–5.67) | 4.54 [5.52] (3.67–5.50) |
+| Hits the 8-cap | 0% | 1.6% [9.0%] | 1.1% [9.8%] |
+| Hole-in-one | 22% | 0% | 0% |
+| Obstacle relevance | 58% | 70% [76%] | 63% [72%] |
+| Dead fairway | 8% | 26% [19%] | 29% [18%] |
+| Obstacles, islands not counted | 2.0 | 7.5 (1.3 kickers) | 6.9 (1.5 kickers) |
+| Slope cells | 0 | 1.5 | 3.8 |
+| Par within 1 of the bot | 88% | 75% | 75% |
+
+**Against the targets:** T1 meets all of them. T3 and T5 meet the hole-in-one and relevance targets, but sit just over the line on strokes (4.55 and 4.54 against 4.5) and cap hits (1.6% and 1.1% against under 1%).
+
+**Where the remaining strokes go:** on the contact sheets, the capped rollouts zigzag around a cup in a 1-cell pocket, or beside a kicker at its mouth. Part of this is the bot itself: it plays the *first* candidate that drops, often a multi-bank shot that its own noise then misses, where a person would take the simple putt. If people score lower than the bot near the cup, fix the bot's choice before touching the holes. Pick the holing candidate whose noisy replays drop most often, then re-measure all three tiers, T1's hole-in-one rate included.
+
+**Calibration (next):** play a few full games on two phones and note each hole's strokes. Compare the averages per hole with the lab's 2.3 / 4.5 / 4.5.
+- If people take clearly more: raise `--aim-noise` and `--roll-noise` until the bot matches, then retune the tiers.
+- If people take clearly fewer: fix the bot's choice (above), or make the holes harder.
+- The cup's draw-in and the camera stay as they are until then.
+
 ## Part G — The pieces' look (from the arcade handoff)
 
 Added 2026-12-06 (Phase 15.6 sends Mini Golf's pieces here). Build `docs/design/arcade/SPEC.md` §3 (image `minigolf_pieces.png`): the fairway OKLCH(0.66, 0.09, 125), bone bounce pieces in three layers, the kicker as a `tile(320)` chip with a six-arrow burst and two hit rings, slopes shaded by their push with one chevron each, and the cup, flag, ball (a `markCream` chip, no longer pool ball 0) and tee.

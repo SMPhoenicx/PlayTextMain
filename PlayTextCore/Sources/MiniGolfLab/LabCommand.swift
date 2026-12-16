@@ -7,6 +7,11 @@
 //
 //    swift run -c release MiniGolfLab --seeds 300 [--tiers 1,3,5] [--sheet] [--out DIR]
 //
+//  What-if flags play the same holes with other values, without editing the
+//  game: --kicker-min-speed and --slope-push override `MiniGolfCourse.tuning`,
+//  --aim-noise (degrees) and --roll-noise (a share) the bot's error (Part F's
+//  calibration against people).
+//
 
 import Foundation
 import PlayTextCore
@@ -18,13 +23,16 @@ struct LabCommand {
         var tiers = MiniGolfEngine.courseHoles
         var sheet = false
         var out = ".build/MiniGolfLab"
+        var tuning = MiniGolfCourse.tuning
+        var noise = Bot.Noise()
     }
 
     struct UsageError: Error, CustomStringConvertible {
         let description: String
     }
 
-    static let usage = "usage: MiniGolfLab [--seeds N] [--tiers 1,3,5] [--sheet] [--out DIR]"
+    static let usage = "usage: MiniGolfLab [--seeds N] [--tiers 1,3,5] [--sheet] [--out DIR] "
+        + "[--kicker-min-speed U] [--slope-push U] [--aim-noise DEG] [--roll-noise SHARE]"
 
     static func main() async {
         do {
@@ -43,6 +51,10 @@ struct LabCommand {
             guard let v = rest.popFirst() else { throw UsageError(description: "\(flag) needs a value") }
             return v
         }
+        func number(_ flag: String) throws -> Double {
+            guard let n = Double(try value(flag)), n >= 0 else { throw UsageError(description: "\(flag) takes a number ≥ 0") }
+            return n
+        }
         while let flag = rest.popFirst() {
             switch flag {
             case "--seeds":
@@ -59,6 +71,14 @@ struct LabCommand {
                 options.sheet = true
             case "--out":
                 options.out = try value(flag)
+            case "--kicker-min-speed":
+                options.tuning.kickerMinSpeed = try number(flag)
+            case "--slope-push":
+                options.tuning.slopePush = try number(flag)
+            case "--aim-noise":
+                options.noise.aimDegrees = try number(flag)
+            case "--roll-noise":
+                options.noise.roll = try number(flag)
             default:
                 throw UsageError(description: "unknown argument \(flag)")
             }
@@ -70,15 +90,19 @@ struct LabCommand {
         let clock = ContinuousClock()
         let started = clock.now
         print("Mini Golf lab: tiers \(options.tiers.map(String.init).joined(separator: ",")), seeds 0..<\(options.seeds), "
-            + "bot \(Bot.botAngles)×\(Bot.botRolls), noise ±\(Bot.aimNoiseDegrees)° ±\(Int(Bot.rollNoise * 100))%, "
-            + "\(Bot.botRollouts) rollouts, \(Bot.aceSamples) ace samples")
+            + "bot \(Bot.botAngles)×\(Bot.botRolls), noise ±\(options.noise.aimDegrees)° ±\(options.noise.roll * 100)%, "
+            + "\(Bot.botRollouts) rollouts, \(Bot.aceSamples) ace samples, "
+            + "kickerMinSpeed \(Int(options.tuning.kickerMinSpeed)), slopePush \(Int(options.tuning.slopePush))")
 
         let total = options.tiers.count * options.seeds
         let reports = await withTaskGroup(of: HoleReport.self) { group in
             for tier in options.tiers {
                 for seed in 0..<options.seeds {
                     let keepPaths = options.sheet && seed < ContactSheet.holes
-                    group.addTask { HoleReport.measure(tier: tier, seed: UInt64(seed), keepPaths: keepPaths) }
+                    group.addTask {
+                        HoleReport.measure(tier: tier, seed: UInt64(seed), keepPaths: keepPaths,
+                                           tuning: options.tuning, noise: options.noise)
+                    }
                 }
             }
             var all: [HoleReport] = []

@@ -269,10 +269,13 @@ public struct MiniGolfCourse: Equatable, Sendable {
         tuning.cornerRadius = 15
         // The floor kicks once per kicker per putt and later hits bounce as a
         // wall does, so a kicker beside a wall can't keep a putt alive (review).
+        // 3500 rolls about 2 cells on: still a kick, but 6000 (5½ cells)
+        // caromed a clipped putt around the room (Phase 15.5 Part F lab).
         tuning.kickerBoost = 0
-        tuning.kickerMinSpeed = 6000
-        // Well over the rolling decel, so a slope bends and slows a putt.
-        tuning.slopePush = 4500
+        tuning.kickerMinSpeed = 3500
+        // Over the rolling decel, so a slope bends and slows a putt. Lowered
+        // from 4500 in Part F: slopes became whole cells in Part E.
+        tuning.slopePush = 3000
         // The cup draws a ball in, as GamePigeon's does (Suman, 2026-12-02):
         // no pull field, but a ball whose path comes within this of the
         // cup's center drops if it's under the capture speed, and the scene

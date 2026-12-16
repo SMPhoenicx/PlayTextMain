@@ -85,8 +85,8 @@ enum CourseGenerator {
                  obstacles: 3...4, kickers: 0...1, slopeCells: 2...3, required: [.neckSlope, .cupGuard], lineOfSight: false),
         HoleTier(columns: 7, rows: 7, pathCells: 10...14, turns: 1...4, minRows: 6, fairwayCells: 26...36,
                  rooms: 2...3, roomSide: 3...3, necks: 2...3, arms: 2...3, islands: 1...3,
-                 wideNeckChance: 25, cupPocketChance: 60,
-                 obstacles: 8...12, kickers: 2...4, slopeCells: 1...2, required: [.centerpiece, .centerpiece, .island],
+                 wideNeckChance: 25, cupPocketChance: 30,
+                 obstacles: 7...10, kickers: 1...2, slopeCells: 1...2, required: [.centerpiece, .centerpiece, .island],
                  lineOfSight: false),
         HoleTier(columns: 6, rows: 10, pathCells: 12...16, turns: 1...4, minRows: 8, fairwayCells: 28...36,
                  rooms: 3...3, roomSide: 3...3, necks: 3...4, arms: 3...4, islands: 0...1,
@@ -94,9 +94,9 @@ enum CourseGenerator {
                  obstacles: 8...11, kickers: 2...3, slopeCells: 3...4, required: [.deflectorIntoKickerArm],
                  lineOfSight: false),
         HoleTier(columns: 8, rows: 9, pathCells: 13...18, turns: 2...5, minRows: 7, fairwayCells: 32...42,
-                 rooms: 3...4, roomSide: 3...3, necks: 3...4, arms: 3...5, islands: 0...2,
-                 wideNeckChance: 25, cupPocketChance: 60,
-                 obstacles: 8...12, kickers: 2...3, slopeCells: 3...5, required: [.valleyOrUphill, .cupGuard],
+                 rooms: 3...3, roomSide: 3...3, necks: 3...4, arms: 3...4, islands: 0...2,
+                 wideNeckChance: 25, cupPocketChance: 30,
+                 obstacles: 6...9, kickers: 1...2, slopeCells: 3...5, required: [.valleyOrUphill, .cupGuard],
                  lineOfSight: false),
     ]
 

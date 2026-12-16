@@ -32,9 +32,10 @@ struct HoleReport: Sendable {
 
     var obstacles: Int { obstaclesByKind.reduce(0, +) }
 
-    static func measure(tier: Int, seed: UInt64, keepPaths: Bool) -> HoleReport {
+    static func measure(tier: Int, seed: UInt64, keepPaths: Bool,
+                        tuning: PhysicsTuning = MiniGolfCourse.tuning, noise: Bot.Noise = Bot.Noise()) -> HoleReport {
         let course = MiniGolfCourse.hole(tier, seed: seed)
-        let bot = Bot(course: course)
+        let bot = Bot(course: course, tuning: tuning, noise: noise)
         let teePutt = bot.choose(from: course.tee)
 
         var rollouts: [[Bot.Outcome]] = []

@@ -17,6 +17,8 @@ struct Bot: Sendable {
 
     static let botAngles = 72
     static let botRolls = 10
+    /// The defaults for `Noise`; the lab's flags override them to calibrate
+    /// the bot against people (Part F).
     static let aimNoiseDegrees = 2.0
     /// A share of the roll.
     static let rollNoise = 0.08
@@ -29,6 +31,13 @@ struct Bot: Sendable {
     static let fullRoll = 7 * Double(MiniGolfCourse.cellSize)
     /// Path points kept for the contact sheet: one every this many ticks.
     static let pathTickStride = 6
+
+    /// A human's error: a putt's angle (degrees) and roll (a share) are
+    /// each off by up to this, uniformly.
+    struct Noise: Sendable {
+        var aimDegrees = Bot.aimNoiseDegrees
+        var roll = Bot.rollNoise
+    }
 
     /// What the bot means to play, before its error.
     struct Putt: Equatable, Sendable {
@@ -56,21 +65,26 @@ struct Bot: Sendable {
     let rolls: [Double]
     private let powers: [Int]
     private let world: PhysicsWorld
-    private let tuning = MiniGolfCourse.tuning
+    private let tuning: PhysicsTuning
+    private let noise: Noise
     /// `world()` lists non-kicker bodies and kickers separately, each in
     /// `course.obstacles` order: these map them back.
     private let bodyObstacles: [Int]
     private let kickerObstacles: [Int]
 
-    init(course: MiniGolfCourse, angles: Int = Self.botAngles, rolls: Int = Self.botRolls) {
+    /// `tuning` other than the game's is for the lab's what-if runs only.
+    init(course: MiniGolfCourse, angles: Int = Self.botAngles, rolls: Int = Self.botRolls,
+         tuning: PhysicsTuning = MiniGolfCourse.tuning, noise: Noise = Noise()) {
         precondition(angles > 0 && rolls > 1, "the bot needs at least one angle and two rolls")
         self.course = course
+        self.tuning = tuning
+        self.noise = noise
         field = DistanceField(course: course)
         world = course.world(tuning: tuning)
         let step = (MiniGolfEngine.maxAngle + 1) / angles
         self.angles = (0..<angles).map { $0 * step }
         self.rolls = (0..<rolls).map { Self.minRoll + (Self.fullRoll - Self.minRoll) * Double($0) / Double(rolls - 1) }
-        powers = self.rolls.map { MiniGolfEngine.power(forRoll: $0, tuning: MiniGolfCourse.tuning) }
+        powers = self.rolls.map { MiniGolfEngine.power(forRoll: $0, tuning: tuning) }
         bodyObstacles = course.obstacles.indices.filter { course.obstacles[$0].kind != .kicker }
         kickerObstacles = course.obstacles.indices.filter { course.obstacles[$0].kind == .kicker }
     }
@@ -100,10 +114,10 @@ struct Bot: Sendable {
     // MARK: Playing
 
     /// `putt` played with a human's error, recorded.
-    func play(_ putt: Putt, from start: CoursePoint, noise: inout SplitMix64) -> Outcome {
-        let aim = Int((Self.uniform(&noise) * Self.aimNoiseDegrees * 100).rounded())
+    func play(_ putt: Putt, from start: CoursePoint, noise rng: inout SplitMix64) -> Outcome {
+        let aim = Int((Self.uniform(&rng) * noise.aimDegrees * 100).rounded())
         let angle = ((putt.angle + aim) % 36000 + 36000) % 36000
-        let roll = putt.roll * (1 + Self.uniform(&noise) * Self.rollNoise)
+        let roll = putt.roll * (1 + Self.uniform(&rng) * noise.roll)
         let power = MiniGolfEngine.power(forRoll: roll, tuning: tuning)
         return simulate(angle: angle, power: power, from: start, recording: true)
     }
