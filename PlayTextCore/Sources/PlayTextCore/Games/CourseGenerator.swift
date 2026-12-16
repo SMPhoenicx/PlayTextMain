@@ -122,20 +122,22 @@ enum CourseGenerator {
     /// Percent chance an arm is left empty: no kickers, slope, bar or triangle.
     static let emptyArmChance = 25
 
-    /// A gap between an obstacle and a wall or another obstacle is either
-    /// at least this (3 ball diameters, an easy pass)...
+    /// A gap between two obstacles is at least this (3 ball diameters, an
+    /// easy pass), and so is a gap between an obstacle and a wall...
     static let minGap = 6 * ballRadius
-    /// ...or at most this: closed. Nothing in between at the nearest point,
-    /// where a ball would thread. (A shape angled off a wall still leaves a
-    /// narrowing V a ball can wedge in, and be putted out of.) The physics
-    /// body pulls a tip back along its bisector by d / sin(θ/2) − corner,
-    /// d = inset + corner: 35 for a 60° tip and, the bound since Part E's
-    /// right triangles, 50 for a 45° one (MiniGolfCourse.tuning). Two 45°
-    /// tips this close leave 50 + 2 × 50 = 150, under the ball's 200. The
-    /// gap stays closed while that pullback is under
-    /// (2 × ballRadius − closedGap) / 2 = 75, which with corner 15 means an
-    /// inset under about 19: a bound on retuning, since this generator
-    /// will be frozen and the tuning won't.
+    /// ...or, against a wall only, at most this: closed. Nothing in between
+    /// at the nearest point, where a ball would thread. (A shape angled off
+    /// a wall still leaves a narrowing V a ball can wedge in, and be putted
+    /// out of.) Two obstacles never close on each other: pieces touching
+    /// read as one odd shape. The physics body pulls a tip back along its
+    /// bisector by d / sin(θ/2) − corner, d = inset + corner: 35 for a 60°
+    /// tip and, the bound since Part E's right triangles, 50 for a 45° one
+    /// (MiniGolfCourse.tuning). The bound below assumes two such tips, so
+    /// a tip against a wall has room to spare: two tips this close leave
+    /// 50 + 2 × 50 = 150, under the ball's 200. The gap stays closed while
+    /// that pullback is under (2 × ballRadius − closedGap) / 2 = 75, which
+    /// with corner 15 means an inset under about 19: a bound on retuning,
+    /// since this generator will be frozen and the tuning won't.
     static let closedGap = 50
     /// Half a cell: nothing on the tee's or the cup's cell center.
     static let teeClearance = cell / 2
@@ -1639,9 +1641,9 @@ enum CourseGenerator {
         case closed
     }
 
-    /// Inside the fairway, clear of the tee and the cup, on no slope, and
-    /// every gap to a wall or an obstacle either open or closed; nil when it
-    /// doesn't fit.
+    /// Inside the fairway, clear of the tee and the cup, on no slope, every
+    /// gap to a wall either open or closed, and every gap to an obstacle
+    /// open; nil when it doesn't fit.
     static func fit(_ shape: CourseShape, center: CoursePoint, layout: Layout, tee: CoursePoint, cup: CoursePoint,
                     obstacles: [CourseShape], slopes: [CourseShape]) -> Gap? {
         let reach = shape.box.expanded(by: minGap)
@@ -1660,14 +1662,14 @@ enum CourseGenerator {
         for w in layout.walls where reach.intersects(Box(w.a, w.b)) {
             if !check({ shape.isWithin($0, of: w) }) { return nil }
         }
-        for o in obstacles where reach.intersects(o.box) {
-            if !check({ shape.isWithin($0, of: o) }) { return nil }
+        for o in obstacles where reach.intersects(o.box) && shape.isWithin(minGap, of: o) {
+            return nil
         }
         return result
     }
 
-    /// `within(r)` says whether the gap is under r. A gap is allowed when
-    /// it's at least `minGap`, or closed: between 1 and `closedGap`.
+    /// `within(r)` says whether a gap to a wall is under r. It's allowed
+    /// when it's at least `minGap`, or closed: between 1 and `closedGap`.
     static func isGapAllowed(_ within: (Int) -> Bool) -> Bool {
         !within(minGap) || (within(closedGap + 1) && !within(1))
     }

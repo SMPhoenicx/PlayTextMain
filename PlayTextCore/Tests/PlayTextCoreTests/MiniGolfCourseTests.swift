@@ -339,9 +339,10 @@ struct MiniGolfCourseTests {
                 out.append("obstacle \(i) wall gap")
             }
             for j in (i + 1)..<c.obstacles.count {
-                let other = c.obstacles[j].shape
-                if CourseGenerator.isGapAllowed({ shape.isWithin($0, of: other) }) { continue }
-                out.append("obstacles \(i), \(j) gap")
+                // Never closed: two obstacles touching read as one odd shape.
+                if shape.isWithin(CourseGenerator.minGap, of: c.obstacles[j].shape) {
+                    out.append("obstacles \(i), \(j) gap")
+                }
             }
             if c.slopes.contains(where: { shape.isWithin(1, of: $0.shape) }) { out.append("obstacle \(i) on a slope") }
         }
@@ -483,12 +484,12 @@ struct MiniGolfCourseTests {
     }
 
     private static let goldenDigests: [UInt64] = [
-        15_635_804_847_428_976_952, 17_004_092_125_506_114_445, 6_171_715_364_003_621_635,
-        3_690_163_770_134_059_331, 7_755_060_422_562_944_129,
-        16_333_839_451_341_263_558, 16_697_258_977_325_335_383, 13_823_780_505_064_257_832,
-        17_901_458_297_885_221_865, 2_541_085_694_841_090_047,
-        4_888_899_670_159_217_162, 10_332_612_163_500_620_556, 4_014_908_666_279_918_309,
-        11_099_268_318_027_054_816, 15_621_888_233_650_266_633,
+        15_635_804_847_428_976_952, 5_214_994_742_850_438_603, 18_373_631_425_021_899_934,
+        1_292_445_993_471_435_935, 11_462_119_943_464_150_049,
+        16_333_839_451_341_263_558, 16_697_258_977_325_335_383, 11_477_097_283_235_448_087,
+        17_901_458_297_885_221_865, 4_637_108_332_944_266_176,
+        4_888_899_670_159_217_162, 10_332_612_163_500_620_556, 12_439_142_146_051_347_506,
+        8_803_533_965_361_668_800, 4_287_116_207_042_817_078,
     ]
 
     @Test("Tier 1 for seed 42 is pinned in full")
@@ -532,7 +533,7 @@ struct MiniGolfCourseTests {
 
     // MARK: - Geometry
 
-    @Test("A gap is allowed when it's closed (1–50) or open (600 and up)")
+    @Test("A gap to a wall is allowed when it's closed (1–50) or open (600 and up)")
     func gapRule() {
         let allowed = [0, 1, 50, 51, 599, 600, 2000].map { d in CourseGenerator.isGapAllowed { d < $0 } }
 
@@ -804,6 +805,27 @@ struct MiniGolfCourseTests {
             var p = CourseGenerator.Placement(blocked: site.raster.blocked, obstacleLimit: 20, kickerLimit: 20, slopeLimit: 20)
             return CourseGenerator.run(job, tries: 40, site: site, into: &p, rng: &rng) ? p : nil
         }
+    }
+
+    @Test("An obstacle may close on a wall but never on another obstacle")
+    func obstaclesStayApart() {
+        let site = Self.handBuilt
+        let first = CourseGenerator.block(.small, at: CoursePoint(x: 1200, y: 6400), angle: 0)
+        let side = CourseGenerator.blockSide(.small)
+        // The room's left wall is x = 0; 25 off it is closed.
+        func fit(_ x: Int, against obstacles: [CourseObstacle]) -> CourseGenerator.Gap? {
+            let o = CourseGenerator.block(.small, at: CoursePoint(x: x, y: 6400), angle: 0)
+            return CourseGenerator.fit(o.shape, center: o.center, layout: site.layout, tee: site.tee, cup: site.cup,
+                                       obstacles: obstacles.map(\.shape), slopes: [])
+        }
+
+        let flushToWall = fit(side / 2 + 25, against: [])
+        let closedOnObstacle = fit(1200 + side + 25, against: [first])
+        let laneFromObstacle = fit(1200 + side + CourseGenerator.minGap, against: [first])
+
+        #expect(flushToWall == .closed)
+        #expect(closedOnObstacle == nil)
+        #expect(laneFromObstacle == .open)
     }
 
     @Test("The route runs the necks' centers and the room's line, entry edge to exit edge")
