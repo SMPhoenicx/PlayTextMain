@@ -1,0 +1,152 @@
+// Simulated rooms against a server, for the L0 capacity gate.
+// Each room has --players clients; the player to move plays every --interval
+// ms (with jitter), and about 1 move in 150 wins, which starts the next game.
+// Watch the box's CPU (`htop`) while it runs.
+//
+//   ulimit -n 65535   # the load-test machine needs file descriptors too
+//   node dist/tools/loadtest.js --url wss://live.1612125.xyz --rooms 2500 --players 4 --duration 300
+//
+// Rooms connect --parallel at a time (default 20); a connection that takes
+// longer than 10 s counts as failed instead of stalling the ramp.
+
+import { TestClient, arg, fmt, percentile, randomId } from './client.js';
+
+const url = arg('url', 'ws://127.0.0.1:8787');
+const roomCount = Number(arg('rooms', '50'));
+const players = Number(arg('players', '4'));
+const interval = Number(arg('interval', '4000'));
+const durationS = Number(arg('duration', '60'));
+const parallel = Number(arg('parallel', '20'));
+const connectTimeoutMs = 10_000;
+
+const opens: number[] = [];
+let window: number[] = [];
+const all: number[] = [];
+let movesTotal = 0;
+let conflicts = 0;
+let errors = 0;
+let failedConnects = 0;
+let abnormalCloses = 0;
+let open = 0;
+
+function startRoom(clients: TestClient[]): void {
+  const host = clients[0]!;
+  const pending = new Map<TestClient, { seq: number; at: number }>();
+
+  for (const c of clients) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const maybePlay = () => {
+      if (!c.myTurn || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!c.myTurn) return;
+        const win = Math.random() < 1 / 150 ? c.seat : undefined;
+        pending.set(c, { seq: c.move('p:QS', win), at: performance.now() });
+      }, interval * (0.5 + Math.random()));
+    };
+    c.onFrame = (f, at) => {
+      if (f.t === 'moved') {
+        const p = pending.get(c);
+        if (p && f.by === c.seat && f.seq === p.seq) {
+          pending.delete(c);
+          const ms = at - p.at;
+          window.push(ms);
+          all.push(ms);
+          movesTotal++;
+        }
+      } else if (f.t === 'conflict') {
+        conflicts++;
+      } else if (f.t === 'error') {
+        errors++;
+      } else if (f.t === 'ended' && c === host) {
+        setTimeout(() => host.send({ t: 'start' }), 2000);
+      }
+      maybePlay();
+    };
+    c.ws.on('close', (code) => {
+      open--;
+      if (code !== 1000 && code !== 1005) abnormalCloses++;
+    });
+  }
+  host.send({ t: 'start' });
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+async function connectRoom(): Promise<void> {
+  const roomId = randomId();
+  const settle = async (c: TestClient): Promise<boolean> => {
+    try {
+      opens.push(await withTimeout(c.opened, connectTimeoutMs));
+      open++;
+      return true;
+    } catch {
+      failedConnects++;
+      c.ws.terminate();
+      return false;
+    }
+  };
+  // The host connects first so it's the earliest-joined member; the rest join together.
+  const host = new TestClient(url, roomId, randomId(), 'Bot 0');
+  if (!(await settle(host))) return;
+  const others = Array.from({ length: players - 1 }, (_, p) => new TestClient(url, roomId, randomId(), `Bot ${p + 1}`));
+  const ok = await Promise.all(others.map(settle));
+  const joined = [host, ...others.filter((_, i) => ok[i])];
+  if (joined.length >= 2) startRoom(joined);
+}
+
+async function main(): Promise<void> {
+  console.log(`${roomCount} rooms × ${players} players = ${roomCount * players} sockets → ${url}`);
+  const started = performance.now();
+
+  const progress = setInterval(() => {
+    console.log(`ramping: ${open} open, ${failedConnects} failed, ${((performance.now() - started) / 1000).toFixed(0)} s`);
+  }, 10_000);
+
+  let nextRoom = 0;
+  const worker = async () => {
+    while (nextRoom < roomCount) {
+      nextRoom++;
+      await connectRoom();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallel, roomCount) }, worker));
+  clearInterval(progress);
+  console.log(`ramped in ${((performance.now() - started) / 1000).toFixed(0)} s: ${open} open, ${failedConnects} failed; room open p95 ${fmt(percentile(opens, 95))}`);
+
+  const report = setInterval(() => {
+    const w = window;
+    window = [];
+    console.log(
+      `open ${open}  moves/10s ${w.length}  p50 ${fmt(percentile(w, 50))}  p95 ${fmt(percentile(w, 95))}  p99 ${fmt(percentile(w, 99))}  conflicts ${conflicts}  errors ${errors}  closes ${abnormalCloses}`,
+    );
+  }, 10_000);
+
+  await new Promise((res) => setTimeout(res, durationS * 1000));
+  clearInterval(report);
+  console.log('---');
+  console.log(`sockets: ${open} open, ${failedConnects} failed to connect, ${abnormalCloses} closed abnormally`);
+  console.log(`room open: p50 ${fmt(percentile(opens, 50))}, p95 ${fmt(percentile(opens, 95))}`);
+  console.log(`moves: ${movesTotal}, echo p50 ${fmt(percentile(all, 50))}, p95 ${fmt(percentile(all, 95))}, p99 ${fmt(percentile(all, 99))}`);
+  console.log(`conflicts ${conflicts}, errors ${errors}`);
+  process.exit(0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -72,6 +72,18 @@ Every row above exists in code today; `ana`'s `l` is the one generated key (Phas
 
 7. **8-Ball and Mini Golf trust the shooter** (Phase 15): a shot's outcome is whatever the shooter's device reports after simulating it: in 8-Ball what dropped, the first ball hit and where the balls stopped; in Mini Golf where the ball stopped. A modified client could report perfect shots, and replay can't tell. Replay never simulates. It checks that the outcome is plausible (8-Ball: exactly the balls left, each on the table, none overlapping by more than rounding, no ball potted twice, a legal ball-in-hand placement, the 8 on its respot point after the break; Mini Golf: a resting point on the hole's fairway, inside the outline and off every island, and less than `plausibilityMargin` (50) deep inside an obstacle's drawn shape), then everything that follows from it: fouls, groups, ball in hand, turn order, the winner and the shot cap (Mini Golf: strokes, the 8-stroke pickup, turn order and the totals). Mini Golf's collapsed turns (`=n`) are trusted too: any count from 1 to 8 replays, so the sender writes every older turn's count. So the physics (`PhysicsTuning`) isn't wire data and may be retuned in any release. Like Darts, this is deliberate (GamePigeon works the same way).
 
+## Live games (Phase 13)
+
+Live games (`GameType.isLive`, Eights first) play on the room server (`docs/LIVE_GAMES_PLAN.md`). Their message is only an invite.
+
+- **The live bubble:** `{"v":2,"g":"e8s","p":[],"m":[],"r":"<room id>","h":"<host>"}`. No seats, moves, seed or config.
+  - `r` is 22 base64url characters: 128 random bits from the system RNG on the sender's phone (one-device randomness, so the system RNG is allowed).
+  - `h` must be on `LiveHosts.allowed`. An unknown host means "needs a newer version" (it may come from a newer app). A missing or malformed `r` or `h` means corrupt.
+  - `r` and `h` are optional fields on `GamePayload`, set only for live games, so turn-based payloads are byte-identical to today's.
+- **Live moves never travel in a message.** They're on the room server only. Still, each live game's move codec, the meaning of its `!skip` and `!leave:<seat>`, and its rules version `rv` are frozen once shipped: a log replays across app versions within one `rv`. A rule change bumps `rv` (plan, "Versions").
+- **After 1.0, the protocol version `pv` follows rule 2:** add frame fields, never redefine them, and bump `pv` for anything an older client can't read. The server supports the previous `pv` for at least two released versions.
+- **The log budget:** a game's log is capped at 16 KB, with 1 KB kept for the other fields, so the move cap is `floor(15,360 / (maxMoveLength + 1))`. Each live game declares `maxMoveLength`, counting the reserved moves: Eights' is 8 (`!leave:<seat>`), so its cap is 1,706 moves. Each live engine has a worst-case log test at the cap.
+
 ## Fields added after v2 launch
 
 | Field | Release | Meaning |

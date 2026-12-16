@@ -16,7 +16,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 5 | Checkers, Chess | Done, verified on devices |
 | 6 | Settings, placeholder sound, hardening (Parts A–C) | Done. Parts D–E (release config, checklist) move to Phase 16 |
 | 7 | Sea Battle (placement after the invite, Fire with chained hits) | Done, verified on devices |
-| 8 | Crazy 8 (2–6 players) over messages: engine, rooms, live play | Built, not accepted. **Hidden from the menu** (testers); replaced by Phase 13. G1 showed Messages does deliver messages to an open extension (2026-11-25); G5 and the group-chat checks are dropped |
+| 8 | Crazy 8 (2–6 players) over messages: engine, rooms, live play | Built, not accepted. **Hidden from the menu** (testers); replaced by Eights on the room server (Phase 13), and removed in its Part U6. G1 showed Messages does deliver messages to an open extension (2026-11-25); G5 and the group-chat checks are dropped |
 | 8.5 | **Game Night restyle** of every shipped game, plus the home menu | Parts A–I committed; F–H passed the phone check. Part I (Sea Battle fleet large while waiting) and the acceptance list are left for the phones |
 | 9 | **Game setup flow:** saved turns, replay by who moved last, a drag-scrolled small tray, invites sent from a setup screen | Done, verified on devices |
 | 10 | **Variants and house rules:** setup-card options, a joiner's intro screen, Tic-Tac-Toe Misère and Ultimate, Mancala Avalanche, Dots & Boxes 6×6, Checkers house rules, Sea Battle fleets | Done, verified on devices (2026-11-26). Armada moved to Phase 11 |
@@ -32,7 +32,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 15.5 | **Mini Golf courses like GamePigeon's:** bigger cells, a cup that draws the ball in, a following camera, a piece-based generator, obstacles by job | `phases/15_5_MiniGolfGeneration.md`. A–E built (B–E await the phone check); F's lab pass built (2026-12-16), its phone calibration next. Part G (the pieces' look) added from the arcade handoff |
 | 15.6 | **Arcade graphics:** 8-Ball's balls as rolling shaded spheres and a new 8-Ball UI (the table kept), Darts and the home tiles in the Game Night look | `phases/15_6_ArcadeGraphics.md`, from `design/arcade/` (2026-12-06). Parts A–D verified on phones (2026-12-07); Part E (home tiles) next |
 | 15.7 | **Setup card, stats and achievements:** a tray-sized setup card with your record and a Details button to full height, per-game stats and achievements on this device, a game id in each invite | `phases/15_7_SetupCardStats.md` (2026-12-09). Runs before 15.5 Part E. Part A next |
-| 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
+| 13 | **Live server + Eights:** live multiplayer rooms on PlayText's own room server (no message fallback), Eights as the first live game, message-mode Crazy 8 removed | `phases/13_LiveServer_Eights.md` (2026-12-16), plan `LIVE_GAMES_PLAN.md`. L0 server spike done (server half passed 2026-12-16, 5,000 players online on the $6 Droplet). Part A done; the server track (S1–S4) may run now, the app track after Phase 15 Part F |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
 | 17+ | Content: more games in existing families | |
 
@@ -48,7 +48,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 
 ### 10 — Variants and house rules
 - Part A: options on the setup card, a joiner's intro screen with Start, the caption names the variant (and drops "your move!"), and Tic-Tac-Toe Misère. Then B Ultimate Tic-Tac-Toe, C Mancala Avalanche, D Dots & Boxes 6×6, E Checkers house rules, F Sea Battle fleets (Standard, Skirmish 8×8). Armada moved to Phase 11.
-- No variants for Connect Four, Gomoku or Reversi. Chess's come with Phase 12, Crazy 8's with Phase 13.
+- No variants for Connect Four, Gomoku or Reversi. Chess's come with Phase 12, Eights' house rule with Phase 13.
 - Settings travel in the payload's `c` as canonical `key=value;…` with defaults omitted (set at creation, immutable). Engines read it and replay validates it, so a tampered setting fails like a tampered move; an unknown option shows "needs a newer version". Phases 14–15 use the same shape (`l=…`, `k=…`).
 
 ### 11 — Sea Battle cleanup
@@ -60,11 +60,11 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 ### 12 — Chess
 - Part A: six piece silhouettes as Core Graphics paths in `PieceArt` (replacing the Unicode glyphs and their `// ASSET:`). Part B: the selection look, with capture rings. Part C: a promotion picker (no more auto-queen). Part D: a clearer check and a slide for previewed moves. No chess variants; a captured-pieces row was offered and not picked (Suman, 2026-11-26).
 
-### 13 — Live server + Crazy 8
-- Live multiplayer games run on a room server (draft: Cloudflare Durable Objects as a relay; rules stay in the Swift engines and clients still replay). **There is no message fallback for them.** Turn-based games keep the message as the database.
-- Crazy 8 moves here, including its restyle and house rules. Today's message-based Crazy 8 stays in the code, hidden from the menu, until this phase replaces it.
-- Other live multiplayer games: list to come. Suman is still writing the full plan. Phases 14 and 15 run first (Suman, 2026-11-26 and 2026-11-30): the turn-based games before the server.
-- Changes the release story: a network connection, a privacy label and a privacy policy (Phase 16).
+### 13 — Live server + Eights
+- **Ships:** live multiplayer rooms on the room server in `server/` (TypeScript on Node, one $6 DigitalOcean Droplet behind Caddy), with no message fallback; **Eights**, a 2–6 player shedding game with its own four-color deck, as the first live game; message-mode Crazy 8 (Phase 8) removed. The server orders and relays moves and runs the room; the rules stay in the Swift engines, and every phone replays every move. Turn-based games keep the message as the database.
+- **Server track:** A → S1 → S2 → S3 → S4. These Parts touch only `server/` and docs, so they may run now, interleaved with Phase 15 Part F.
+- **App track:** C1 → C2 → U1 → U2 → U3 → U4 → U5 → U6 → R, after Phase 15 Part F is accepted unless Suman says otherwise. U2 needs S1 deployed, U3 needs S2, U4 needs S3 and S4.
+- Changes the release story: a network connection, a privacy label and a privacy policy (Part R, then Phase 16).
 
 ## Tracks outside the phase order
 - **Feel and visual tooling** (`~/Downloads/VISUAL_TOOLING.md`): snapshot tests → simulator access → scene snapshots → motion tokens → final art. Animations for every game and screen with the bouncy 2D feel. Visual work is coded blind and tuned from phone screenshots.
@@ -90,7 +90,7 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 8.5 | Game Night tokens, `BoardStyle`, `BoardNodes` / `BoardDrawing` | One physical look for every game. |
 | 9 | Invites sent from a setup card; the menu's full-screen and small-tray layouts | Variants need a place to be chosen. |
 | 10 | Per-game config in `c`, validated by replay | House rules without new move formats. |
-| 13 | A room server for live games | Message delivery is too slow for live multiplayer. |
+| 13 | A room server for live games (one TypeScript process on a VPS); live invites (`r` room id, `h` host) on `GamePayload`; `PlayTextCore/Live` (frames and the `LiveSession` state machine); `!skip` and `!leave:<seat>` in live engines | Message delivery is too slow for live multiplayer. |
 | 14 | Real-time turns as chained moves (`usesLocalRound`, pan input, a saved turn deadline); generated config keys; bundled word list | Skill and score games. |
 | 15 | Project-owned 2D physics; recorded-outcome moves, re-simulated then snapped; `preparePayloadForAppend` history stripping; a seeded course generator | Physics can't be guaranteed identical on every device, and a URL can't hold a long history. |
 
@@ -107,7 +107,7 @@ Each one reuses an existing family and goes through `/add-game`.
 ## Decisions (and why)
 
 - **2D SpriteKit, not 3D.** The board and card games, which are most of the catalog, are 2D. SpriteKit is light enough for an extension's memory budget. Apple deprecated SceneKit in 2025 in favor of RealityKit, which is heavy for a Messages extension. Physics and skill games get a 2.5D look (top-down with shadows, scale for height). Revisit RealityKit only for a game that truly needs 3D.
-- **The message is the database for turn-based games; a server only for live multiplayer (2026-11-25).** A turn-based payload is the whole game: no server, no accounts. Live Crazy 8 over messages felt slow on the phones (2026-11-24), so live multiplayer games move to a room server with no message fallback (Phase 13). The server relays and orders moves; the Swift engines still decide legality on every device.
+- **The message is the database for turn-based games; a server only for live multiplayer (2026-11-25).** A turn-based payload is the whole game: no server, no accounts. Live Crazy 8 over messages felt slow on the phones (2026-11-24), so live multiplayer games move to a room server on a small VPS with no message fallback (Phase 13; Cloudflare Durable Objects were dropped on 2026-12-16 because they bill a room for its whole active game). The server relays and orders moves; the Swift engines still decide legality on every device.
 - **Hidden information is hidden at the UI layer.** A motivated user can decode a payload and see it; GamePigeon has the same property. The screen and bubble never show it.
 - **A matte tabletop (Game Night), not realism or flat.** GamePigeon owns realism, and the Phase 4.5 flat look read as personality-free on device. Game Night adds physicality without texture (felt, slabs with ledges, sunken wells, matte chips), scales cleanly as the extension resizes and renders crisply into ≤300 pt bubbles. It's always felt, in light and dark mode.
 - **Recorded outcomes for physics.** The sender's simulation result is authoritative; the receiver's animation is cosmetic and snaps to the recorded state.

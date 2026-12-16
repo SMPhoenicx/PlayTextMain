@@ -78,8 +78,8 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - **Option rows:** the option's title, then one chip per choice, styled from `Theme` (never a system segmented control): `surfaceSunken` on a `line` ledge, and the picked chip `surfaceActive` with a 2 pt ring in the variant's tint, like the active header pill. Two-value options are chips too, never switches. The picked choice's summary shows under its row, and the tile takes the variant's tint. The card always opens on the defaults. The rows show at full height only.
 - **Intro (Phase 10):** a join candidate opening a turn-based invite (every game, default or not; never the creator, a spectator or a Crazy 8 room) sees the setup card read-only: the title, the tile in the variant's tint, a line per option ("Mode: Misère" over its summary), or "Classic rules." for a default game, then the `.primary` Start. No "moves first" line (Phase 15.7: wrong for Anagrams, and the header shows whose turn it is). Start shows the board, or Sea Battle's placement. Nothing is sent and no seat is claimed until the first move. A re-route keeps whichever screen is up; reopening the invite before moving shows the intro again.
 - **Rotate screen (Phase 11 Part G):** game screens take one orientation: **iPhone upright, iPad sideways** (iPad is `userInterfaceIdiom == .pad`; every other device follows the iPhone rule). It goes by the orientation Messages draws in (the window scene's `effectiveGeometry.interfaceOrientation`), so a phone lying flat keeps what it showed. In the wrong orientation the board (in any mode, the sent overlay included), placement and the intro are covered by one shared `RotateScreenView` on felt: an SF Symbol in `inkMuted` (`rectangle.landscape.rotate` on iPad, `rectangle.portrait.rotate` on iPhone) over one `.title` line in `ink`. It has no buttons, and VoiceOver reads only the line. It fades in and out over 0.2 s, or swaps instantly with Reduce Motion. Underneath, the board keeps its state: a preview, selection, Sea Battle arming or drag is dropped (§6), except placement's tray selection, which Core can't clear (it still places on the next empty cell), a send in flight carries on, and taps don't get through. An entrance or update replay waits until the screen has gone. The menu (both heights, the setup card, settings) and the info cards never show it.
-- **Secondary full screens** (info, error, placement, the Crazy 8 room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border, `ink` / `inkMuted` text), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
-  - **The room** (Crazy 8, hidden from the menu until Phase 13): a row per seat up to 6 ("You", "P2", …, then "Open"), each with a `win` check or "Not ready". The primary is Join (not in the room, room not full) or Ready (in, not ready); a ready player sees "Waiting for N players" instead. Leave sits in the secondary slot for members not alone in the room. Each action sends, and the screen stays open on the new room; the Ready that deals goes to the board. A Leave that deals (everyone left is ready) leaves the leaver spectating.
+- **Secondary full screens** (info, error, placement, the live room, settings): same margins, a `.title` title top-left, content on `surface` cards (r 22, 1 pt `line` border, `ink` / `inkMuted` text), and at most one `.primary` action pinned at the bottom. A screen with no action has no button.
+  - **The live room** (Phase 13, `LiveRoomViewController`, driven by `LiveChromeModel`): a live bubble opens it. Its screens are Connecting (a small toast, only after 300 ms), Couldn't connect (Retry), Room full ("Game in progress · 6/6" with the members and Check again), Update to play, the waiting room (members in join order with crowns and ready checks, the host's house rules, Ready / Start with a 3 · 2 · 1 countdown, Leave room), and the live table. Copy and layout are specified in `docs/phases/13_LiveServer_Eights.md` Parts U2–U4 and land here with them. Message-mode Crazy 8's room screen stays in the code, hidden, until Part U6.
 
 ## 5. Buttons
 - **`PressableButton` only** (it wraps `UIButton.Configuration.plain()` with a custom background and a 4 pt ledge). Pressing it moves the content down 4 pt and hides the ledge (§7). SwiftUI screens (home menu, settings) use its twin, `LedgeButtonStyle`, with the same look and press.
@@ -93,7 +93,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - `arrow.uturn.backward`: undo
   - `gearshape`: settings (home menu)
   - `shuffle`: randomize (Sea Battle placement)
-  - `rectangle.portrait.and.arrow.right`: leave (the Crazy 8 room)
+  - `rectangle.portrait.and.arrow.right`: leave (Leave room and Leave game in the live room; the hidden Crazy 8 room until Part U6)
 - **Which buttons show is a pure function of display state** (`ChromeModel`): previewing shows Send (Fire in Sea Battle), plus Undo in chess and checkers (`GameType.hasUndo`); sending and sent show none; game over shows Rematch to the players; otherwise none. Local-round games use the same slots (round summary shows Undo and Send).
 - **Double-send guard:** anything that sends or stages a message hides or disables its buttons on tap and ignores board taps until it finishes.
 
@@ -201,7 +201,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
   - Achievement toast: "Achievement: Clean 301". Titles are short names, details one imperative line ("Win a 301 game without busting.").
 - **Errors** say what happened and what to do, without apologizing: "This game needs a newer version of the app." · "This game can't be loaded." · "This game is too long to continue."
 - **Buttons** name the result ("Send", "Join", "Done"), and the same action has the same name everywhere.
-- **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix.
+- **Emoji:** exactly one in the whole app (🎉 on win), plus the 🏆 pill suffix. The one exception is the live room's 8 emote emojis (😂 😮 😡 😭 👏 🔥 👀 🎉), which appear only as emotes (Phase 13 Part U4).
 - **Rules text:** at most 120 words per game, imperative, describing the default game. The rules sheet lists each non-default choice under it as "*Label*: *summary*".
 
 ## 11. Art
@@ -267,5 +267,17 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
 - Won, lost or draw, with rematch
 - Can't be loaded
 - Needs a newer version
+- **Live games** (Phase 13):
+  - Connecting
+  - Couldn't connect
+  - Room full
+  - Update to play
+  - Waiting room (not ready, ready, countdown, host)
+  - Live table (my turn with the timer, their turn, previewing, drawn card Play / Keep, color pick)
+  - Away (mine, someone else's)
+  - Spectating
+  - End vote
+  - Someone left
+  - Game over, then back to the waiting room
 
 A game isn't done until each applicable state has been seen on a device.

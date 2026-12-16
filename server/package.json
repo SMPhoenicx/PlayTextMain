@@ -1,0 +1,25 @@
+{
+  "name": "playtext-live-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PlayText live room server (Phase 13, L0 spike)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "start": "node dist/src/server.js",
+    "probe": "node dist/tools/probe.js",
+    "loadtest": "node dist/tools/loadtest.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}

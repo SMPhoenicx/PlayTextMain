@@ -1,0 +1,31 @@
+[Unit]
+Description=PlayText live room server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=playtext
+Group=playtext
+WorkingDirectory=/opt/playtext-live
+ExecStart=/usr/bin/node dist/src/server.js
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=DATA_DIR=/var/lib/playtext-live
+# Creates /var/lib/playtext-live, owned by the service user (restart snapshots).
+StateDirectory=playtext-live
+Restart=always
+RestartSec=2
+# SIGTERM makes the server save live games and ask phones to reconnect.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+LimitNOFILE=65535
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/playtext-live
+
+[Install]
+WantedBy=multi-user.target
