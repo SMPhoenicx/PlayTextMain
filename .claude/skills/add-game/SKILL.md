@@ -40,7 +40,7 @@ Follow this order.
 
 A live game (Eights first) plays on the room server, and its bubble is only an invite. It follows the steps above with these differences (`docs/phases/13_LiveServer_Eights.md`):
 
-- **`GameType`:** `isLive` true, `rulesVersion` (bump it whenever replay of the same moves could differ), `maxMoveLength` (the longest move, reserved ones included) and `liveSeatLimit`. `seatCount` is `0...0`: a live bubble has no seats. Add the game's seat limit, `maxMoveLength` and `minRv` to the server's per-game tables in `server/src/protocol.ts`.
+- **`GameType`:** `isLive` true, `rulesVersion` (bump it whenever replay of the same moves could differ), `maxMoveLength` (the longest move, reserved ones included) and `liveSeatLimit`. `seatCount` is `0...0`: a live bubble has no seats. Add the game's seat limit, `maxMoveLength`, `minRv` and `maxRv` to the server's per-game tables in `server/src/protocol.ts` (own-key lookups only), and deploy the server before the app build that uses them.
 - **Reserved moves:** the codec and replay accept `!skip` (the engine's timeout action for the seat to move) and `!leave:<seat>` (that seat leaves the game, legal at any point while it's in), only in those exact forms. Ending a game with fewer than 2 seats left is the server's call, not the engine's.
 - **Size test:** instead of the URL test, a worst-case log: the move cap (`floor(15,360 / (maxMoveLength + 1))`) of longest moves joined with `\n` fits in 15,360 bytes.
 - **No turn-based flow wiring:** no `previewsMoves`, `hasUndo` or `SavedTurns`; in turn-based-only switches the live case returns the inert value.

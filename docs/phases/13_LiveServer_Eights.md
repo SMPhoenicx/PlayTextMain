@@ -117,7 +117,7 @@ Commit the plan and the spike, and change the project rules so later Parts are a
      - Room actions are socket frames. Nothing calls `conversation.send` except the invite.
      - A phone applies every move, its own included, only from the server's `moved` echo.
    - **Invariant 8:** add: in live games the server picks the seat order at each deal, and seat 0 moves first.
-   - **Gotchas:** replace the Crazy 8 line with "Message-mode Crazy 8 stays in the code, hidden, until Part U6 removes it." Add: "The live server is one $6 Droplet. A protocol change needs a deploy before the app build that uses it."
+   - **Gotchas:** replace the Crazy 8 line with "Message-mode Crazy 8 stays in the code, hidden, until Part U6 removes it." Add: "The live server is one $6 Droplet. A protocol change, or a new `rv` (the server's `maxRv`), needs a deploy before the app build that uses it."
 5. **`docs/PAYLOAD_POLICY.md`:**
    - Add a **"Live games"** section:
      - **The live bubble:** `{"v":2,"g":"e8s","p":[],"m":[],"r":"<room id>","h":"<host>"}`.
@@ -213,6 +213,7 @@ Commit the plan and the spike, and change the project rules so later Parts are a
 - **The log cap:** `maxMoves` = floor(15,360 / (maxMoveLength + 1)), with `maxMoveLength` from a per-game table in `server/src/protocol.ts` (`e8s`: 8, so 1,706 moves). The move that reaches the cap is accepted, then the game ends with `ended {reason: "full"}` and no crown.
 - **Crowns** go up only on `won`. `ended {reason: "won", winner: <member id>}`.
 - **Seat limit table:** `seatLimit("e8s") = 6`. Unknown games are refused at `hello` with `error {code: "badGame"}` (the spike's close code 4002).
+  - Look up every per-game table (`seatLimit`, `maxMoveLength`, `minRv`, `maxRv`) as an own key only, with a `Map` or `Object.hasOwn`, never a plain object index. A `hello` whose `g` isn't an own key gets `error {code: "badGame"}` and close code 4002. Today `g: "__proto__"` returns `Object.prototype` from `SEAT_LIMITS`, so the room has no member limit.
 
 **Tests:**
 - Each player-state transition.
@@ -222,6 +223,7 @@ Commit the plan and the spike, and change the project rules so later Parts are a
 - Short, full and won endings, and crowns only on won.
 - The cap boundary.
 - `here` ends instant skips, and any move also does.
+- A `hello` with `g` set to `"__proto__"`, `"constructor"` and `"toString"` is refused, and no room is created.
 - Fixtures: `player`, `votes`, `ended`, `vote`, `leaveGame`, `here`.
 
 ### Allowed changes
@@ -249,6 +251,8 @@ Commit the plan and the spike, and change the project rules so later Parts are a
   - **Checking it:** every other phone replays it, and one that disagrees sends `desync`, which ends the game with no crown.
   - **If no valid log arrives within 10 s,** the server tries the next player. With none left, it broadcasts `ended {reason: "abandoned"}`.
 - **Minimum `rv`:** a per-game table `minRv` (`e8s`: 1). A `hello` below it gets `error {code: "upgrade"}`.
+  - Each live game has a supported range on the server, `minRv` to `maxRv` (`e8s`: 1 to 1). A `hello` outside that range is refused: below `minRv` with `error {code: "upgrade"}`, above `maxRv` with `error {code: "bad"}`, and both close the socket. The deal then picks the highest `rv` among ready players from validated values only, so a modified app claiming `rv: 999` can't sit everyone else out.
+  - Shipping a new `rv` now means deploying the server with a higher `maxRv` before the app update that uses it (`CLAUDE.md` Gotchas).
 
 **Tests:**
 - Room and crown persistence across a simulated restart (temp dir).
@@ -256,7 +260,7 @@ Commit the plan and the spike, and change the project rules so later Parts are a
 - The backup rotation keeps 7.
 - Graceful restore of a mid-turn game.
 - Crash recovery: both triggers (a higher `gameId`, and the last dealt game with no recorded end), a valid log, an oversized log, a log from a non-member, a timeout falling through to the next player, then to abandoned, and a desync after recovery.
-- `minRv`.
+- `minRv` and `maxRv`: `rv` 0, 2 and 999 against a 1-to-1 range are refused. A room where one `hello` was refused still deals at `rv` 1.
 - Fixtures: `needLog`, `log`.
 - Delete `snapshot.json` handling and its test, replacing it with the SQLite one.
 
