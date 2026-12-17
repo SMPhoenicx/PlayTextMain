@@ -223,7 +223,7 @@ Choices the spec left open, now in the plan's protocol rules:
   - A disconnect or a leave recomputes the count, so an away player never blocks it.
   - Reaching `needed` ends the game with `ended {reason: "vote"}` and no crown.
   - Votes clear at game end.
-- **Fewer than 2 seats in:** once the acked state has fewer than 2 seats that haven't left, the game ends with `ended {reason: "short"}` and no crown. The plan rules out farming crowns by getting everyone else to leave.
+- **Fewer than 2 seats in:** once fewer than 2 seats haven't left, the game ends with `ended {reason: "short"}` and no crown, right after the `!leave` echo (Suman, 2026-12-17: not after the ack, which may never come). The plan rules out farming crowns by getting everyone else to leave.
 - **The log cap:** `maxMoves` = floor(15,360 / (maxMoveLength + 1)), with `maxMoveLength` from a per-game table in `server/src/protocol.ts` (`e8s`: 8, so 1,706 moves). The move that reaches the cap is accepted, then the game ends with `ended {reason: "full"}` and no crown.
 - **Crowns** go up only on `won`. `ended {reason: "won", winner: <member id>}`.
 - **Seat limit table:** `seatLimit("e8s") = 6`. Unknown games are refused at `hello` with `error {code: "badGame"}` (the spike's close code 4002).
@@ -242,6 +242,24 @@ Choices the spec left open, now in the plan's protocol rules:
 
 ### Allowed changes
 `server/`, `docs/live-fixtures/`, the plan's tables, this doc. Reviewer: **yes**.
+
+### Built (2026-12-17)
+Choices the spec left open, now in the plan's protocol rules:
+- **Instant skips end on the player's own frames:** `here`, `move`, `vote`, `leaveGame` or a reconnecting `hello`. The automatic `ack` and `desync` don't end them, or an open phone nobody looks at would never stay in instant mode (Suman, 2026-12-17). The skip count resets only on a move.
+- **The 5-skip leave:** with 5 `!skip`s in a row, the seat's next deadline writes `!leave:<seat>` instead of a 6th `!skip` (Suman). It's 0 ms unless the player sent `here` in between.
+- **`votes.yes` is member ids in vote order** (Suman), counting only present players still in the game, so U4 can name the first voter and a reconnecting phone knows whether it voted. An away voter's vote is set aside and counts again on return. A recount with no votes standing sends nothing.
+- `game` gains `players` (`[{id, state}]` in seat order) and `votes` (`{yes, needed}`).
+- `player` frames go only for seated players still in the game. A spectator's or a leaver's disconnect sends none, and neither does a replaced socket.
+- **A leave is out at once:** the seat can't move, vote or ack from the `!leave`, and `player left` goes right after the `moved` echo, not after the ack.
+- **Leaves while waiting:** a leave while another server move waits for its ack supersedes it (that ack becomes stale), and keeps any turn the earlier leave had paused.
+- **`short` ends the game at the leave itself:** `moved`, then `player left`, then `ended`, with no ack wait, and before the vote recount, so a standing vote can't turn it into `vote` (Suman, 2026-12-17, after the review found the ack might never come). A server-written move that reaches the cap also ends the game at once.
+- **A seat that left is out for the server too:** a `move` or `ack` whose `next` names it is refused (`error bad` for a move, ignored for an ack), and its member's `move` and `desync` count as a spectator's. A bad `next` would otherwise hand the turn to a seat that left and break every phone's replay.
+- A snapshot room that fails to restore is skipped and counted, not fatal to the rest.
+- **Per-game table:** one `Map` record per game, `{seatLimit, maxMoveLength}`, which S3 extends with `minRv` and `maxRv`. `c8x` is gone (only the spike used it).
+- **Admitting a hello:** `admit()` in `room.ts` stores a new room only once a hello into it succeeds. A wrong `g` on an existing room is `badGame` too. `badGame` is a new `error` code.
+- `ended.winner` is a member id.
+- The restart snapshot is `{v: 3, rooms}`. The first deploy skips an S1 snapshot, so its rooms open fresh.
+- Fixtures also gained `moved`, `turn` and `conflict`, which the server already sent, for C2.
 
 ## Part S3 — Storage, restarts and crash recovery (server)
 

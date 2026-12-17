@@ -1,8 +1,8 @@
 // One live room: members, host, crowns, the waiting room and the current
 // (ephemeral) game. The room orders and relays moves and runs the turn timer.
 // It knows no game rules: the mover's phone says whose turn is next, and after
-// a move the server writes itself (`!skip`), the first ack from a player's
-// phone does.
+// a move the server writes itself (`!skip`, `!leave:<seat>`), the first ack
+// from a player's phone does.
 //
 // Tokens identify returning members and never leave the server: every frame
 // names members by their per-room member id.
@@ -13,10 +13,14 @@ import {
   ACK_TIMEOUT_MS,
   COUNTDOWN_MS,
   IDLE_MEMBER_MS,
+  INSTANT_AFTER_SKIPS,
+  LEAVE_AFTER_SKIPS,
   MIN_PLAYERS,
   PROTOCOL_VERSION,
   TURN_MS,
-  seatLimit,
+  gameInfo,
+  maxMoves,
+  type GameInfo,
   type Hello,
   type Inbound,
 } from './protocol.js';
@@ -63,6 +67,16 @@ export interface Member {
 
 type Result = { next: number; winner?: number };
 
+/** Per seat, in seat order. */
+interface SeatState {
+  /** Server-written `!skip`s in a row; a move by the seat resets it. */
+  skips: number;
+  /** The seat's turns skip at once until its player sends a frame of their own. */
+  instant: boolean;
+  /** Out of this game for good; the member spectates until it ends. */
+  left: boolean;
+}
+
 interface Game {
   id: number;
   /** A UInt64 as a decimal string: JSON numbers can't hold 64 bits. */
@@ -75,8 +89,14 @@ interface Game {
   /** `by` is the mover's seat, or null for a server-written move. */
   moves: { by: number | null; move: string }[];
   turn: { seat: number; deadline: number } | null;
-  /** Set after a server-written move until the next player move. */
-  pendingAck: { seq: number; result: Result | null } | null;
+  /**
+   * Set after a server-written move until the next player move. `resume` is
+   * the turn a leave paused (someone else's), which goes on with its time left.
+   */
+  pendingAck: { seq: number; result: Result | null; resume: { seat: number; inMs: number } | null } | null;
+  players: SeatState[];
+  /** Member ids that voted to end, in vote order. */
+  votes: number[];
 }
 
 export type EndReason = 'won' | 'vote' | 'short' | 'abandoned' | 'desync' | 'full';
@@ -106,12 +126,17 @@ export class Room {
   private countdown: { timer: unknown; deadline: number } | null = null;
   /** Idle-removal timers by token, for disconnected members. */
   private readonly idleTimers = new Map<string, unknown>();
+  private readonly info: GameInfo;
 
+  /** `game` must be on the server's game table; `admit` checks it first. */
   constructor(
     readonly id: string,
     readonly game: string,
     private readonly timers: Timers = realTimers,
   ) {
+    const info = gameInfo(game);
+    if (!info) throw new Error('unknown game');
+    this.info = info;
     this.lastActive = timers.now();
   }
 
@@ -148,13 +173,12 @@ export class Room {
       return null;
     }
     if (f.g !== this.game) {
-      conn.send({ t: 'error', code: 'bad' });
-      conn.close(CloseCode.badGame, 'game');
+      refuseGame(conn);
       return null;
     }
     let m = this.members.get(f.token);
     if (!m) {
-      const cap = seatLimit(this.game);
+      const cap = this.info.seatLimit;
       if (this.members.size >= cap) {
         // A full room gets a one-shot status and no lasting connection.
         conn.send({
@@ -171,6 +195,7 @@ export class Room {
     } else if (m.conn && m.conn !== conn) {
       m.conn.close(CloseCode.replaced, 'replaced');
     }
+    const wasAway = m.conn === null;
     m.conn = conn;
     m.rv = f.rv;
     // Every hello sets the name, so one cleared on the phone shows "Player N" again.
@@ -178,7 +203,9 @@ export class Room {
     this.cancelIdle(m);
 
     const g = this.current;
-    if (g && g.seats.includes(m.id)) {
+    const playing = this.playingSeat(m) >= 0;
+    if (playing) {
+      this.markBack(m); // a reconnect means the player is here: no more instant skips
       this.cancelAbandon();
       if (this.awaitingAck() !== null && this.turnTimer === null) this.armAckTimeout();
     }
@@ -190,6 +217,10 @@ export class Room {
       const from = f.gameId === g.id ? Math.min(Math.max(f.gameSeq ?? 0, 0), g.moves.length) : 0;
       conn.send(this.gameFrame(from));
     }
+    if (playing && wasAway) {
+      this.broadcast({ t: 'player', id: m.id, state: 'here' });
+      this.recountVotes();
+    }
     return m;
   }
 
@@ -198,9 +229,14 @@ export class Room {
     for (const m of this.members.values()) {
       if (m.conn === conn) {
         m.conn = null;
-        if (!this.isSeated(m)) this.armIdle(m);
+        const playing = this.playingSeat(m) >= 0;
+        if (!playing) this.armIdle(m);
         this.broadcastRoom();
         this.updateCountdown('leave');
+        if (playing) {
+          this.broadcast({ t: 'player', id: m.id, state: 'away' });
+          this.recountVotes(); // an away player never blocks the vote
+        }
         this.maybeAbandon();
         return;
       }
@@ -214,6 +250,9 @@ export class Room {
     // the member's current socket acts for them.
     if (this.members.get(m.token) !== m || m.conn !== conn) return;
     this.lastActive = this.timers.now();
+    // Frames the player sends themselves end instant skips. `ack` and `desync`
+    // don't: an open phone sends them with nobody looking.
+    if (f.t === 'here' || f.t === 'move' || f.t === 'vote' || f.t === 'leaveGame') this.markBack(m);
     switch (f.t) {
       case 'hello':
         return; // only the first hello counts
@@ -225,6 +264,12 @@ export class Room {
         return this.setRules(m, f.c);
       case 'leaveRoom':
         return this.leaveRoom(m);
+      case 'leaveGame':
+        return this.leaveGame(m);
+      case 'here':
+        return; // only ends instant skips, above
+      case 'vote':
+        return this.vote(m, f.end);
       case 'move':
         return this.move(m, f);
       case 'ack':
@@ -252,11 +297,12 @@ export class Room {
   }
 
   private leaveRoom(m: Member): void {
+    const seat = this.playingSeat(m);
+    if (seat >= 0) this.writeLeave(seat);
     this.members.delete(m.token);
     this.cancelIdle(m);
     const conn = m.conn;
     m.conn = null;
-    // A seated leaver's seat stays in the game and its turns time out (S2 adds leaveGame).
     conn?.close(CloseCode.left, 'left');
     this.broadcastRoom();
     this.updateCountdown('leave');
@@ -339,6 +385,8 @@ export class Room {
       moves: [],
       turn: null,
       pendingAck: null,
+      players: players.map(() => ({ skips: 0, instant: false, left: false })),
+      votes: [],
     };
     this.setTurn(0, TURN_MS);
     this.broadcast(this.gameFrame(0));
@@ -349,43 +397,145 @@ export class Room {
   private move(m: Member, f: Extract<Inbound, { t: 'move' }>): void {
     const g = this.current;
     if (!g) return this.sendTo(m, { t: 'error', code: 'bad' });
-    const seat = g.seats.indexOf(m.id);
-    const n = g.seats.length;
-    if (
-      f.gameId !== g.id ||
-      seat < 0 ||
-      !g.turn ||
-      g.turn.seat !== seat ||
-      g.pendingAck?.result === null ||
-      f.expectSeq !== g.moves.length + 1
-    ) {
+    const seat = this.playingSeat(m);
+    // No turn while a server-written move waits for its ack.
+    if (f.gameId !== g.id || seat < 0 || !g.turn || g.turn.seat !== seat || f.expectSeq !== g.moves.length + 1) {
       return this.sendTo(m, { t: 'conflict', gameId: g.id, seq: g.moves.length });
     }
-    if (!inRange(f.next, n) || (f.winner !== undefined && !inRange(f.winner, n))) {
+    if (
+      f.move.length > this.info.maxMoveLength ||
+      !this.canMoveNext(f.next) ||
+      (f.winner !== undefined && !inRange(f.winner, g.seats.length))
+    ) {
       return this.sendTo(m, { t: 'error', code: 'bad' });
     }
     g.moves.push({ by: seat, move: f.move });
     g.pendingAck = null;
+    g.players[seat]!.skips = 0;
     const seq = g.moves.length;
-    if (f.winner !== undefined) {
+    if (f.winner !== undefined || seq >= maxMoves(this.info)) {
       this.clearTurn();
       this.broadcast({ t: 'moved', gameId: g.id, seq, by: seat, move: f.move, turn: null });
-      return this.finish('won', f.winner);
+      return f.winner !== undefined ? this.finish('won', f.winner) : this.finish('full');
     }
     this.setTurn(f.next, TURN_MS);
     this.broadcast({ t: 'moved', gameId: g.id, seq, by: seat, move: f.move, turn: this.turnOut() });
   }
 
-  /** The turn timer ran out: write `!skip` and wait for the phones to say who's next. */
+  /**
+   * The turn timer ran out: write `!skip` and wait for the phones to say who's
+   * next. A seat already skipped 5 times in a row leaves instead.
+   */
   private onDeadline(): void {
+    this.turnTimer = null;
     const g = this.current;
-    if (!g) return;
-    g.turn = null;
-    g.moves.push({ by: null, move: '!skip' });
+    const seat = g?.turn?.seat;
+    if (!g || seat === undefined) return;
+    const p = g.players[seat]!;
+    if (p.skips >= LEAVE_AFTER_SKIPS) return this.writeLeave(seat);
+    p.skips++;
+    if (p.skips >= INSTANT_AFTER_SKIPS) p.instant = true;
+    this.writeServerMove('!skip', null);
+  }
+
+  /**
+   * Appends a move the server writes and waits for the first ack. False when
+   * it reached the log cap, which ends the game at once.
+   */
+  private writeServerMove(move: string, resume: { seat: number; inMs: number } | null): boolean {
+    const g = this.current!;
+    this.clearTurn();
+    g.moves.push({ by: null, move });
     const seq = g.moves.length;
-    g.pendingAck = { seq, result: null };
-    this.broadcast({ t: 'moved', gameId: g.id, seq, by: null, move: '!skip', turn: null });
+    this.broadcast({ t: 'moved', gameId: g.id, seq, by: null, move, turn: null });
+    if (seq >= maxMoves(this.info)) {
+      this.finish('full');
+      return false;
+    }
+    g.pendingAck = { seq, result: null, resume };
     this.armAckTimeout();
+    return true;
+  }
+
+  private leaveGame(m: Member): void {
+    const seat = this.playingSeat(m);
+    if (seat < 0) return this.sendTo(m, { t: 'error', code: 'bad' });
+    this.writeLeave(seat);
+  }
+
+  /**
+   * Writes `!leave:<seat>`: the seat is out at once (no moves, votes or acks),
+   * and the phones' first ack says who's next. Someone else's turn pauses and
+   * resumes with the time it had; a leave on an earlier unacked server move
+   * supersedes it and keeps any turn that one had paused. Fewer than 2 seats
+   * left in ends the game at once: the server wrote every leave, so no ack is
+   * needed to know it, and one may never come.
+   */
+  private writeLeave(seat: number): void {
+    const g = this.current!;
+    const id = g.seats[seat]!;
+    g.players[seat]!.left = true;
+    const hadVote = g.votes.includes(id);
+    g.votes = g.votes.filter((v) => v !== id);
+    const t = g.turn;
+    const resume = t
+      ? t.seat === seat
+        ? null
+        : { seat: t.seat, inMs: Math.max(0, t.deadline - this.timers.now()) }
+      : (g.pendingAck?.result === null ? g.pendingAck.resume : null);
+    if (!this.writeServerMove(`!leave:${seat}`, resume)) return;
+    this.broadcast({ t: 'player', id, state: 'left' });
+    // Before the vote recount, so a standing vote can't make it a "vote" ending.
+    if (g.players.filter((p) => !p.left).length < MIN_PLAYERS) return this.finish('short');
+    this.recountVotes(hadVote); // the leaver's vote is gone: phones must hear it
+    this.maybeAbandon();
+  }
+
+  private vote(m: Member, end: boolean): void {
+    const g = this.current;
+    if (!g || this.playingSeat(m) < 0) return this.sendTo(m, { t: 'error', code: 'bad' });
+    if (g.votes.includes(m.id) === end) return;
+    g.votes = end ? [...g.votes, m.id] : g.votes.filter((v) => v !== m.id);
+    this.recountVotes(true);
+  }
+
+  /**
+   * Who's counted changes with every vote, disconnect, return and leave. Only
+   * present players still in the game count, so an away player never blocks it.
+   * Without `force`, a recount with no votes standing stays quiet.
+   */
+  private recountVotes(force = false): void {
+    const g = this.current;
+    if (!g || (!force && g.votes.length === 0)) return;
+    const tally = this.tally();
+    this.broadcast({ t: 'votes', ...tally });
+    if (tally.yes.length > 0 && tally.yes.length >= tally.needed) this.finish('vote');
+  }
+
+  /** Fewer than 4 present players need all of them; 4 or more, a majority. */
+  private tally(): { yes: number[]; needed: number } {
+    const g = this.current!;
+    const present = g.seats.filter((id, i) => !g.players[i]!.left && this.byId(id)?.conn);
+    const n = present.length;
+    return { yes: g.votes.filter((id) => present.includes(id)), needed: n < 4 ? n : Math.floor(n / 2) + 1 };
+  }
+
+  /** The member's seat while they're still in the current game, else -1. */
+  private playingSeat(m: Member): number {
+    const g = this.current;
+    const seat = g ? g.seats.indexOf(m.id) : -1;
+    return seat >= 0 && !g!.players[seat]!.left ? seat : -1;
+  }
+
+  /** The next seat must be in range and still in the game. */
+  private canMoveNext(next: number): boolean {
+    const g = this.current!;
+    return inRange(next, g.seats.length) && !g.players[next]!.left;
+  }
+
+  private markBack(m: Member): void {
+    const seat = this.playingSeat(m);
+    if (seat >= 0) this.current!.players[seat]!.instant = false;
   }
 
   /**
@@ -406,24 +556,23 @@ export class Room {
     return p && p.result === null ? p.seq : null;
   }
 
+  /** Seats that left don't count: their members only spectate. */
   private anySeatedConnected(): boolean {
-    return this.current?.seats.some((id) => this.byId(id)?.conn) ?? false;
+    const g = this.current;
+    return g?.seats.some((id, i) => !g.players[i]!.left && this.byId(id)?.conn) ?? false;
   }
 
   private ack(m: Member, f: Extract<Inbound, { t: 'ack' }>): void {
     const g = this.current;
     if (!g || f.gameId !== g.id || !g.pendingAck || f.seq !== g.pendingAck.seq) return; // stale
-    if (!g.seats.includes(m.id)) return; // spectators replay but don't decide
-    const n = g.seats.length;
-    if (!inRange(f.next, n) || (f.winner !== undefined && !inRange(f.winner, n))) return;
+    if (this.playingSeat(m) < 0) return; // spectators and leavers replay but don't decide
+    if (!this.canMoveNext(f.next) || (f.winner !== undefined && !inRange(f.winner, g.seats.length))) return;
     const prior = g.pendingAck.result;
     if (prior === null) {
       g.pendingAck.result = f.winner === undefined ? { next: f.next } : { next: f.next, winner: f.winner };
-      if (f.winner !== undefined) {
-        this.clearTurn();
-        return this.finish('won', f.winner);
-      }
-      this.setTurn(f.next, TURN_MS);
+      if (f.winner !== undefined) return this.finish('won', f.winner);
+      const r = g.pendingAck.resume;
+      this.setTurn(f.next, r && r.seat === f.next ? r.inMs : TURN_MS);
       this.broadcast({ t: 'turn', gameId: g.id, ...this.turnOut()! });
     } else if (prior.next !== f.next || prior.winner !== f.winner) {
       this.finish('desync');
@@ -432,7 +581,7 @@ export class Room {
 
   private desync(m: Member, f: Extract<Inbound, { t: 'desync' }>): void {
     const g = this.current;
-    if (g && f.gameId === g.id && g.seats.includes(m.id)) this.finish('desync');
+    if (g && f.gameId === g.id && this.playingSeat(m) >= 0) this.finish('desync');
   }
 
   private finish(reason: EndReason, winner?: number): void {
@@ -440,17 +589,17 @@ export class Room {
     if (!g) return;
     this.clearTurn();
     this.cancelAbandon();
-    if (reason === 'won' && winner !== undefined) {
-      const id = g.seats[winner];
-      const w = id === undefined ? undefined : this.byId(id);
+    const winnerId = reason === 'won' && winner !== undefined ? g.seats[winner] : undefined;
+    if (winnerId !== undefined) {
+      const w = this.byId(winnerId);
       if (w) w.wins++;
     }
     this.current = null;
     // Seated members who were away now start their idle clock.
     for (const m of this.members.values()) if (!m.conn) this.armIdle(m);
     this.broadcast(
-      reason === 'won' && winner !== undefined
-        ? { t: 'ended', gameId: g.id, reason, winner }
+      winnerId !== undefined
+        ? { t: 'ended', gameId: g.id, reason, winner: winnerId }
         : { t: 'ended', gameId: g.id, reason },
     );
     this.broadcastRoom();
@@ -458,12 +607,14 @@ export class Room {
 
   // MARK: timers
 
+  /** An instant-skip seat gets a 0 ms turn. */
   private setTurn(seat: number, ms: number): void {
     const g = this.current;
     if (!g) return;
     this.clearTurn();
-    g.turn = { seat, deadline: this.timers.now() + ms };
-    this.turnTimer = this.timers.set(() => this.onDeadline(), ms);
+    const due = g.players[seat]?.instant ? 0 : ms;
+    g.turn = { seat, deadline: this.timers.now() + due };
+    this.turnTimer = this.timers.set(() => this.onDeadline(), due);
   }
 
   private clearTurn(): void {
@@ -527,6 +678,11 @@ export class Room {
       turn: this.turnOut(),
       /** The seq of a server-written move still waiting for its first ack, or null. */
       awaitingAck: this.awaitingAck(),
+      players: g.seats.map((id, i) => ({
+        id,
+        state: g.players[i]!.left ? 'left' : this.byId(id)?.conn ? 'here' : 'away',
+      })),
+      votes: this.tally(),
     };
   }
 
@@ -555,10 +711,6 @@ export class Room {
   private byId(id: number): Member | undefined {
     for (const m of this.members.values()) if (m.id === id) return m;
     return undefined;
-  }
-
-  private isSeated(m: Member): boolean {
-    return this.current?.seats.includes(m.id) ?? false;
   }
 
   private broadcast(frame: object): void {
@@ -597,9 +749,37 @@ export class Room {
       // A pending ack is re-armed when the first seated player reconnects.
       r.maybeAbandon(); // nobody is connected yet; phones reconnect within seconds
     }
-    for (const m of r.members.values()) if (!r.isSeated(m)) r.armIdle(m);
+    for (const m of r.members.values()) if (r.playingSeat(m) < 0) r.armIdle(m);
     return r;
   }
+}
+
+/**
+ * Finds or opens the room for a socket's first hello. An unknown game is
+ * refused before any room exists, and a new room is kept only once a hello
+ * into it succeeds.
+ */
+export function admit(
+  rooms: Map<string, Room>,
+  roomId: string,
+  conn: Conn,
+  f: Hello,
+  timers: Timers = realTimers,
+): { room: Room; member: Member } | null {
+  if (!gameInfo(f.g)) {
+    refuseGame(conn);
+    return null;
+  }
+  const room = rooms.get(roomId) ?? new Room(roomId, f.g, timers);
+  const member = room.hello(conn, f);
+  if (!member) return null;
+  rooms.set(roomId, room);
+  return { room, member };
+}
+
+function refuseGame(conn: Conn): void {
+  conn.send({ t: 'error', code: 'badGame' });
+  conn.close(CloseCode.badGame, 'game');
 }
 
 function displayName(m: Member): string {

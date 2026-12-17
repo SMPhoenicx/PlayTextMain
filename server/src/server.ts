@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { MAX_INBOUND_BYTES, parseInbound } from './protocol.js';
-import { Room, type Conn, type Member, type RoomSnapshot } from './room.js';
+import { Room, admit, type Conn, type Member, type RoomSnapshot } from './room.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -40,15 +40,26 @@ const states = new WeakMap<WebSocket, SocketState>();
 
 // MARK: restore
 
-/** Bumped when `RoomSnapshot` changes shape. 1 was the L0 spike's bare array. */
-const SNAPSHOT_VERSION = 2;
+/**
+ * Bumped when `RoomSnapshot` changes shape. 1 was the L0 spike's bare array,
+ * 2 added member ids (S1), 3 per-seat states and votes (S2).
+ */
+const SNAPSHOT_VERSION = 3;
 
 if (existsSync(SNAPSHOT)) {
   try {
     const file = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as { v?: unknown; rooms?: RoomSnapshot[] };
     if (file.v === SNAPSHOT_VERSION && Array.isArray(file.rooms)) {
-      for (const s of file.rooms) rooms.set(s.id, Room.restore(s));
-      console.log(JSON.stringify({ event: 'restored', rooms: file.rooms.length }));
+      let failed = 0;
+      for (const s of file.rooms) {
+        // One bad room (say, a game dropped from the table) mustn't lose the rest.
+        try {
+          rooms.set(s.id, Room.restore(s));
+        } catch {
+          failed++;
+        }
+      }
+      console.log(JSON.stringify({ event: 'restored', rooms: file.rooms.length - failed, failed }));
     } else {
       // An older server's games can't be restored into this one; their phones see the room fresh.
       console.log(JSON.stringify({ event: 'snapshotSkipped', reason: 'version' }));
@@ -131,14 +142,11 @@ function onConnection(ws: WebSocket, roomId: string): void {
 
     if (!st.member) {
       if (f.t !== 'hello') return conn.send({ t: 'error', code: 'bad' });
-      let room = rooms.get(roomId);
-      if (!room) {
-        room = new Room(roomId, f.g);
-        rooms.set(roomId, room);
-      }
-      st.room = room;
-      st.member = room.hello(conn, f);
-      if (st.member) clearTimeout(helloTimer);
+      const joined = admit(rooms, roomId, conn, f);
+      if (!joined) return;
+      st.room = joined.room;
+      st.member = joined.member;
+      clearTimeout(helloTimer);
       return;
     }
     st.room!.handle(st.member, conn, f);

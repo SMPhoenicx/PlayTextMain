@@ -194,8 +194,9 @@ These go into the game's move log like any other move, so replay stays complete.
 | `rules` | `c`: null, or a `GameConfig` string of at most 64 characters of `[a-z0-9=;]`, stored and relayed, never parsed | host, waiting room only |
 | `move` | `gameId`, `expectSeq`, `move`, `next`, `winner?` | the seat to move |
 | `ack` | `gameId`, `seq`, `next`, `winner?` | a player, after a server-written move |
-| `leaveGame` / `leaveRoom` | — (`leaveRoom` removes the member at once and closes the socket with 1000) | player / member |
-| `vote` | `end` (true/false) | a player |
+| `leaveGame` / `leaveRoom` | — (`leaveGame` writes `!leave:<seat>`; `leaveRoom` removes the member at once, after a `leaveGame` if they're playing, and closes the socket with 1000) | player / member |
+| `here` | — (ends instant skips; the phone sends it when its player taps after one) | a player |
+| `vote` | `end` (true to vote, false to withdraw) | a player still in the game |
 | `emote` / `quick` | `id` | member, rate-limited |
 | `desync` | `gameId`, `seq` | a player |
 | `log` | `gameId`, `moves` | a player, only when the server asks after a crash |
@@ -206,22 +207,27 @@ These go into the game's move log like any other move, so replay stays complete.
 |---|---|
 | `room` | `you` (the receiver's member id), `members` in join order (`id`, `name`, `wins`, `ready`, `present`), `host` (member id, or null), `rules` (`c` or null), `inGame` |
 | `countdown` | `inMs` (3000 when it starts, the time left for a member reconnecting during it), or null when cancelled. A `game` frame ends it |
-| `game` | `gameId`, `seed`, `seats` (member ids in seat order), `rv`, `c` (the house rules for this deal, or null), `seq`, `from`, `moves` (all, or after `gameSeq` when `gameId` matches), `turn` (`seat`, `inMs`, or null while waiting for an ack), `awaitingAck` (the seq of a server-written move still waiting for its first ack, or null), player states (S2) |
+| `game` | `gameId`, `seed`, `seats` (member ids in seat order), `rv`, `c` (the house rules for this deal, or null), `seq`, `from`, `moves` (all, or after `gameSeq` when `gameId` matches), `turn` (`seat`, `inMs`, or null while waiting for an ack), `awaitingAck` (the seq of a server-written move still waiting for its first ack, or null), `players` (`id`, `state`, in seat order), `votes` (as the `votes` frame) |
 | `moved` | `gameId`, `seq`, `by`, `move`, `turn` (`seat`, `inMs`, or null for a server-written move) |
 | `turn` | `gameId`, `seat`, `inMs` (after the first ack) |
-| `conflict` | `seq` (stale `expectSeq`, or a move while waiting for an ack; the client resyncs) |
-| `player` | `id` (member id), `state` (`here`, `away`, `left`) |
-| `votes` | `yes`, `needed` |
-| `ended` | `gameId`, `reason` (`won`, `vote`, `short`, `abandoned`, `desync`, `full`), `winner?` |
+| `conflict` | `gameId`, `seq` (stale `expectSeq`, or a move while waiting for an ack; the client resyncs) |
+| `player` | `id` (member id), `state` (`here`, `away`, `left`); seated players only, on change during a game |
+| `votes` | `yes` (member ids in vote order, present players still in the game only), `needed` |
+| `ended` | `gameId`, `reason` (`won`, `vote`, `short`, `abandoned`, `desync`, `full`), `winner?` (member id, only on `won`) |
 | `needLog` | `gameId` |
 | `full` | `inGame`, `members` (`name`, `wins`), `cap`; the server closes the socket right after |
 | `emote` / `quick` | `from`, `id` |
-| `error` | `code` (`upgrade`, `rate`, `bad`) |
+| `error` | `code` (`upgrade`, `rate`, `bad`, `badGame`: a `g` not on the server's game table, closed with 4002) |
 
 **Rules**
 - **Identity:** a `token` is sent only in `hello` and never broadcast. Every frame names members by a per-room member id (1, 2, 3…, in join order, never reused). Valid frames for each type are in `docs/live-fixtures/`.
 - **Countdown:** a ready toggle that leaves every present member (at least 2) ready starts it. An un-ready, a newcomer joining, a leave or a disconnect cancels it, and only another ready toggle (or the host's `start`) starts a new one. Ready survives a disconnect, and a ready member reconnecting mid-countdown gets the time left. The deal seats only ready, present members, and clears ready for everyone.
-- A `move` is accepted only from the seat to move, only when `gameId` matches, `expectSeq == seq + 1`, and the server isn't waiting for an ack.
+- A `move` is accepted only from the seat to move, only when `gameId` matches, `expectSeq == seq + 1`, the move is at most the game's `maxMoveLength`, and the server isn't waiting for an ack.
+- **Auto-skips:** each seat counts server-written `!skip`s in a row, and a move by the seat resets the count. From 2, the seat's turns are 0 ms until its player sends `here`, `move`, `vote` or `leaveGame`, or reconnects. The automatic `ack` and `desync` don't count. With 5 already, the seat's next deadline writes `!leave:<seat>` instead of a 6th `!skip`.
+- **Leaving:** a `!leave:<seat>` takes the seat out at once (no moves, votes or acks; the member spectates) and broadcasts `player {state: "left"}`. Fewer than 2 seats still in ends the game as `short` right after the echo. Otherwise it waits for its first ack like `!skip`: someone else's turn pauses and resumes after the ack with the time it had left, and the leaver's own turn passes with a fresh 40 s. A `move` or `ack` whose `next` names a seat that left is refused.
+- **End vote:** among present players still in the game, fewer than 4 need all of them, 4 or more a majority. A disconnect, return or leave recounts it, and an away voter's vote counts again when they're back.
+- **The log cap:** `floor(15,360 / (maxMoveLength + 1))` moves (`e8s`: 1,706), server-written ones included. The move that reaches it is accepted, then the game ends as `full`, unless that move won.
+- **Per-game tables** (seat limit, `maxMoveLength`) are looked up as own keys only (a `Map`), so `g: "__proto__"` is an unknown game.
 - A phone applies a move, its own included, only when the `moved` echo arrives. One code path, one order.
 - Heartbeats are WebSocket protocol pings (`sendPing`), not app frames.
 

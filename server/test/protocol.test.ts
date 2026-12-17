@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInbound, characterCount, MAX_MOVE_LENGTH } from '../src/protocol.js';
+import { parseInbound, characterCount, gameInfo, maxMoves, LOG_BUDGET, MAX_MOVE_LENGTH } from '../src/protocol.js';
 
 const j = (o: unknown) => JSON.stringify(o);
 
@@ -72,4 +72,21 @@ test('optional winner is kept on moves and acks', () => {
     t: 'move', gameId: 1, expectSeq: 1, move: 'p:QS', next: 1, winner: 0,
   });
   assert.deepEqual(parseInbound(j({ t: 'ack', gameId: 1, seq: 3, next: 0 })), { t: 'ack', gameId: 1, seq: 3, next: 0 });
+});
+
+test('leaveGame, here and vote parse', () => {
+  assert.deepEqual(parseInbound(j({ t: 'leaveGame' })), { t: 'leaveGame' });
+  assert.deepEqual(parseInbound(j({ t: 'here', extra: 1 })), { t: 'here' });
+  assert.deepEqual(parseInbound(j({ t: 'vote', end: false })), { t: 'vote', end: false });
+  assert.equal(parseInbound(j({ t: 'vote' })), null);
+  assert.equal(parseInbound(j({ t: 'vote', end: 'yes' })), null);
+});
+
+test('game tables match own keys only, and the e8s cap is 1,706 moves', () => {
+  assert.deepEqual(gameInfo('e8s'), { seatLimit: 6, maxMoveLength: 8 });
+  for (const g of ['__proto__', 'constructor', 'toString', 'valueOf', 'c8x']) assert.equal(gameInfo(g), undefined, g);
+  const info = gameInfo('e8s')!;
+  assert.equal(maxMoves(info), 1706);
+  // The cap's worst-case log, longest moves joined by separators, fits the budget.
+  assert.ok(maxMoves(info) * (info.maxMoveLength + 1) - 1 <= LOG_BUDGET);
 });

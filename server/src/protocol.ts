@@ -5,6 +5,7 @@ export const PROTOCOL_VERSION = 1;
 
 /** Client → server frames are capped; server → client frames are not. */
 export const MAX_INBOUND_BYTES = 1024;
+/** A parse bound only: the room enforces each game's own `maxMoveLength`. */
 export const MAX_MOVE_LENGTH = 64;
 export const NAME_MAX = 24;
 
@@ -22,11 +23,33 @@ export const IDLE_MEMBER_MS = 600_000;
 export const RULES_MAX = 64;
 const RULES = new RegExp(`^[a-z0-9=;]{1,${RULES_MAX}}$`);
 
-/** Room size = the game's seat limit, counting every member (spectators too). */
-const SEAT_LIMITS: Record<string, number> = { c8x: 6 };
-export const DEFAULT_SEAT_LIMIT = 6;
-export function seatLimit(game: string): number {
-  return SEAT_LIMITS[game] ?? DEFAULT_SEAT_LIMIT;
+/** After this many `!skip`s in a row, the seat's turns skip at once until its player is back. */
+export const INSTANT_AFTER_SKIPS = 2;
+/** After this many `!skip`s in a row, the seat's next deadline writes `!leave:<seat>`. */
+export const LEAVE_AFTER_SKIPS = 5;
+
+export interface GameInfo {
+  /** Room size, counting every member (spectators too). */
+  seatLimit: number;
+  /** The engine's longest move, reserved `!leave:<seat>` included. */
+  maxMoveLength: number;
+}
+
+/**
+ * Per-game tables. A `Map`, so only own keys match: a plain object would hand
+ * `g: "__proto__"` its prototype and leave the room with no member limit.
+ */
+const GAMES = new Map<string, GameInfo>([['e8s', { seatLimit: 6, maxMoveLength: 8 }]]);
+
+export function gameInfo(game: string): GameInfo | undefined {
+  return GAMES.get(game);
+}
+
+/** A game's log budget: 16 KB less 1 KB for the seed, seats and other fields. */
+export const LOG_BUDGET = 15_360;
+/** The move cap: each move plus its separator fits the budget (`e8s`: 1,706). */
+export function maxMoves(info: GameInfo): number {
+  return Math.floor(LOG_BUDGET / (info.maxMoveLength + 1));
 }
 
 export type Hello = {
@@ -47,6 +70,9 @@ export type Inbound =
   | { t: 'start' }
   | { t: 'rules'; c: string | null }
   | { t: 'leaveRoom' }
+  | { t: 'leaveGame' }
+  | { t: 'here' }
+  | { t: 'vote'; end: boolean }
   | { t: 'move'; gameId: number; expectSeq: number; move: string; next: number; winner?: number }
   | { t: 'ack'; gameId: number; seq: number; next: number; winner?: number }
   | { t: 'desync'; gameId: number; seq: number };
@@ -115,6 +141,13 @@ export function parseInbound(raw: string): Inbound | null {
       return { t: 'rules', c: f.c };
     case 'leaveRoom':
       return { t: 'leaveRoom' };
+    case 'leaveGame':
+      return { t: 'leaveGame' };
+    case 'here':
+      return { t: 'here' };
+    case 'vote':
+      if (typeof f.end !== 'boolean') return null;
+      return { t: 'vote', end: f.end };
     case 'move': {
       if (!isInt(f.gameId) || !isInt(f.expectSeq) || !isStr(f.move, MAX_MOVE_LENGTH) || !isInt(f.next)) return null;
       if (f.move.startsWith('!')) return null; // reserved for server-written moves

@@ -1,0 +1,10 @@
+{
+  "valid": [
+    {"t": "turn", "gameId": 1, "seat": 1, "inMs": 40000},
+    {"t": "turn", "gameId": 1, "seat": 0, "inMs": 0}
+  ],
+  "invalid": [
+    {"t": "turn", "gameId": 1, "seat": 1},
+    {"t": "turn", "gameId": 1, "seat": null, "inMs": 40000}
+  ]
+}

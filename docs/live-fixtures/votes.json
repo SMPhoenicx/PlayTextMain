@@ -1,0 +1,11 @@
+{
+  "valid": [
+    {"t": "votes", "yes": [3, 1], "needed": 3},
+    {"t": "votes", "yes": [], "needed": 2}
+  ],
+  "invalid": [
+    {"t": "votes", "yes": 2, "needed": 3},
+    {"t": "votes", "yes": [3]},
+    {"t": "votes", "yes": ["tkn_a"], "needed": 3}
+  ]
+}

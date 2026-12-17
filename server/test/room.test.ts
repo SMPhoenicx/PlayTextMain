@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, CloseCode, type Member } from '../src/room.js';
+import { Room, CloseCode, admit, type Member } from '../src/room.js';
 import {
   ABANDON_MS,
   ACK_TIMEOUT_MS,
@@ -8,7 +8,10 @@ import {
   IDLE_MEMBER_MS,
   PROTOCOL_VERSION,
   TURN_MS,
+  gameInfo,
+  maxMoves,
   type Hello,
+  type Inbound,
 } from '../src/protocol.js';
 import { FakeConn, FakeTimers, sentFrames } from './fakes.js';
 import { OUTBOUND, fixture, matchesValid } from './fixtures.js';
@@ -57,6 +60,14 @@ function started(n: number) {
 }
 
 const roomOf = (c: FakeConn) => c.last('room');
+
+/** A frame from the player in `seat`, on their current socket. */
+const act = (s: ReturnType<typeof started>, seat: number, f: Inbound) => {
+  const m = s.bySeat[seat]!.member;
+  s.room.handle(m, m.conn!, f);
+};
+
+const winsOf = (c: FakeConn) => roomOf(c).members.map((m: any) => m.wins);
 
 // MARK: identity
 
@@ -174,13 +185,15 @@ test('leaveRoom removes the member at once, closes their socket and ignores thei
   assert.equal(conns[0]!.frames.length, before);
 });
 
-test('a member leaving the room mid-game keeps their seat, whose turns time out', () => {
-  const { room, timers, bySeat, conns } = started(3);
-  room.handle(bySeat[0]!.member, bySeat[0]!.member.conn!, { t: 'leaveRoom' });
-  assert.equal(room.hasGame, true);
-  timers.advance(TURN_MS);
-  const other = conns.find((c) => c !== bySeat[0]!.conn)!;
-  assert.equal(other.last('moved').move, '!skip');
+test('a player leaving the room mid-game leaves the game first', () => {
+  const s = started(3);
+  act(s, 0, { t: 'leaveRoom' });
+  assert.equal(s.room.members.size, 2);
+  const other = s.bySeat[1]!.conn;
+  assert.deepEqual(other.last('moved'), { t: 'moved', gameId: 1, seq: 1, by: null, move: '!leave:0', turn: null });
+  assert.deepEqual(other.last('player'), { t: 'player', id: s.bySeat[0]!.member.id, state: 'left' });
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 1 });
+  assert.deepEqual(other.last('turn'), { t: 'turn', gameId: 1, seat: 1, inMs: TURN_MS });
 });
 
 test('a late joiner with space left spectates the game in progress', () => {
@@ -503,7 +516,7 @@ test('a next or winner outside the seats is rejected', () => {
 test('a winning move ends the game, adds a crown, and the room readies again for the next', () => {
   const { room, timers, bySeat, conns, members } = started(2);
   room.handle(bySeat[0]!.member, bySeat[0]!.member.conn!, { t: 'move', gameId: 1, expectSeq: 1, move: 'p:R7', next: 1, winner: 0 });
-  assert.deepEqual(conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'won', winner: 0 });
+  assert.deepEqual(conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'won', winner: bySeat[0]!.member.id });
   assert.equal(room.hasGame, false);
   const winner = roomOf(conns[0]!).members.find((m: any) => m.id === bySeat[0]!.member.id);
   assert.equal(winner.wins, 1);
@@ -550,7 +563,7 @@ test('an ack that names a winner ends the game with a crown', () => {
   const { room, timers, bySeat, conns } = started(2);
   timers.advance(TURN_MS);
   room.handle(bySeat[1]!.member, bySeat[1]!.member.conn!, { t: 'ack', gameId: 1, seq: 1, next: 1, winner: 1 });
-  assert.deepEqual(conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'won', winner: 1 });
+  assert.deepEqual(conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'won', winner: bySeat[1]!.member.id });
 });
 
 test('spectators and stale acks are ignored', () => {
@@ -662,6 +675,452 @@ test('a restored room removes members who stay away, but keeps the seated ones',
   assert.equal(restored.hasGame, true);
   assert.equal(restored.members.has(tok('p2')), false); // the spectator's 10 minutes ran out
   assert.equal(restored.members.has(tok(`p${second! - 1}`)), true); // seated: kept until the game ends
+});
+
+// MARK: game tables
+
+for (const g of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'c8x']) {
+  test(`a hello for the game "${g}" is refused and opens no room`, () => {
+    const rooms = new Map<string, Room>();
+    const c = new FakeConn();
+    assert.equal(admit(rooms, 'room-0123456789abcdef', c, hello(tok('p0'), { g }), new FakeTimers()), null);
+    assert.deepEqual(c.last('error'), { t: 'error', code: 'badGame' });
+    assert.equal(c.closed?.code, CloseCode.badGame);
+    assert.equal(rooms.size, 0);
+  });
+}
+
+test('admit opens a room on its first good hello, and a refused hello opens none', () => {
+  const rooms = new Map<string, Room>();
+  const timers = new FakeTimers();
+  assert.equal(admit(rooms, 'room-a', new FakeConn(), hello(tok('p0'), { pv: PROTOCOL_VERSION + 1 }), timers), null);
+  assert.equal(rooms.size, 0);
+  const first = admit(rooms, 'room-a', new FakeConn(), hello(tok('p0')), timers)!;
+  assert.equal(first.member.id, 1);
+  const second = admit(rooms, 'room-a', new FakeConn(), hello(tok('p1')), timers)!;
+  assert.equal(second.room, first.room);
+  assert.equal(second.member.id, 2);
+  assert.equal(rooms.size, 1);
+});
+
+test('a hello for another game than the room plays is refused as badGame', () => {
+  const rooms = new Map<string, Room>();
+  admit(rooms, 'room-a', new FakeConn(), hello(tok('p0')), new FakeTimers());
+  const c = new FakeConn();
+  assert.equal(rooms.get('room-a')!.hello(c, hello(tok('p1'), { g: 'zzz' })), null);
+  assert.equal(c.last('error').code, 'badGame');
+  assert.equal(c.closed?.code, CloseCode.badGame);
+});
+
+// MARK: player states
+
+test('a seated player going away and coming back is broadcast to everyone; spectators are not', () => {
+  const s = setup(3);
+  s.room.handle(s.members[0]!, s.members[0]!.conn!, { t: 'ready', on: true });
+  s.room.handle(s.members[1]!, s.members[1]!.conn!, { t: 'ready', on: true });
+  s.room.handle(s.members[0]!, s.members[0]!.conn!, { t: 'start' }); // p2 spectates
+  assert.deepEqual(s.conns[0]!.last('game').players.map((p: any) => p.state), ['here', 'here']);
+
+  s.room.disconnect(s.conns[1]!);
+  for (const c of [s.conns[0]!, s.conns[2]!]) assert.deepEqual(c.last('player'), { t: 'player', id: 2, state: 'away' });
+  const back = new FakeConn();
+  s.room.hello(back, hello(tok('p1')));
+  assert.deepEqual(s.conns[0]!.last('player'), { t: 'player', id: 2, state: 'here' });
+  assert.deepEqual(back.last('game').players.find((p: any) => p.id === 2), { id: 2, state: 'here' });
+
+  const before = back.all('player').length;
+  s.room.hello(new FakeConn(), hello(tok('p0'))); // a replaced socket is no change
+  s.room.disconnect(s.conns[2]!); // a spectator
+  s.room.hello(new FakeConn(), hello(tok('p2')));
+  assert.equal(back.all('player').length, before);
+});
+
+test(`a reconnecting phone's game frame shows who's away`, () => {
+  const s = started(3);
+  s.room.disconnect(s.bySeat[2]!.conn);
+  s.room.disconnect(s.bySeat[1]!.conn);
+  const c = new FakeConn();
+  s.room.hello(c, hello(s.bySeat[1]!.member.token));
+  assert.deepEqual(
+    c.last('game').players,
+    s.bySeat.map((p, i) => ({ id: p.member.id, state: i === 2 ? 'away' : 'here' })),
+  );
+});
+
+// MARK: leaving a game
+
+test('leaveGame off turn writes !leave, and after the ack the mover keeps the time they had', () => {
+  const s = started(3);
+  s.timers.advance(10_000);
+  act(s, 2, { t: 'leaveGame' });
+  for (const { conn } of s.bySeat) {
+    assert.deepEqual(conn.last('moved'), { t: 'moved', gameId: 1, seq: 1, by: null, move: '!leave:2', turn: null });
+    assert.deepEqual(conn.last('player'), { t: 'player', id: s.bySeat[2]!.member.id, state: 'left' });
+  }
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 2, move: 'd', next: 1 }); // no moves until the ack
+  assert.equal(s.bySeat[0]!.conn.all('conflict').length, 1);
+  s.timers.advance(2_000); // the ack's round trip doesn't come off the mover's clock
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 0 });
+  assert.deepEqual(s.bySeat[0]!.conn.last('turn'), { t: 'turn', gameId: 1, seat: 0, inMs: TURN_MS - 10_000 });
+  s.timers.advance(TURN_MS - 10_000);
+  assert.equal(s.bySeat[0]!.conn.last('moved').move, '!skip');
+});
+
+test('leaveGame on turn gives the next seat a fresh 40 s, and the leaver can no longer act', () => {
+  const s = started(3);
+  s.timers.advance(10_000);
+  act(s, 0, { t: 'leaveGame' });
+  assert.equal(s.bySeat[1]!.conn.last('moved').move, '!leave:0');
+  act(s, 0, { t: 'ack', gameId: 1, seq: 1, next: 1 }); // a leaver's ack doesn't decide
+  assert.equal(s.bySeat[1]!.conn.all('turn').length, 0);
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 1 });
+  assert.deepEqual(s.bySeat[1]!.conn.last('turn'), { t: 'turn', gameId: 1, seat: 1, inMs: TURN_MS });
+
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 0, { t: 'leaveGame' });
+  assert.equal(s.bySeat[0]!.conn.all('error').length, 2);
+  assert.equal(s.bySeat[0]!.conn.all('votes').length, 0);
+
+  // Back from away, the leaver spectates: no "here", and the game shows them left.
+  s.room.disconnect(s.bySeat[0]!.conn);
+  const c = new FakeConn();
+  const before = s.bySeat[1]!.conn.all('player').length;
+  s.room.hello(c, hello(s.bySeat[0]!.member.token));
+  assert.equal(s.bySeat[1]!.conn.all('player').length, before);
+  assert.equal(c.last('game').players[0].state, 'left');
+});
+
+test('a leave while a !skip waits for its ack supersedes it', () => {
+  const s = started(3);
+  s.timers.advance(TURN_MS);
+  assert.equal(s.bySeat[0]!.conn.last('moved').move, '!skip');
+  act(s, 2, { t: 'leaveGame' });
+  assert.deepEqual(s.bySeat[0]!.conn.last('moved'), { t: 'moved', gameId: 1, seq: 2, by: null, move: '!leave:2', turn: null });
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 1 }); // stale now
+  assert.equal(s.bySeat[0]!.conn.all('turn').length, 0);
+  act(s, 1, { t: 'ack', gameId: 1, seq: 2, next: 1 });
+  assert.deepEqual(s.bySeat[0]!.conn.last('turn'), { t: 'turn', gameId: 1, seat: 1, inMs: TURN_MS });
+});
+
+test('two leaves in a row keep the mover the time they had', () => {
+  const s = started(4);
+  s.timers.advance(5_000);
+  act(s, 2, { t: 'leaveGame' });
+  act(s, 3, { t: 'leaveGame' });
+  act(s, 1, { t: 'ack', gameId: 1, seq: 2, next: 0 });
+  assert.deepEqual(s.bySeat[0]!.conn.last('turn'), { t: 'turn', gameId: 1, seat: 0, inMs: TURN_MS - 5_000 });
+});
+
+// MARK: auto-skip escalation
+
+/** Play passes to seat `idle` (1 or 2), its turn runs out, and seat 0's phone acks the server's move. */
+function idleRound(s: ReturnType<typeof started>, seq: number, idle: number): { inMs: number; written: string; seq: number } {
+  const passer = idle === 1 ? 0 : 1;
+  if (idle === 2) {
+    act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+  }
+  act(s, passer, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: idle });
+  const inMs = s.bySeat[0]!.conn.last('moved').turn.inMs as number;
+  s.timers.advance(inMs);
+  const w = s.bySeat[0]!.conn.last('moved');
+  act(s, 0, { t: 'ack', gameId: 1, seq: w.seq, next: 0 });
+  return { inMs, written: w.move, seq: w.seq };
+}
+
+test('auto-skips escalate: two 40 s timeouts, then instant skips, then !leave at the sixth deadline', () => {
+  const s = started(3);
+  s.room.disconnect(s.bySeat[2]!.conn);
+  let seq = 0;
+  const rounds = [];
+  for (let i = 0; i < 6; i++) {
+    const r = idleRound(s, seq, 2);
+    seq = r.seq;
+    rounds.push(r);
+  }
+  assert.deepEqual(rounds.map((r) => r.inMs), [TURN_MS, TURN_MS, 0, 0, 0, 0]);
+  assert.deepEqual(rounds.map((r) => r.written), ['!skip', '!skip', '!skip', '!skip', '!skip', '!leave:2']);
+  assert.deepEqual(s.bySeat[0]!.conn.last('player'), { t: 'player', id: s.bySeat[2]!.member.id, state: 'left' });
+  assert.equal(s.room.hasGame, true); // two seats are still in
+  assert.deepEqual(s.bySeat[0]!.conn.last('turn'), { t: 'turn', gameId: 1, seat: 0, inMs: TURN_MS });
+});
+
+test(`a phone's automatic acks don't end instant skips; here does, but keeps the count`, () => {
+  const s = started(2);
+  let seq = 0;
+  const idle = () => {
+    act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+    const inMs = s.bySeat[0]!.conn.last('moved').turn.inMs as number;
+    s.timers.advance(inMs);
+    seq = s.bySeat[0]!.conn.last('moved').seq;
+    act(s, 1, { t: 'ack', gameId: 1, seq, next: 0 }); // seat 1's phone is open but nobody taps
+    return inMs;
+  };
+  assert.deepEqual([idle(), idle(), idle()], [TURN_MS, TURN_MS, 0]);
+  act(s, 1, { t: 'here' });
+  assert.equal(idle(), TURN_MS); // back: a full turn
+  assert.equal(idle(), 0); // four in a row: instant again
+});
+
+test('here after the fifth skip gives a full turn, which then ends in !leave', () => {
+  const s = started(3);
+  let seq = 0;
+  const rounds: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const r = idleRound(s, seq, 2);
+    seq = r.seq;
+    rounds.push(r.written);
+  }
+  act(s, 2, { t: 'here' });
+  const r = idleRound(s, seq, 2);
+  assert.deepEqual([r.inMs, r.written], [TURN_MS, '!leave:2']);
+});
+
+test('a vote ends instant skips', () => {
+  const s = started(3);
+  let seq = 0;
+  for (let i = 0; i < 2; i++) seq = idleRound(s, seq, 2).seq;
+  act(s, 2, { t: 'vote', end: true });
+  assert.equal(idleRound(s, seq, 2).inMs, TURN_MS);
+});
+
+test('a move resets the skip count', () => {
+  const s = started(2);
+  let seq = 0;
+  for (let i = 0; i < 2; i++) {
+    act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+    s.timers.advance(TURN_MS);
+    seq++;
+    act(s, 0, { t: 'ack', gameId: 1, seq, next: 0 });
+  }
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+  assert.equal(s.bySeat[0]!.conn.last('moved').turn.inMs, 0);
+  act(s, 1, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 0 }); // in before the instant skip
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+  assert.equal(s.bySeat[0]!.conn.last('moved').turn.inMs, TURN_MS);
+  s.timers.advance(TURN_MS);
+  seq++;
+  act(s, 0, { t: 'ack', gameId: 1, seq, next: 0 });
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+  assert.equal(s.bySeat[0]!.conn.last('moved').turn.inMs, TURN_MS); // one skip since the move
+});
+
+test('a reconnect ends instant skips', () => {
+  const s = started(3);
+  s.room.disconnect(s.bySeat[1]!.conn);
+  let seq = 0;
+  for (let i = 0; i < 2; i++) seq = idleRound(s, seq, 1).seq;
+  const back = new FakeConn();
+  s.room.hello(back, hello(s.bySeat[1]!.member.token));
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: ++seq, move: 'd', next: 1 });
+  assert.equal(back.last('moved').turn.inMs, TURN_MS);
+});
+
+// MARK: end vote
+
+for (const [n, needed] of [
+  [2, 2],
+  [3, 3],
+  [4, 3],
+  [6, 4],
+] as const) {
+  test(`an end vote among ${n} players needs ${needed}, and ends with no crown`, () => {
+    const s = started(n);
+    const ids: number[] = [];
+    for (let i = 0; i < needed - 1; i++) {
+      act(s, i, { t: 'vote', end: true });
+      ids.push(s.bySeat[i]!.member.id);
+      assert.deepEqual(s.bySeat[n - 1]!.conn.last('votes'), { t: 'votes', yes: ids, needed });
+    }
+    assert.equal(s.room.hasGame, true);
+    act(s, needed - 1, { t: 'vote', end: true });
+    assert.deepEqual(s.conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'vote' });
+    assert.ok(winsOf(s.conns[0]!).every((w: number) => w === 0));
+  });
+}
+
+test('a vote can be withdrawn, a repeat changes nothing, and spectators cannot vote', () => {
+  const s = started(3);
+  const spectator = new FakeConn();
+  const spec = s.room.hello(spectator, hello(tok('watch')))!;
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 0, { t: 'vote', end: true });
+  assert.equal(s.bySeat[1]!.conn.all('votes').length, 1);
+  act(s, 0, { t: 'vote', end: false });
+  assert.deepEqual(s.bySeat[1]!.conn.last('votes'), { t: 'votes', yes: [], needed: 3 });
+  s.room.handle(spec, spectator, { t: 'vote', end: true });
+  assert.equal(spectator.last('error').code, 'bad');
+  assert.equal(spectator.last('game').votes.yes.length, 0);
+});
+
+test('an away player never blocks the vote: a disconnect recounts it', () => {
+  const s = started(3);
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 1, { t: 'vote', end: true });
+  s.room.disconnect(s.bySeat[2]!.conn);
+  assert.equal(s.bySeat[0]!.conn.last('ended').reason, 'vote');
+});
+
+test('a leave recounts the vote', () => {
+  const s = started(3);
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 1, { t: 'vote', end: true });
+  act(s, 2, { t: 'leaveGame' });
+  assert.equal(s.bySeat[0]!.conn.last('ended').reason, 'vote');
+});
+
+test(`an away voter's vote is set aside, and counts again when they're back`, () => {
+  const s = started(5);
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 1, { t: 'vote', end: true });
+  s.room.disconnect(s.bySeat[0]!.conn);
+  // 4 present, a majority is 3, and only seat 1's vote is present.
+  assert.deepEqual(s.bySeat[1]!.conn.last('votes'), { t: 'votes', yes: [s.bySeat[1]!.member.id], needed: 3 });
+  act(s, 2, { t: 'vote', end: true });
+  assert.equal(s.room.hasGame, true);
+  s.room.hello(new FakeConn(), hello(s.bySeat[0]!.member.token)); // 5 present, 3 yes
+  assert.equal(s.bySeat[1]!.conn.last('ended').reason, 'vote');
+});
+
+test('votes clear when the game ends', () => {
+  const s = started(3);
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 0, { t: 'desync', gameId: 1, seq: 0 });
+  for (const m of s.members) s.room.handle(m, m.conn!, { t: 'ready', on: true });
+  s.timers.advance(COUNTDOWN_MS);
+  assert.deepEqual(s.conns[0]!.last('game').votes, { yes: [], needed: 3 });
+});
+
+// MARK: endings and the cap
+
+test('a leave that leaves one seat ends the game as short at once, after its echo, with no crown', () => {
+  const s = started(2);
+  act(s, 1, { t: 'leaveGame' });
+  const tail = s.conns[0]!.frames.slice(-4).map((f) => f.t);
+  assert.deepEqual(tail, ['moved', 'player', 'ended', 'room']);
+  assert.deepEqual(s.conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'short' });
+  assert.ok(winsOf(s.conns[0]!).every((w: number) => w === 0));
+});
+
+test('leaving the room and the 5-skip leave end a 2-seat game as short too', () => {
+  const a = started(2);
+  act(a, 0, { t: 'leaveRoom' });
+  assert.equal(a.bySeat[1]!.conn.last('ended').reason, 'short');
+
+  const b = started(2);
+  b.room.disconnect(b.bySeat[1]!.conn);
+  let seq = 0;
+  for (let i = 0; i < 6 && b.room.hasGame; i++) seq = idleRound(b, seq, 1).seq;
+  assert.equal(b.bySeat[0]!.conn.last('moved').move, '!leave:1');
+  assert.equal(b.bySeat[0]!.conn.last('ended').reason, 'short');
+});
+
+test('a standing vote does not turn a short ending into a vote', () => {
+  const s = started(2);
+  act(s, 0, { t: 'vote', end: true });
+  act(s, 1, { t: 'leaveGame' });
+  assert.equal(s.conns[0]!.last('ended').reason, 'short');
+});
+
+test('a seat that left can never move, be given the turn, or end the game', () => {
+  const s = started(3);
+  act(s, 2, { t: 'leaveGame' });
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 2 }); // names the seat that left: ignored
+  assert.equal(s.bySeat[0]!.conn.all('turn').length, 0);
+  act(s, 1, { t: 'ack', gameId: 1, seq: 1, next: 0 });
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 2, move: 'd', next: 2 });
+  assert.equal(s.bySeat[0]!.conn.last('error').code, 'bad');
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 2, move: 'd', next: 1 });
+  act(s, 2, { t: 'move', gameId: 1, expectSeq: 3, move: 'd', next: 0 }); // not their turn, and out
+  assert.equal(s.bySeat[2]!.conn.all('conflict').length, 1);
+  act(s, 2, { t: 'desync', gameId: 1, seq: 2 });
+  assert.equal(s.room.hasGame, true);
+  assert.equal(s.bySeat[0]!.conn.last('moved').seq, 2);
+});
+
+test('when the only voter leaves, the tally clears on every phone', () => {
+  const s = started(4);
+  act(s, 3, { t: 'vote', end: true });
+  act(s, 3, { t: 'leaveGame' });
+  assert.deepEqual(s.bySeat[0]!.conn.last('votes'), { t: 'votes', yes: [], needed: 3 });
+});
+
+test('a leave that reaches the cap ends the game as full', () => {
+  const cap = maxMoves(gameInfo('e8s')!);
+  const s = started(3);
+  for (let seq = 1; seq < cap; seq++) act(s, (seq - 1) % 2, { t: 'move', gameId: 1, expectSeq: seq, move: 'd', next: seq % 2 });
+  act(s, 2, { t: 'leaveGame' });
+  assert.equal(s.conns[0]!.last('moved').move, '!leave:2');
+  assert.deepEqual(s.conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'full' });
+});
+
+test('the e8s cap is 1,706 moves: the move that reaches it is accepted, then the game ends as full', () => {
+  const cap = maxMoves(gameInfo('e8s')!);
+  assert.equal(cap, 1706);
+  const s = started(2);
+  for (let seq = 1; seq < cap; seq++) act(s, (seq - 1) % 2, { t: 'move', gameId: 1, expectSeq: seq, move: 'dp:F:G', next: seq % 2 });
+  assert.equal(s.room.hasGame, true);
+  act(s, (cap - 1) % 2, { t: 'move', gameId: 1, expectSeq: cap, move: 'd', next: cap % 2 });
+  assert.deepEqual(s.conns[0]!.last('moved'), { t: 'moved', gameId: 1, seq: cap, by: (cap - 1) % 2, move: 'd', turn: null });
+  assert.deepEqual(s.conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'full' });
+  assert.ok(winsOf(s.conns[0]!).every((w: number) => w === 0));
+});
+
+test('a winning move at the cap still wins', () => {
+  const cap = maxMoves(gameInfo('e8s')!);
+  const s = started(2);
+  for (let seq = 1; seq < cap; seq++) act(s, (seq - 1) % 2, { t: 'move', gameId: 1, expectSeq: seq, move: 'd', next: seq % 2 });
+  act(s, (cap - 1) % 2, { t: 'move', gameId: 1, expectSeq: cap, move: 'd', next: 0, winner: (cap - 1) % 2 });
+  assert.equal(s.conns[0]!.last('ended').reason, 'won');
+});
+
+test('a server-written move that reaches the cap ends the game at once', () => {
+  const cap = maxMoves(gameInfo('e8s')!);
+  const s = started(2);
+  for (let seq = 1; seq < cap; seq++) act(s, (seq - 1) % 2, { t: 'move', gameId: 1, expectSeq: seq, move: 'd', next: seq % 2 });
+  s.timers.advance(TURN_MS);
+  assert.equal(s.conns[0]!.last('moved').seq, cap);
+  assert.deepEqual(s.conns[0]!.last('ended'), { t: 'ended', gameId: 1, reason: 'full' });
+});
+
+test(`a move longer than the game's longest is refused`, () => {
+  const s = started(2);
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'x'.repeat(9), next: 1 });
+  assert.equal(s.bySeat[0]!.conn.last('error').code, 'bad');
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'x'.repeat(8), next: 1 });
+  assert.equal(s.bySeat[0]!.conn.last('moved').seq, 1);
+});
+
+test('a snapshot keeps who left, the skip counts and the votes', () => {
+  const s = started(4);
+  act(s, 3, { t: 'leaveGame' });
+  act(s, 0, { t: 'ack', gameId: 1, seq: 1, next: 0 });
+  act(s, 1, { t: 'vote', end: true });
+  const t2 = new FakeTimers();
+  const restored = Room.restore(JSON.parse(JSON.stringify(s.room.snapshot())), t2);
+  const conns = s.bySeat.slice(0, 3).map((p) => {
+    const c = new FakeConn();
+    restored.hello(c, hello(p.member.token));
+    return c;
+  });
+  const game = conns[2]!.last('game');
+  assert.deepEqual(game.players.map((p: any) => p.state), ['here', 'here', 'here', 'left']);
+  assert.deepEqual(game.votes, { yes: [s.bySeat[1]!.member.id], needed: 3 });
+});
+
+test('a snapshot keeps instant skips and a turn a leave paused', () => {
+  const s = started(3);
+  s.room.disconnect(s.bySeat[1]!.conn);
+  let seq = 0;
+  for (let i = 0; i < 2; i++) seq = idleRound(s, seq, 1).seq; // seat 1 is in instant mode
+  s.timers.advance(10_000);
+  act(s, 2, { t: 'leaveGame' }); // pauses seat 0's turn, 30 s left
+  const restored = Room.restore(JSON.parse(JSON.stringify(s.room.snapshot())), new FakeTimers());
+  const c0 = new FakeConn();
+  const p0 = restored.hello(c0, hello(s.bySeat[0]!.member.token))!;
+  restored.handle(p0, c0, { t: 'ack', gameId: 1, seq: seq + 1, next: 0 });
+  assert.deepEqual(c0.last('turn'), { t: 'turn', gameId: 1, seat: 0, inMs: TURN_MS - 10_000 });
+  restored.handle(p0, c0, { t: 'move', gameId: 1, expectSeq: seq + 2, move: 'd', next: 1 });
+  assert.equal(c0.last('moved').turn.inMs, 0);
 });
 
 // MARK: whole suite (keep last)

@@ -1,0 +1,15 @@
+{
+  "valid": [
+    {"t": "ended", "gameId": 1, "reason": "won", "winner": 3},
+    {"t": "ended", "gameId": 1, "reason": "vote"},
+    {"t": "ended", "gameId": 2, "reason": "short"},
+    {"t": "ended", "gameId": 2, "reason": "full"},
+    {"t": "ended", "gameId": 2, "reason": "abandoned"},
+    {"t": "ended", "gameId": 2, "reason": "desync"}
+  ],
+  "invalid": [
+    {"t": "ended", "reason": "vote"},
+    {"t": "ended", "gameId": 1},
+    {"t": "ended", "gameId": 1, "reason": "won", "winner": "tkn_a"}
+  ]
+}

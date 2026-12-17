@@ -1,0 +1,12 @@
+{
+  "valid": [
+    {"t": "player", "id": 2, "state": "here"},
+    {"t": "player", "id": 2, "state": "away"},
+    {"t": "player", "id": 5, "state": "left"}
+  ],
+  "invalid": [
+    {"t": "player", "state": "away"},
+    {"t": "player", "id": "tkn_a", "state": "away"},
+    {"t": "player", "id": 2}
+  ]
+}
