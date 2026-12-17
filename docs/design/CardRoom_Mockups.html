@@ -75,11 +75,10 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
 <section class="band" id="deck">
  <div class="in">
   <h2>One deck, every table</h2>
-  <p>52 faces composed from 13 ranks and 4 suits, so there's no per-card art to commission. The suits are vector paths, not font glyphs. Faces are cream with a card-thick ledge underneath, matte like the chips: no gloss, no gradients.</p>
+  <p>A card on a screen is never upside down, so there's no mirrored corner and no pip layout: the rank sits over the suit down the left edge, and a faint suit, cropped by the card's edge, fills the right. 52 faces from 13 ranks and 4 suits, no per-card art. Faces are cream on a thick ledge, matte like the chips.</p>
   <div class="row">
    <button id="b4" aria-pressed="false">Four-color suits</button>
-   <button id="bc" aria-pressed="false">Compact faces</button>
-  </div>
+    </div>
   <div class="sheet" id="sheet"></div>
  </div>
 </section>
@@ -88,13 +87,13 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
  <div class="in two">
   <div class="anat" id="anat"></div>
   <div>
-   <h2>Two levels of detail</h2>
-   <p><b>Full</b> faces have pips and court panels, for cards 64 pt wide and up: the table, community cards, a dealt hand.</p>
-   <p><b>Compact</b> faces have one big suit under the index, for anything under 64 pt: a 13-card hand, Sevens' rows, opponent piles. A phone can't read pips at 52 pt, but it can read this.</p>
+   <h2>One face at every size</h2>
+   <p>The same picture scales from a 180 pt hero card down to a 44 pt community card, so each card needs one draw block and one texture, drawn at the largest size it appears and scaled down.</p>
    <ul>
-    <li>The rank and suit index sits inside the left 30% of the card, so a fanned hand overlapping at 42% still shows every card.</li>
-    <li>Court cards: a tinted panel, the letter and a gold crown (gold already crowns kings in Checkers). No figure art to hire.</li>
-    <li>The ledge is the card's thickness: <code>max(1.2, 3.5% w)</code> in the bone ledge color.</li>
+    <li><b>Left column:</b> the rank (46% of the width; the 10 a little narrower) over a big suit (36%). It's the only information on the card, and it's all a fanned hand needs to show.</li>
+    <li><b>The faint suit:</b> card-sized, tilted, at 12% of the suit color, cropped by the bottom-right edge. It's the deck's signature: decoration, never information, so a fan may cover it.</li>
+    <li><b>No court art:</b> J, Q and K are their letters. No crowns, no panels.</li>
+    <li><b>The ledge</b> is the card's thickness: <code>max(1.5, 6% w)</code>, chunkier than before, like the board slabs.</li>
    </ul>
   </div>
  </div>
@@ -114,7 +113,7 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
 <section class="band strip" id="color">
  <div class="in">
   <h2>The colored deck</h2>
-  <p>For Crazy 8. Four colors in 0–9 plus Skip, Reverse and Draw 2, and two wilds. The center is a cream poker chip, the house piece, rather than an oval. Every color also has a shape in its corner, so the deck works without color vision. The palette leaves out green so cards never sink into the felt.</p>
+  <p>For Crazy 8. Four colors in 0–9 plus Skip, Reverse and Draw 2, and two wilds. The center is a cream poker chip, the house piece, rather than an oval. Every color also has a shape in its corner, so the deck works without color vision. Like the 52-card deck, there's one corner, top-left. The palette leaves out green so cards never sink into the felt.</p>
   <div class="sheet" id="csheet"></div>
  </div>
 </section>
@@ -137,19 +136,19 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
   <h3 style="margin-top:28px">Card metrics</h3>
   <div class="tw"><table class="stack"><thead><tr><th>Thing</th><th>Value</th><th>Why</th></tr></thead><tbody>
    <tr><td>Aspect</td><td>1 : 1.4, corner radius 10% of width</td><td>Today's <code>cardPath</code>; keeps Crazy 8's existing call sites</td></tr>
-   <tr><td>Ledge</td><td>max(1.2, 3.5% w) below, bone ledge</td><td>Game Night slab rule, scaled to a card</td></tr>
+   <tr><td>Ledge</td><td>max(1.5, 6% w) below, bone ledge</td><td>Thick enough to read as an object</td></tr>
    <tr><td>Contact shadow</td><td>4% w down, 3% right, black 28%</td><td>Same alpha as the chips</td></tr>
-   <tr><td>Index</td><td>Rank 25% w (Bricolage 800), suit 16% w, inside the left 30%</td><td>Readable in a fan overlapped at 42%</td></tr>
-   <tr><td>Detail switch</td><td>Compact below 64 pt wide</td><td>Pips stop reading below that on a phone</td></tr>
-   <tr><td>Sizes</td><td>Hand 52–60 pt; table 44–64; hero hand 70–80; badges 18–22 (backs only)</td><td>A 13-card hand at 52 pt with a 29 pt step fits 320 pt</td></tr>
+   <tr><td>Rank</td><td>46% w, Bricolage 800, baseline at 44% w; the 10 at 40% w, fitted to 40% w</td><td>Fits the left column</td></tr><tr><td>Suit</td><td>36% w, centered 27% w in, 98% w down</td><td>Fills the column's height</td></tr><tr><td>Faint suit</td><td>100% w, centered at (88% w, 112% w), tilted −14°, 12% of the suit color, clipped to the card</td><td>The signature; tune the alpha first</td></tr>
+   <tr><td>Fan step</td><td>At least 45% w</td><td>Keeps the whole left column visible</td></tr>
+   <tr><td>Sizes</td><td>Hand 46–60 pt; table 44–72; hero hand 70–80; badges 18–22 (backs only)</td><td>A 13-card hand at 46 pt with a 21 pt step fits 300 pt</td></tr>
    <tr><td>Bubble</td><td>≤ 300 pt; backs, counts, public cards</td><td>Never a hand (Gotchas in <code>CLAUDE.md</code>)</td></tr>
   </tbody></table></div>
   <h3 style="margin-top:28px">How it would be built</h3>
   <ul>
    <li><b>Core:</b> a shared <code>PlayingCard</code> (rank, suit) and <code>Deck</code> dealt with <code>deterministicallyShuffled(seed:)</code>, used by every 52-card game. Crazy 8 gets a separate <code>ColorCard</code>. Both are new abstractions, so they wait for a phase spec that allows them.</li>
-   <li><b>PieceArt:</b> one draw block each for <code>.card(rank, suit, detail)</code>, <code>.colorCard(color, value)</code>, <code>.cardBack(hue)</code> and <code>.chip(value)</code>. Suits become paths, replacing today's system-font glyphs in <code>drawCardFace</code>.</li>
+   <li><b>PieceArt:</b> one draw block each for <code>.card(rank, suit)</code>, <code>.colorCard(color, value)</code>, <code>.cardBack(hue)</code> and <code>.chip(value)</code>. Suits become paths, replacing today's system-font glyphs in <code>drawCardFace</code>.</li>
    <li><b>Appearance:</b> a per-game <code>TableStyle</code> (felt hue, rail: none / wood / leather, printed markings) in <code>GameType+Appearance.swift</code>. The game's own hue still tints its back and tile.</li>
-   <li><b>Memory:</b> one 60 pt card at 3× is about 180 KB as a texture, so all 52 would be about 9 MB. Render a texture on demand per (card, size, detail), keep the 20 or so in view, and drop them all when leaving the game.</li>
+   <li><b>Memory:</b> one texture per card, drawn at the largest size it appears in that game and scaled down elsewhere (fine to about half size). An 80 pt card at 3× is about 320 KB, so all 52 would be about 17 MB: render on demand, keep the 20 or so in play, and drop them all when leaving the game.</li>
    <li><b>Motion:</b> deal is a slide plus a scale-X flip (no 3D), presentation-only, settling into the static layout.</li>
   </ul>
  </div>
@@ -160,10 +159,9 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
   <h2>Decisions for you</h2>
   <div class="dec">
    <div><h3>Felt per game</h3><p>Game Night says every game sits on green felt. This proposal gives each card game its own felt at the same lightness. <b>Recommend yes</b>, for card games only.</p></div>
-   <div><h3>Pips on the table</h3><p>Full faces with pips at 64 pt and up, compact below. The other choice is compact everywhere, as many mobile card games do. <b>Recommend the switch.</b></p></div>
+   <div><h3>The faint suit</h3><p>Card-sized, tilted −14°, at 12%. It's what sets the deck apart from plain index cards. <b>Tune its strength on the phones</b>; 8–14% is the likely range.</p></div>
    <div><h3>Four-color suits</h3><p>Diamonds blue and clubs green help poker readability and color-blind players. <b>Recommend a Settings toggle, off by default.</b></p></div>
    <div><h3>Colored deck palette</h3><p>Coral, marigold, cobalt and plum, with corner shapes. Leaving out green keeps it off the felt and away from the familiar red, yellow, green and blue. <b>Recommend as drawn.</b></p></div>
-   <div><h3>Court art</h3><p>Letter plus crown, drawn in code. Hiring an illustrator for 12 court faces is the upgrade path. It would go in the asset manifest. <b>Recommend code art for 1.0.</b></p></div>
    <div><h3>Seat colors past two</h3><p>Group tables need up to 6 seat colors: cobalt, coral, marigold, plum, jade, cream. Marigold sits near the gold highlight. <b>Tune on phones.</b></p></div>
   </div>
  </div>
@@ -179,7 +177,7 @@ const COLORS=['coral','gold','cobalt','plum'];
 const FELT={holdem:'#1B4A39',blackjack:'#123E4A',hearts:'#4A1F2A',president:'#1D2C4C',speed:'#2A2C33',sevens:'#2C3A22',golf:'#37233F',crazy:'#163A31'};
 const BACK={holdem:'#C84B3C',blackjack:'#3463B5',hearts:'#B8456A',spades:'#3A3550',president:'#2F4E8F',speed:'#2D8A86',sevens:'#8F8530',golf:'#7A4AA8'};
 const R=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
-let four=false, compactAll=false, gid=0;
+let four=false, gid=0;
 
 const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const mix=(a,b,t)=>'#'+hx(a).map((v,i)=>Math.round(v+(hx(b)[i]-v)*t).toString(16).padStart(2,'0')).join('');
@@ -194,35 +192,24 @@ D:'<path d="M50 3Q68 28 88 50 68 72 50 97 32 72 12 50 32 28 50 3z"/>',
 S:'<path d="M50 4C78 27 95 43 95 61c0 13-10 22-22 22-9 0-16-5-19-11 1 10 4 17 11 24H35c7-7 10-14 11-24-3 6-10 11-19 11C15 83 5 74 5 61 5 43 22 27 50 4z"/>',
 C:'<circle cx="50" cy="27" r="20"/><circle cx="27" cy="57" r="20"/><circle cx="73" cy="57" r="20"/><circle cx="50" cy="50" r="12"/><path d="M46 58c0 17-4 28-11 38h30c-7-10-11-21-11-38z"/>'};
 const pip=(s,x,y,z,flip,col)=>`<g fill="${col||sc(s)}" transform="translate(${n(x-z/2)} ${n(y-z/2)})${flip?` rotate(180 ${n(z/2)} ${n(z/2)})`:''} scale(${n(z/100)})">${SP[s]}</g>`;
-const PIPS={'2':[[0,0],[0,1]],'3':[[0,0],[0,.5],[0,1]],'4':[[-1,0],[1,0],[-1,1],[1,1]],
-'5':[[-1,0],[1,0],[0,.5],[-1,1],[1,1]],'6':[[-1,0],[1,0],[-1,.5],[1,.5],[-1,1],[1,1]],
-'7':[[-1,0],[1,0],[0,.25],[-1,.5],[1,.5],[-1,1],[1,1]],
-'8':[[-1,0],[1,0],[0,.25],[-1,.5],[1,.5],[0,.75],[-1,1],[1,1]],
-'9':[[-1,0],[1,0],[-1,1/3],[1,1/3],[0,.5],[-1,2/3],[1,2/3],[-1,1],[1,1]],
-'10':[[-1,0],[1,0],[0,1/6],[-1,1/3],[1,1/3],[-1,2/3],[1,2/3],[0,5/6],[-1,1],[1,1]]};
 const CROWN={K:'M8 56 4 12 28 32 50 4 72 32 96 12 92 56Z',Q:'M10 56C6 40 6 28 12 16L32 36 50 8 68 36 88 16C94 28 94 40 90 56Z',J:'M10 56 14 30C30 12 70 12 86 30L90 56Z'};
 const crown=(rk,x,y,cw)=>`<g transform="translate(${n(x-cw/2)} ${n(y)}) scale(${n(cw/100)})"><path d="${CROWN[rk]}" fill="${C.gold}" stroke="${C.goldE}" stroke-width="6" stroke-linejoin="round"/></g>`;
 
-function face(w,h,rk,s,compact){
- const col=sc(s);
- let o=`<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${C.cream}" stroke="#2E2A3A" stroke-opacity=".14"/>`;
- const tl=rk=='10'?` textLength="${n(w*.19)}" lengthAdjust="spacingAndGlyphs"`:'';
- const idx=`<text x="${n(w*.06)}" y="${n(w*.27)}" font-family="${F}" font-weight="800" font-size="${n(w*.25)}" fill="${col}"${tl}>${rk}</text>${pip(s,w*.155,w*.415,w*.16)}`;
- o+=idx;
- if(compact){
-  if(CROWN[rk]) o+=crown(rk,w*.6,h*.3,w*.36)+pip(s,w*.6,h*.66,w*.46);
-  else o+=pip(s,w*.6,h*.62,w*.54);
-  return o;
- }
- o+=`<g transform="rotate(180 ${n(w/2)} ${n(h/2)})">${idx}</g>`;
- if(PIPS[rk]) PIPS[rk].forEach(([c,r])=>{o+=pip(s,w*(.5+c*.16),h*(.19+r*.62),w*.16,r>.5)});
- else if(rk=='A') o+=pip(s,w/2,h/2,w*(s=='S'?.5:.4));
- else {
-  o+=`<rect x="${n(w*.26)}" y="${n(h*.13)}" width="${n(w*.48)}" height="${n(h*.74)}" rx="${n(w*.06)}" fill="${col}" fill-opacity=".1" stroke="${col}" stroke-opacity=".45" stroke-width="${n(Math.max(1,w*.012))}"/>`;
-  o+=crown(rk,w/2,h*.25,w*.3);
-  o+=`<text x="${n(w/2)}" y="${n(h*.63)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(w*.34)}" fill="${col}">${rk}</text>`;
-  o+=pip(s,w/2,h*.75,w*.13);
- }
+// One face at every size: rank over suit down the left edge, and a faint
+// suit cropped by the bottom-right edge. Every value is a fraction of the
+// card's width, so these are the knobs to tune from screenshots.
+const FACE={rankX:.09,rankBase:.44,rankSize:.46,tenSize:.40,tenWidth:.40,
+ suitX:.27,suitY:.98,suitSize:.36,
+ wmX:.88,wmY:1.12,wmSize:1.0,wmRot:-14,wmAlpha:.12};
+let cid=0;
+function face(w,h,rk,s){
+ const col=sc(s), k=FACE, id='cf'+(cid++);
+ const shape=`<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}"/>`;
+ let o=`<clipPath id="${id}">${shape}</clipPath><rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${C.cream}" stroke="#2E2A3A" stroke-opacity=".14"/>`;
+ o+=`<g clip-path="url(#${id})" opacity="${k.wmAlpha}"><g transform="rotate(${k.wmRot} ${n(w*k.wmX)} ${n(w*k.wmY)})">${pip(s,w*k.wmX,w*k.wmY,w*k.wmSize)}</g></g>`;
+ const ten=rk=='10';
+ o+=`<text x="${n(w*k.rankX)}" y="${n(w*k.rankBase)}" font-family="${F}" font-weight="800" font-size="${n(w*(ten?k.tenSize:k.rankSize))}" fill="${col}"${ten?` textLength="${n(w*k.tenWidth)}" lengthAdjust="spacingAndGlyphs"`:''}>${rk}</text>`;
+ o+=pip(s,w*k.suitX,w*k.suitY,w*k.suitSize);
  return o;
 }
 
@@ -264,19 +251,19 @@ function ccFace(w,h,c,v){
  const lab=/^\d$|^\+/.test(v)?v:'';
  let corner=lab?`<text x="${n(w*.08)}" y="${n(w*.25)}" font-family="${F}" font-weight="800" font-size="${n(w*(lab.length>1?.19:.22))}" fill="${k.t}">${lab}</text>`:(v=='skip'||v=='rev')?`<g>${sym(c,v,w*.16,w*.17,w*.15).replaceAll(k.d,k.t)}</g>`:'';
  corner+=shape(c,w*.17,w*.39,w*.13,c=='wild'?null:k.t);
- o+=corner+`<g transform="rotate(180 ${n(w/2)} ${n(h/2)})">${corner}</g>`;
+ o+=corner;
  return o;
 }
 
 // o: {r,s} | {back:hue} | {cc:[color,value]} ; rot, up, sel, shadow, compact
 function card(x,y,w,o={}){
- const h=w*1.4, led=Math.max(1.2,w*.035);
+ const h=w*1.4, led=Math.max(1.5,w*.06);
  let t=`translate(${n(x)} ${n(y)})`; if(o.rot) t+=` rotate(${n(o.rot)} ${n(w/2)} ${n(h*3)})`;
  let g=`<g transform="${t}">`;
  if(o.shadow!==false) g+=`<rect x="${n(w*.03)}" y="${n(led+w*.04)}" width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="#000" fill-opacity=".28"/>`;
  const lc=o.back?dk(o.back,.35):o.cc?dk(CC[o.cc[0]].f,.32):C.ledge;
  g+=`<rect y="${n(led)}" width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${lc}"/>`;
- g+=o.back?backFace(w,h,o.back):o.cc?ccFace(w,h,o.cc[0],o.cc[1]):face(w,h,o.r,o.s,o.compact??(compactAll||w<64));
+ g+=o.back?backFace(w,h,o.back):o.cc?ccFace(w,h,o.cc[0],o.cc[1]):face(w,h,o.r,o.s);
  if(o.sel) g+=`<rect x="-3" y="-3" width="${w+6}" height="${n(h+6)}" rx="${n(w*.1+3)}" fill="none" stroke="${C.gold}" stroke-width="3"/>`;
  return g+'</g>';
 }
@@ -370,7 +357,7 @@ function hearts(){return scr(FELT.hearts,id=>{
  o+=card(155,100,50,P('9H'))+card(98,160,50,P('4H'))+card(212,160,50,{...P('KH'),sel:true})+slot(155,222,50);
  o+=txt(180,316,'Hearts broken',{z:12,o:.65})+pip('H',132,312,11,false,C.red);
  o+=txt(180,360,'Your turn · follow hearts',{z:13,w:700});
- o+=fan(hand('2H^ 7H^ QH^ 3S 8S JS 5D 9D 10C AC'),180,400,54,29,1.3);
+ o+=fan(hand('2H^ 7H^ QH^ 3S 8S JS 5D 9D 10C AC'),180,400,54,28,1.3);
  o+=pill(127,512,106,'You',SEAT[0],{sub:'3',on:1});
  return o;},'Hearts table mockup')}
 
@@ -427,14 +414,14 @@ function render(){
  document.getElementById('h1').innerHTML=holdem();
  document.getElementById('h2').innerHTML=crazy();
  const vb=w=>`viewBox="-3 -3 ${w+8} ${n(w*1.4+10)}"`;
- let s='';['S','H','D','C'].forEach(su=>R.forEach(r=>s+=`<svg ${vb(72)} role="img" aria-label="${r} of ${({S:'spades',H:'hearts',D:'diamonds',C:'clubs'})[su]}">${card(0,0,72,{r,s:su,compact:compactAll?true:false})}</svg>`));
+ let s='';['S','H','D','C'].forEach(su=>R.forEach(r=>s+=`<svg ${vb(72)} role="img" aria-label="${r} of ${({S:'spades',H:'hearts',D:'diamonds',C:'clubs'})[su]}">${card(0,0,72,{r,s:su})}</svg>`));
  document.getElementById('sheet').innerHTML=s;
- const an=`<svg viewBox="0 0 560 300" role="img" aria-label="A full nine of hearts, the same card compact, and a 13-card hand">
- ${card(8,8,180,{...P('9H'),compact:false})}
- ${card(212,8,64,{...P('QS'),compact:false})}${card(212,122,56,{...P('QS'),compact:true})}${card(212,206,56,{...P('9H'),compact:true})}
- ${txt(212,115,'64 pt full',{a:'start',z:11,o:.7})}${txt(276,200,'56 pt compact',{a:'start',z:11,o:.7})}
- ${fan(hand('2C 6C 9C KC 4D 10D AH 5H JH 3S 7S QS AS'),428,40,52,16,1)}
- ${txt(428,150,'13 cards at 52 pt',{z:12,o:.7})}${txt(428,166,'index in the left 30%',{z:12,o:.7})}
+ const an=`<svg viewBox="0 0 560 330" role="img" aria-label="The nine of hearts at 180, 64 and 44 points, and a 13-card hand">
+ ${card(8,8,180,P('9H'))}
+ ${card(214,8,64,P('QS'))}${card(296,8,44,P('QS'))}${card(358,8,64,P('10D'))}${card(440,8,44,P('AC'))}
+ ${txt(214,122,'The same face at 180, 64 and 44 pt',{a:'start',z:12,o:.7})}
+ ${fan(hand('2C 6C 9C KC 4D 10D AH 5H JH 3S 7S QS AS'),360,170,46,20,.9)}
+ ${txt(360,318,'13 cards at 46 pt: the left column carries everything',{z:12,o:.7})}
  </svg>`;
  document.getElementById('anat').innerHTML=an;
  document.getElementById('backRow').innerHTML=Object.entries(BACK).map(([k,h])=>`<figure><svg ${vb(72)} role="img" aria-label="${k} card back">${card(0,0,72,{back:h})}</svg><figcaption>${({holdem:"Hold'em",blackjack:'Blackjack',hearts:'Hearts',spades:'Spades',president:'President',speed:'Speed',sevens:'Sevens',golf:'Golf'})[k]}</figcaption></figure>`).join('')+`<figure><svg ${vb(72)} role="img" aria-label="Colored deck back">${card(0,0,72,{cc:['wild','back']})}</svg><figcaption>Crazy 8</figcaption></figure>`;
@@ -453,7 +440,7 @@ const rows=[['Card face',C.cream,'Same as the light chip cream'],['Card ledge',C
  ['Rail wood','#7A5232','Inner rail and dealer edge'],['Rail leather','#221E26','Hold\'em padding'],['Highlight',C.gold,'Selection, crowns, printing at 30–55%']];
 document.querySelector('#ctab tbody').innerHTML=rows.map(([a,b,c])=>`<tr><td>${a}</td><td><span class="sw" style="background:${b}"></span><code>${b}</code></td><td>${c}</td></tr>`).join('');
 const tog=(id,f)=>{const b=document.getElementById(id);b.addEventListener('click',()=>{const v=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',v);f(v);render()})};
-tog('b4',v=>four=v);tog('bc',v=>compactAll=v);
+tog('b4',v=>four=v);
 render();
 }
 </script>
