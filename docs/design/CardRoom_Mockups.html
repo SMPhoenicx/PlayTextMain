@@ -235,7 +235,7 @@ function sym(c,v,cx,cy,z){
  const col=c=='wild'?C.ink:CC[c].d, k=CC[c];
  if(/^\d$/.test(v)) return `<text x="${n(cx)}" y="${n(cy+z*.47)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(z*1.35)}" fill="${col}">${v}</text>`+(v=='6'||v=='9'?`<rect x="${n(cx-z*.26)}" y="${n(cy+z*.6)}" width="${n(z*.52)}" height="${n(z*.1)}" rx="${n(z*.05)}" fill="${col}"/>`:'');
  if(v=='skip') return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(z*.52)}" fill="none" stroke="${col}" stroke-width="${n(z*.18)}"/><line x1="${n(cx-z*.36)}" y1="${n(cy+z*.36)}" x2="${n(cx+z*.36)}" y2="${n(cy-z*.36)}" stroke="${col}" stroke-width="${n(z*.18)}"/>`;
- if(v=='rev'){const a=`<path d="M-30 -2A30 30 0 0 1 18 -24" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round"/><path d="M30 -8 31 -34 8 -18Z" fill="${col}"/>`;return `<g transform="translate(${n(cx)} ${n(cy)}) scale(${n(z/48)})">${a}<g transform="rotate(180)">${a}</g></g>`;}
+ if(v=='rev'){const a=`<path d="M-30 -2A30 30 0 0 1 18 -24" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round"/><path d="M30 -8 31 -34 8 -18Z" fill="${col}"/>`;return `<g transform="translate(${n(cx)} ${n(cy)}) scale(${n(z*CCF.revScale/48)})">${a}<g transform="rotate(180)">${a}</g></g>`;}
  if(v=='+2'){const w=z*.62,h=z*.86;return `<rect x="${n(cx-w*.85)}" y="${n(cy-h*.62)}" width="${n(w)}" height="${n(h)}" rx="${n(w*.14)}" fill="${col}"/><rect x="${n(cx-w*.2)}" y="${n(cy-h*.38)}" width="${n(w)}" height="${n(h)}" rx="${n(w*.14)}" fill="${k.f}" stroke="${C.cream}" stroke-width="${n(z*.07)}"/>`;}
  if(v=='+4') return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(z*.6)}" fill="${C.cream}"/><text x="${n(cx)}" y="${n(cy+z*.26)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(z*.72)}" fill="${C.ink}">+4</text>`;
  return '';
@@ -244,7 +244,7 @@ function sym(c,v,cx,cy,z){
 // so a fanned hand shows both. The chip sits lower and slightly right to clear it.
 // The colored deck's corner: the color's shape as a raised cream badge, with
 // the value inside it in the card's deep color. The chip stays centered.
-const CCF={badgeX:.25,badgeY:.25,badgeSize:.36,triScale:1.12,triDrop:-.045,triLift:-.01,numSize:.22,plusSize:.17,symSize:.14,chipR:.28};
+const CCF={badgeX:.25,badgeY:.25,badgeSize:.36,triScale:.98,starScale:.9,revScale:.8,triDrop:-.04,triLift:-.015,numSize:.22,plusSize:.17,symSize:.14,chipR:.28};
 function ccFace(w,h,c,v){
  const k=CC[c], q=CCF, cx=w/2, cy=h/2, r=w*q.chipR, e=Math.max(1.2,r*.1);
  if(v=='back') return `<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${CC.wild.f}"/><rect x="${n(w*.07)}" y="${n(w*.07)}" width="${n(w*.86)}" height="${n(h-w*.14)}" rx="${n(w*.06)}" fill="url(#lat)" stroke="${C.cream}" stroke-opacity=".85" stroke-width="${n(Math.max(1,w*.03))}"/><circle cx="${n(cx)}" cy="${n(cy+e)}" r="${n(w*.24)}" fill="${C.inkE}"/>${pie(cx,cy,w*.24)}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w*.1)}" fill="${C.cream}"/>`;
@@ -253,7 +253,7 @@ function ccFace(w,h,c,v){
  o+= c=='wild'?pie(cx,cy,r-e*.2):`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r-e*.2)}" fill="${C.cream}"/>`;
  for(let i=0;i<8;i++){const a=i*Math.PI/4;o+=`<rect x="${n(-r*.09)}" y="${n(-r*.06)}" width="${n(r*.18)}" height="${n(r*.12)}" rx="${n(r*.03)}" transform="translate(${n(cx+Math.cos(a)*r*.86)} ${n(cy+Math.sin(a)*r*.86)}) rotate(${i*45+90})" fill="${c=='wild'?C.cream:k.f}" fill-opacity="${c=='wild'?.85:.55}"/>`}
  o+=sym(c,v,cx,cy,r*.62);
- const lab=/^\d$|^\+/.test(v)?v:'', bx=w*q.badgeX, tri=c=="gold", by=w*(q.badgeY+(tri?q.triLift:0)), bz=w*q.badgeSize*(tri?q.triScale:1), be=Math.max(.8,w*.02), iy=by+(tri?w*q.triDrop:0);
+ const lab=/^\d$|^\+/.test(v)?v:'', bx=w*q.badgeX, tri=c=="gold", by=w*(q.badgeY+(tri?q.triLift:0)), bz=w*q.badgeSize*(tri?q.triScale:c=='plum'?q.starScale:1), be=Math.max(.8,w*.02), iy=by+(tri?w*q.triDrop:0);
  let corner=c=='wild'&&v=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/>${pie(bx,by,bz*.46)}`
   :c=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/><circle cx="${n(bx)}" cy="${n(by)}" r="${n(bz*.46)}" fill="${C.cream}"/>`
   :shape(c,bx,by+be,bz,k.d)+shape(c,bx,by,bz,C.cream);
