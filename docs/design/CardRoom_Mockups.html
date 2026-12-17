@@ -113,7 +113,7 @@ code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;ov
 <section class="band strip" id="color">
  <div class="in">
   <h2>The colored deck</h2>
-  <p>For Crazy 8. Four colors in 0–9 plus Skip, Reverse and Draw 2, and two wilds. The center is a cream poker chip, the house piece, rather than an oval. Every color also has a shape, as big as the number and stacked under it in the top-left corner, so a fanned hand shows both and the deck works without color vision. Like the 52-card deck, there's one corner. The palette leaves out green so cards never sink into the felt.</p>
+  <p>For Crazy 8. Four colors in 0–9 plus Skip, Reverse and Draw 2, and two wilds. The center is a cream poker chip, the house piece, rather than an oval. Every color also has a shape: a raised cream badge in the top-left corner with the value inside it, so a fanned hand shows both and the deck works without color vision. Like the 52-card deck, there's one corner. The palette leaves out green so cards never sink into the felt.</p>
   <div class="sheet" id="csheet"></div>
  </div>
 </section>
@@ -225,9 +225,9 @@ const pie=(cx,cy,r)=>{const q=[[r,0,0,r],[0,r,-r,0],[-r,0,0,-r],[0,-r,r,0]];retu
 function shape(c,x,y,z,col){
  switch(c){
   case 'coral': return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(z*.45)}" fill="${col}"/>`;
-  case 'gold': return `<path d="M${n(x)} ${n(y-z*.5)}L${n(x+z*.55)} ${n(y+z*.42)}H${n(x-z*.55)}Z" fill="${col}"/>`;
+  case 'gold': return `<path d="M${n(x-z*.55)} ${n(y-z*.42)}H${n(x+z*.55)}L${n(x)} ${n(y+z*.5)}Z" fill="${col}"/>`;
   case 'cobalt': return `<rect x="${n(x-z*.4)}" y="${n(y-z*.4)}" width="${n(z*.8)}" height="${n(z*.8)}" rx="${n(z*.12)}" fill="${col}"/>`;
-  case 'plum': {const a=z*.55,b=z*.14;return `<path d="M${n(x)} ${n(y-a)}Q${n(x+b)} ${n(y-b)} ${n(x+a)} ${n(y)}Q${n(x+b)} ${n(y+b)} ${n(x)} ${n(y+a)}Q${n(x-b)} ${n(y+b)} ${n(x-a)} ${n(y)}Q${n(x-b)} ${n(y-b)} ${n(x)} ${n(y-a)}Z" fill="${col}"/>`;}
+  case 'plum': {const a=z*.6,b=z*.24;return `<path d="M${n(x)} ${n(y-a)}Q${n(x+b)} ${n(y-b)} ${n(x+a)} ${n(y)}Q${n(x+b)} ${n(y+b)} ${n(x)} ${n(y+a)}Q${n(x-b)} ${n(y+b)} ${n(x-a)} ${n(y)}Q${n(x-b)} ${n(y-b)} ${n(x)} ${n(y-a)}Z" fill="${col}"/>`;}
   default: return pie(x,y,z*.48);
  }
 }
@@ -242,18 +242,24 @@ function sym(c,v,cx,cy,z){
 }
 // The colored deck's corner: the value over its color's shape, the same size,
 // so a fanned hand shows both. The chip sits lower and slightly right to clear it.
-const CCF={idxX:.08,idxBase:.31,idxSize:.32,plusSize:.25,symX:.20,symY:.20,symSize:.24,shapeX:.20,shapeY:.50,shapeSize:.27,chipX:.55,chipY:.6,chipR:.30};
+// The colored deck's corner: the color's shape as a raised cream badge, with
+// the value inside it in the card's deep color. The chip stays centered.
+const CCF={badgeX:.25,badgeY:.25,badgeSize:.36,triScale:1.12,triDrop:-.045,triLift:-.01,numSize:.22,plusSize:.17,symSize:.14,chipR:.28};
 function ccFace(w,h,c,v){
- const k=CC[c], q=CCF, cx=w*q.chipX, cy=h*q.chipY, r=w*q.chipR, e=Math.max(1.2,r*.1);
+ const k=CC[c], q=CCF, cx=w/2, cy=h/2, r=w*q.chipR, e=Math.max(1.2,r*.1);
  if(v=='back') return `<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${CC.wild.f}"/><rect x="${n(w*.07)}" y="${n(w*.07)}" width="${n(w*.86)}" height="${n(h-w*.14)}" rx="${n(w*.06)}" fill="url(#lat)" stroke="${C.cream}" stroke-opacity=".85" stroke-width="${n(Math.max(1,w*.03))}"/><circle cx="${n(cx)}" cy="${n(cy+e)}" r="${n(w*.24)}" fill="${C.inkE}"/>${pie(cx,cy,w*.24)}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w*.1)}" fill="${C.cream}"/>`;
  let o=`<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${k.f}"/><rect x="${n(w*.05)}" y="${n(w*.05)}" width="${n(w*.9)}" height="${n(h-w*.1)}" rx="${n(w*.07)}" fill="none" stroke="${C.cream}" stroke-opacity=".35" stroke-width="${n(Math.max(.8,w*.012))}"/>`;
  o+=`<circle cx="${n(cx)}" cy="${n(cy+e)}" r="${n(r)}" fill="${k.d}"/>`;
  o+= c=='wild'?pie(cx,cy,r-e*.2):`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r-e*.2)}" fill="${C.cream}"/>`;
  for(let i=0;i<8;i++){const a=i*Math.PI/4;o+=`<rect x="${n(-r*.09)}" y="${n(-r*.06)}" width="${n(r*.18)}" height="${n(r*.12)}" rx="${n(r*.03)}" transform="translate(${n(cx+Math.cos(a)*r*.86)} ${n(cy+Math.sin(a)*r*.86)}) rotate(${i*45+90})" fill="${c=='wild'?C.cream:k.f}" fill-opacity="${c=='wild'?.85:.55}"/>`}
  o+=sym(c,v,cx,cy,r*.62);
- const lab=/^\d$|^\+/.test(v)?v:'';
- let corner=lab?`<text x="${n(w*q.idxX)}" y="${n(w*q.idxBase)}" font-family="${F}" font-weight="800" font-size="${n(w*(lab.length>1?q.plusSize:q.idxSize))}" fill="${k.t}">${lab}</text>`:(v=='skip'||v=='rev')?`<g>${sym(c,v,w*q.symX,w*q.symY,w*q.symSize).replaceAll(k.d,k.t)}</g>`:'';
- corner+=c=='wild'?shape(c,w*q.shapeX,w*q.shapeY,w*.18,null):shape(c,w*q.shapeX,w*q.shapeY,w*q.shapeSize,k.t);
+ const lab=/^\d$|^\+/.test(v)?v:'', bx=w*q.badgeX, tri=c=="gold", by=w*(q.badgeY+(tri?q.triLift:0)), bz=w*q.badgeSize*(tri?q.triScale:1), be=Math.max(.8,w*.02), iy=by+(tri?w*q.triDrop:0);
+ let corner=c=='wild'&&v=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/>${pie(bx,by,bz*.46)}`
+  :c=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/><circle cx="${n(bx)}" cy="${n(by)}" r="${n(bz*.46)}" fill="${C.cream}"/>`
+  :shape(c,bx,by+be,bz,k.d)+shape(c,bx,by,bz,C.cream);
+ const ic=c=='wild'?C.ink:k.d;
+ corner+=lab?`<text x="${n(bx)}" y="${n(iy+w*(lab.length>1?.055:.068))}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(w*(lab.length>1?q.plusSize:q.numSize))}" fill="${ic}">${lab}</text>`:(v=='skip'||v=='rev')?sym(c,v,bx,iy,w*q.symSize):'';
+
  o+=corner;
  return o;
 }
