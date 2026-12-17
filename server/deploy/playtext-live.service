@@ -13,7 +13,8 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=8787
 Environment=DATA_DIR=/var/lib/playtext-live
-# Creates /var/lib/playtext-live, owned by the service user (restart snapshots).
+# Creates /var/lib/playtext-live, owned by the service user: rooms.db (room records,
+# and live games across a restart) and backup/ (daily copies, newest 7).
 StateDirectory=playtext-live
 Restart=always
 RestartSec=2

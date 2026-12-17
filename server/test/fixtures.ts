@@ -7,7 +7,7 @@ export type Fixture = { valid: any[]; invalid: any[] };
 /** From dist/test/ back up to the repo root. */
 const DIR = new URL('../../../docs/live-fixtures/', import.meta.url);
 
-export const INBOUND = ['hello', 'ready', 'start', 'rules', 'leaveRoom', 'leaveGame', 'here', 'vote'] as const;
+export const INBOUND = ['hello', 'ready', 'start', 'rules', 'leaveRoom', 'leaveGame', 'here', 'vote', 'log'] as const;
 export const OUTBOUND = [
   'room',
   'countdown',
@@ -19,6 +19,7 @@ export const OUTBOUND = [
   'votes',
   'ended',
   'full',
+  'needLog',
   'error',
 ] as const;
 

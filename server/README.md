@@ -1,23 +1,33 @@
 # PlayText live room server
 
-The room server for live multiplayer games (Phase 13, `docs/LIVE_GAMES_PLAN.md`). This is the **L0 spike**: enough of the protocol to measure the L0 gate on the real box. TypeScript on Node, one dependency (`ws`).
+The room server for live multiplayer games (Phase 13, `docs/LIVE_GAMES_PLAN.md`). It began as the L0 spike and grows Part by Part (S1–S4 in `docs/phases/13_LiveServer_Eights.md`). TypeScript on Node 22.13+, one dependency (`ws`) plus Node's built-in `node:sqlite`.
 
 ## What it has, and what's still to come
 
-| Built (L0 spike + S1) | Comes later in Phase 13 |
+| Built (L0 spike, S1–S3) | Comes later in Phase 13 (S4) |
 |---|---|
-| Rooms keyed by ID; per-room member ids (tokens never broadcast); host = earliest-joined present member | Leave game (`!leave:<seat>`), end votes, 5-auto-skip removal |
-| Ready toggles, the 3-second countdown, the host's early `start`, house rules (`rules`) (S1) | Room records in SQLite for 30 days (the spike keeps rooms in memory, swept 10 min after they go quiet) |
-| `leaveRoom`, and removing members away 10 minutes (S1) | Emotes and quick chat |
-| One-shot `full` status for a full room (no lasting connection) | The `log` / `needLog` recovery after a crash |
+| Rooms keyed by ID; per-room member ids (tokens never broadcast); host = earliest-joined present member | Emotes and quick chat |
+| Ready toggles, the 3-second countdown, the host's early `start`, house rules (`rules`) (S1) | Global limits (rooms, sockets, hellos per IP) |
+| `leaveRoom`; a member away 10 minutes leaves the room but keeps their id and crowns for a return (S1, S3) | JSON event logs and more `/health` fields |
+| One-shot `full` status for a full room (no lasting connection) | |
 | Deal with server-chosen seats and a 64-bit seed (as a decimal string) | |
 | Moves with ordering (`expectSeq`) and `conflict` | |
 | 40 s turn timer, `!skip`, the first `ack` sets the turn, later acks checked (`desync`) | |
-| Rules version (`rv`) check before the deal; protocol version (`pv`) check | |
+| Player states, leave game (`!leave:<seat>`), end votes, auto-skip escalation, the log cap (S2) | |
+| Rules version (`rv`): a supported range per game at `hello`, and the highest ready `rv` at the deal (S3); protocol version (`pv`) check | |
 | Crowns (`wins`), `ended` reasons, 2-minute abandonment | |
 | Reconnect with `gameId` / `gameSeq` (only missed moves resent) | |
-| Restart: SIGTERM saves games and sends close code 1012; start restores them | |
-| Rate limit per socket, 1 KB inbound frames, `/health` | |
+| Room records in SQLite for 30 days idle, a daily backup (S3) | |
+| Restart: SIGTERM saves live games to SQLite and sends close code 1012; start restores them (S3) | |
+| Crash recovery: a lost game is rebuilt from a phone's move log (`needLog` / `log`) (S3) | |
+| Rate limit per socket, 1 KB inbound frames (20 KB for an asked-for `log`), `/health` | |
+
+## Storage
+
+- **Node 22.13 or newer** (`node:sqlite`), on the Droplet and on your Mac, where `deploy.sh` runs the tests first. Your nvm default is 20.17, so switch it once: `nvm alias default 26`.
+- Everything lives in `DATA_DIR` (`/var/lib/playtext-live` on the Droplet, `./data` locally): `rooms.db` (SQLite, WAL mode, so also `rooms.db-wal` and `rooms.db-shm`) and `backup/rooms-YYYYMMDD.db`, one copy per UTC day, newest 7 kept.
+- `rooms.db` holds room records (members with their tokens, names and crowns; host; rules; the game counter) and, only between a shutdown and the next start, the live games. A room idle 30 days is deleted.
+- The spike's `snapshot.json` is no longer read, so rooms from before S3 open fresh. Delete it (and `snapshot.json.loaded`) from `DATA_DIR` after the first S3 deploy.
 
 ## Working on it
 
@@ -57,7 +67,7 @@ sudo cp ~/playtext-live.service /etc/systemd/system/ && sudo systemctl daemon-re
 
 ## Deploying
 
-From your Mac (needs Node 22+ locally):
+From your Mac (needs Node 22.13+ locally, see Storage):
 
 ```bash
 server/deploy/deploy.sh

@@ -34,7 +34,7 @@ Crazy 8 over messages (Phase 8, hidden from the menu) waits on iMessage delivery
 | Server language | TypeScript on Node, with the `ws` library. The server relays and orders moves; the Swift engines on the phones decide legality, so the server never needs Swift for Linux or every `rv` in the wild |
 | Message mode | Live rooms fully replace message-based play for multiplayer games (no fallback) |
 | Room identity | One room per invite bubble. A new invite from the menu is a new room with fresh tallies |
-| Room lifetime | 30 days idle, then deleted. Tune later |
+| Room lifetime | 30 days idle, then deleted. Tune later. Members and crowns are kept in SQLite meanwhile |
 | Room size | At most the game's seat limit of **members** (Eights: 6), spectators included. One socket per member. Anyone beyond that gets no connection: a one-shot status ("game in progress, 6/6") and a Check again button |
 | Minimum to start | 2 players |
 | Host | The person who sent the invite. While they're away, the earliest-joined member who's present is host. It goes back to the sender when they return |
@@ -72,6 +72,7 @@ Crazy 8 over messages (Phase 8, hidden from the menu) waits on iMessage delivery
 
 - The room holds at most the game's seat limit of members (Eights: 6), counting everyone in it, spectators included. **The point is to limit connections:** only members hold a socket.
 - A member stays a member while they're in the waiting room, playing, spectating or briefly disconnected. They stop being one when they close the room for good: they're disconnected for 10 minutes outside a game, or they tap Leave room.
+- **Former members:** someone removed for being away frees their place, but the room record keeps their member id, name and crowns. When they open the room again (and it has space) they come back as the same member, and the inviter is host again. Leave room is on purpose and deletes the record: a return is a new member with no crowns.
 - **Joining mid-game with space left:** the newcomer becomes a member and spectates the game in progress (public information only: card counts and the discard pile, never hands), then plays the next game.
 - **Joining a full room:** no membership and no lasting connection. The server answers `hello` with one `full` frame (game in progress or not, member count, member names and crowns) and closes the socket. The phone shows "Game in progress · 6/6" with the names and a **Check again** button, which repeats the one-shot check. They see nothing of the game itself, and they aren't notified when a place frees up, which would need a held connection.
 - One socket per member token. A new socket for the same token replaces the old one (a phone reopening the room).
@@ -83,7 +84,7 @@ Crazy 8 over messages (Phase 8, hidden from the menu) waits on iMessage delivery
 
 ### Crowns
 
-The room stores a win count per member token, shown as a crown with a number next to each player in the waiting room and in the game header.
+The room stores a win count per member token (kept for former members too, for the room's 30-day life), shown as a crown with a number next to each player in the waiting room and in the game header.
 
 ### Quick chat and emotes
 
@@ -150,19 +151,20 @@ These go into the game's move log like any other move, so replay stays complete.
 - **`rv` (rules version)**, one integer per live game (a `GameType` property). Bump it whenever replay of the same moves could differ, such as a rule fix or a reshuffle change.
   - At each deal the game takes the highest `rv` among the ready players.
   - A ready player with a lower `rv` is un-readied and gets `error {code: "upgrade"}` before the deal. They stay in the waiting room, can't play or spectate that game, and see "Update PlayText to play."
-  - The server also keeps a minimum `rv` per game, to retire old versions.
+  - The server accepts a range per game, `minRv` to `maxRv` (`e8s`: 1 to 1). A `hello` below it gets `error {code: "upgrade"}`, above it `error {code: "bad"}`, and both close the socket. So the deal only sees `rv`s the server knows, and a new `rv` needs a server deploy before the app update that sends it.
   - An older engine never enters a game it would desync, so it can't end games for everyone.
 
 ### What's stored
 
 | Data | Where | Lifetime |
 |---|---|---|
-| Room record: members in join order (token, name, color, wins), host, house rules, last activity | SQLite (one file, WAL mode) | 30 days idle |
-| Current game: id, seed, seat order, `rv`, move log, turn, votes | server memory | until the game ends |
+| Room record: members in join order, current and former (token, name, wins, joined), host, house rules, the game counter and whether its last game ended, last activity | SQLite (one file, WAL mode), written on joins, renames, leaves, rules, deals and game ends, never per move | 30 days idle |
+| Current game: id, seed, seat order, `rv`, move log, turn, votes | server memory; the SQLite `games` table only from a graceful shutdown to the next start | until the game ends |
+| Backups | `backup/rooms-YYYYMMDD.db` next to the database, one per UTC day | newest 7 |
 | Chat and emotes | nowhere | — |
 
 - **`gameId`** is a per-room counter, incremented at each deal. It's in `hello`, `game`, `move` and `ack`, so a phone coming back after a new game started gets that game, not a position in the old log.
-- **Restarts:** on a graceful shutdown (a deploy) the server writes each live game to SQLite and restores it on start; phones reconnect within seconds. On a crash, games in memory are lost. The first player phone to reconnect is then asked for its move log for that `gameId`. Phones hold the whole log, and every phone replays it.
+- **Restarts:** on a graceful shutdown (a deploy) the server writes each live game to SQLite and restores it on start; phones reconnect within seconds. On a crash, games in memory are lost. The first phone to reconnect naming that `gameId` is then asked for its move log (`needLog`). Phones hold the whole log, and every phone replays it. See the protocol's crash-recovery rule.
 
 ### Log budget
 
@@ -199,7 +201,7 @@ These go into the game's move log like any other move, so replay stays complete.
 | `vote` | `end` (true to vote, false to withdraw) | a player still in the game |
 | `emote` / `quick` | `id` | member, rate-limited |
 | `desync` | `gameId`, `seq` | a player |
-| `log` | `gameId`, `moves` | a player, only when the server asks after a crash |
+| `log` | `gameId`, `seed`, `seats`, `rv`, `c`, `moves` (all, server-written included), `next`, `winner?`; up to 20 KB, the one exception to the 1 KB cap | the member the server sent `needLog`, only then |
 
 **Server → client**
 
@@ -217,7 +219,7 @@ These go into the game's move log like any other move, so replay stays complete.
 | `needLog` | `gameId` |
 | `full` | `inGame`, `members` (`name`, `wins`), `cap`; the server closes the socket right after |
 | `emote` / `quick` | `from`, `id` |
-| `error` | `code` (`upgrade`, `rate`, `bad`, `badGame`: a `g` not on the server's game table, closed with 4002) |
+| `error` | `code` (`upgrade`, `rate`, `bad`, `badGame`: a `g` not on the server's game table, closed with 4002). At `hello`, an `rv` below the game's range is `upgrade` (closed with 4001), above it `bad` (closed with 1008) |
 
 **Rules**
 - **Identity:** a `token` is sent only in `hello` and never broadcast. Every frame names members by a per-room member id (1, 2, 3…, in join order, never reused). Valid frames for each type are in `docs/live-fixtures/`.
@@ -227,7 +229,8 @@ These go into the game's move log like any other move, so replay stays complete.
 - **Leaving:** a `!leave:<seat>` takes the seat out at once (no moves, votes or acks; the member spectates) and broadcasts `player {state: "left"}`. Fewer than 2 seats still in ends the game as `short` right after the echo. Otherwise it waits for its first ack like `!skip`: someone else's turn pauses and resumes after the ack with the time it had left, and the leaver's own turn passes with a fresh 40 s. A `move` or `ack` whose `next` names a seat that left is refused.
 - **End vote:** among present players still in the game, fewer than 4 need all of them, 4 or more a majority. A disconnect, return or leave recounts it, and an away voter's vote counts again when they're back.
 - **The log cap:** `floor(15,360 / (maxMoveLength + 1))` moves (`e8s`: 1,706), server-written ones included. The move that reaches it is accepted, then the game ends as `full`, unless that move won.
-- **Per-game tables** (seat limit, `maxMoveLength`) are looked up as own keys only (a `Map`), so `g: "__proto__"` is an unknown game.
+- **Per-game tables** (seat limit, `maxMoveLength`, `minRv`, `maxRv`) are looked up as own keys only (a `Map`), so `g: "__proto__"` is an unknown game.
+- **Crash recovery:** a `hello` naming a `gameId` higher than the room's last game, or its last game when that one has no recorded end and none is running, gets `needLog {gameId}` (the first such member; later ones queue, and the asked member reconnecting is asked again). No deal while it waits. The `log` must have 2 to seat-limit unique seats: those still in are members of the room (current or former; the former ones become away members, if the room has space), and those that left may name any id the room has issued, an `rv` in range, at most the cap of moves, each at most `maxMoveLength`, `!` moves only as `!skip` or `!leave:<seat>`, at least 2 seats not left, and a `next` still in. The server reads only its own `!leave` moves, to mark those seats out; skip counts and votes start empty. A valid log restores the game (`game`, then a fresh 40 s turn for `next`; with `winner`, `ended won` and the crown). An invalid one gets `error bad`, and the next queued member still connected is asked; so is one after 10 s of silence. With none left, `ended {gameId, reason: "abandoned"}`, and readied members get their countdown. A `desync` after a recovery ends it as usual.
 - A phone applies a move, its own included, only when the `moved` echo arrives. One code path, one order.
 - Heartbeats are WebSocket protocol pings (`sendPing`), not app frames.
 

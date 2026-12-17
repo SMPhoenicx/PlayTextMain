@@ -2,24 +2,25 @@
 // front of it and forwards wss://<host>/room/<roomID> and /health.
 
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { MAX_INBOUND_BYTES, parseInbound } from './protocol.js';
-import { Room, admit, type Conn, type Member, type RoomSnapshot } from './room.js';
+import { MAX_LOG_BYTES, parseInbound } from './protocol.js';
+import { Room, admit, type Conn, type Member } from './room.js';
+import { Store } from './store.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
+/** Holds `rooms.db` and `backup/`. */
 const DATA_DIR = process.env.DATA_DIR ?? './data';
-const SNAPSHOT = join(DATA_DIR, 'snapshot.json');
 
 /** 128-bit room IDs in base64url are 22 characters; allow some slack. */
 const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const HELLO_TIMEOUT_MS = 10_000;
 const HEARTBEAT_MS = 30_000;
 const SWEEP_MS = 60_000;
-/** Spike only: L1 keeps room records (members, crowns) for 30 days idle. */
+/** A quiet room leaves memory after this long; its record stays in SQLite. */
 const IDLE_ROOM_MS = 10 * 60_000;
+/** Expiry and the daily backup are checked this often (each runs once a day at most). */
+const MAINTENANCE_MS = 60 * 60_000;
 /** Per-socket token bucket. */
 const RATE_PER_SEC = 10;
 const RATE_BURST = 30;
@@ -40,35 +41,30 @@ const states = new WeakMap<WebSocket, SocketState>();
 
 // MARK: restore
 
-/**
- * Bumped when `RoomSnapshot` changes shape. 1 was the L0 spike's bare array,
- * 2 added member ids (S1), 3 per-seat states and votes (S2).
- */
-const SNAPSHOT_VERSION = 3;
+const store = new Store(DATA_DIR);
 
-if (existsSync(SNAPSHOT)) {
-  try {
-    const file = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as { v?: unknown; rooms?: RoomSnapshot[] };
-    if (file.v === SNAPSHOT_VERSION && Array.isArray(file.rooms)) {
-      let failed = 0;
-      for (const s of file.rooms) {
-        // One bad room (say, a game dropped from the table) mustn't lose the rest.
-        try {
-          rooms.set(s.id, Room.restore(s));
-        } catch {
-          failed++;
-        }
+{
+  // Games saved by the last graceful shutdown. A skipped one is still in its
+  // room's record as never ended, so the phones' logs can recover it.
+  const { games, skipped } = store.takeGames();
+  let restored = 0;
+  let failed = 0;
+  for (const { roomId, game } of games) {
+    try {
+      const rec = store.loadRoom(roomId, Date.now());
+      if (!rec) {
+        failed++;
+        continue;
       }
-      console.log(JSON.stringify({ event: 'restored', rooms: file.rooms.length - failed, failed }));
-    } else {
-      // An older server's games can't be restored into this one; their phones see the room fresh.
-      console.log(JSON.stringify({ event: 'snapshotSkipped', reason: 'version' }));
+      rooms.set(roomId, Room.load(rec, game, undefined, store));
+      restored++;
+    } catch (e) {
+      // One bad game (say, from a game dropped from the table) mustn't lose the rest.
+      failed++;
+      console.error(JSON.stringify({ event: 'restoreFailed', error: e instanceof Error ? e.message : 'unknown' }));
     }
-  } catch (e) {
-    // The error text can quote the file, which holds tokens and names.
-    console.error(JSON.stringify({ event: 'snapshotUnreadable', error: e instanceof Error ? e.name : 'unknown' }));
   }
-  renameSync(SNAPSHOT, `${SNAPSHOT}.loaded`);
+  console.log(JSON.stringify({ event: 'restored', games: restored, failed, skipped }));
 }
 
 // MARK: HTTP
@@ -95,7 +91,8 @@ const http = createServer((req, res) => {
 
 // MARK: WebSocket
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_INBOUND_BYTES });
+// Up to a log's size: parseInbound holds every other frame to 1 KB.
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_LOG_BYTES });
 
 http.on('upgrade', (req, socket, head) => {
   const m = /^\/room\/([^/?#]+)$/.exec(req.url ?? '');
@@ -135,14 +132,15 @@ function onConnection(ws: WebSocket, roomId: string): void {
   });
 
   ws.on('message', (data, isBinary) => {
+    if (stopping) return; // the database is closed; the phone reconnects after 1012
     if (isBinary) return ws.close(1003, 'text only');
     if (!takeToken(st)) return conn.send({ t: 'error', code: 'rate' });
-    const f = parseInbound(data.toString());
+    const f = parseInbound(data.toString(), st.room?.awaitingLogFrom(st.member) ?? false);
     if (!f) return conn.send({ t: 'error', code: 'bad' });
 
     if (!st.member) {
       if (f.t !== 'hello') return conn.send({ t: 'error', code: 'bad' });
-      const joined = admit(rooms, roomId, conn, f);
+      const joined = admit(rooms, roomId, conn, f, undefined, store);
       if (!joined) return;
       st.room = joined.room;
       st.member = joined.member;
@@ -187,9 +185,27 @@ const heartbeat = setInterval(() => {
 const sweep = setInterval(() => {
   const now = Date.now();
   for (const [id, r] of rooms) {
-    if (r.connectedCount === 0 && !r.hasGame && now - r.lastActive > IDLE_ROOM_MS) rooms.delete(id);
+    if (r.connectedCount === 0 && !r.busy && now - r.lastActive > IDLE_ROOM_MS) rooms.delete(id);
   }
 }, SWEEP_MS);
+
+function maintain(): void {
+  const now = Date.now();
+  try {
+    const expired = store.expire(now);
+    if (expired > 0) console.log(JSON.stringify({ event: 'expired', rooms: expired }));
+  } catch (e) {
+    console.error(JSON.stringify({ event: 'expireFailed', error: e instanceof Error ? e.message : 'unknown' }));
+  }
+  try {
+    const file = store.backup(now);
+    if (file) console.log(JSON.stringify({ event: 'backup', file }));
+  } catch (e) {
+    console.error(JSON.stringify({ event: 'backupFailed', error: e instanceof Error ? e.message : 'unknown' }));
+  }
+}
+maintain();
+const maintenance = setInterval(maintain, MAINTENANCE_MS);
 
 // MARK: shutdown (a deploy): save games, tell phones to reconnect
 
@@ -197,16 +213,20 @@ let stopping = false;
 function shutdown(signal: string): void {
   if (stopping) return;
   stopping = true;
-  console.log(`${signal}: saving ${rooms.size} rooms`);
   clearInterval(heartbeat);
   clearInterval(sweep);
+  clearInterval(maintenance);
+  // Room records are already saved at every change; only live games need writing.
+  const games = [...rooms].flatMap(([roomId, r]) => {
+    const game = r.gameSnapshot();
+    return game ? [{ roomId, game }] : [];
+  });
   try {
-    mkdirSync(DATA_DIR, { recursive: true });
-    const snaps = [...rooms.values()].filter((r) => r.hasGame || r.members.size > 0).map((r) => r.snapshot());
-    writeFileSync(`${SNAPSHOT}.tmp`, JSON.stringify({ v: SNAPSHOT_VERSION, rooms: snaps }));
-    renameSync(`${SNAPSHOT}.tmp`, SNAPSHOT);
+    store.saveGames(games);
+    store.close();
+    console.log(JSON.stringify({ event: 'shutdown', signal, games: games.length }));
   } catch (e) {
-    console.error('snapshot failed', e);
+    console.error(JSON.stringify({ event: 'saveGamesFailed', error: e instanceof Error ? e.message : 'unknown' }));
   }
   for (const ws of wss.clients) ws.close(1012, 'restarting');
   http.close();

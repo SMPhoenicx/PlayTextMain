@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, CloseCode, admit, type Member } from '../src/room.js';
+import { Room, CloseCode, admit, type Member, type RoomRecord, type RoomStore } from '../src/room.js';
+import { Store } from '../src/store.js';
 import {
   ABANDON_MS,
   ACK_TIMEOUT_MS,
@@ -10,10 +11,13 @@ import {
   TURN_MS,
   gameInfo,
   maxMoves,
+  LOG_WAIT_MS,
+  ROOM_TTL_MS,
   type Hello,
   type Inbound,
+  type Log,
 } from '../src/protocol.js';
-import { FakeConn, FakeTimers, sentFrames } from './fakes.js';
+import { FakeConn, FakeTimers, sentFrames, tempStore } from './fakes.js';
 import { OUTBOUND, fixture, matchesValid } from './fixtures.js';
 
 // MARK: helpers
@@ -30,12 +34,39 @@ const hello = (token: string, extra: Partial<Hello> = {}): Hello => ({
   ...extra,
 });
 
-const newRoom = (timers = new FakeTimers()) => new Room('room-0123456789abcdef', 'e8s', timers);
+const ROOM_ID = 'room-0123456789abcdef';
+const newRoom = (timers = new FakeTimers(), store: Store | null = null) => new Room(ROOM_ID, 'e8s', timers, store);
+
+/**
+ * A graceful restart, as server.ts does it: the live game goes through the
+ * games table, and the room comes back from its record on fresh timers.
+ */
+function restart(room: Room, store: Store, timers = new FakeTimers()): Room {
+  const game = room.gameSnapshot();
+  store.saveGames(game ? [{ roomId: room.id, game }] : []);
+  const { games } = store.takeGames();
+  return Room.load(store.loadRoom(room.id, timers.now())!, games[0]?.game ?? null, timers, store);
+}
+
+/**
+ * Runs `fn` with e8s accepting rv 1 to `maxRv`, as a server deployed ahead of
+ * an app update would, so the deal's own rv check has two versions to sort.
+ */
+function withMaxRv(maxRv: number, fn: () => void): void {
+  const info = gameInfo('e8s')!;
+  const saved = info.maxRv;
+  info.maxRv = maxRv;
+  try {
+    fn();
+  } finally {
+    info.maxRv = saved;
+  }
+}
 
 /** A room with `n` members connected, host first. Member i has token tkn_p<i> and id i + 1. */
-function setup(n: number) {
+function setup(n: number, store: Store | null = null) {
   const timers = new FakeTimers();
-  const room = newRoom(timers);
+  const room = newRoom(timers, store);
   const conns: FakeConn[] = [];
   const members: Member[] = [];
   for (let i = 0; i < n; i++) {
@@ -47,8 +78,8 @@ function setup(n: number) {
 }
 
 /** Everyone readies, the countdown deals, and per seat we get the member and connection. */
-function started(n: number) {
-  const s = setup(n);
+function started(n: number, store: Store | null = null) {
+  const s = setup(n, store);
   for (const m of s.members) s.room.handle(m, m.conn!, { t: 'ready', on: true });
   s.timers.advance(COUNTDOWN_MS);
   const game = s.conns[0]!.last('game');
@@ -297,7 +328,7 @@ test('a ready member back from away during the countdown gets the time left', ()
   assert.deepEqual([...c.last('game').seats].sort(), [1, 2, 3]);
 });
 
-test('a countdown that reaches zero but fails the rules-version check is called off', () => {
+test('a countdown that reaches zero but fails the rules-version check is called off', () => withMaxRv(2, () => {
   const timers = new FakeTimers();
   const room = newRoom(timers);
   const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
@@ -311,7 +342,7 @@ test('a countdown that reaches zero but fails the rules-version check is called 
   assert.equal(room.hasGame, false);
   assert.deepEqual(conns[0]!.all('countdown').map((f) => f.inMs), [COUNTDOWN_MS, null]);
   assert.equal(conns[1]!.last('error').code, 'upgrade');
-});
+}));
 
 test('the host starting during the countdown deals once', () => {
   const { room, timers, conns, members } = setup(2);
@@ -382,7 +413,7 @@ test('the deal sends a 64-bit seed and a 40 s turn for seat 0', () => {
   for (const c of conns) assert.equal(c.last('game').gameId, 1);
 });
 
-test('a ready player on an older rules version is un-readied with the upgrade error and left out', () => {
+test('a ready player on an older rules version is un-readied with the upgrade error and left out', () => withMaxRv(2, () => {
   const room = newRoom(new FakeTimers());
   const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
   const ms = [
@@ -403,7 +434,7 @@ test('a ready player on an older rules version is un-readied with the upgrade er
   const game = conns[0]!.last('game');
   assert.deepEqual([...game.seats].sort(), [1, 2]);
   assert.equal(game.rv, 2);
-});
+}));
 
 // MARK: house rules
 
@@ -625,8 +656,9 @@ test('a game with no seated player connected is discarded after 2 minutes, unles
 
 // MARK: restart
 
-test('a snapshot restores members, ids, crowns, rules, the game and the time left on the turn', () => {
-  const s = setup(2);
+test('a restart restores members, ids, rules, the game and the time left on the turn', () => {
+  const store = tempStore();
+  const s = setup(2, store);
   s.room.handle(s.members[0]!, s.members[0]!.conn!, { t: 'rules', c: 'd=1' });
   for (const m of s.members) s.room.handle(m, m.conn!, { t: 'ready', on: true });
   s.timers.advance(COUNTDOWN_MS);
@@ -635,10 +667,10 @@ test('a snapshot restores members, ids, crowns, rules, the game and the time lef
   const waiter = s.members.find((m) => m.id === seats[1])!;
   s.room.handle(mover, mover.conn!, { t: 'move', gameId: 1, expectSeq: 1, move: 'a', next: 1 });
   s.timers.advance(15_000);
-  const snap = JSON.parse(JSON.stringify(s.room.snapshot()));
+  const seed = s.conns[0]!.last('game').seed;
 
   const t2 = new FakeTimers();
-  const restored = Room.restore(snap, t2);
+  const restored = restart(s.room, store, t2);
   const c = new FakeConn();
   const back = restored.hello(c, hello(waiter.token, { gameId: 1, gameSeq: 0 }))!;
   assert.equal(back.id, waiter.id);
@@ -647,7 +679,7 @@ test('a snapshot restores members, ids, crowns, rules, the game and the time lef
   assert.deepEqual(game.seats, seats);
   assert.equal(game.c, 'd=1');
   assert.deepEqual(game.turn, { seat: 1, inMs: TURN_MS - 15_000 });
-  assert.equal(game.seed, snap.current.seed);
+  assert.equal(game.seed, seed);
   assert.equal(roomOf(c).rules, 'd=1');
 
   const late = restored.hello(new FakeConn(), hello(tok('late')))!;
@@ -657,24 +689,16 @@ test('a snapshot restores members, ids, crowns, rules, the game and the time lef
   assert.equal(c.last('moved').move, '!skip');
 });
 
-test('a restored room removes members who stay away, but keeps the seated ones', () => {
-  const s = setup(3);
+test('a restored room keeps the seats as members, and everyone else returns as a former member', () => {
+  const store = tempStore();
+  const s = setup(3, store);
   s.room.handle(s.members[0]!, s.members[0]!.conn!, { t: 'ready', on: true });
   s.room.handle(s.members[1]!, s.members[1]!.conn!, { t: 'ready', on: true });
   s.room.handle(s.members[0]!, s.members[0]!.conn!, { t: 'start' }); // p2 spectates
-  const [first, second] = s.conns[0]!.last('game').seats as number[];
-  const t2 = new FakeTimers();
-  const restored = Room.restore(JSON.parse(JSON.stringify(s.room.snapshot())), t2);
-  const c = new FakeConn();
-  const mover = restored.hello(c, hello(tok(`p${first! - 1}`)))!;
-  // Keep the game going with only seat 0 back, passing the turn to itself.
-  for (let seq = 1; seq <= IDLE_MEMBER_MS / 1_000; seq++) {
-    t2.advance(1_000);
-    restored.handle(mover, c, { t: 'move', gameId: 1, expectSeq: seq, move: 'd', next: 0 });
-  }
-  assert.equal(restored.hasGame, true);
-  assert.equal(restored.members.has(tok('p2')), false); // the spectator's 10 minutes ran out
-  assert.equal(restored.members.has(tok(`p${second! - 1}`)), true); // seated: kept until the game ends
+  const restored = restart(s.room, store);
+  assert.deepEqual([...restored.members.keys()].sort(), [tok('p0'), tok('p1')]);
+  const back = restored.hello(new FakeConn(), hello(tok('p2')))!;
+  assert.equal(back.id, 3);
 });
 
 // MARK: game tables
@@ -1090,13 +1114,13 @@ test(`a move longer than the game's longest is refused`, () => {
   assert.equal(s.bySeat[0]!.conn.last('moved').seq, 1);
 });
 
-test('a snapshot keeps who left, the skip counts and the votes', () => {
-  const s = started(4);
+test('a restart keeps who left and the votes', () => {
+  const store = tempStore();
+  const s = started(4, store);
   act(s, 3, { t: 'leaveGame' });
   act(s, 0, { t: 'ack', gameId: 1, seq: 1, next: 0 });
   act(s, 1, { t: 'vote', end: true });
-  const t2 = new FakeTimers();
-  const restored = Room.restore(JSON.parse(JSON.stringify(s.room.snapshot())), t2);
+  const restored = restart(s.room, store);
   const conns = s.bySeat.slice(0, 3).map((p) => {
     const c = new FakeConn();
     restored.hello(c, hello(p.member.token));
@@ -1107,20 +1131,512 @@ test('a snapshot keeps who left, the skip counts and the votes', () => {
   assert.deepEqual(game.votes, { yes: [s.bySeat[1]!.member.id], needed: 3 });
 });
 
-test('a snapshot keeps instant skips and a turn a leave paused', () => {
-  const s = started(3);
+test('a restart keeps instant skips and a turn a leave paused', () => {
+  const store = tempStore();
+  const s = started(3, store);
   s.room.disconnect(s.bySeat[1]!.conn);
   let seq = 0;
   for (let i = 0; i < 2; i++) seq = idleRound(s, seq, 1).seq; // seat 1 is in instant mode
   s.timers.advance(10_000);
   act(s, 2, { t: 'leaveGame' }); // pauses seat 0's turn, 30 s left
-  const restored = Room.restore(JSON.parse(JSON.stringify(s.room.snapshot())), new FakeTimers());
+  const restored = restart(s.room, store);
   const c0 = new FakeConn();
   const p0 = restored.hello(c0, hello(s.bySeat[0]!.member.token))!;
   restored.handle(p0, c0, { t: 'ack', gameId: 1, seq: seq + 1, next: 0 });
   assert.deepEqual(c0.last('turn'), { t: 'turn', gameId: 1, seat: 0, inMs: TURN_MS - 10_000 });
   restored.handle(p0, c0, { t: 'move', gameId: 1, expectSeq: seq + 2, move: 'd', next: 1 });
   assert.equal(c0.last('moved').turn.inMs, 0);
+});
+
+// MARK: storage
+
+/** A member's socket through admit, as server.ts opens one. */
+function join(rooms: Map<string, Room>, store: Store, timers: FakeTimers, token: string, extra: Partial<Hello> = {}) {
+  const conn = new FakeConn();
+  const joined = admit(rooms, ROOM_ID, conn, hello(token, extra), timers, store);
+  return { conn, member: joined?.member ?? null, room: joined?.room ?? null };
+}
+
+test('members, ids and crowns outlive the room leaving memory', () => {
+  const store = tempStore();
+  const s = started(2, store);
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'w', next: 1, winner: 0 });
+  const winner = s.bySeat[0]!.member;
+
+  const rooms = new Map<string, Room>(); // a fresh process, or the sweep unloaded it
+  const timers = new FakeTimers();
+  const a = join(rooms, store, timers, tok('p1'));
+  assert.equal(a.member!.id, 2);
+  assert.deepEqual(roomOf(a.conn).members.map((m: any) => m.id), [2]); // p0 hasn't come back yet
+  const b = join(rooms, store, timers, tok('p0'));
+  assert.equal(b.member!.id, 1);
+  assert.equal(roomOf(b.conn).host, 1);
+  assert.deepEqual(winsOf(b.conn), [winner.id === 1 ? 1 : 0, winner.id === 2 ? 1 : 0]);
+  const c = join(rooms, store, timers, tok('new'));
+  assert.equal(c.member!.id, 3);
+});
+
+test('an expired room opens fresh with the same id and zero crowns', () => {
+  const store = tempStore();
+  const s = started(2, store);
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'w', next: 1, winner: 0 });
+  const timers = new FakeTimers();
+  timers.advance(s.timers.now() + ROOM_TTL_MS + 1); // just past 30 days from its last save
+  const rooms = new Map<string, Room>();
+  const back = join(rooms, store, timers, s.bySeat[0]!.member.token);
+  assert.equal(back.member!.id, 1);
+  assert.deepEqual(winsOf(back.conn), [0]);
+  assert.equal(back.room!.id, ROOM_ID);
+});
+
+test('a stored room of another game refuses the hello as badGame', () => {
+  const store = tempStore();
+  const rec: RoomRecord = {
+    id: ROOM_ID, game: 'old', hostMember: null, nextMemberId: 1, rules: null,
+    lastGameId: 0, lastGameEnded: true, lastActive: 0, members: [],
+  };
+  store.saveRoom(rec);
+  const r = join(new Map(), store, new FakeTimers(), tok('p0'));
+  assert.equal(r.member, null);
+  assert.equal(r.conn.closed?.code, CloseCode.badGame);
+});
+
+test('a store that cannot load refuses the socket rather than open the room fresh', () => {
+  const broken: RoomStore = {
+    loadRoom: () => { throw new Error('disk I/O error'); },
+    saveRoom: () => {},
+  };
+  const conn = new FakeConn();
+  const rooms = new Map<string, Room>();
+  assert.equal(admit(rooms, ROOM_ID, conn, hello(tok('p0')), new FakeTimers(), broken as Store), null);
+  assert.equal(conn.closed?.code, CloseCode.storage);
+  assert.equal(rooms.size, 0);
+});
+
+test('a store that cannot save leaves the room playing in memory', () => {
+  const failing: RoomStore = { loadRoom: () => null, saveRoom: () => { throw new Error('database or disk is full'); } };
+  const timers = new FakeTimers();
+  const room = new Room(ROOM_ID, 'e8s', timers, failing);
+  const ms = [0, 1].map((i) => room.hello(new FakeConn(), hello(tok(`p${i}`)))!);
+  for (const m of ms) room.handle(m, m.conn!, { t: 'ready', on: true });
+  timers.advance(COUNTDOWN_MS);
+  assert.equal(room.hasGame, true);
+});
+
+/** A store that keeps every record it's given, newest last. */
+function recordingStore(): RoomStore & { saves: RoomRecord[] } {
+  const saves: RoomRecord[] = [];
+  return { saves, loadRoom: () => null, saveRoom: (r) => void saves.push(structuredClone(r)) };
+}
+
+test('the record is written on join, rename, rules, deal and game end, never per move', () => {
+  const store = recordingStore();
+  const timers = new FakeTimers();
+  const room = new Room(ROOM_ID, 'e8s', timers, store);
+  const c0 = new FakeConn();
+  const p0 = room.hello(c0, hello(tok('p0')))!;
+  const p1 = room.hello(new FakeConn(), hello(tok('p1')))!;
+  assert.equal(store.saves.length, 2);
+  room.hello(new FakeConn(), hello(tok('p1'), { name: 'Robin' })); // a rename (and a new socket)
+  assert.equal(store.saves.at(-1)!.members[1]!.name, 'Robin');
+  room.handle(p0, c0, { t: 'rules', c: 'd=1' });
+  assert.equal(store.saves.at(-1)!.rules, 'd=1');
+  const before = store.saves.length;
+  room.handle(p0, p0.conn!, { t: 'ready', on: true });
+  room.handle(p1, p1.conn!, { t: 'ready', on: true });
+  assert.equal(store.saves.length, before); // ready isn't stored
+  timers.advance(COUNTDOWN_MS);
+  assert.deepEqual(
+    { id: store.saves.at(-1)!.lastGameId, ended: store.saves.at(-1)!.lastGameEnded },
+    { id: 1, ended: false },
+  );
+  const seats = c0.last('game').seats as number[];
+  const mover = seats[0] === p0.id ? p0 : p1;
+  const dealt = store.saves.length;
+  room.handle(mover, mover.conn!, { t: 'move', gameId: 1, expectSeq: 1, move: 'd', next: 1 });
+  timers.advance(TURN_MS); // a server-written !skip
+  assert.equal(store.saves.length, dealt);
+  room.handle(mover, mover.conn!, { t: 'ack', gameId: 1, seq: 2, next: 0, winner: 0 });
+  const end = store.saves.at(-1)!;
+  assert.equal(end.lastGameEnded, true);
+  assert.equal(end.members.find((m) => m.id === seats[0])!.wins, 1);
+  assert.equal(end.hostMember, 1);
+});
+
+// MARK: former members
+
+test('a member removed for being away comes back with their id, crowns and host', () => {
+  const store = recordingStore();
+  const timers = new FakeTimers();
+  const room = new Room(ROOM_ID, 'e8s', timers, store);
+  const c0 = new FakeConn();
+  const host = room.hello(c0, hello(tok('p0')))!;
+  const c1 = new FakeConn();
+  const other = room.hello(c1, hello(tok('p1')))!;
+  for (const m of [host, other]) room.handle(m, m.conn!, { t: 'ready', on: true });
+  timers.advance(COUNTDOWN_MS);
+  const seats = c0.last('game').seats as number[];
+  const first = seats[0] === host.id ? host : other;
+  room.handle(first, first.conn!, { t: 'move', gameId: 1, expectSeq: 1, move: 'w', next: 1, winner: 0 });
+
+  room.disconnect(c0);
+  timers.advance(IDLE_MEMBER_MS);
+  assert.deepEqual(roomOf(c1).members.map((m: any) => m.id), [2]);
+  assert.equal(roomOf(c1).host, 2);
+  assert.deepEqual(store.saves.at(-1)!.members.map((m) => m.id), [1, 2]); // still on record
+
+  const back = new FakeConn();
+  assert.equal(room.hello(back, hello(tok('p0')))!.id, 1);
+  assert.equal(roomOf(back).host, 1);
+  assert.deepEqual(winsOf(back), [first === host ? 1 : 0, first === host ? 0 : 1]);
+});
+
+test('former members free their place: a full room refuses them until one opens', () => {
+  const { room, timers, conns } = setup(6);
+  room.disconnect(conns[0]!);
+  timers.advance(IDLE_MEMBER_MS);
+  const late = room.hello(new FakeConn(), hello(tok('late')))!;
+  assert.equal(late.id, 7);
+  const refused = new FakeConn();
+  assert.equal(room.hello(refused, hello(tok('p0'))), null);
+  assert.equal(refused.closed?.code, CloseCode.full);
+  room.handle(late, late.conn!, { t: 'leaveRoom' });
+  assert.equal(room.hello(new FakeConn(), hello(tok('p0')))!.id, 1);
+});
+
+// MARK: crash recovery
+
+/**
+ * A 2-player game that the server loses: one move in, then the process dies
+ * (no games row; the record says game 1 never ended). `back` reconnects a
+ * seat's phone to the new process.
+ */
+function crashed(n = 2) {
+  const store = tempStore();
+  const s = started(n, store);
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'd', next: 1 });
+  const rooms = new Map<string, Room>();
+  const timers = new FakeTimers();
+  const back = (seat: number, extra: Partial<Hello> = { gameId: 1, gameSeq: 1 }) => {
+    const r = join(rooms, store, timers, s.bySeat[seat]!.member.token, extra);
+    return { conn: r.conn, member: r.member!, room: r.room! };
+  };
+  const seats = s.game.seats as number[];
+  const log = (over: Partial<Log> = {}): Log => ({
+    t: 'log', gameId: 1, seed: s.game.seed, seats, rv: 1, c: null, moves: ['d'], next: 1, ...over,
+  });
+  return { s, store, rooms, timers, back, seats, log };
+}
+
+test('the last dealt game with no recorded end is asked for, from the first phone back only', () => {
+  const k = crashed();
+  const a = k.back(0);
+  assert.deepEqual(a.conn.last('needLog'), { t: 'needLog', gameId: 1 });
+  assert.equal(a.room.awaitingLogFrom(a.member), true);
+  const b = k.back(1);
+  assert.equal(b.conn.last('needLog'), undefined); // one request at a time
+  assert.equal(a.room.awaitingLogFrom(b.member), false);
+});
+
+test('a valid log restores the game for everyone and starts the turn for next', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  a.room.handle(a.member, a.conn, k.log());
+  for (const c of [a.conn, b.conn]) {
+    const g = c.last('game');
+    assert.equal(g.gameId, 1);
+    assert.deepEqual(g.seats, k.seats);
+    assert.deepEqual(g.moves, ['d']);
+    assert.deepEqual(g.turn, { seat: 1, inMs: TURN_MS });
+  }
+  assert.equal(a.room.awaitingLogFrom(a.member), false);
+  k.timers.advance(TURN_MS);
+  assert.equal(a.conn.last('moved').move, '!skip');
+  assert.equal(a.conn.last('moved').seq, 2);
+});
+
+test('a log can name a seat whose phone is not back yet: they return as an away player', () => {
+  const k = crashed();
+  const a = k.back(0);
+  a.room.handle(a.member, a.conn, k.log());
+  const g = a.conn.last('game');
+  assert.deepEqual(g.players.map((p: any) => p.state), ['here', 'away']);
+  const b = k.back(1);
+  assert.equal(b.member.id, k.seats[1]);
+  assert.equal(b.conn.last('game').moves.length, 0); // it named seq 1, the restored log's end
+  assert.equal(b.conn.last('needLog'), undefined);
+});
+
+test('a hello naming a game newer than any the room has is asked for too', () => {
+  const store = tempStore();
+  const rooms = new Map<string, Room>();
+  const timers = new FakeTimers();
+  join(rooms, store, timers, tok('p0'));
+  const b = join(rooms, store, timers, tok('p1'), { gameId: 5, gameSeq: 3 });
+  assert.deepEqual(b.conn.last('needLog'), { t: 'needLog', gameId: 5 });
+  b.room!.handle(b.member!, b.conn, {
+    t: 'log', gameId: 5, seed: '9', seats: [2, 1], rv: 1, c: null, moves: ['a', 'b', 'c'], next: 1,
+  });
+  assert.equal(b.conn.last('game').gameId, 5);
+  b.room!.handle(b.member!, b.conn, { t: 'desync', gameId: 5, seq: 3 });
+  assert.equal(b.conn.last('ended').reason, 'desync');
+  // The counter moved past the recovered game, so the next deal is game 6.
+  const p0 = b.room!.members.get(tok('p0'))!;
+  b.room!.handle(p0, p0.conn!, { t: 'ready', on: true });
+  b.room!.handle(b.member!, b.conn, { t: 'ready', on: true });
+  timers.advance(COUNTDOWN_MS);
+  assert.equal(b.conn.last('game').gameId, 6);
+});
+
+test('a hello naming a finished game, or an older one, asks for nothing', () => {
+  const store = tempStore();
+  const s = started(2, store);
+  act(s, 0, { t: 'move', gameId: 1, expectSeq: 1, move: 'w', next: 1, winner: 0 });
+  const rooms = new Map<string, Room>();
+  const timers = new FakeTimers();
+  assert.equal(join(rooms, store, timers, tok('p0'), { gameId: 1, gameSeq: 1 }).conn.last('needLog'), undefined);
+  assert.equal(join(rooms, store, timers, tok('p1'), { gameId: 0 }).conn.last('needLog'), undefined);
+});
+
+for (const [what, over] of [
+  ['a seat that is no member of the room', { seats: [1, 9] }],
+  ['a repeated seat', { seats: [1, 1] }],
+  ['one seat', { seats: [1], next: 0 }],
+  ['an rv out of range', { rv: 2 }],
+  ['more moves than the cap', { moves: Array(maxMoves(gameInfo('e8s')!) + 1).fill('d') }],
+  ['a move longer than the game allows', { moves: ['p:R5:xyzw'] }],
+  ['a reserved move in the wrong form', { moves: ['!leave:01'] }],
+  ['a leave of a seat out of range', { moves: ['!leave:3'] }],
+  ['leaves down to one seat', { moves: ['!leave:1', '!leave:2'], next: 0 }],
+  ['a next that left', { moves: ['!leave:1', 'd'], next: 1, seats: [1, 2, 3] }],
+  ['a winner out of range', { winner: 3 }],
+] as [string, Partial<Log>][]) {
+  test(`a log with ${what} is refused, and the next phone is asked`, () => {
+    const k = crashed(3);
+    const a = k.back(0);
+    const b = k.back(1);
+    a.room.handle(a.member, a.conn, k.log(over));
+    assert.equal(a.conn.last('error').code, 'bad');
+    assert.equal(a.room.hasGame, false);
+    assert.deepEqual(b.conn.last('needLog'), { t: 'needLog', gameId: 1 });
+  });
+}
+
+test('a log from a phone that was not asked, or for another game, changes nothing', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  b.room.handle(b.member, b.conn, k.log());
+  assert.equal(b.conn.last('error').code, 'bad');
+  a.room.handle(a.member, a.conn, k.log({ gameId: 2 }));
+  assert.equal(a.room.hasGame, false);
+  assert.equal(a.room.awaitingLogFrom(a.member), true); // still waiting on the first phone
+  a.room.handle(a.member, a.conn, k.log());
+  assert.equal(a.room.hasGame, true);
+});
+
+test('with no log in 10 s the next phone is asked, then the game is given up as abandoned', () => {
+  const k = crashed(3);
+  const a = k.back(0);
+  const b = k.back(1);
+  const c = k.back(2);
+  c.room.disconnect(c.conn); // gone before its turn comes: skipped
+  k.timers.advance(LOG_WAIT_MS - 1);
+  assert.equal(b.conn.last('needLog'), undefined);
+  k.timers.advance(1);
+  assert.deepEqual(b.conn.last('needLog'), { t: 'needLog', gameId: 1 });
+  k.timers.advance(LOG_WAIT_MS);
+  assert.deepEqual(a.conn.last('ended'), { t: 'ended', gameId: 1, reason: 'abandoned' });
+  assert.equal(c.conn.last('needLog'), undefined);
+  // Given up for good: a phone naming it again asks for nothing, and the next deal is game 2.
+  const again = k.back(2);
+  assert.equal(again.conn.last('needLog'), undefined);
+  a.room.handle(a.member, a.conn, { t: 'ready', on: true });
+  b.room.handle(b.member, b.conn, { t: 'ready', on: true });
+  again.room.handle(again.member, again.conn, { t: 'ready', on: true });
+  k.timers.advance(COUNTDOWN_MS);
+  assert.equal(a.conn.last('game').gameId, 2);
+});
+
+test('the asked phone reconnecting is asked again on its new socket', () => {
+  const k = crashed();
+  k.back(0);
+  const again = k.back(0);
+  assert.deepEqual(again.conn.last('needLog'), { t: 'needLog', gameId: 1 });
+  again.room.handle(again.member, again.conn, k.log());
+  assert.equal(again.room.hasGame, true);
+});
+
+test('no deal while a lost game is being asked for', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  for (const p of [a, b]) p.room.handle(p.member, p.conn, { t: 'ready', on: true });
+  assert.equal(a.conn.last('countdown'), undefined);
+  a.room.handle(a.member, a.conn, { t: 'start' });
+  assert.equal(a.room.hasGame, false);
+  assert.equal(a.conn.last('error').code, 'bad');
+});
+
+test('leaves in a log keep those seats out', () => {
+  const k = crashed(3);
+  const a = k.back(0);
+  a.room.handle(a.member, a.conn, k.log({ moves: ['d', '!leave:2'], next: 0 }));
+  const g = a.conn.last('game');
+  assert.deepEqual(g.players.map((p: any) => p.state), ['here', 'away', 'left']);
+  a.room.handle(a.member, a.conn, { t: 'move', gameId: 1, expectSeq: 3, move: 'd', next: 2 });
+  assert.equal(a.conn.last('error').code, 'bad');
+});
+
+test('a log that names a winner ends the game with the crown', () => {
+  const k = crashed();
+  const a = k.back(0);
+  a.room.handle(a.member, a.conn, k.log({ moves: ['d', 'w'], next: 0, winner: 1 }));
+  assert.deepEqual(a.conn.last('ended'), { t: 'ended', gameId: 1, reason: 'won', winner: k.seats[1] });
+  const b = k.back(1);
+  assert.equal(roomOf(b.conn).members.find((m: any) => m.id === k.seats[1]).wins, 1);
+});
+
+test('a desync after a recovery ends the game with no crown', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  a.room.handle(a.member, a.conn, k.log());
+  b.room.handle(b.member, b.conn, { t: 'desync', gameId: 1, seq: 1 });
+  assert.equal(a.conn.last('ended').reason, 'desync');
+  assert.deepEqual(winsOf(a.conn), [0, 0]);
+});
+
+test('a game where a player left the room can still be recovered; their seat stays out', () => {
+  const k = crashed(3);
+  const leaver = k.s.bySeat[2]!;
+  k.s.room.handle(leaver.member, leaver.conn, { t: 'leaveRoom' }); // writes !leave:2, then no record
+  const a = k.back(0);
+  a.room.handle(a.member, a.conn, k.log({ moves: ['d', '!leave:2'], next: 0 }));
+  assert.equal(a.room.hasGame, true);
+  assert.deepEqual(a.conn.last('game').players.map((p: any) => p.state), ['here', 'away', 'left']);
+  assert.equal(a.room.members.has(leaver.member.token), false);
+  // An id the room never issued is refused even for a seat that left.
+  const k2 = crashed(3);
+  const a2 = k2.back(0);
+  a2.room.handle(a2.member, a2.conn, k2.log({ seats: [k2.seats[0]!, k2.seats[1]!, 99], moves: ['!leave:2'], next: 0 }));
+  assert.equal(a2.room.hasGame, false);
+});
+
+test('reviving former seats must fit the room', () => {
+  const k = crashed();
+  const a = k.back(0);
+  for (let i = 0; i < 5; i++) join(k.rooms, k.store, k.timers, tok(`new${i}`)); // the room is full
+  a.room.handle(a.member, a.conn, k.log());
+  assert.equal(a.conn.last('error').code, 'bad');
+  assert.equal(a.room.hasGame, false);
+});
+
+test('a seated player away since before the recovery is not removed from the room mid-game', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  b.room.disconnect(b.conn); // their idle clock starts: there's no game yet
+  a.room.handle(a.member, a.conn, k.log());
+  k.timers.advance(IDLE_MEMBER_MS);
+  assert.equal(a.room.members.has(b.member.token), true);
+  assert.deepEqual(roomOf(a.conn).members.map((m: any) => m.id).sort(), [...k.seats].sort());
+});
+
+test('members who readied while a lost game was asked for get the countdown once it is given up', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  for (const p of [a, b]) p.room.handle(p.member, p.conn, { t: 'ready', on: true });
+  k.timers.advance(2 * LOG_WAIT_MS);
+  assert.equal(a.conn.last('ended').reason, 'abandoned');
+  assert.equal(a.conn.last('countdown').inMs, COUNTDOWN_MS);
+  k.timers.advance(COUNTDOWN_MS);
+  assert.equal(a.conn.last('game').gameId, 2);
+});
+
+test('when the asked phone drops and another is waiting, the other is asked at once, and the first never again', () => {
+  const k = crashed();
+  const a = k.back(0);
+  const b = k.back(1);
+  a.room.disconnect(a.conn);
+  assert.deepEqual(b.conn.last('needLog'), { t: 'needLog', gameId: 1 });
+  const again = k.back(0);
+  assert.equal(again.conn.last('needLog'), undefined);
+  k.timers.advance(LOG_WAIT_MS);
+  assert.equal(again.conn.last('ended').reason, 'abandoned'); // b never answered, and a isn't asked twice
+});
+
+test('a game id too large to count past asks for nothing', () => {
+  const store = tempStore();
+  const r = join(new Map(), store, new FakeTimers(), tok('p0'), { gameId: 2 ** 53 });
+  assert.equal(r.conn.last('needLog'), undefined);
+});
+
+test('a restored game nobody returns to is discarded after 2 minutes', () => {
+  const store = tempStore();
+  const s = started(2, store);
+  const t2 = new FakeTimers();
+  const restored = restart(s.room, store, t2);
+  t2.advance(ABANDON_MS);
+  assert.equal(restored.hasGame, false);
+  assert.equal(store.loadRoom(ROOM_ID, t2.now())!.lastGameEnded, true);
+});
+
+test(`a restored game's id is never dealt again, even if its deal wasn't saved`, () => {
+  const s = started(2); // no store: the record below never heard of game 1
+  const rec: RoomRecord = {
+    id: ROOM_ID, game: 'e8s', hostMember: 1, nextMemberId: 3, rules: null, lastGameId: 0, lastGameEnded: true,
+    lastActive: 0, members: s.members.map((m) => ({ token: m.token, id: m.id, name: m.name, wins: 0, joinedAt: 0 })),
+  };
+  const t2 = new FakeTimers();
+  const restored = Room.load(rec, s.room.gameSnapshot(), t2);
+  const ms = s.members.map((m) => restored.hello(new FakeConn(), hello(m.token))!);
+  const mover = ms.find((m) => m.id === s.game.seats[0])!;
+  restored.handle(mover, mover.conn!, { t: 'move', gameId: 1, expectSeq: 1, move: 'w', next: 1, winner: 0 });
+  for (const m of ms) restored.handle(m, m.conn!, { t: 'ready', on: true });
+  t2.advance(COUNTDOWN_MS);
+  assert.equal((ms[0]!.conn as FakeConn).last('game').gameId, 2);
+});
+
+test('a room stays in memory while any of its timers runs', () => {
+  const { room, timers, conns, members } = setup(2);
+  assert.equal(room.busy, false);
+  for (const m of members) room.handle(m, m.conn!, { t: 'ready', on: true });
+  assert.equal(room.busy, true); // the countdown
+  room.handle(members[0]!, members[0]!.conn!, { t: 'ready', on: false });
+  room.disconnect(conns[0]!);
+  room.disconnect(conns[1]!);
+  assert.equal(room.busy, true); // idle clocks
+  timers.advance(IDLE_MEMBER_MS);
+  assert.equal(room.busy, false);
+  const k = crashed();
+  const a = k.back(0);
+  a.room.disconnect(a.conn);
+  assert.equal(a.room.busy, true); // a recovery waits for its log
+});
+
+// MARK: rules versions
+
+for (const rv of [0, 2, 999]) {
+  test(`a hello with rv ${rv} is refused against the 1-to-1 range, and makes no member`, () => {
+    const room = newRoom();
+    const c = new FakeConn();
+    assert.equal(room.hello(c, hello(tok('p0'), { rv })), null);
+    assert.deepEqual(c.last('error'), { t: 'error', code: rv < 1 ? 'upgrade' : 'bad' });
+    assert.equal(c.closed?.code, rv < 1 ? CloseCode.upgrade : CloseCode.badRv);
+    assert.equal(room.members.size, 0);
+  });
+}
+
+test('a room where one hello was refused for its rv still deals at rv 1', () => {
+  const { room, timers, conns, members } = setup(2);
+  assert.equal(room.hello(new FakeConn(), hello(tok('cheat'), { rv: 999 })), null);
+  for (const m of members) room.handle(m, m.conn!, { t: 'ready', on: true });
+  timers.advance(COUNTDOWN_MS);
+  assert.equal(conns[0]!.last('game').rv, 1);
+  assert.equal(conns[0]!.last('game').seats.length, 2);
 });
 
 // MARK: whole suite (keep last)

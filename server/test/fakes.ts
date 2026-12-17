@@ -1,6 +1,15 @@
 // Fake time and sockets for the room tests. No network in unit tests.
 
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Conn, Timers } from '../src/room.js';
+import { Store } from '../src/store.js';
+
+/** A temp directory per call, for a database. */
+export const tempDir = () => mkdtempSync(join(tmpdir(), 'playtext-live-'));
+/** A database in a fresh temp directory. */
+export const tempStore = () => new Store(tempDir());
 
 export class FakeTimers implements Timers {
   private t = 0;

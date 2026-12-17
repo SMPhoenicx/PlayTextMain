@@ -2,10 +2,10 @@
   "name": "playtext-live-server",
   "version": "0.1.0",
   "private": true,
-  "description": "PlayText live room server (Phase 13, L0 spike)",
+  "description": "PlayText live room server (Phase 13)",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "tsc -p .",

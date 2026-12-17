@@ -6,6 +6,10 @@
 //
 // Tokens identify returning members and never leave the server: every frame
 // names members by their per-room member id.
+//
+// The room record (members, crowns, rules, game counter) is saved through a
+// `RoomStore` on every change except moves. A game the server lost in a crash
+// is recovered from a phone's log (`needLog` / `log`).
 
 import { randomBytes, randomInt } from 'node:crypto';
 import {
@@ -15,6 +19,7 @@ import {
   IDLE_MEMBER_MS,
   INSTANT_AFTER_SKIPS,
   LEAVE_AFTER_SKIPS,
+  LOG_WAIT_MS,
   MIN_PLAYERS,
   PROTOCOL_VERSION,
   TURN_MS,
@@ -23,6 +28,7 @@ import {
   type GameInfo,
   type Hello,
   type Inbound,
+  type Log,
 } from './protocol.js';
 
 export interface Conn {
@@ -50,6 +56,10 @@ export const CloseCode = {
   badGame: 4002,
   full: 4003,
   replaced: 4004,
+  /** An `rv` above the server's range: a modified app, or a deploy still to come. */
+  badRv: 1008,
+  /** The room's record couldn't be read. */
+  storage: 1011,
 } as const;
 
 export interface Member {
@@ -62,7 +72,35 @@ export interface Member {
   wins: number;
   /** Cleared at each deal. Kept across a disconnect; only present members count. */
   ready: boolean;
+  joinedAt: number;
   conn: Conn | null;
+}
+
+/**
+ * What the room record keeps of a member. A member removed for being away
+ * stays as a former member, so a returning phone gets its id and crowns back.
+ */
+export type StoredMember = Pick<Member, 'token' | 'id' | 'name' | 'wins' | 'joinedAt'>;
+
+/** One row of `rooms` plus its `members` rows (current and former). */
+export interface RoomRecord {
+  id: string;
+  game: string;
+  /** The lowest member id: the host whenever they're present. */
+  hostMember: number | null;
+  nextMemberId: number;
+  rules: string | null;
+  lastGameId: number;
+  /** False from a deal until that game ends: a crash in between lost the game. */
+  lastGameEnded: boolean;
+  lastActive: number;
+  members: StoredMember[];
+}
+
+export interface RoomStore {
+  /** Null when there's no record, or it expired. */
+  loadRoom(id: string, now: number): RoomRecord | null;
+  saveRoom(record: RoomRecord): void;
 }
 
 type Result = { next: number; winner?: number };
@@ -77,7 +115,7 @@ interface SeatState {
   left: boolean;
 }
 
-interface Game {
+export interface Game {
   id: number;
   /** A UInt64 as a decimal string: JSON numbers can't hold 64 bits. */
   seed: string;
@@ -86,8 +124,7 @@ interface Game {
   rv: number;
   /** The house rules at the deal. */
   c: string | null;
-  /** `by` is the mover's seat, or null for a server-written move. */
-  moves: { by: number | null; move: string }[];
+  moves: string[];
   turn: { seat: number; deadline: number } | null;
   /**
    * Set after a server-written move until the next player move. `resume` is
@@ -101,26 +138,33 @@ interface Game {
 
 export type EndReason = 'won' | 'vote' | 'short' | 'abandoned' | 'desync' | 'full';
 
-export interface RoomSnapshot {
-  id: string;
-  game: string;
-  nextMemberId: number;
-  gameCounter: number;
-  rules: string | null;
-  members: Omit<Member, 'conn'>[];
-  current:
-    | (Omit<Game, 'turn'> & { turn: { seat: number; inMs: number } | null })
-    | null;
-}
+/** A live game saved on a graceful shutdown, with the turn's time left. */
+export type GameSnapshot = Omit<Game, 'turn'> & { turn: { seat: number; inMs: number } | null };
 
 export class Room {
   /** Keyed by token, which stays on the server. */
   readonly members = new Map<string, Member>();
+  /** Members removed for being away, by token. They don't count toward the seat limit. */
+  private readonly formers = new Map<string, StoredMember>();
   lastActive: number;
   private nextMemberId = 1;
   private gameCounter = 0;
+  /** Whether game `gameCounter` ended (or none was dealt yet). */
+  private lastGameEnded = true;
   private rules: string | null = null;
   private current: Game | null = null;
+  /**
+   * A lost game being asked for: `asked` has `LOG_WAIT_MS` to send its log,
+   * then the next member in `queue` (later hellos naming the same game) is asked.
+   */
+  private recovery: {
+    gameId: number;
+    asked: Member;
+    queue: Member[];
+    /** Member ids already asked, never queued again, so a flaky phone can't keep the deal blocked. */
+    tried: Set<number>;
+    timer: unknown;
+  } | null = null;
   private turnTimer: unknown = null;
   private abandonTimer: unknown = null;
   private countdown: { timer: unknown; deadline: number } | null = null;
@@ -133,6 +177,7 @@ export class Room {
     readonly id: string,
     readonly game: string,
     private readonly timers: Timers = realTimers,
+    private readonly store: RoomStore | null = null,
   ) {
     const info = gameInfo(game);
     if (!info) throw new Error('unknown game');
@@ -142,6 +187,16 @@ export class Room {
 
   get hasGame(): boolean {
     return this.current !== null;
+  }
+
+  /** Any timer of this room's still pending: the server mustn't unload it yet. */
+  get busy(): boolean {
+    return this.current !== null || this.recovery !== null || this.countdown !== null || this.idleTimers.size > 0;
+  }
+
+  /** The server lets this member's next frame be a `log` of up to 20 KB. */
+  awaitingLogFrom(m: Member | null): boolean {
+    return m !== null && this.recovery?.asked === m;
   }
 
   get connectedCount(): number {
@@ -176,6 +231,17 @@ export class Room {
       refuseGame(conn);
       return null;
     }
+    // Before any membership, so the deal only ever sees an rv in range.
+    if (f.rv < this.info.minRv) {
+      conn.send({ t: 'error', code: 'upgrade' });
+      conn.close(CloseCode.upgrade, 'upgrade');
+      return null;
+    }
+    if (f.rv > this.info.maxRv) {
+      conn.send({ t: 'error', code: 'bad' });
+      conn.close(CloseCode.badRv, 'rv');
+      return null;
+    }
     let m = this.members.get(f.token);
     if (!m) {
       const cap = this.info.seatLimit;
@@ -190,7 +256,20 @@ export class Room {
         conn.close(CloseCode.full, 'full');
         return null;
       }
-      m = { token: f.token, id: this.nextMemberId++, name: null, rv: f.rv, wins: 0, ready: false, conn: null };
+      const former = this.formers.get(f.token);
+      this.formers.delete(f.token);
+      m = former
+        ? { ...former, rv: f.rv, ready: false, conn: null }
+        : {
+            token: f.token,
+            id: this.nextMemberId++,
+            name: null,
+            rv: f.rv,
+            wins: 0,
+            ready: false,
+            joinedAt: this.timers.now(),
+            conn: null,
+          };
       this.members.set(f.token, m);
     } else if (m.conn && m.conn !== conn) {
       m.conn.close(CloseCode.replaced, 'replaced');
@@ -201,6 +280,7 @@ export class Room {
     // Every hello sets the name, so one cleared on the phone shows "Player N" again.
     m.name = f.name ?? null;
     this.cancelIdle(m);
+    this.save(); // a join, a return or a rename
 
     const g = this.current;
     const playing = this.playingSeat(m) >= 0;
@@ -221,6 +301,7 @@ export class Room {
       this.broadcast({ t: 'player', id: m.id, state: 'here' });
       this.recountVotes();
     }
+    if (!g && f.gameId !== undefined) this.maybeRecover(m, f.gameId);
     return m;
   }
 
@@ -233,6 +314,7 @@ export class Room {
         if (!playing) this.armIdle(m);
         this.broadcastRoom();
         this.updateCountdown('leave');
+        this.askedGone(m);
         if (playing) {
           this.broadcast({ t: 'player', id: m.id, state: 'away' });
           this.recountVotes(); // an away player never blocks the vote
@@ -276,6 +358,8 @@ export class Room {
         return this.ack(m, f);
       case 'desync':
         return this.desync(m, f);
+      case 'log':
+        return this.log(m, f);
     }
   }
 
@@ -293,6 +377,7 @@ export class Room {
     if (this.current || this.host !== m.id) return this.sendTo(m, { t: 'error', code: 'bad' });
     if (this.rules === c) return;
     this.rules = c;
+    this.save();
     this.broadcastRoom();
   }
 
@@ -301,6 +386,8 @@ export class Room {
     if (seat >= 0) this.writeLeave(seat);
     this.members.delete(m.token);
     this.cancelIdle(m);
+    this.save(); // on purpose: no former record, so a return is a new member
+    this.askedGone(m);
     const conn = m.conn;
     m.conn = null;
     conn?.close(CloseCode.left, 'left');
@@ -316,15 +403,10 @@ export class Room {
    * it: who's playing changed, so someone has to ready again (or the host starts).
    */
   private updateCountdown(trigger: 'ready' | 'join' | 'leave'): void {
-    if (trigger === 'leave') {
-      if (this.countdown) {
-        this.stopCountdown();
-        this.broadcast({ t: 'countdown', inMs: null });
-      }
-      return;
-    }
+    if (trigger === 'leave') return this.cancelCountdown();
     const present = this.sortedMembers().filter((x) => x.conn);
-    const should = !this.current && present.length >= MIN_PLAYERS && present.every((x) => x.ready);
+    const should =
+      !this.current && !this.recovery && present.length >= MIN_PLAYERS && present.every((x) => x.ready);
     if (should && !this.countdown && trigger === 'ready') {
       const timer = this.timers.set(() => {
         this.countdown = null;
@@ -333,10 +415,16 @@ export class Room {
       }, COUNTDOWN_MS);
       this.countdown = { timer, deadline: this.timers.now() + COUNTDOWN_MS };
       this.broadcast({ t: 'countdown', inMs: COUNTDOWN_MS });
-    } else if (!should && this.countdown) {
-      this.stopCountdown();
-      this.broadcast({ t: 'countdown', inMs: null });
+    } else if (!should) {
+      this.cancelCountdown();
     }
+  }
+
+  /** Stops a running countdown and tells the phones it's off. */
+  private cancelCountdown(): void {
+    if (!this.countdown) return;
+    this.stopCountdown();
+    this.broadcast({ t: 'countdown', inMs: null });
   }
 
   private stopCountdown(): void {
@@ -356,7 +444,7 @@ export class Room {
 
   /** Deals the ready, present members; everyone else spectates. False when fewer than 2 can play. */
   private deal(): boolean {
-    if (this.current) return false;
+    if (this.current || this.recovery) return false;
     const ready = this.sortedMembers().filter((x) => x.conn && x.ready);
     if (ready.length < MIN_PLAYERS) return false;
     const rv = Math.max(...ready.map((x) => x.rv));
@@ -374,9 +462,7 @@ export class Room {
       return false;
     }
 
-    this.stopCountdown(); // the game frame ends it on the phones
-    for (const x of this.members.values()) x.ready = false;
-    this.current = {
+    this.begin({
       id: ++this.gameCounter,
       seed: randomBytes(8).readBigUInt64BE().toString(),
       seats: shuffled(players.map((x) => x.id)),
@@ -387,11 +473,31 @@ export class Room {
       pendingAck: null,
       players: players.map(() => ({ skips: 0, instant: false, left: false })),
       votes: [],
-    };
-    this.setTurn(0, TURN_MS);
+    }, 0);
+    return true;
+  }
+
+  /**
+   * A game starts, dealt or recovered: saved first, so a crash from here on is
+   * a game the phones can give back. Seats nobody connected for start the
+   * abandonment clock (only possible in a recovered game).
+   */
+  private begin(game: Game, next: number): void {
+    this.stopCountdown(); // the game frame ends it on the phones
+    for (const x of this.members.values()) x.ready = false;
+    // A seated member is protected by the game: an idle clock armed before it
+    // (away during a recovery) must not remove them mid-game.
+    for (const id of game.seats) {
+      const x = this.byId(id);
+      if (x) this.cancelIdle(x);
+    }
+    this.current = game;
+    this.lastGameEnded = false;
+    this.save();
+    this.setTurn(next, TURN_MS);
     this.broadcast(this.gameFrame(0));
     this.broadcastRoom();
-    return true;
+    this.maybeAbandon();
   }
 
   private move(m: Member, f: Extract<Inbound, { t: 'move' }>): void {
@@ -409,7 +515,7 @@ export class Room {
     ) {
       return this.sendTo(m, { t: 'error', code: 'bad' });
     }
-    g.moves.push({ by: seat, move: f.move });
+    g.moves.push(f.move);
     g.pendingAck = null;
     g.players[seat]!.skips = 0;
     const seq = g.moves.length;
@@ -445,7 +551,7 @@ export class Room {
   private writeServerMove(move: string, resume: { seat: number; inMs: number } | null): boolean {
     const g = this.current!;
     this.clearTurn();
-    g.moves.push({ by: null, move });
+    g.moves.push(move);
     const seq = g.moves.length;
     this.broadcast({ t: 'moved', gameId: g.id, seq, by: null, move, turn: null });
     if (seq >= maxMoves(this.info)) {
@@ -595,6 +701,8 @@ export class Room {
       if (w) w.wins++;
     }
     this.current = null;
+    this.lastGameEnded = true;
+    this.save();
     // Seated members who were away now start their idle clock.
     for (const m of this.members.values()) if (!m.conn) this.armIdle(m);
     this.broadcast(
@@ -603,6 +711,136 @@ export class Room {
         : { t: 'ended', gameId: g.id, reason },
     );
     this.broadcastRoom();
+  }
+
+  // MARK: crash recovery
+
+  /**
+   * A hello naming a game this room lost: one the server never heard of, or
+   * its last dealt game with no recorded end. The first such member is asked
+   * for their log; later ones for the same game wait their turn.
+   */
+  private maybeRecover(m: Member, gameId: number): void {
+    const lost = gameId > this.gameCounter || (gameId === this.gameCounter && !this.lastGameEnded);
+    // The counter must still count up from it (a modified app could send 2^53).
+    if (this.current || !lost || !Number.isSafeInteger(gameId + 1)) return;
+    const r = this.recovery;
+    if (!r) {
+      this.cancelCountdown(); // no deal until the lost game is back or given up
+      this.recovery = { gameId, asked: m, queue: [], tried: new Set(), timer: null };
+      return this.askForLog(m);
+    }
+    if (r.gameId !== gameId) return;
+    if (r.asked === m) this.sendTo(m, { t: 'needLog', gameId }); // on their new socket
+    else if (!r.tried.has(m.id) && !r.queue.includes(m)) r.queue.push(m);
+  }
+
+  /**
+   * The asked phone left or dropped: ask the next one now if someone can
+   * answer; otherwise the timer runs on, and the asked phone may yet return.
+   */
+  private askedGone(m: Member): void {
+    const r = this.recovery;
+    if (r?.asked === m && r.queue.some((x) => this.members.get(x.token) === x && x.conn)) this.nextLog();
+  }
+
+  private askForLog(m: Member): void {
+    const r = this.recovery!;
+    r.asked = m;
+    r.tried.add(m.id);
+    r.timer = this.timers.set(() => {
+      r.timer = null;
+      this.nextLog();
+    }, LOG_WAIT_MS);
+    this.sendTo(m, { t: 'needLog', gameId: r.gameId });
+  }
+
+  /** Asks the next waiting member who's still here; with none, the game is given up. */
+  private nextLog(): void {
+    const r = this.recovery!;
+    if (r.timer !== null) this.timers.clear(r.timer);
+    r.timer = null;
+    for (let next = r.queue.shift(); next; next = r.queue.shift()) {
+      if (this.members.get(next.token) === next && next.conn) return this.askForLog(next);
+    }
+    this.recovery = null;
+    this.gameCounter = Math.max(this.gameCounter, r.gameId);
+    this.lastGameEnded = true;
+    this.save();
+    this.broadcast({ t: 'ended', gameId: r.gameId, reason: 'abandoned' });
+    this.updateCountdown('ready'); // members who readied while it waited can start now
+  }
+
+  private log(m: Member, f: Log): void {
+    const r = this.recovery;
+    if (!r || r.asked !== m || f.gameId !== r.gameId) return this.sendTo(m, { t: 'error', code: 'bad' });
+    const game = this.checkLog(f);
+    if (!game) {
+      this.sendTo(m, { t: 'error', code: 'bad' });
+      return this.nextLog();
+    }
+    if (r.timer !== null) this.timers.clear(r.timer);
+    this.recovery = null;
+    this.gameCounter = f.gameId;
+    // Seated players still in are members again, away until back.
+    game.seats.forEach((id, i) => {
+      if (!game.players[i]!.left) this.revive(id);
+    });
+    this.begin(game, f.next);
+    // Every other phone replays it, and one that disagrees sends desync.
+    if (f.winner !== undefined) this.finish('won', f.winner);
+    else if (game.moves.length >= maxMoves(this.info)) this.finish('full');
+  }
+
+  /**
+   * The game a log describes, or null when the server can't take it. It reads
+   * only its own reserved moves: `!leave:<seat>` says which seats are out.
+   */
+  private checkLog(f: Log): Game | null {
+    const n = f.seats.length;
+    if (n < MIN_PLAYERS || n > this.info.seatLimit || new Set(f.seats).size !== n) return null;
+    if (f.rv < this.info.minRv || f.rv > this.info.maxRv) return null;
+    if (f.moves.length > maxMoves(this.info)) return null;
+    const left = new Set<number>();
+    for (const move of f.moves) {
+      if (move.length > this.info.maxMoveLength) return null;
+      if (!move.startsWith('!') || move === '!skip') continue;
+      const seat = Number(/^!leave:(\d+)$/.exec(move)?.[1] ?? -1);
+      if (!inRange(seat, n) || move !== `!leave:${seat}`) return null;
+      left.add(seat);
+    }
+    if (n - left.size < MIN_PLAYERS) return null; // it would have ended as short
+    if (!inRange(f.next, n) || left.has(f.next)) return null;
+    if (f.winner !== undefined && !inRange(f.winner, n)) return null;
+    // Seats still in are this room's members, current or former, and reviving
+    // the former ones must fit the room. A seat that left may name someone who
+    // has since left the room for good (leaveRoom): any id the room has issued.
+    let revived = 0;
+    for (let i = 0; i < n; i++) {
+      const id = f.seats[i]!;
+      if (this.byId(id)) continue;
+      if (left.has(i)) {
+        if (id < 1 || id >= this.nextMemberId) return null;
+      } else if (this.formerById(id)) {
+        revived++;
+      } else {
+        return null;
+      }
+    }
+    if (this.members.size + revived > this.info.seatLimit) return null;
+    return {
+      id: f.gameId,
+      seed: f.seed,
+      seats: [...f.seats],
+      rv: f.rv,
+      c: f.c,
+      moves: [...f.moves],
+      turn: null,
+      pendingAck: null,
+      // Skip counts aren't in a log: they start again from 0.
+      players: f.seats.map((_, i) => ({ skips: 0, instant: false, left: left.has(i) })),
+      votes: [],
+    };
   }
 
   // MARK: timers
@@ -649,6 +887,8 @@ export class Room {
         this.idleTimers.delete(m.token);
         if (this.members.get(m.token) !== m || m.conn) return;
         this.members.delete(m.token);
+        this.formers.set(m.token, stored(m)); // the slot frees up; the id and crowns stay
+        this.save();
         this.broadcastRoom();
       }, IDLE_MEMBER_MS),
     );
@@ -674,7 +914,7 @@ export class Room {
       c: g.c,
       seq: g.moves.length,
       from,
-      moves: g.moves.slice(from).map((x) => x.move),
+      moves: g.moves.slice(from),
       turn: this.turnOut(),
       /** The seq of a server-written move still waiting for its first ack, or null. */
       awaitingAck: this.awaitingAck(),
@@ -713,6 +953,19 @@ export class Room {
     return undefined;
   }
 
+  private formerById(id: number): StoredMember | undefined {
+    for (const m of this.formers.values()) if (m.id === id) return m;
+    return undefined;
+  }
+
+  /** A former member back as a (disconnected) member, for a seat in a restored game. */
+  private revive(id: number): void {
+    const f = this.formerById(id);
+    if (!f) return;
+    this.formers.delete(f.token);
+    this.members.set(f.token, { ...f, rv: 0, ready: false, conn: null });
+  }
+
   private broadcast(frame: object): void {
     for (const m of this.members.values()) m.conn?.send(frame);
   }
@@ -721,35 +974,67 @@ export class Room {
     m.conn?.send(frame);
   }
 
-  // MARK: restart
+  // MARK: storage
 
-  snapshot(): RoomSnapshot {
-    const g = this.current;
+  private record(): RoomRecord {
+    const members = [...[...this.members.values()].map(stored), ...this.formers.values()].sort((a, b) => a.id - b.id);
     return {
       id: this.id,
       game: this.game,
+      hostMember: members[0]?.id ?? null,
       nextMemberId: this.nextMemberId,
-      gameCounter: this.gameCounter,
       rules: this.rules,
-      members: this.sortedMembers().map(({ conn: _conn, ...rest }) => rest),
-      current: g ? { ...g, turn: this.turnOut() } : null,
+      lastGameId: this.gameCounter,
+      lastGameEnded: this.lastGameEnded,
+      lastActive: this.lastActive,
+      members,
     };
   }
 
-  static restore(s: RoomSnapshot, timers: Timers = realTimers): Room {
-    const r = new Room(s.id, s.game, timers);
-    r.nextMemberId = s.nextMemberId;
-    r.gameCounter = s.gameCounter;
-    r.rules = s.rules;
-    for (const m of s.members) r.members.set(m.token, { ...m, conn: null });
-    if (s.current) {
-      const { turn, ...rest } = s.current;
+  /**
+   * A failed write is logged, and the room carries on in memory: the record
+   * is rewritten whole at the next change.
+   */
+  private save(): void {
+    if (!this.store) return;
+    try {
+      this.store.saveRoom(this.record());
+    } catch (e) {
+      // SQLite's messages never quote bound values, so no token or name is logged.
+      console.error(JSON.stringify({ event: 'storeFailed', error: e instanceof Error ? e.message : 'unknown' }));
+    }
+  }
+
+  /** The live game for the `games` table on a graceful shutdown, or null. */
+  gameSnapshot(): GameSnapshot | null {
+    const g = this.current;
+    return g ? { ...g, turn: this.turnOut() } : null;
+  }
+
+  /**
+   * A room from its record: every member starts as a former one and comes
+   * back with a hello, except the seats of a game saved at shutdown, which
+   * keep their turn's time left. A pending ack is re-armed when the first
+   * seated player reconnects, and abandonment runs until one does.
+   */
+  static load(rec: RoomRecord, game: GameSnapshot | null, timers: Timers = realTimers, store: RoomStore | null = null): Room {
+    const r = new Room(rec.id, rec.game, timers, store);
+    r.nextMemberId = rec.nextMemberId;
+    // The game's own id too, in case the deal's save failed.
+    r.gameCounter = Math.max(rec.lastGameId, game?.id ?? 0);
+    r.lastGameEnded = rec.lastGameEnded;
+    r.rules = rec.rules;
+    for (const m of rec.members) r.formers.set(m.token, { ...m });
+    if (game) {
+      const { turn, ...rest } = game;
+      // Seats that left only spectate: they come back like anyone else.
+      game.seats.forEach((id, i) => {
+        if (!game.players[i]!.left) r.revive(id);
+      });
       r.current = { ...rest, turn: null };
       if (turn) r.setTurn(turn.seat, turn.inMs);
-      // A pending ack is re-armed when the first seated player reconnects.
       r.maybeAbandon(); // nobody is connected yet; phones reconnect within seconds
     }
-    for (const m of r.members.values()) if (r.playingSeat(m) < 0) r.armIdle(m);
     return r;
   }
 }
@@ -765,12 +1050,29 @@ export function admit(
   conn: Conn,
   f: Hello,
   timers: Timers = realTimers,
+  store: RoomStore | null = null,
 ): { room: Room; member: Member } | null {
   if (!gameInfo(f.g)) {
     refuseGame(conn);
     return null;
   }
-  const room = rooms.get(roomId) ?? new Room(roomId, f.g, timers);
+  let room = rooms.get(roomId);
+  if (!room) {
+    let rec: RoomRecord | null;
+    try {
+      rec = store?.loadRoom(roomId, timers.now()) ?? null;
+    } catch (e) {
+      // Opening it fresh would overwrite its members and crowns at the first save.
+      console.error(JSON.stringify({ event: 'storeFailed', error: e instanceof Error ? e.message : 'unknown' }));
+      conn.close(CloseCode.storage, 'storage');
+      return null;
+    }
+    if (rec && rec.game !== f.g) {
+      refuseGame(conn);
+      return null;
+    }
+    room = rec ? Room.load(rec, null, timers, store) : new Room(roomId, f.g, timers, store);
+  }
   const member = room.hello(conn, f);
   if (!member) return null;
   rooms.set(roomId, room);
@@ -780,6 +1082,10 @@ export function admit(
 function refuseGame(conn: Conn): void {
   conn.send({ t: 'error', code: 'badGame' });
   conn.close(CloseCode.badGame, 'game');
+}
+
+function stored(m: Member): StoredMember {
+  return { token: m.token, id: m.id, name: m.name, wins: m.wins, joinedAt: m.joinedAt };
 }
 
 function displayName(m: Member): string {

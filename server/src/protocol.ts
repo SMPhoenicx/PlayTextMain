@@ -5,6 +5,10 @@ export const PROTOCOL_VERSION = 1;
 
 /** Client → server frames are capped; server → client frames are not. */
 export const MAX_INBOUND_BYTES = 1024;
+/** The one exception: a `log` the server asked for after a crash (a 16 KB log plus fields). */
+export const MAX_LOG_BYTES = 20_480;
+/** A parse bound on a log's length only: the room enforces each game's own cap. */
+const MAX_LOG_MOVES = 2_048;
 /** A parse bound only: the room enforces each game's own `maxMoveLength`. */
 export const MAX_MOVE_LENGTH = 64;
 export const NAME_MAX = 24;
@@ -28,18 +32,31 @@ export const INSTANT_AFTER_SKIPS = 2;
 /** After this many `!skip`s in a row, the seat's next deadline writes `!leave:<seat>`. */
 export const LEAVE_AFTER_SKIPS = 5;
 
+/** A room record idle this long is deleted; its bubble then opens a fresh room. */
+export const ROOM_TTL_MS = 30 * 24 * 60 * 60_000;
+/** How long the server waits for a `log` after `needLog` before asking the next player. */
+export const LOG_WAIT_MS = 10_000;
+/** Daily backups of the room database kept on disk. */
+export const BACKUPS_KEPT = 7;
+
 export interface GameInfo {
   /** Room size, counting every member (spectators too). */
   seatLimit: number;
   /** The engine's longest move, reserved `!leave:<seat>` included. */
   maxMoveLength: number;
+  /**
+   * The rules versions this server accepts. A new `rv` needs a deploy with a
+   * higher `maxRv` before the app that sends it; `minRv` retires old engines.
+   */
+  minRv: number;
+  maxRv: number;
 }
 
 /**
  * Per-game tables. A `Map`, so only own keys match: a plain object would hand
  * `g: "__proto__"` its prototype and leave the room with no member limit.
  */
-const GAMES = new Map<string, GameInfo>([['e8s', { seatLimit: 6, maxMoveLength: 8 }]]);
+const GAMES = new Map<string, GameInfo>([['e8s', { seatLimit: 6, maxMoveLength: 8, minRv: 1, maxRv: 1 }]]);
 
 export function gameInfo(game: string): GameInfo | undefined {
   return GAMES.get(game);
@@ -75,7 +92,25 @@ export type Inbound =
   | { t: 'vote'; end: boolean }
   | { t: 'move'; gameId: number; expectSeq: number; move: string; next: number; winner?: number }
   | { t: 'ack'; gameId: number; seq: number; next: number; winner?: number }
-  | { t: 'desync'; gameId: number; seq: number };
+  | { t: 'desync'; gameId: number; seq: number }
+  | Log;
+
+/** A phone's copy of a game the server lost in a crash (`needLog`). */
+export type Log = {
+  t: 'log';
+  gameId: number;
+  /** A UInt64 as a decimal string, as in `game`. */
+  seed: string;
+  seats: number[];
+  rv: number;
+  c: string | null;
+  moves: string[];
+  next: number;
+  winner?: number;
+};
+
+const UINT64_MAX = 0xffff_ffff_ffff_ffffn;
+const isSeed = (v: unknown): v is string => typeof v === 'string' && /^\d{1,20}$/.test(v) && BigInt(v) <= UINT64_MAX;
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isStr = (v: unknown, max: number): v is string =>
@@ -109,8 +144,20 @@ function parseName(v: unknown): string | undefined | null {
   return name;
 }
 
-/** Parses and shape-checks one client frame. Anything malformed is null. */
-export function parseInbound(raw: string): Inbound | null {
+/**
+ * Parses and shape-checks one client frame. Anything malformed is null, and so
+ * is anything over 1 KB, except a `log` when `logAllowed` (the server asked
+ * this socket's member for one), up to 20 KB.
+ */
+export function parseInbound(raw: string, logAllowed = false): Inbound | null {
+  const bytes = Buffer.byteLength(raw, 'utf8');
+  if (bytes > MAX_LOG_BYTES || (bytes > MAX_INBOUND_BYTES && !logAllowed)) return null;
+  const f = parseFrame(raw);
+  if (f && bytes > MAX_INBOUND_BYTES && f.t !== 'log') return null;
+  return f;
+}
+
+function parseFrame(raw: string): Inbound | null {
   let o: unknown;
   try {
     o = JSON.parse(raw);
@@ -165,6 +212,25 @@ export function parseInbound(raw: string): Inbound | null {
     case 'desync':
       if (!isInt(f.gameId) || !isInt(f.seq)) return null;
       return { t: 'desync', gameId: f.gameId, seq: f.seq };
+    case 'log': {
+      if (!isInt(f.gameId) || !isSeed(f.seed) || !isInt(f.rv) || !isInt(f.next) || !optInt(f.winner)) return null;
+      if (!Array.isArray(f.seats) || f.seats.length > 16 || !f.seats.every(isInt)) return null;
+      if (f.c !== null && !(typeof f.c === 'string' && RULES.test(f.c))) return null;
+      if (!Array.isArray(f.moves) || f.moves.length > MAX_LOG_MOVES) return null;
+      if (!f.moves.every((x) => isStr(x, MAX_MOVE_LENGTH))) return null;
+      const l: Log = {
+        t: 'log',
+        gameId: f.gameId,
+        seed: f.seed,
+        seats: f.seats as number[],
+        rv: f.rv,
+        c: f.c,
+        moves: f.moves as string[],
+        next: f.next,
+      };
+      if (f.winner !== undefined) l.winner = f.winner as number;
+      return l;
+    }
     default:
       return null;
   }
