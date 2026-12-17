@@ -1,0 +1,18 @@
+{
+  "valid": [
+    {
+      "t": "full",
+      "inGame": true,
+      "cap": 6,
+      "members": [
+        { "name": "Sam", "wins": 2 },
+        { "name": "Player 2", "wins": 0 }
+      ]
+    }
+  ],
+  "invalid": [
+    { "t": "full", "inGame": true, "members": [] },
+    { "t": "full", "inGame": "yes", "cap": 6, "members": [] },
+    { "t": "full", "inGame": true, "cap": 6, "members": [{ "name": "Sam" }] }
+  ]
+}

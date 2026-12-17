@@ -1,12 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInbound, MAX_MOVE_LENGTH } from '../src/protocol.js';
+import { parseInbound, characterCount, MAX_MOVE_LENGTH } from '../src/protocol.js';
 
 const j = (o: unknown) => JSON.stringify(o);
 
-test('a well-formed hello parses, keeping only known fields', () => {
-  const f = parseInbound(j({ t: 'hello', pv: 1, g: 'c8x', rv: 1, token: 'abc', name: 'Sam', gameId: 2, gameSeq: 5, extra: 1 }));
-  assert.deepEqual(f, { t: 'hello', pv: 1, g: 'c8x', rv: 1, token: 'abc', name: 'Sam', gameId: 2, gameSeq: 5 });
+test('a well-formed hello parses, keeping only known fields (color is gone)', () => {
+  const f = parseInbound(j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'abc', name: 'Sam', color: 'red', gameId: 2, gameSeq: 5, extra: 1 }));
+  assert.deepEqual(f, { t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'abc', name: 'Sam', gameId: 2, gameSeq: 5 });
+});
+
+test('a hello name is trimmed, and blank or over 24 characters means none', () => {
+  const name = (n: unknown) => (parseInbound(j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'abc', name: n })) as any)?.name;
+  const ok = (n: unknown) => parseInbound(j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'abc', name: n })) !== null;
+  assert.equal(name('  Sam \n'), 'Sam');
+  assert.equal(name(''), undefined);
+  assert.equal(name(' \t '), undefined);
+  assert.equal(ok(''), true);
+  assert.equal(name('x'.repeat(24)), 'x'.repeat(24));
+  assert.equal(name(`  ${'x'.repeat(24)}  `), 'x'.repeat(24));
+  assert.equal(ok('x'.repeat(25)), true); // the phone keeps its place, as "Player N"
+  assert.equal(name('x'.repeat(25)), undefined);
+  assert.equal(name('\u0085Sam\u0085'), 'Sam'); // trimmed as Swift trims
+  assert.equal(ok(5), false);
+});
+
+test('a name counts characters as the phone does, not UTF-16 units', () => {
+  const family = '👨‍👩‍👧‍👦'; // one character, 11 UTF-16 units
+  assert.equal(characterCount(family), 1);
+  assert.equal(characterCount('é'), 1); // e + combining accent
+  const name = (n: string) => (parseInbound(j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'abc', name: n })) as any)?.name;
+  assert.equal(name(family.repeat(24)), family.repeat(24));
+  assert.equal(name(family.repeat(25)), undefined);
+});
+
+test('ready, rules and leaveRoom parse', () => {
+  assert.deepEqual(parseInbound(j({ t: 'ready', on: true })), { t: 'ready', on: true });
+  assert.deepEqual(parseInbound(j({ t: 'rules', c: 'd=1' })), { t: 'rules', c: 'd=1' });
+  assert.deepEqual(parseInbound(j({ t: 'rules', c: null })), { t: 'rules', c: null });
+  assert.equal(parseInbound(j({ t: 'rules', c: 'a'.repeat(64) }))?.t, 'rules');
+  assert.equal(parseInbound(j({ t: 'rules', c: 'a'.repeat(65) })), null);
+  assert.equal(parseInbound(j({ t: 'rules' })), null);
+  assert.deepEqual(parseInbound(j({ t: 'leaveRoom', extra: 1 })), { t: 'leaveRoom' });
 });
 
 test('malformed frames are rejected', () => {
@@ -15,9 +49,9 @@ test('malformed frames are rejected', () => {
     '[]',
     'null',
     j({ t: 'nope' }),
-    j({ t: 'hello', pv: '1', g: 'c8x', rv: 1, token: 'a' }),
-    j({ t: 'hello', pv: 1, g: 'c8x', rv: 1, token: '' }),
-    j({ t: 'hello', pv: 1, g: 'c8x', rv: 1, token: 'a', name: 'x'.repeat(25) }),
+    j({ t: 'hello', pv: '1', g: 'e8s', rv: 1, token: 'a' }),
+    j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: '' }),
+    j({ t: 'hello', pv: 1, g: 'e8s', rv: 1, token: 'a', name: 25 }),
     j({ t: 'move', gameId: 1, expectSeq: 1.5, move: 'd', next: 0 }),
     j({ t: 'move', gameId: 1, expectSeq: 1, move: '', next: 0 }),
     j({ t: 'move', gameId: 1, expectSeq: 1, move: 'x'.repeat(MAX_MOVE_LENGTH + 1), next: 0 }),

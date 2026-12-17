@@ -1,0 +1,11 @@
+{
+  "valid": [
+    { "t": "ready", "on": true },
+    { "t": "ready", "on": false }
+  ],
+  "invalid": [
+    { "t": "ready" },
+    { "t": "ready", "on": 1 },
+    { "t": "ready", "on": "true" }
+  ]
+}

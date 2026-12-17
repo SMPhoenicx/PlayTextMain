@@ -40,13 +40,22 @@ const states = new WeakMap<WebSocket, SocketState>();
 
 // MARK: restore
 
+/** Bumped when `RoomSnapshot` changes shape. 1 was the L0 spike's bare array. */
+const SNAPSHOT_VERSION = 2;
+
 if (existsSync(SNAPSHOT)) {
   try {
-    const snaps = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as RoomSnapshot[];
-    for (const s of snaps) rooms.set(s.id, Room.restore(s));
-    console.log(`restored ${snaps.length} rooms`);
+    const file = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as { v?: unknown; rooms?: RoomSnapshot[] };
+    if (file.v === SNAPSHOT_VERSION && Array.isArray(file.rooms)) {
+      for (const s of file.rooms) rooms.set(s.id, Room.restore(s));
+      console.log(JSON.stringify({ event: 'restored', rooms: file.rooms.length }));
+    } else {
+      // An older server's games can't be restored into this one; their phones see the room fresh.
+      console.log(JSON.stringify({ event: 'snapshotSkipped', reason: 'version' }));
+    }
   } catch (e) {
-    console.error('snapshot unreadable, starting empty', e);
+    // The error text can quote the file, which holds tokens and names.
+    console.error(JSON.stringify({ event: 'snapshotUnreadable', error: e instanceof Error ? e.name : 'unknown' }));
   }
   renameSync(SNAPSHOT, `${SNAPSHOT}.loaded`);
 }
@@ -132,7 +141,7 @@ function onConnection(ws: WebSocket, roomId: string): void {
       if (st.member) clearTimeout(helloTimer);
       return;
     }
-    st.room!.handle(st.member, f);
+    st.room!.handle(st.member, conn, f);
   });
 
   ws.on('close', () => {
@@ -186,7 +195,7 @@ function shutdown(signal: string): void {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
     const snaps = [...rooms.values()].filter((r) => r.hasGame || r.members.size > 0).map((r) => r.snapshot());
-    writeFileSync(`${SNAPSHOT}.tmp`, JSON.stringify(snaps));
+    writeFileSync(`${SNAPSHOT}.tmp`, JSON.stringify({ v: SNAPSHOT_VERSION, rooms: snaps }));
     renameSync(`${SNAPSHOT}.tmp`, SNAPSHOT);
   } catch (e) {
     console.error('snapshot failed', e);

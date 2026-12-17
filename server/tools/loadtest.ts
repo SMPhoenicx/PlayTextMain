@@ -1,6 +1,7 @@
 // Simulated rooms against a server, for the L0 capacity gate.
-// Each room has --players clients; the player to move plays every --interval
-// ms (with jitter), and about 1 move in 150 wins, which starts the next game.
+// Each room has --players clients, who all ready up (the 3 s countdown deals);
+// the player to move plays every --interval ms (with jitter), and about 1 move
+// in 150 wins. Everyone readies again 2 s after a game ends.
 // Watch the box's CPU (`htop`) while it runs.
 //
 //   ulimit -n 65535   # the load-test machine needs file descriptors too
@@ -30,7 +31,6 @@ let abnormalCloses = 0;
 let open = 0;
 
 function startRoom(clients: TestClient[]): void {
-  const host = clients[0]!;
   const pending = new Map<TestClient, { seq: number; at: number }>();
 
   for (const c of clients) {
@@ -58,8 +58,8 @@ function startRoom(clients: TestClient[]): void {
         conflicts++;
       } else if (f.t === 'error') {
         errors++;
-      } else if (f.t === 'ended' && c === host) {
-        setTimeout(() => host.send({ t: 'start' }), 2000);
+      } else if (f.t === 'ended') {
+        setTimeout(() => c.ready(), 2000);
       }
       maybePlay();
     };
@@ -68,7 +68,7 @@ function startRoom(clients: TestClient[]): void {
       if (code !== 1000 && code !== 1005) abnormalCloses++;
     });
   }
-  host.send({ t: 'start' });
+  for (const c of clients) c.ready();
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

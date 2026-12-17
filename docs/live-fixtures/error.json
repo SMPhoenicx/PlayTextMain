@@ -1,0 +1,11 @@
+{
+  "valid": [
+    { "t": "error", "code": "upgrade" },
+    { "t": "error", "code": "rate" },
+    { "t": "error", "code": "bad" }
+  ],
+  "invalid": [
+    { "t": "error" },
+    { "t": "error", "code": 1 }
+  ]
+}

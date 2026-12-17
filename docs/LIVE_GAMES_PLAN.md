@@ -188,13 +188,13 @@ These go into the game's move log like any other move, so replay stays complete.
 
 | Frame | Fields | Who |
 |---|---|---|
-| `hello` | `pv`, `g`, `rv`, `token`, `name`, `color`, `gameId?`, `gameSeq?` (the last game and move seen) | anyone |
-| `ready` | `on` | member |
-| `start` | — | host |
-| `rules` | rule values (game-defined) | host, waiting room only |
+| `hello` | `pv`, `g`, `rv`, `token`, `name?` (trimmed, at most 24 characters; missing, blank or longer shows "Player N"), `gameId?`, `gameSeq?` (the last game and move seen) | anyone |
+| `ready` | `on` (true/false) | member, waiting room only |
+| `start` | — (deals early; needs at least 2 ready) | host |
+| `rules` | `c`: null, or a `GameConfig` string of at most 64 characters of `[a-z0-9=;]`, stored and relayed, never parsed | host, waiting room only |
 | `move` | `gameId`, `expectSeq`, `move`, `next`, `winner?` | the seat to move |
 | `ack` | `gameId`, `seq`, `next`, `winner?` | a player, after a server-written move |
-| `leaveGame` / `leaveRoom` | — | player / member |
+| `leaveGame` / `leaveRoom` | — (`leaveRoom` removes the member at once and closes the socket with 1000) | player / member |
 | `vote` | `end` (true/false) | a player |
 | `emote` / `quick` | `id` | member, rate-limited |
 | `desync` | `gameId`, `seq` | a player |
@@ -204,21 +204,23 @@ These go into the game's move log like any other move, so replay stays complete.
 
 | Frame | Fields |
 |---|---|
-| `room` | members in join order (token, name, color, wins, ready, present), `host`, `rules`, `inGame` |
-| `countdown` | `inMs`, or null when cancelled |
-| `game` | `gameId`, `seed`, `seats` (tokens in order), `rv`, `seq`, `moves` (all, or after `gameSeq` when `gameId` matches), `turn` (`seat`, `inMs`, or null while waiting for an ack), player states |
+| `room` | `you` (the receiver's member id), `members` in join order (`id`, `name`, `wins`, `ready`, `present`), `host` (member id, or null), `rules` (`c` or null), `inGame` |
+| `countdown` | `inMs` (3000 when it starts, the time left for a member reconnecting during it), or null when cancelled. A `game` frame ends it |
+| `game` | `gameId`, `seed`, `seats` (member ids in seat order), `rv`, `c` (the house rules for this deal, or null), `seq`, `from`, `moves` (all, or after `gameSeq` when `gameId` matches), `turn` (`seat`, `inMs`, or null while waiting for an ack), `awaitingAck` (the seq of a server-written move still waiting for its first ack, or null), player states (S2) |
 | `moved` | `gameId`, `seq`, `by`, `move`, `turn` (`seat`, `inMs`, or null for a server-written move) |
 | `turn` | `gameId`, `seat`, `inMs` (after the first ack) |
 | `conflict` | `seq` (stale `expectSeq`, or a move while waiting for an ack; the client resyncs) |
-| `player` | `token`, `state` (`here`, `away`, `left`) |
+| `player` | `id` (member id), `state` (`here`, `away`, `left`) |
 | `votes` | `yes`, `needed` |
 | `ended` | `gameId`, `reason` (`won`, `vote`, `short`, `abandoned`, `desync`, `full`), `winner?` |
 | `needLog` | `gameId` |
-| `full` | `inGame`, `members` (names and wins), `cap`; the server closes the socket right after |
+| `full` | `inGame`, `members` (`name`, `wins`), `cap`; the server closes the socket right after |
 | `emote` / `quick` | `from`, `id` |
 | `error` | `code` (`upgrade`, `rate`, `bad`) |
 
 **Rules**
+- **Identity:** a `token` is sent only in `hello` and never broadcast. Every frame names members by a per-room member id (1, 2, 3…, in join order, never reused). Valid frames for each type are in `docs/live-fixtures/`.
+- **Countdown:** a ready toggle that leaves every present member (at least 2) ready starts it. An un-ready, a newcomer joining, a leave or a disconnect cancels it, and only another ready toggle (or the host's `start`) starts a new one. Ready survives a disconnect, and a ready member reconnecting mid-countdown gets the time left. The deal seats only ready, present members, and clears ready for everyone.
 - A `move` is accepted only from the seat to move, only when `gameId` matches, `expectSeq == seq + 1`, and the server isn't waiting for an ack.
 - A phone applies a move, its own included, only when the `moved` echo arrives. One code path, one order.
 - Heartbeats are WebSocket protocol pings (`sendPing`), not app frames.

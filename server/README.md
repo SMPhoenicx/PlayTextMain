@@ -2,16 +2,18 @@
 
 The room server for live multiplayer games (Phase 13, `docs/LIVE_GAMES_PLAN.md`). This is the **L0 spike**: enough of the protocol to measure the L0 gate on the real box. TypeScript on Node, one dependency (`ws`).
 
-## What the spike has, and what L1 adds
+## What it has, and what's still to come
 
-| In the spike | Comes in L1 |
+| Built (L0 spike + S1) | Comes later in Phase 13 |
 |---|---|
-| Rooms keyed by ID, members in join order, host = earliest-joined present member | Ready toggles and the 3-second countdown (the spike starts on the host's `start`) |
-| One-shot `full` status for a full room (no lasting connection) | Leave game (`!leave:<seat>`), end votes, 5-auto-skip removal |
-| Deal with server-chosen seats and a 64-bit seed (as a decimal string) | Removing idle members after 10 minutes |
-| Moves with ordering (`expectSeq`) and `conflict` | Room records in SQLite for 30 days (the spike keeps rooms in memory, swept 10 min after they go quiet) |
-| 40 s turn timer, `!skip`, the first `ack` sets the turn, later acks checked (`desync`) | Emotes and quick chat, house rules (`rules`) |
-| Rules version (`rv`) check before the deal; protocol version (`pv`) check | The `log` / `needLog` recovery after a crash |
+| Rooms keyed by ID; per-room member ids (tokens never broadcast); host = earliest-joined present member | Leave game (`!leave:<seat>`), end votes, 5-auto-skip removal |
+| Ready toggles, the 3-second countdown, the host's early `start`, house rules (`rules`) (S1) | Room records in SQLite for 30 days (the spike keeps rooms in memory, swept 10 min after they go quiet) |
+| `leaveRoom`, and removing members away 10 minutes (S1) | Emotes and quick chat |
+| One-shot `full` status for a full room (no lasting connection) | The `log` / `needLog` recovery after a crash |
+| Deal with server-chosen seats and a 64-bit seed (as a decimal string) | |
+| Moves with ordering (`expectSeq`) and `conflict` | |
+| 40 s turn timer, `!skip`, the first `ack` sets the turn, later acks checked (`desync`) | |
+| Rules version (`rv`) check before the deal; protocol version (`pv`) check | |
 | Crowns (`wins`), `ended` reasons, 2-minute abandonment | |
 | Reconnect with `gameId` / `gameSeq` (only missed moves resent) | |
 | Restart: SIGTERM saves games and sends close code 1012; start restores them | |

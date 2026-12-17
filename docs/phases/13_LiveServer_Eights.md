@@ -196,6 +196,20 @@ Commit the plan and the spike, and change the project rules so later Parts are a
 ### Allowed changes
 `server/`, `docs/live-fixtures/` (new), the plan's protocol tables, this doc. Reviewer: **yes** (protocol, concurrency, identity).
 
+### Built (2026-12-16)
+Choices the spec left open, now in the plan's protocol rules:
+- **The countdown starts only on a ready toggle** that leaves every present member (at least 2) ready. A newcomer joining cancels it too. A leave or disconnect always cancels it, even if everyone left is ready (Suman, 2026-12-17: cancel only, no restart), so someone readies again or the host starts. A reconnect never starts one.
+- Ready survives a disconnect (Suman, 2026-12-17; only present members count) and is cleared for everyone at the deal. `ready` during a game is `error {code: "bad"}`. The host may `start` without being ready, and then spectates.
+- A `rules` change during the countdown doesn't cancel it. The deal uses the rules at that moment.
+- **Names** are trimmed and counted as Swift does (grapheme clusters, U+0085 trimmed). A name over 24 characters shows "Player N" instead of refusing the `hello`, so a count disagreement can't lock a phone out. Every `hello` sets the name, so a cleared name shows "Player N" again (U5).
+- Only a member's current socket acts for them: frames still arriving on a replaced socket are dropped.
+- A countdown that reaches zero but fails the `rv` check sends `countdown {inMs: null}`.
+- `leaveRoom` closes the socket with code 1000. A seated leaver's seat stays in until S2's `leaveGame`.
+- Idle removal: a disconnected spectator during a game isn't protected; a disconnected seated player's 10 minutes start at the game's end.
+- `ended.winner` is still a seat index: S2 makes it a member id, as its bullet says.
+- `leaveRoom.json` was added to the fixtures. `docs/live-fixtures/README.md` says how each suite reads them.
+- The restart snapshot is now `{v: 2, rooms}`. The first deploy skips the spike's old snapshot (its rooms open fresh) instead of restoring rooms with token seats.
+
 ## Part S2 — Player states and how games end (server)
 
 - **`player {id, state}`:** state is `here`, `away` (disconnected) or `left`. Broadcast on change during a game.

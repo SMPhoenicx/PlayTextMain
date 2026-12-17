@@ -10,11 +10,13 @@ export type Frame = { t: string; [k: string]: any };
 
 export class TestClient {
   readonly ws: WebSocket;
+  /** This client's member id, from the `room` frame. */
+  you = 0;
   seat = -1;
   gameId = 0;
   seq = 0;
   turnSeat: number | null = null;
-  seats: string[] = [];
+  seats: number[] = [];
   onFrame: (f: Frame, at: number) => void = () => {};
   /** Resolves with ms from connect to the first `room` frame (room open time). */
   readonly opened: Promise<number>;
@@ -34,16 +36,18 @@ export class TestClient {
       });
     });
     this.ws.once('open', () =>
-      this.send({ t: 'hello', pv: PROTOCOL_VERSION, g: 'c8x', rv: 1, token, name, ...extra }),
+      this.send({ t: 'hello', pv: PROTOCOL_VERSION, g: 'e8s', rv: 1, token, name, ...extra }),
     );
     this.opened.catch(() => {});
   }
 
   private track(f: Frame): void {
-    if (f.t === 'game') {
+    if (f.t === 'room') {
+      this.you = f.you;
+    } else if (f.t === 'game') {
       this.gameId = f.gameId;
       this.seats = f.seats;
-      this.seat = this.seats.indexOf(this.token);
+      this.seat = this.seats.indexOf(this.you);
       this.seq = f.seq;
       this.turnSeat = f.turn?.seat ?? null;
     } else if (f.t === 'moved' && f.gameId === this.gameId) {
@@ -58,6 +62,10 @@ export class TestClient {
 
   get myTurn(): boolean {
     return this.turnSeat !== null && this.turnSeat === this.seat;
+  }
+
+  ready(on = true): void {
+    this.send({ t: 'ready', on });
   }
 
   send(frame: object): void {

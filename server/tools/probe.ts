@@ -31,7 +31,8 @@ async function main(): Promise<void> {
 
   const gameA = waitFor(a, (f) => f.t === 'game');
   const gameB = waitFor(b, (f) => f.t === 'game');
-  a.send({ t: 'start' });
+  a.ready();
+  b.ready(); // the 3 s countdown then deals
   await Promise.all([gameA, gameB]);
 
   const roundTrips: number[] = [];
