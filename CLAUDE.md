@@ -8,6 +8,7 @@ PlayText is a GamePigeon-style collection of games that runs entirely inside Mes
 - `docs/UIUX.md`: binding rules for anything visible (layout, motion, haptics, copy, states).
 - `docs/PAYLOAD_POLICY.md`: wire-format rules. Read before touching `GamePayload`.
 - `docs/LIVE_GAMES_PLAN.md`: the draft room-server plan for live multiplayer games (Phase 13).
+- `docs/design/DESIGN_SYSTEM.md`: the design system (rules, tokens file, mockup kit). Read it before drawing a new game, piece or screen.
 - `docs/design/GameNight_Mockups.png` (source `.html`, rules `.md`): visual reference. The phase spec and `docs/UIUX.md` win where they disagree.
 
 ## Building and testing
