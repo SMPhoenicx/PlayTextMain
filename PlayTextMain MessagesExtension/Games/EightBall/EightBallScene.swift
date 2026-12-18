@@ -426,7 +426,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     func renderAwaitingReplay(moves: [String]) {
         render(moves: moves)
         awaitingReplay = true
-        redraw()
+        // Only the controls change: the table texture stays.
+        drawStatic()
     }
 
     /// 8-Ball never previews (`previewsMoves` is false), so this only draws the real table.

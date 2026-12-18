@@ -184,7 +184,8 @@ Added 2026-12-18 (Suman, from a recording): after swiping out mid-turn and reope
 **Design:**
 - `GameSceneProtocol.renderAwaitingReplay(moves:)`, defaulting to the static `render(moves:)`: the board a restored chain shows while its last move waits. 8-Ball draws it with no controls (no power bar, spin chip, guide or cue) and takes no input until the next render.
 - `restoreChain` draws its held-back board through it.
-- A board played by drag (`usesLocalRound`: 8-Ball, Darts, Mini Golf) takes no tap and no drag while a replay waits (the entrance's or a restored chain's), instead of catching up. A tap never caught these boards up; a drag did, which cut the replay short. The wait is the rise-in plus any transition, a second at most; then the replay plays, and the scene already ignores input while it does.
+- A board played by drag (`usesLocalRound`: 8-Ball, Darts, Mini Golf) takes no tap and no drag while a replay waits (the entrance's or a restored chain's), instead of catching up. A tap never caught these boards up; a drag did, which cut the replay short. The wait is the rise-in plus any transition, a second and a half at most. Once the replay plays, each scene keeps its own rule: 8-Ball ignores input until it ends, and a Darts throw still settles its board, as before.
+- Reduce Motion's entrance shows the whole board at once, so it also ends a restored chain's wait.
 
 **Allowed changes:** `GameSceneProtocol.swift`, `GameViewController.swift` (`restoreChain`, the drag-played tap and pan guards, and their comments), `EightBallScene.swift`, this doc, the ROADMAP row. **Reviewer:** yes (the move flow, briefly: it only holds input).
 
@@ -193,7 +194,7 @@ Added 2026-12-18 (Suman, from a recording): after swiping out mid-turn and reope
 **Phone checks:**
 1. Pot a ball, swipe out, reopen: the table shows without the power bar, the spin chip or the cue, the last shot replays, then the controls come back.
 2. Tap and drag on the table while it waits and while it replays: nothing aims, nothing moves, and the replay plays to the end.
-3. Darts: throw one dart, swipe out, reopen, and try to throw at once: the throw waits for the replay of the first dart.
+3. Darts: throw one dart, swipe out, reopen, and try to throw at once: for the first moment (until the first dart's replay starts) the throw does nothing, then throwing works as before.
 
 ---
 

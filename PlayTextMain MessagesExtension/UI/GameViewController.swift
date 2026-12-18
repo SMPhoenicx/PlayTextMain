@@ -299,7 +299,8 @@ final class GameViewController: UIViewController {
     private var outgoingMoves: [String] = []
     /// A restored chain is on screen without its last move, waiting for the
     /// entrance to replay just that one. Any re-route or tap drops the wait,
-    /// since either leaves a board the entrance must not replay over.
+    /// since either leaves a board the entrance must not replay over; a
+    /// board played by drag takes no input until it ends (Phase 15.75 Part E).
     private var chainEntrancePending = false
     /// Whether the last `update` brought a different history: a reused
     /// board opened on another bubble, whose restored chain then replays its
@@ -788,6 +789,9 @@ final class GameViewController: UIViewController {
             return
         }
         if reduceMotion {
+            // The whole board shows, so a restored chain waits for nothing
+            // (a drag-played board takes no input while it waits).
+            chainEntrancePending = false
             scene?.render(moves: boardMoves)
             chimeIfMyTurn(animated: false)
             concludeIfNeeded()
