@@ -17,4 +17,4 @@
 
 ## Yacht (not yet in the menu)
 
-`Yacht_Mockups.{html,png}`: the dice kit sheet, the tray options, a mid-turn screen (three casino-red tray options; Suman chose A, red velvet in a wood rail, 2026-12-18; dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box, the bubble and a joker. A style mock, not a spec.
+`Yacht_Mockups.{html,png}`: the dice kit sheet, the tray options, a mid-turn screen (three casino-red tray options; Suman chose A, red velvet in a wood rail, 2026-12-18; dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box (the whole row in a coral band; Suman chose coral, 2026-12-18), the bubble and a joker. A style mock, not a spec.
