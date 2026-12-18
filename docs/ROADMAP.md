@@ -36,8 +36,10 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 13 | **Live server + Eights:** live multiplayer rooms on PlayText's own room server (no message fallback), Eights as the first live game, message-mode Crazy 8 removed | `phases/13_LiveServer_Eights.md` (2026-12-16), plan `LIVE_GAMES_PLAN.md`. L0 server spike done (server half passed 2026-12-16, 5,000 players online on the $6 Droplet). Part A done; the server track (S1–S4) may run now, the app track after Phase 15 Part F |
 | 15.8 | **Result cleanup and achievements:** a clean result screen (no confetti or emoji), achievements shown together and more obviously at the end of a match, and a second look at the achievement list | No spec yet (noted 2026-12-18). Later, before release; see the notes below |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
-| 17 | **Word Search:** a 4×4 letter card, words traced by dragging, one 80 s round each (Anagrams' round flow) | `phases/17_WordSearch.md`. Part A (Core engine) in PR 1; built alongside 13 |
-| 18+ | Content: more games in existing families | |
+| 17 | **Word Search:** a 4×4 letter card, words traced by dragging, one 80 s round each (Anagrams' round flow) | `phases/17_WordSearch.md`. Part A (Core engine) merged from PR 1 (2026-12-18); B–D after Mini Golf (Phase 15.5) |
+| 18 | **Yacht:** five dice, three rolls, thirteen boxes; a roll chains and scoring a box passes the turn; dice from fixed seed slots | `phases/18_Yacht.md` (2026-12-18). Part A (Core engine) merged from PR 2; B–D after Mini Golf. Open: the hue, achievements |
+| 19 | **Word Clash:** the same hidden five-letter words for both players; Best of 3 and Blitz in rounds (Anagrams' flow), Tug of war turn-based on one shared board | `phases/19_WordClash.md` (2026-12-18). Part A (Core engines, word list) merged from PR 3; B–F after Mini Golf. Open: one tile or two, the palette, the hue, keys on touch-down, achievements |
+| 20+ | Content: more games in existing families | |
 
 ### 9 — Game setup flow
 - **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Stored locally in the App Group, cleared on Send, and expired after 30 days (narrows invariant 1).
