@@ -1,0 +1,236 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  Word grid game (working name "Word Trail"), Game Night look. A style mock,
+  not a spec: the colors are the real `Theme.play` tokens (OKLCH, converted
+  below), and the shapes follow docs/UIUX.md §11 (slab, well, letter tile)
+  and Anagrams' chrome (score card, timer pill, result label, results
+  screen), so the game reads as part of the set. Render with
+  `node render_mockup.js "$PWD/WordGrid_Mockups.html" "$PWD/WordGrid_Mockups.png" 2`.
+  Every tunable number is a named constant in the TUNE block.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:#F3ECDF}
+h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
+.sub{margin:0 0 20px 4px;color:#ddd;font-size:15px;max-width:1600px}
+.grid{display:grid;grid-template-columns:repeat(4,390px);gap:20px}
+.label{font-size:13px;color:#ddd;margin:0 0 6px 4px;font-weight:600}
+.card{width:390px;height:700px;padding:16px;border-radius:8px;position:relative;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin:0 4px 12px}
+.name{font-family:'Bricolage Grotesque';font-weight:800;font-size:20px}
+.status{font-size:13px;font-weight:600}
+.scorecard{flex:1;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:700;font-size:22px}
+.timer{width:92px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:700;font-size:19px}
+.count{width:92px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px}
+.line{height:34px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:800;font-size:22px;letter-spacing:.5px}
+.btn{position:absolute;left:16px;right:16px;bottom:22px;height:54px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+svg{display:block;overflow:visible}
+/* results */
+.totals{display:flex;gap:10px;margin:4px 0 14px}
+.tot{flex:1;border-radius:16px;padding:10px 12px;text-align:center}
+.tot .who{font-size:13px;font-weight:600}
+.tot .n{font-family:'Bricolage Grotesque';font-weight:800;font-size:28px;display:inline-block;padding:0 12px;border-radius:20px;margin-top:2px}
+.tot .w{font-size:12px;font-weight:600;opacity:.7}
+.sec{margin-top:10px;padding-top:8px}
+.sec h3{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;margin-bottom:6px}
+.cols{display:flex;gap:16px}
+.col{flex:1;font-size:15px;font-weight:600;line-height:1.55}
+.dot{display:inline-block;width:7px;height:7px;border-radius:4px;margin-right:7px;vertical-align:middle}
+.missed{margin-top:14px;padding:10px 12px;border-radius:14px;font-size:13px;font-weight:600}
+/* chat */
+.chat{background:#fff;color:#111;font-family:-apple-system,Figtree,sans-serif}
+.chat.dark{background:#000;color:#fff}
+.msgs{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.b-in{align-self:flex-start;background:#E9E9EB;color:#111;padding:8px 13px;border-radius:18px;font-size:16px;max-width:70%}
+.dark .b-in{background:#262628;color:#fff}
+.b-out{align-self:flex-end;background:#1D8BFF;color:#fff;padding:8px 13px;border-radius:18px;font-size:16px}
+.bubble{align-self:flex-start;width:230px;border-radius:18px;overflow:hidden;background:#E9E9EB}
+.dark .bubble{background:#262628}
+.bubble.out{align-self:flex-end}
+.cap{padding:8px 12px 10px;font-size:14px}
+.cap b{display:block;font-size:15px}
+.cap span{opacity:.6}
+.chathead{text-align:center;font-size:13px;opacity:.5;margin-bottom:8px}
+.notes{margin-top:24px;max-width:1620px;color:#eee;font-size:14px;line-height:1.5}
+.notes b{color:#fff}
+</style></head><body>
+<h1>Word Trail <span style="font-weight:700;font-size:18px;opacity:.7">(working name)</span></h1>
+<div class="sub">4×4 letter grid · trace touching tiles, diagonals too · one 80 s round each on the same board, like Anagrams · cream letter tiles in wells on a colored slab · the traced path in the game's own color</div>
+<div class="grid" id="grid"></div>
+<div class="notes" id="notes"></div>
+<script>
+// ---------- OKLCH → sRGB hex (the same math as PlayTextUI/Theme/OKLCH.swift) ----------
+function oklch(L,C,H,a=1){
+  const h=H*Math.PI/180,A=C*Math.cos(h),B=C*Math.sin(h);
+  const l_=L+0.3963377774*A+0.2158037573*B,m_=L-0.1055613458*A-0.0638541728*B,s_=L-0.0894841775*A-1.2914855480*B;
+  const l=l_**3,m=m_**3,s=s_**3;
+  let r=4.0767416621*l-3.3077115913*m+0.2309699292*s,g=-1.2684380046*l+2.6097574011*m-0.3413193965*s,b=-0.0041960863*l-0.7034186147*m+1.7076147010*s;
+  const f=x=>{x=Math.min(1,Math.max(0,x));return Math.round(255*(x<=0.0031308?12.92*x:1.055*x**(1/2.4)-0.055))};
+  return a<1?`rgba(${f(r)},${f(g)},${f(b)},${a})`:'#'+[r,g,b].map(x=>f(x).toString(16).padStart(2,'0')).join('');
+}
+const white=a=>`rgba(255,255,255,${a})`,black=a=>`rgba(0,0,0,${a})`;
+
+// ---------- Theme.play tokens (PlayTextUI/Theme/Theme+Play.swift) ----------
+const T={
+  feltHi:oklch(.393,.060,167),felt:oklch(.319,.045,175),feltLo:oklch(.248,.032,175),
+  surface:white(.07),surfaceActive:white(.12),ink:oklch(.945,.019,83),inkMuted:oklch(.945,.019,83,.65),line:white(.12),
+  brand:oklch(.681,.170,34),brandLedge:oklch(.567,.159,34),win:oklch(.853,.152,89),winLedge:oklch(.711,.138,85),
+  danger:oklch(.60,.20,25),markP1:oklch(.582,.160,259.5),markP2:oklch(.681,.170,34),
+  markDark:oklch(.296,.029,296),markCream:oklch(.959,.018,86),onAccent:'#ffffff',contactShadow:black(.28),
+};
+// ---------- TUNE ----------
+// The game's hue. 205 (a slate teal) sits in the widest gap in the set's
+// hues (180 Dots & Boxes … 235 Sea Battle); its menu neighbours decide
+// whether it passes the 40° tile rule.
+const HUE=205;
+const accent={
+  tile:oklch(.72,.13,HUE),tileLedge:oklch(.60,.13,HUE),marking:oklch(.74,.07,HUE),
+  slab:oklch(.60,.072,HUE),ledge:oklch(.48,.068,HUE),well:oklch(.51,.058,HUE),wellShadow:oklch(.41,.047,HUE),
+};
+const W=358;                 // board width (the scene's slab, 16 pt margins)
+const PAD=14;                // slab inset to the first well
+const WELL_INSET=.06;        // a well's inset inside its cell, fraction of the cell
+const TILE_INSET=.10;        // a tile's inset inside its cell
+const TILE_CORNER=.18, TILE_THICK=.08, TILE_DROP=.05, EDGE_L=-.12, LETTER_H=.5;  // PieceArt.drawLetterTile
+const PATH_WIDTH=.20;        // the traced line's width, fraction of the cell
+const PATH_ALPHA=.55;
+const TRACED_TILE=accent.marking;            // a traced tile: the game's soft marking shade
+const PATH_COLOR=accent.tileLedge;           // the line through the traced tiles, under their letters
+const MISS_TILE=oklch(.80,.09,25);           // a miss's tiles flash this pale red (danger's hue)
+const LIFT=.04;              // a traced tile rises this fraction of the cell
+
+// ---------- primitives (GameNight_Mockups.html, UIUX §11) ----------
+let uid=0;
+function slab(w,h,fill,ledge,r=18){
+  return `<rect x="0" y="6" width="${w}" height="${h}" rx="${r}" fill="${ledge}" filter="url(#drop)"/>
+          <rect x="0" y="0" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
+}
+function rwell(x,y,s,r,fill,shadow){
+  const id='w'+(uid++),d=Math.max(2,s*.07);
+  return `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${s}" height="${s}" rx="${r}"/></clipPath>
+   <rect x="${x}" y="${y}" width="${s}" height="${s}" rx="${r}" fill="${shadow}"/>
+   <rect x="${x}" y="${y+d}" width="${s}" height="${s}" rx="${r}" fill="${fill}" clip-path="url(#${id})"/>`;
+}
+function darken(hex,dl){ // edge color: the base at L −0.12, approximated in sRGB for the mock
+  const n=parseInt(hex.slice(1),16),k=1+dl*1.6;
+  return '#'+[n>>16,(n>>8)&255,n&255].map(c=>Math.max(0,Math.round(c*k)).toString(16).padStart(2,'0')).join('');
+}
+function letterText(x,y0,side,letter,ink){
+  const bh=side*(1-TILE_THICK-TILE_DROP),qu=letter==='Qu',fs=bh*LETTER_H*1.38*(qu?.82:1);
+  return `<text x="${x+side/2}" y="${y0+bh/2+fs*.36}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="700" font-size="${fs}" fill="${ink||T.markDark}">${letter}</text>`;
+}
+// A raised letter tile (PieceArt.drawLetterTile). letter null = face down; opts.bare = body only.
+function tile(x,y,side,letter,base,opts={}){
+  const th=side*TILE_THICK,dr=side*TILE_DROP,bh=side-th-dr,r=side*TILE_CORNER,lift=opts.lift||0;
+  const y0=y-lift,edge=darken(base,EDGE_L);
+  let s=`<rect x="${x}" y="${y+th+dr}" width="${side}" height="${bh}" rx="${r}" fill="${T.contactShadow}"/>
+   <rect x="${x}" y="${y0+th}" width="${side}" height="${bh}" rx="${r}" fill="${edge}"/>
+   <rect x="${x}" y="${y0}" width="${side}" height="${bh}" rx="${r}" fill="${base}"/>`;
+  if(letter===null){const p=side*.25;s+=`<rect x="${x+p}" y="${y0+bh*.25}" width="${side-2*p}" height="${bh*.5}" rx="${r*.5}" fill="${edge}"/>`;}
+  else if(!opts.bare) s+=letterText(x,y0,side,letter);
+  return s;
+}
+function svg(w,h,body){return `<svg width="${w}" height="${h+10}" viewBox="0 0 ${w} ${h+10}">
+ <defs><filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".35"/></filter></defs>${body}</svg>`}
+
+// ---------- the board ----------
+const LETTERS=['C','A','T','S','O','R','E','Qu','D','N','I','L','G','H','U','M'];
+// opts: path (tile indices), faceDown, flash ('danger'|'win'), found (tile indices to ring gold)
+function board(opts={}){
+  const cell=(W-PAD*2)/4,H=PAD*2+cell*4;
+  let b=slab(W,H,accent.slab,accent.ledge);
+  const path=opts.path||[];
+  const center=i=>[PAD+cell*(i%4+.5),PAD+cell*(Math.floor(i/4)+.5)];
+  for(let i=0;i<16;i++){
+    const [cx,cy]=center(i),ws=cell*(1-2*WELL_INSET);
+    b+=rwell(cx-ws/2,cy-ws/2,ws,ws*TILE_CORNER,accent.well,accent.wellShadow);
+  }
+  const ts=cell*(1-2*TILE_INSET),lifted=i=>path.includes(i)&&!opts.flash?cell*LIFT:0;
+  const baseOf=i=>!path.includes(i)?T.markCream:opts.flash==='win'?T.win:opts.flash==='danger'?MISS_TILE:TRACED_TILE;
+  for(let i=0;i<16;i++){
+    const [cx,cy]=center(i);
+    b+=tile(cx-ts/2,cy-ts/2,ts,opts.faceDown?null:LETTERS[i],baseOf(i),{lift:lifted(i),bare:path.includes(i)});
+  }
+  if(path.length>1&&!opts.flash){
+    const yc=i=>center(i)[1]-ts/2-lifted(i)+ts*(1-TILE_THICK-TILE_DROP)/2;
+    const pts=path.map(i=>`${center(i)[0]},${yc(i)}`).join(' ');
+    b+=`<polyline points="${pts}" fill="none" stroke="${PATH_COLOR}" stroke-opacity="${PATH_ALPHA}" stroke-width="${cell*PATH_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  path.forEach(i=>{const [cx,cy]=center(i);b+=letterText(cx-ts/2,cy-ts/2-lifted(i),ts,LETTERS[i]);});
+  return {svg:svg(W,H,b),H};
+}
+
+// ---------- screens ----------
+function felt(){return `background:radial-gradient(120% 80% at 50% 30%,${T.feltHi} 0%,${T.felt} 65%,${T.feltLo} 100%)`}
+function topRow(score,timer,{danger=false,words='12 words'}={}){
+  return `<div class="top">
+    <div class="count" style="background:${T.surface};color:${T.inkMuted}">${words}</div>
+    <div class="scorecard" style="background:${T.surface};box-shadow:inset 0 0 0 1px ${T.line};color:${T.ink}">${score}</div>
+    <div class="timer" style="background:${danger?T.danger:T.surface};color:${danger?T.onAccent:T.ink}">${timer}</div></div>`;
+}
+function header(status){return `<div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="status" style="color:${T.inkMuted}">${status}</div></div>`}
+function boardBlock(o){const b=board(o);return `<div style="position:absolute;left:16px;bottom:${o.bottom??96}px">${b.svg}</div>`}
+function pill(text,{dim=false,gold=false}={}){
+  const bg=gold?T.win:T.brand,ledge=gold?T.winLedge:T.brandLedge,fg=gold?T.markDark:T.onAccent;
+  return `<div class="btn" style="background:${bg};color:${fg};box-shadow:0 4px 0 ${ledge};opacity:${dim?.45:1}">${text}</div>`;
+}
+const screens=[
+ ['Before Start · tiles face down',`<div class="card" style="${felt()}">${header('Your round')}
+   ${topRow('0','01:20',{words:'0 words'})}
+   <div class="line" style="color:${T.inkMuted};font-family:Figtree;font-weight:600;font-size:15px">Find words in 80 seconds</div>
+   ${boardBlock({faceDown:true})}${pill('Start')}</div>`],
+ ['Tracing · the path lifts, tinted, joined by a line',`<div class="card" style="${felt()}">${header('Your round')}
+   ${topRow('3,400','00:47')}
+   <div class="line" style="color:${T.markCream}">QUIE</div>
+   ${boardBlock({path:[7,10,6]})}</div>`],
+ ['A word plays · gold flash, "+800" label',`<div class="card" style="${felt()}">${header('Your round')}
+   ${topRow('4,200','00:46',{words:'13 words'})}
+   <div class="line" style="color:${T.markCream}">QUIET (+800)</div>
+   ${boardBlock({path:[7,10,6,2],flash:'win'})}</div>`],
+ ['A miss in the last 10 s · tiles flash red, timer in danger',`<div class="card" style="${felt()}">${header('Your round')}
+   ${topRow('6,100','00:08',{danger:true,words:'19 words'})}
+   <div class="line" style="color:${T.danger}">CART (Not in the vocabulary)</div>
+   ${boardBlock({path:[0,1,5,2],flash:'danger'})}</div>`],
+];
+function results(){
+  // Real words on this board (the test board; 396 listed words trace on it).
+  const mine={8:['catering'],7:['staring'],5:['quiet','irate','crate'],4:['star','cats','card'],3:['cat','tea','rat','hum','don']};
+  const theirs={7:['tearing'],6:['atrium'],5:['quiet','crate'],4:['star','cart','corn'],3:['cat','art','end']};
+  const lens=[8,7,6,5,4,3];const pts={3:100,4:400,5:800,6:1400,7:2000,8:2800};
+  let s='';
+  for(const n of lens){const a=mine[n]||[],b=theirs[n]||[];if(!a.length&&!b.length)continue;
+    const col=(ws,other,c)=>ws.length?ws.slice().sort().map(w=>other.includes(w)?`<div style="color:${T.inkMuted}">${w}</div>`:`<div style="color:${T.ink}"><span class="dot" style="background:${c}"></span>${w}</div>`).join(''):`<div style="color:${T.inkMuted}">—</div>`;
+    s+=`<div class="sec" style="border-top:1px solid ${T.line}"><h3 style="color:${T.inkMuted}">${n} letters · ${pts[n]}</h3><div class="cols"><div class="col">${col(a,b,T.markP1)}</div><div class="col">${col(b,a,T.markP2)}</div></div></div>`;}
+  return `<div class="card" style="${felt()}">${header('You won!')}
+   <div class="totals">
+    <div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP1}">You</div><div class="n" style="background:${T.win};color:${T.markDark}">8,900</div><div class="w" style="color:${T.ink}">13 words</div></div>
+    <div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP2}">Them</div><div class="n" style="color:${T.ink}">6,500</div><div class="w" style="color:${T.ink}">11 words</div></div></div>
+   <div style="height:372px;overflow:hidden">${s}</div>
+   <div class="missed" style="background:${T.surface};color:${T.inkMuted}">You found 13 of the board's <b style="color:${T.ink}">396 words</b>. Longest: <b style="color:${T.ink}">CATERING</b>, <b style="color:${T.ink}">CORNIEST</b>, <b style="color:${T.ink}">UNIQUEST</b></div>
+   ${pill('Rematch',{gold:true})}</div>`;
+}
+// bubble: the board as a 300 pt image, tiles face down until game over (UIUX §12, as Anagrams)
+function bubbleImg(o,totals){const b=board(o),k=(230-28)/W;
+  let t='';if(totals)t=`<div style="display:flex;justify-content:center;gap:18px;margin-top:8px;font-family:'Bricolage Grotesque';font-weight:800;font-size:17px">
+   <span style="color:${T.markP1};padding:1px 10px;border-radius:12px;box-shadow:inset 0 0 0 2px ${T.win}">8900</span><span style="color:${T.markP2};padding:1px 10px">6500</span></div>`;
+  return `<div style="${felt()};padding:14px 14px ${totals?10:16}px"><div style="transform:scale(${k});transform-origin:0 0;width:${W}px;height:${(b.H+10)*k}px">${b.svg}</div>${t}</div>`}
+function chat(dark){
+  return `<div class="card chat ${dark?'dark':''}" style="height:auto;min-height:700px"><div class="chathead">Messages · ${dark?'dark':'light'}</div><div class="msgs">
+   <div class="b-in">bet you can't beat me at this</div>
+   <div class="bubble">${bubbleImg({faceDown:true})}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div>
+   <div class="b-out">oh it's on</div>
+   <div class="bubble out">${bubbleImg({},true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div>
+  </div></div>`;
+}
+const g=document.getElementById('grid');
+for(const [label,html] of screens) g.innerHTML+=`<div><div class="label">${label}</div>${html}</div>`;
+g.innerHTML+=`<div><div class="label">Results · as Anagrams', sectioned by length</div>${results()}</div>`;
+g.innerHTML+=`<div><div class="label">Bubbles · face down in play, both totals at the end</div>${chat(false)}</div>`;
+g.innerHTML+=`<div><div class="label">&nbsp;</div>${chat(true)}</div>`;
+document.getElementById('notes').innerHTML=`
+<b>What's new versus Anagrams</b> (everything else reuses its chrome, timing and states): a 4×4 board of the same cream letter tiles in wells on a colored slab; a drag traces the path (the one game besides Anagrams' touch-down to need more than a tap: a pan recognizer, a CLAUDE.md scene-input exception to approve); traced tiles lift ${LIFT*100}% of a cell and tint to the game's soft marking shade, joined by a deeper line under their letters; the live word shows on the label line; a word that plays flashes its tiles gold (UIUX §2 would need gold to cover this, like Anagrams' full anagram, or use the tile shade instead); a miss flashes its tiles pale red (the tiles cover the wells, so Anagrams' red wells wouldn't show) with Anagrams' label.
+<br><b>Open:</b> the name (working: Word Trail; alternatives: Tangle, Letterlink); hue ${HUE} versus its menu neighbours; whether the results card names the board's best word (it needs the solved word list, which the device already has: about 6 ms to solve).`;
+</script></body></html>

@@ -10,3 +10,7 @@
 
 - **Section `#t1` "Art Direction V1"** (light and dark) is the Phase 4.5 flat look. It's history now: don't build from it.
 - **Section `#t2` "Minimal · Offsuit-inspired"** is the future "mono" theme. Don't build it yet.
+
+## Word grid game (working name "Word Trail", not yet in the menu)
+
+`WordGrid_Mockups.png` is the render, `WordGrid_Mockups.html` its source: the Game Night tokens converted from OKLCH, Anagrams' chrome, and a 4×4 board of letter tiles. Every tunable number is in its TUNE block. A style mock, not a spec.
