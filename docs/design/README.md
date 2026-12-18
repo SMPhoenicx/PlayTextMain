@@ -24,3 +24,7 @@
 ## Yacht (not yet in the menu)
 
 `Yacht_Mockups.{html,png}`: the dice kit sheet, the tray options, a mid-turn screen (three casino-red tray options; Suman chose A, red velvet in a wood rail, 2026-12-18; dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box (the whole row in a coral band; Suman chose coral, 2026-12-18), the bubble and a joker. A style mock, not a spec.
+
+## Word Clash (not yet in the menu)
+
+`WordClash_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.
