@@ -1,5 +1,5 @@
 //
-//  WordGridRound.swift
+//  WordSearchRound.swift
 //  PlayTextCore
 //
 //  One word grid round as it's played on the device: the path under the
@@ -16,14 +16,14 @@
 
 import Foundation
 
-public struct WordGridRound: Equatable, Sendable {
+public struct WordSearchRound: Equatable, Sendable {
 
     /// What lifting the finger made of the path. The path clears in every case.
     public enum SubmitResult: Equatable, Sendable {
         case found(word: String, points: Int)
         case alreadyFound(word: String)
         case notAWord(word: String)
-        /// The round can't hold another word (`WordGridEngine.maxRoundLength`).
+        /// The round can't hold another word (`WordSearchEngine.maxRoundLength`).
         case roundFull(word: String)
         /// Fewer than three letters: nothing to judge.
         case tooShort
@@ -51,14 +51,14 @@ public struct WordGridRound: Equatable, Sendable {
         case roundFull
     }
 
-    public let engine: WordGridEngine
+    public let engine: WordSearchEngine
     /// The tiles under the finger, in order.
     public private(set) var path: [Int] = []
     /// The words found so far, in order.
     public private(set) var words: [String]
 
     /// An empty path, with `words` already found (a restored round).
-    public init(engine: WordGridEngine, words: [String] = []) {
+    public init(engine: WordSearchEngine, words: [String] = []) {
         self.engine = engine
         self.words = words
     }
@@ -68,7 +68,7 @@ public struct WordGridRound: Equatable, Sendable {
     /// The word being traced.
     public var word: String { grid.word(along: path) }
 
-    public var score: Int { WordGridEngine.points(for: words) }
+    public var score: Int { WordSearchEngine.points(for: words) }
 
     /// The finger entered `tile`. The first tile starts a path; after that a
     /// tile adjacent to the last and not yet used extends it. Anything else
@@ -87,7 +87,7 @@ public struct WordGridRound: Equatable, Sendable {
 
     /// What lifting the finger now would do to the traced word.
     public func preview(words list: some WordChecker) -> Preview {
-        guard word.utf8.count >= WordGridEngine.minWordLength else { return .tooShort }
+        guard word.utf8.count >= WordSearchEngine.minWordLength else { return .tooShort }
         switch engine.check(word, after: words, words: list) {
         case .valid(let points): return .valid(points: points)
         case .alreadyFound: return .alreadyFound
@@ -106,7 +106,7 @@ public struct WordGridRound: Equatable, Sendable {
     public mutating func submit(words list: some WordChecker) -> SubmitResult {
         let word = self.word
         path = []
-        guard word.utf8.count >= WordGridEngine.minWordLength else { return .tooShort }
+        guard word.utf8.count >= WordSearchEngine.minWordLength else { return .tooShort }
         switch engine.check(word, after: words, words: list) {
         case .valid(let points):
             words.append(word)

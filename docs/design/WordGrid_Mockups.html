@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <!--
-  Word grid game (working name "Word Trail"), Game Night look. A style mock,
+  Word Search (working name "Word Search"), Game Night look. A style mock,
   not a spec: the colors are the real `Theme.play` tokens (OKLCH, converted
   below), and the shapes follow docs/UIUX.md §11 (slab, well, letter tile)
   and Anagrams' chrome (score card, timer pill, result label, results
@@ -57,7 +57,7 @@ svg{display:block;overflow:visible}
 .notes{margin-top:24px;max-width:1620px;color:#eee;font-size:14px;line-height:1.5}
 .notes b{color:#fff}
 </style></head><body>
-<h1>Word Trail <span style="font-weight:700;font-size:18px;opacity:.7">(working name)</span></h1>
+<h1>Word Search <span style="font-weight:700;font-size:18px;opacity:.7">(working name)</span></h1>
 <div class="sub">4×4 letter grid · trace touching tiles, diagonals too · one 80 s round each on the same board, like Anagrams · cream letter tiles in wells on a colored slab · the traced path in the game's own color</div>
 <div class="grid" id="grid"></div>
 <div class="notes" id="notes"></div>
@@ -171,7 +171,7 @@ function topRow(score,timer,{danger=false,words='12 words'}={}){
     <div class="scorecard" style="background:${T.surface};box-shadow:inset 0 0 0 1px ${T.line};color:${T.ink}">${score}</div>
     <div class="timer" style="background:${danger?T.danger:T.surface};color:${danger?T.onAccent:T.ink}">${timer}</div></div>`;
 }
-function header(status){return `<div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="status" style="color:${T.inkMuted}">${status}</div></div>`}
+function header(status){return `<div class="head"><div class="name" style="color:${T.ink}">Word Search</div><div class="status" style="color:${T.inkMuted}">${status}</div></div>`}
 function boardBlock(o){const b=board(o);return `<div style="position:absolute;left:16px;bottom:${o.bottom??96}px">${b.svg}</div>`}
 function pill(text,{dim=false,gold=false}={}){
   const bg=gold?T.win:T.brand,ledge=gold?T.winLedge:T.brandLedge,fg=gold?T.markDark:T.onAccent;
@@ -220,9 +220,9 @@ function bubbleImg(o,totals){const b=board(o),k=(230-28)/W;
 function chat(dark){
   return `<div class="card chat ${dark?'dark':''}" style="height:auto;min-height:700px"><div class="chathead">Messages · ${dark?'dark':'light'}</div><div class="msgs">
    <div class="b-in">bet you can't beat me at this</div>
-   <div class="bubble">${bubbleImg({faceDown:true})}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div>
+   <div class="bubble">${bubbleImg({faceDown:true})}<div class="cap"><b>Word Search</b><span>Your round</span></div></div>
    <div class="b-out">oh it's on</div>
-   <div class="bubble out">${bubbleImg({},true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div>
+   <div class="bubble out">${bubbleImg({},true)}<div class="cap"><b>Word Search — game over!</b><span>8900 – 6500</span></div></div>
   </div></div>`;
 }
 const g=document.getElementById('grid');
@@ -232,5 +232,5 @@ g.innerHTML+=`<div><div class="label">Bubbles · face down in play, both totals 
 g.innerHTML+=`<div><div class="label">&nbsp;</div>${chat(true)}</div>`;
 document.getElementById('notes').innerHTML=`
 <b>What's new versus Anagrams</b> (everything else reuses its chrome, timing and states): a 4×4 board of the same cream letter tiles in wells on a colored slab; a drag traces the path (the one game besides Anagrams' touch-down to need more than a tap: a pan recognizer, a CLAUDE.md scene-input exception to approve); traced tiles lift ${LIFT*100}% of a cell and tint to the game's soft marking shade, joined by a deeper line under their letters; the live word shows on the label line; a word that plays flashes its tiles gold (UIUX §2 would need gold to cover this, like Anagrams' full anagram, or use the tile shade instead); a miss flashes its tiles pale red (the tiles cover the wells, so Anagrams' red wells wouldn't show) with Anagrams' label.
-<br><b>Open:</b> the name (working: Word Trail; alternatives: Tangle, Letterlink); hue ${HUE} versus its menu neighbours; whether the results card names the board's best word (it needs the solved word list, which the device already has: about 6 ms to solve).`;
+<br><b>Open:</b> the name (working: Word Search; alternatives: Tangle, Letterlink); hue ${HUE} versus its menu neighbours; whether the results card names the board's best word (it needs the solved word list, which the device already has: about 6 ms to solve).`;
 </script></body></html>

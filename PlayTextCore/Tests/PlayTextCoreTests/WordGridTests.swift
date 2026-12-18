@@ -11,11 +11,11 @@ import Testing
 @Suite("WordGrid")
 struct WordGridTests {
 
-    private let grid = WordGrid(WordGridEngineTests.grid)!
+    private let grid = WordGrid(WordSearchEngineTests.grid)!
 
     @Test("The board spells back as its 16 letters")
     func letters() {
-        #expect(grid.letters == WordGridEngineTests.grid)
+        #expect(grid.letters == WordSearchEngineTests.grid)
     }
 
     @Test("A q tile reads Qu; every other tile one letter")

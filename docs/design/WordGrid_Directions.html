@@ -120,5 +120,5 @@ const bub=`<div style="${felt};padding:14px"><div style="transform:scale(${202/W
 const r2=document.getElementById('r2');
 r2.innerHTML+=`<div><div class="label">Puzzle card · a word plays</div><div class="desc">The stroke turns gold for a beat, then fades ("+800" on the label line).</div>${screen(puzzleCard([7,10,6,2],'win'),'QUIET (+800)',{score:'4,200',timer:'00:46'})}</div>`;
 r2.innerHTML+=`<div><div class="label">Puzzle card · a miss, last 10 s</div><div class="desc">The stroke turns red and fades; the timer goes red as in Anagrams.</div>${screen(puzzleCard([0,1,5,2],'miss'),'CART (Not a word)',{color:T.danger,score:'6,100',timer:'00:08',danger:true})}</div>`;
-r2.innerHTML+=`<div><div class="label">Puzzle card · bubble in play</div><div class="desc">The card with its letters hidden (a dot per cell) until the game is over, so the board isn't given away.</div><div class="bubble">${bub}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div></div>`;
+r2.innerHTML+=`<div><div class="label">Puzzle card · bubble in play</div><div class="desc">The card with its letters hidden (a dot per cell) until the game is over, so the board isn't given away.</div><div class="bubble">${bub}<div class="cap"><b>Word Search</b><span>Your round</span></div></div></div>`;
 </script></body></html>

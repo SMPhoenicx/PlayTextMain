@@ -2,7 +2,7 @@
 //  GridWordListTests.swift
 //  PlayTextCoreTests
 //
-//  The word grid game's bundled dictionary and the board solver. Replay
+//  The Word Search's bundled dictionary and the board solver. Replay
 //  doesn't depend on the list (the receiver trusts the words), so its
 //  contents are pinned only where a test needs them: its shape, its
 //  overlap with Anagrams' list, and the removals.
@@ -56,7 +56,7 @@ struct GridWordListTests {
     @Test("A board's words are every listed word that traces on it, in list order")
     func solverMatchesTracing() throws {
         let list = GridWordList(contents: "cat\ncats\nca\ndog\nquiet\nqiet\nrate\ntact\nzzz\n")
-        let grid = try #require(WordGrid(WordGridEngineTests.grid))
+        let grid = try #require(WordGrid(WordSearchEngineTests.grid))
 
         #expect(list.words(on: grid) == ["cat", "cats", "quiet", "rate"])
     }
@@ -79,7 +79,7 @@ struct GridWordListTests {
     @Test("A real board finds its long words")
     func realBoard() throws {
         let list = try GridWordList.bundled()
-        let grid = try #require(WordGrid(WordGridEngineTests.grid))
+        let grid = try #require(WordGrid(WordSearchEngineTests.grid))
 
         let words = BoardWords(list.words(on: grid))
 

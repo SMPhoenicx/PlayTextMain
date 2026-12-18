@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <!--
-  Word grid game, puzzle-card direction, fleshed out (Suman, 2026-12-18):
+  Word Search, puzzle-card direction, fleshed out (Suman, 2026-12-18):
   full expanded screens on an iPhone (393 x 852 pt), every round state,
   the lift animations as timed strips, results and bubbles. Colors are
   Theme.play tokens converted from OKLCH, except the proposed new `valid`
@@ -63,7 +63,7 @@ svg{display:block;overflow:visible}
 .col{flex:1;font-size:15px;font-weight:600;line-height:1.5}
 .dot{display:inline-block;width:7px;height:7px;border-radius:4px;margin-right:7px;vertical-align:middle}
 </style></head><body>
-<h1>Word Trail · puzzle card</h1>
+<h1>Word Search · puzzle card</h1>
 <div class="sub">Full expanded screens on an iPhone. Drag across the card: a trail follows the finger, the word builds at the top, the trail turns green the moment it spells a new word, and the word turns red on a repeat. No backtracking: lift to end the word.</div>
 <div class="row" id="r1"></div>
 <div class="row" id="r2"></div>
@@ -139,7 +139,7 @@ function band(word,{color=T.markCream,pts=null,ptsBg=null,note=null,opacity=1,to
 function phone({status='Your round',top={},bandHtml='',cardOpts={},button=null,extra=''}={}){
   return `<div class="phone"><div class="screen" style="${felt}">
     <div class="status"><span>9:41</span><span>5G ▮</span></div><div class="grab"></div>
-    <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="st" style="color:${T.inkMuted}">${status}</div></div>
+    <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Search</div><div class="st" style="color:${T.inkMuted}">${status}</div></div>
     ${topRow(top)}${bandHtml}
     <div style="position:absolute;left:16px;bottom:${button?110:BOARD_BOTTOM}px">${card(cardOpts)}</div>${extra}
     ${button||''}</div></div></div>`;
@@ -168,7 +168,7 @@ function results(){
     const col=(ws,o,c)=>ws.length?ws.map(w=>o.includes(w)?`<div style="color:${T.inkMuted}">${w}</div>`:`<div style="color:${T.ink}"><span class="dot" style="background:${c}"></span>${w}</div>`).join(''):`<div style="color:${T.inkMuted}">—</div>`;
     s+=`<div class="sec" style="border-top:1px solid ${T.line}"><h3 style="color:${T.inkMuted}">${n} letters · ${pts[n]}</h3><div class="cols"><div class="col">${col(a,b,T.markP1)}</div><div class="col">${col(b,a,T.markP2)}</div></div></div>`;}
   return `<div class="phone"><div class="screen" style="${felt}"><div class="status"><span>9:41</span><span>5G ▮</span></div><div class="grab"></div>
-   <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="st" style="color:${T.inkMuted}">You won!</div></div>
+   <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Search</div><div class="st" style="color:${T.inkMuted}">You won!</div></div>
    <div class="totals"><div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP1}">You</div><div class="n" style="background:${T.win};color:${T.markDark}">8,900</div><div class="w" style="color:${T.ink}">13 words</div></div>
    <div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP2}">Them</div><div class="n" style="color:${T.ink}">6,500</div><div class="w" style="color:${T.ink}">11 words</div></div></div>
    <div style="height:560px;overflow:hidden">${s}<div style="margin:12px 16px;padding:10px 12px;border-radius:14px;background:${T.surface};font-size:13px;font-weight:600;color:${T.inkMuted}">The card held <b style="color:${T.ink}">396 words</b>. Longest: <b style="color:${T.ink}">catering, corniest, uniquest</b></div></div>
@@ -219,8 +219,8 @@ function bub(hidden,tot){const k=(240-28)/W;
   return `<div style="${felt};padding:14px 14px ${tot?10:16}px"><div style="transform:scale(${k});transform-origin:0 0;width:${W}px;height:${(H+10)*k}px">${card({hidden})}</div>${t}</div>`}
 function chat(dark){return `<div><div class="label">8 · Bubbles (${dark?'dark':'light'})</div><div class="desc">Blank while anyone's round is still to play, so the card isn't given away; the letters and both totals once it's over.</div>
  <div class="chat ${dark?'dark':''}"><div class="msgs"><div class="b-in">bet you can't beat me at this</div>
- <div class="bubble">${bub(true)}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div><div class="b-out">oh it's on</div>
- <div class="bubble out">${bub(false,true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div></div></div></div>`}
+ <div class="bubble">${bub(true)}<div class="cap"><b>Word Search</b><span>Your round</span></div></div><div class="b-out">oh it's on</div>
+ <div class="bubble out">${bub(false,true)}<div class="cap"><b>Word Search — game over!</b><span>8900 – 6500</span></div></div></div></div></div>`}
 document.getElementById('r3').innerHTML=chat(false)+chat(true);
 document.getElementById('notes').innerHTML=`<b>Haptics and sound (proposed):</b> a selection tick per cell entered, and nothing extra when the trail turns green; on a word that plays, when the finger lifts, <i>.medium</i> and <i>confirm</i> (Anagrams'); nothing on a miss or a repeat lift.
 <br><b>Touch:</b> a cell takes the finger only inside a circle of 0.42 × the cell around its center, so a diagonal drag doesn't clip the corner of a side cell. That's the usual word-grid trick, and a tuning constant.

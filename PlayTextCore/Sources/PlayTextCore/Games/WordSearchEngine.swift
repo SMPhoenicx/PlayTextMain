@@ -1,8 +1,8 @@
 //
-//  WordGridEngine.swift
+//  WordSearchEngine.swift
 //  PlayTextCore
 //
-//  Pure-logic word grid game (working name; not yet in `GameType`). Both
+//  Pure-logic Word Search (not yet in `GameType`). Both
 //  players get one timed round on the same 4×4 board (`WordGrid`), which
 //  travels in `c`. It plays like Anagrams: there's no turn order, each
 //  seat plays its round whenever it likes, and the round goes in the
@@ -26,7 +26,7 @@
 
 import Foundation
 
-public struct WordGridEngine: SetupGameEngine, Equatable {
+public struct WordSearchEngine: SetupGameEngine, Equatable {
     /// What replay needs: the board and each seat's round.
     public struct Setup: Sendable {
         /// The 16 letters from `c`.

@@ -2,7 +2,7 @@
 //  WordGrid.swift
 //  PlayTextCore
 //
-//  The word grid game's board: 16 letter tiles in a 4×4 square. A word is
+//  The Word Search's board: 16 letter tiles in a 4×4 square. A word is
 //  a path of tiles, each touching the last (diagonals too), no tile used
 //  twice. The board is written as 16 lowercase letters, row by row, and a
 //  `q` tile reads "qu", so it plays its natural partner.

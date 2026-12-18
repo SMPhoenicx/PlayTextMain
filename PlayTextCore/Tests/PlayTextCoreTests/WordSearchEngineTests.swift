@@ -1,8 +1,8 @@
 //
-//  WordGridEngineTests.swift
+//  WordSearchEngineTests.swift
 //  PlayTextCoreTests
 //
-//  The word grid game's rules: each seat's round in `su`, words traced on
+//  The Word Search's rules: each seat's round in `su`, words traced on
 //  the 4×4 board, scoring and the outcome once both rounds are in. Replay
 //  checks a round's shape, paths, repeats and length but trusts the
 //  dictionary (the sender's device checked it), so only
@@ -24,8 +24,8 @@ private struct FixtureWords: WordChecker {
     func contains(_ word: String) -> Bool { words.contains(word) }
 }
 
-@Suite("WordGridEngine")
-struct WordGridEngineTests {
+@Suite("WordSearchEngine")
+struct WordSearchEngineTests {
 
     static let grid = "catsoreqdnilghum"
     private static let words = FixtureWords(words: [
@@ -34,8 +34,8 @@ struct WordGridEngineTests {
         "tact",  // listed, but needs two t's
     ])
 
-    private func replayed(_ rounds: [String?], grid: String = Self.grid) throws -> WordGridEngine {
-        try #require(WordGridEngine.replay([], setup: .init(grid: grid, rounds: rounds)))
+    private func replayed(_ rounds: [String?], grid: String = Self.grid) throws -> WordSearchEngine {
+        try #require(WordSearchEngine.replay([], setup: .init(grid: grid, rounds: rounds)))
     }
 
     // MARK: - Checking a word
@@ -82,7 +82,7 @@ struct WordGridEngineTests {
         // 425 four-byte entries ("cat,") fill 1,699 bytes once joined.
         let round = (0..<425).map { _ in "cat" }
 
-        #expect(WordGridEngine.encodeRound(round).utf8.count == 1_699)
+        #expect(WordSearchEngine.encodeRound(round).utf8.count == 1_699)
         #expect(engine.check("star", after: round, words: Self.words) == .roundFull)
     }
 
@@ -92,7 +92,7 @@ struct WordGridEngineTests {
         // 424 entries of "cat," then "cat" is 1,695 bytes; ",star" adds 5.
         let round = (0..<424).map { _ in "cat" }
 
-        #expect(WordGridEngine.encodeRound(round + ["star"]).utf8.count == WordGridEngine.maxRoundLength)
+        #expect(WordSearchEngine.encodeRound(round + ["star"]).utf8.count == WordSearchEngine.maxRoundLength)
         #expect(engine.check("star", after: round, words: Self.words) == .valid(points: 400))
     }
 
@@ -126,22 +126,22 @@ struct WordGridEngineTests {
         (3, 100), (4, 400), (5, 800), (6, 1_400), (7, 2_000), (8, 2_800), (9, 3_600), (16, 9_200), (17, 10_000),
     ])
     func pointsByLength(length: Int, points: Int) {
-        #expect(WordGridEngine.points(forLength: length) == points)
+        #expect(WordSearchEngine.points(forLength: length) == points)
     }
 
-    @Test("Longer words never score less", arguments: Array(3..<WordGridEngine.maxWordLength))
+    @Test("Longer words never score less", arguments: Array(3..<WordSearchEngine.maxWordLength))
     func pointsGrow(length: Int) {
-        #expect(WordGridEngine.points(forLength: length + 1) > WordGridEngine.points(forLength: length))
+        #expect(WordSearchEngine.points(forLength: length + 1) > WordSearchEngine.points(forLength: length))
     }
 
     @Test("A round's words add up")
     func scoresAccumulate() throws {
         let round = ["cat", "star", "quiet", "cats"]
 
-        let engine = try replayed([nil, WordGridEngine.encodeRound(round)])
+        let engine = try replayed([nil, WordSearchEngine.encodeRound(round)])
 
         #expect(engine.score(for: 2) == 100 + 400 + 800 + 400)
-        #expect(WordGridEngine.points(for: round) == engine.score(for: 2))
+        #expect(WordSearchEngine.points(for: round) == engine.score(for: 2))
         #expect(engine.score(for: 1) == 0)
     }
 
@@ -182,9 +182,9 @@ struct WordGridEngineTests {
 
     @Test("Replay with no moves equals the engine built from the setup")
     func replayMatchesIncremental() throws {
-        let setup = WordGridEngine.Setup(grid: Self.grid, rounds: ["cat,star", "quiet"])
+        let setup = WordSearchEngine.Setup(grid: Self.grid, rounds: ["cat,star", "quiet"])
 
-        try assertReplayMatchesIncremental(WordGridEngine.self, setup: setup, moves: [])
+        try assertReplayMatchesIncremental(WordSearchEngine.self, setup: setup, moves: [])
     }
 
     // MARK: - Round codec
@@ -194,8 +194,8 @@ struct WordGridEngineTests {
         (String(repeating: "q", count: 32) + ",aaa", [String(repeating: "q", count: 32), "aaa"]),
     ])
     func roundCodec(s: String, words: [String]) throws {
-        #expect(WordGridEngine.decodeRound(s) == words)
-        #expect(WordGridEngine.encodeRound(words) == s)
+        #expect(WordSearchEngine.decodeRound(s) == words)
+        #expect(WordSearchEngine.encodeRound(words) == s)
     }
 
     @Test("Malformed rounds don't decode", arguments: [
@@ -203,7 +203,7 @@ struct WordGridEngineTests {
         "cat, star", "cat;star", ".", "ca1", "café", "ｃａｔ", "cat,ca",
     ])
     func malformedRounds(s: String) {
-        #expect(WordGridEngine.decodeRound(s) == nil)
+        #expect(WordSearchEngine.decodeRound(s) == nil)
     }
 
     @Test("A round longer than the limit doesn't decode, and one at the limit does")
@@ -214,14 +214,14 @@ struct WordGridEngineTests {
         let atLimit = base + "d"
         let pastLimit = base + "de"
 
-        #expect(atLimit.utf8.count == WordGridEngine.maxRoundLength)
-        #expect(WordGridEngine.decodeRound(atLimit) != nil)
-        #expect(WordGridEngine.decodeRound(pastLimit) == nil)
+        #expect(atLimit.utf8.count == WordSearchEngine.maxRoundLength)
+        #expect(WordSearchEngine.decodeRound(atLimit) != nil)
+        #expect(WordSearchEngine.decodeRound(pastLimit) == nil)
     }
 
     @Test("There are no moves: nothing decodes", arguments: ["cat", ".", "", "0", "0,1,2"])
     func noMoves(s: String) {
-        #expect(WordGridEngine.decodeMove(s) == nil)
+        #expect(WordSearchEngine.decodeMove(s) == nil)
     }
 
     // MARK: - Setup
@@ -231,12 +231,12 @@ struct WordGridEngineTests {
         "catsoreqdnilghué",
     ])
     func badGrid(grid: String) {
-        #expect(WordGridEngine(setup: .init(grid: grid, rounds: [nil, nil])) == nil)
+        #expect(WordSearchEngine(setup: .init(grid: grid, rounds: [nil, nil])) == nil)
     }
 
     @Test("A setup needs one round slot per seat", arguments: [[], [nil], [nil, nil, nil]] as [[String?]])
     func wrongRoundCount(rounds: [String?]) {
-        #expect(WordGridEngine(setup: .init(grid: Self.grid, rounds: rounds)) == nil)
+        #expect(WordSearchEngine(setup: .init(grid: Self.grid, rounds: rounds)) == nil)
     }
 
     // MARK: - Tampering
@@ -251,18 +251,18 @@ struct WordGridEngineTests {
         ["cat", "star,,tea"],
     ] as [[String?]])
     func tamperedRounds(rounds: [String?]) {
-        #expect(WordGridEngine.replay([], setup: .init(grid: Self.grid, rounds: rounds)) == nil)
+        #expect(WordSearchEngine.replay([], setup: .init(grid: Self.grid, rounds: rounds)) == nil)
     }
 
     @Test("A round of distinct traceable words just past the length limit doesn't replay")
     func overlongRound() throws {
         let grid = try #require(WordGrid("abcdefghijklmnop"))
-        let full = WordGridEngine.encodeRound(Self.longestRound(on: grid))
+        let full = WordSearchEngine.encodeRound(Self.longestRound(on: grid))
         let over = full + ",abc"   // a, b, c touch in a row
 
-        #expect(over.utf8.count > WordGridEngine.maxRoundLength)
-        #expect(WordGridEngine.replay([], setup: .init(grid: grid.letters, rounds: [full, nil])) != nil)
-        #expect(WordGridEngine.replay([], setup: .init(grid: grid.letters, rounds: [over, nil])) == nil)
+        #expect(over.utf8.count > WordSearchEngine.maxRoundLength)
+        #expect(WordSearchEngine.replay([], setup: .init(grid: grid.letters, rounds: [full, nil])) != nil)
+        #expect(WordSearchEngine.replay([], setup: .init(grid: grid.letters, rounds: [over, nil])) == nil)
     }
 
     @Test("A crafted board of one letter can't stall replay: the search gives up within its budget")
@@ -270,7 +270,7 @@ struct WordGridEngineTests {
         let grid = String(repeating: "a", count: 16)
         let fails = String(repeating: "a", count: 15) + "b"
 
-        #expect(WordGridEngine.replay([], setup: .init(grid: grid, rounds: [fails, nil])) == nil)
+        #expect(WordSearchEngine.replay([], setup: .init(grid: grid, rounds: [fails, nil])) == nil)
         #expect(WordGrid(grid)?.canTrace(fails) == false)
     }
 
@@ -286,7 +286,7 @@ struct WordGridEngineTests {
 
     @Test("Any move in the history is tampering", arguments: [["cat"], ["."], ["cat", "."]])
     func anyMoveIsTampering(moves: [String]) {
-        #expect(WordGridEngine.replay(moves, setup: .init(grid: Self.grid, rounds: [nil, nil])) == nil)
+        #expect(WordSearchEngine.replay(moves, setup: .init(grid: Self.grid, rounds: [nil, nil])) == nil)
     }
 
     // MARK: - Fuzz
@@ -318,7 +318,7 @@ struct WordGridEngineTests {
 
             let shaped = s.count >= 3 && s.allSatisfy { ("a"..."z").contains($0) }
             let expected = shaped && Self.bruteForceTraces(s, grid: grid)
-            let replays = WordGridEngine(setup: .init(grid: Self.grid, rounds: [s, nil])) != nil
+            let replays = WordSearchEngine(setup: .init(grid: Self.grid, rounds: [s, nil])) != nil
 
             #expect(replays == expected, "\(s)")
             if expected { traced += 1 }
@@ -342,7 +342,7 @@ struct WordGridEngineTests {
             if path.count == WordGrid.tileCount {
                 let word = grid.word(along: path)
                 guard !seen.contains(word) else { return true }
-                guard WordGridEngine.encodeRound(words + [word]).utf8.count <= WordGridEngine.maxRoundLength
+                guard WordSearchEngine.encodeRound(words + [word]).utf8.count <= WordSearchEngine.maxRoundLength
                 else { return false }
                 seen.insert(word)
                 words.append(word)
@@ -361,7 +361,7 @@ struct WordGridEngineTests {
     func worstCasePayloadFits() throws {
         let grid = try #require(WordGrid("abcdefghijklmnop"))
         let words = Self.longestRound(on: grid)
-        let round = WordGridEngine.encodeRound(words)
+        let round = WordSearchEngine.encodeRound(words)
         let engine = try replayed([round, round], grid: grid.letters)
         // The board's `c` key isn't chosen until the game joins `GameType`;
         // any one-letter key spells the same length.
@@ -370,7 +370,7 @@ struct WordGridEngineTests {
 
         let url = try #require(payload.encodeToURL())
 
-        #expect(round.utf8.count > WordGridEngine.maxRoundLength - WordGrid.tileCount - 1)
+        #expect(round.utf8.count > WordSearchEngine.maxRoundLength - WordGrid.tileCount - 1)
         #expect(engine.outcome == .draw)
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
         // About 115 characters spare today. Keep at least 100 so a longer

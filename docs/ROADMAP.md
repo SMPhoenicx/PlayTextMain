@@ -31,7 +31,8 @@ Rewritten 2026-11-25. Done phases keep their numbers; future phases run on from 
 | 15 | **8-Ball and Mini Golf:** project-owned physics, re-simulated then snapped to recorded outcomes; Mini Golf courses generated from the seed | `phases/15_8Ball_MiniGolf.md`, rewritten 2026-11-30. Runs before 13. **8-Ball (Parts A–C3, spin included) done, verified on devices (2026-12-01)**; feel and graphics get another pass later. Mini Golf (D1–F) next |
 | 13 | **Live server + Crazy 8:** live multiplayer games on a room server, no message fallback | Plan in progress (`docs/LIVE_GAMES_PLAN.md`) |
 | 16 | **Release 1.0:** release config, App Store Connect, release checklist | `phases/06_Release_1.0.md` Parts D–E, updated for the server |
-| 17+ | Content: more games in existing families | |
+| 17 | **Word Search:** a 4×4 letter card, words traced by dragging, one 80 s round each (Anagrams' round flow) | `phases/17_WordSearch.md`. Part A (Core engine) in PR 1; built alongside 13 |
+| 18+ | Content: more games in existing families | |
 
 ### 9 — Game setup flow
 - **Part A — Saved turns.** Final moves made on my turn (a box, a store landing, a Sea Battle hit) survive swiping out and come back on reopen, which also closes the "leave and redo the turn" loophole. Unsent previews don't come back. Stored locally in the App Group, cleared on Send, and expired after 30 days (narrows invariant 1).

@@ -2,7 +2,7 @@
 //  GridWordList.swift
 //  PlayTextCore
 //
-//  The word grid game's dictionary. `Resources/gridwords.txt` is the same
+//  The Word Search's dictionary. `Resources/gridwords.txt` is the same
 //  source as Anagrams' list (Wordnik's open word list, wordlist-20210729,
 //  MIT: `wordlist-LICENSE.txt` covers both), filtered to `^[a-z]{3,16}$`
 //  (a 4×4 path has at most 16 tiles). Its 3–6 letter words are exactly
@@ -52,7 +52,7 @@ public struct GridWordList: Sendable {
         return GridWordList(bytes: try Data(contentsOf: url, options: .alwaysMapped))
     }
 
-    /// Every listed word of at least `WordGridEngine.minWordLength` letters
+    /// Every listed word of at least `WordSearchEngine.minWordLength` letters
     /// that some path on `grid` spells, in list order. One pass over the
     /// list: a word with a letter the board lacks is skipped at that letter.
     public func words(on grid: WordGrid) -> [String] {
@@ -73,7 +73,7 @@ public struct GridWordList: Sendable {
                     if fits, !onBoard[Int(bytes[end])] { fits = false }
                     end += 1
                 }
-                if fits, end - start >= WordGridEngine.minWordLength,
+                if fits, end - start >= WordSearchEngine.minWordLength,
                    grid.canTrace(bytes: bytes[start..<end]) {
                     found.append(String(decoding: bytes[start..<end], as: UTF8.self))
                 }
@@ -99,5 +99,5 @@ public struct BoardWords: WordChecker, Equatable {
 
     /// The board's total if a round found every word: "words you missed" and
     /// the end screen's best possible score.
-    public var maxScore: Int { WordGridEngine.points(for: Array(words)) }
+    public var maxScore: Int { WordSearchEngine.points(for: Array(words)) }
 }

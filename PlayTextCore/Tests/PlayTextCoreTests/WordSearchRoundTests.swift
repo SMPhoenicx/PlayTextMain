@@ -1,5 +1,5 @@
 //
-//  WordGridRoundTests.swift
+//  WordSearchRoundTests.swift
 //  PlayTextCoreTests
 //
 //  Tracing a word with a finger: extending, backing up, ignoring, and
@@ -9,17 +9,17 @@
 import Testing
 @testable import PlayTextCore
 
-@Suite("WordGridRound")
-struct WordGridRoundTests {
+@Suite("WordSearchRound")
+struct WordSearchRoundTests {
 
     private static let words = BoardWords(["cat", "cats", "star", "quiet", "rate"])
 
-    private func round(words: [String] = []) throws -> WordGridRound {
-        let engine = try #require(WordGridEngine(setup: .init(grid: WordGridEngineTests.grid, rounds: [nil, nil])))
-        return WordGridRound(engine: engine, words: words)
+    private func round(words: [String] = []) throws -> WordSearchRound {
+        let engine = try #require(WordSearchEngine(setup: .init(grid: WordSearchEngineTests.grid, rounds: [nil, nil])))
+        return WordSearchRound(engine: engine, words: words)
     }
 
-    private func traced(_ tiles: [Int], words: [String] = []) throws -> WordGridRound {
+    private func traced(_ tiles: [Int], words: [String] = []) throws -> WordSearchRound {
         var round = try round(words: words)
         for tile in tiles { round.enter(tile) }
         return round
@@ -44,13 +44,13 @@ struct WordGridRoundTests {
     }
 
     @Test("While the finger is down, the preview says what lifting would do", arguments: [
-        ([0, 1], [String](), WordGridRound.Preview.tooShort),
+        ([0, 1], [String](), WordSearchRound.Preview.tooShort),
         ([0, 1, 2], [], .valid(points: 100)),
         ([7, 10, 6, 2], [], .valid(points: 800)),
         ([0, 1, 2], ["cat"], .alreadyFound),
         ([0, 1, 5, 2], [], .notAWord),            // "cart" isn't in the fixture
     ])
-    func preview(tiles: [Int], found: [String], expected: WordGridRound.Preview) throws {
+    func preview(tiles: [Int], found: [String], expected: WordSearchRound.Preview) throws {
         let round = try traced(tiles, words: found)
 
         #expect(round.preview(words: Self.words) == expected)
@@ -98,11 +98,11 @@ struct WordGridRoundTests {
     }
 
     @Test("Lifting on a repeat, a non-word or a short path finds nothing", arguments: [
-        ([0, 1, 2], ["cat"], WordGridRound.SubmitResult.alreadyFound(word: "cat")),
+        ([0, 1, 2], ["cat"], WordSearchRound.SubmitResult.alreadyFound(word: "cat")),
         ([0, 1, 5, 2], [], .notAWord(word: "cart")),
         ([0, 1], [], .tooShort),
     ])
-    func submitMisses(tiles: [Int], found: [String], result: WordGridRound.SubmitResult) throws {
+    func submitMisses(tiles: [Int], found: [String], result: WordSearchRound.SubmitResult) throws {
         var round = try traced(tiles, words: found)
 
         #expect(round.submit(words: Self.words) == result)

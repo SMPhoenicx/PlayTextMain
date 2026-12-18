@@ -36,6 +36,7 @@ Binding for every phase. Phase specs say what to build; this says how it looks, 
   - **Gold** (`win` / `lastMove`) is the one highlight: a win (line, rings, winner pill), the last move (a 3 pt ring outset 4, or chess's last-move squares at 55%), the Sea Battle aim reticle, checkers crowns, the Rematch button, and Anagrams' full anagram (the glowing rings that pulse around its slab and rack: the one gold that isn't a game's result, Phase 14 Part H). Nothing else is gold.
   - **The result highlight follows the viewer:** on screen, the line, rings, Mancala's store ring and Sea Battle's sunk fleet are gold for the winner and for spectators, and `danger` red on the loser's own screen, in every game (Misère included, where the line is the loser's), and so is Anagrams' results capsule around the winner's total. Bubbles are shared by both players, so theirs stay gold. The winner pill stays gold: it marks who won.
   - `danger` red: check, an invalid flash, or your loss (above)
+  - `valid` green (Word Search only, Suman 2026-12-18): the trail and the word at the top while the traced path spells a new word, before the finger lifts. Nothing else is green.
   - **The one exception to both:** 8-Ball's power bar fill runs from `poolYellow` (a ball color, gold's twin) through `brand` to `danger` as a power scale (§6, Suman 2026-12-01). It means only "how hard", and appears only inside the bar's track.
   - `surfaceActive` with a 2 pt inner ring in the mover's `pillColor`: the active-turn pill
 
