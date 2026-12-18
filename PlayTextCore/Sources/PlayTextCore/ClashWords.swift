@@ -40,7 +40,9 @@ public struct ClashWords: WordChecker {
     /// are skipped (the guess file is Anagrams' 3–6 letter list). Every
     /// answer is an allowed guess, whatever `words` holds.
     public init(answers answerContents: String, words wordContents: String) {
-        answers = Self.fiveLetterLines(answerContents)
+        // Deduplicated, keeping file order, so `pickSecrets` always ends.
+        var seen: Set<String> = []
+        answers = Self.fiveLetterLines(answerContents).filter { seen.insert($0).inserted }
         // One pass, packing each line as it goes: no array of every line.
         var packed: [UInt32] = answers.compactMap(Self.pack)
         for line in wordContents.split(whereSeparator: \.isNewline) {

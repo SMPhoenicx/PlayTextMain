@@ -9,7 +9,13 @@
 //
 //  The clock is the scene's: it passes the time spent on the current word
 //  (Best of 3) with each Enter, and calls `timeUp()` when the cap (Best of
-//  3, per word) or the round's clock (Blitz) runs out. None of this goes on
+//  3, per word) or the round's clock (Blitz) runs out. At the cap the scene
+//  calls `timeUp()` before taking any more input, so an Enter racing the
+//  clock can't land after it (`submit` clamps a late time to the cap).
+//
+//  Restoring (`init(attempts:guesses:)`) is for a round in progress that
+//  survives leaving the extension, as Anagrams' does; saving it locally
+//  needs CLAUDE.md invariant 1 extended at the registry step. None of this goes on
 //  the wire until the round is over: then `encoded` is the seat's `su`
 //  entry.
 //

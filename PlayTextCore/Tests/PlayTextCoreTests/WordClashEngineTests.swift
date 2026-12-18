@@ -210,12 +210,26 @@ struct WordClashEngineTests {
         #expect(try blitz(["slate,crane;pound", "crane;slate,pound"]).outcome == .draw)
     }
 
-    @Test("Blitz: a last word cut short by the clock counts its guesses, not a solve")
+    @Test("Blitz: a last word cut short by the clock is no solve, and its guesses don't count")
     func blitzCutShort() throws {
         let engine = try blitz(["crane;slate,trace", "crane;mount"])
 
         #expect(engine.results(for: 1) == [.solved(guesses: 1), .missed])
-        #expect(engine.outcome == .won(by: 2))
+        #expect(engine.outcome == .draw)
+    }
+
+    @Test("Blitz: a finished miss counts 7 in the tiebreak")
+    func blitzMissCost() throws {
+        // One solve each: seat 1's 7 + 1 = 8 beats seat 2's 2 + 7 = 9.
+        let engine = try blitz(["\(Self.sixMisses);pound", "slate,crane;\(Self.sixMisses)"])
+
+        #expect(engine.outcome == .won(by: 1))
+    }
+
+    @Test("wordOutcome is in progress in Blitz and past the words")
+    func wordOutcomeBounds() throws {
+        #expect(try blitz(["", "crane"]).wordOutcome(at: 0) == .inProgress)
+        #expect(try bo3(["crane@1;pound@1;light@1", "crane@1;pound@1;light@1"]).wordOutcome(at: 3) == .inProgress)
     }
 
     @Test("Blitz: an empty round is no guesses")
@@ -299,6 +313,7 @@ struct WordClashEngineTests {
         ["crane,slate@100;pound@1;light@1", nil],         // secret before the end
         ["slate,slate,crane@100;pound@1;light@1", nil],   // repeat
         ["crane@1;pound@1;light@1", "crane@1;pound@1"],   // seat 2 bad beside a good seat 1
+        ["@734;pound@1;light@1", nil],                   // no guess, under the cap
     ] as [[String?]])
     func tamperedBo3(rounds: [String?]) {
         #expect(WordClashEngine.replay([], setup: .init(mode: .bestOf3, secrets: Self.secrets3, rounds: rounds)) == nil)
@@ -324,6 +339,19 @@ struct WordClashEngineTests {
     ] as [(Mode, [String], [String?])])
     func badSetup(mode: Mode, secrets: [String], rounds: [String?]) {
         #expect(WordClashEngine(setup: .init(mode: mode, secrets: secrets, rounds: rounds)) == nil)
+    }
+
+    @Test("A word the cap ended mid-way replays")
+    func capEndsWord() throws {
+        let engine = try bo3(["pound,trace@1500;pound@1;light@1", nil])
+
+        #expect(engine.results(for: 1).first == .missed)
+    }
+
+    @Test("Repeated secrets return nil")
+    func repeatedSecrets() {
+        #expect(WordClashEngine(setup: .init(mode: .bestOf3, secrets: ["crane", "crane", "light"],
+                                             rounds: [nil, nil])) == nil)
     }
 
     @Test("Replay trusts the list: an unlisted guess still replays")

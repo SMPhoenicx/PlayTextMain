@@ -223,6 +223,35 @@ struct WordClashRoundTests {
         #expect(round.encoded == "")
     }
 
+    @Test("Blitz: solving all twenty words ends the round before the clock")
+    func blitzAllSolved() throws {
+        var round = try blitz()
+        let fixture = FixtureWords(words: Set(Self.secrets20))
+
+        for secret in Self.secrets20 {
+            for letter in secret { round.type(letter) }
+            _ = round.submit(words: fixture)
+        }
+
+        #expect(round.isOver)
+        #expect(round.encoded == Self.secrets20.joined(separator: ";"))
+    }
+
+    @Test("Once over, time up, typing and Enter change nothing")
+    func overIsFinal() throws {
+        var round = try blitz()
+        enter("crane", into: &round)
+        round.timeUp()
+
+        round.timeUp()
+        let typed = round.type("a")
+        let submitted = round.submit(words: Self.words)
+
+        #expect(!typed)
+        #expect(round.encoded == "crane")
+        #expect(submitted == .roundOver)
+    }
+
     // MARK: - Restoring
 
     @Test("A round restored mid-word carries on")
@@ -249,6 +278,14 @@ struct WordClashRoundTests {
     ] as [([Attempt], [String])])
     func badRestore(attempts: [Attempt], guesses: [String]) {
         #expect(WordClashRound(mode: .bestOf3, secrets: Self.secrets3, attempts: attempts, guesses: guesses) == nil)
+    }
+
+    @Test("A Blitz round with a time, or an unfinished earlier word, doesn't restore", arguments: [
+        [Attempt(guesses: ["crane"], tenths: 5)],
+        [Attempt(guesses: ["slate"]), Attempt(guesses: ["pound"])],
+    ])
+    func badBlitzRestore(attempts: [Attempt]) {
+        #expect(WordClashRound(mode: .blitz, secrets: Self.secrets20, attempts: attempts) == nil)
     }
 
     @Test("Secrets that don't fit the mode don't make a round")

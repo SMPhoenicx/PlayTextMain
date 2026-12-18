@@ -20,7 +20,8 @@
 //    guess at all.
 //  - **Blitz** (`blitz`): 4 minutes to solve as many of the words as
 //    possible, in order; a miss moves on to the next. Most words solved
-//    wins, then fewer guesses in all, then it's a draw. The round is the
+//    wins, then fewer guesses on the finished words (a miss counts 7; a
+//    word the clock cut short doesn't count), then it's a draw. The round is the
 //    attempts joined by `;`, the last one possibly cut short by the clock,
 //    with no times: `slate,crane;pound,trace`. `""` is a round with no
 //    guess.
@@ -150,11 +151,13 @@ public struct WordClashEngine: SetupGameEngine, Equatable {
     private let rounds: [[Attempt]?]
     public let outcome: GameOutcome
 
-    /// nil unless the mode's number of secrets are each five lowercase a–z,
+    /// nil unless the mode's number of secrets are each five lowercase a–z
+    /// and all different (a repeat would be a free solve),
     /// there's one round slot per seat, and every played round decodes and
     /// is a finished round for these secrets.
     public init?(setup: Setup) {
         guard setup.secrets.count == setup.mode.secretCount, setup.secrets.allSatisfy(Self.isWordShaped),
+              Set(setup.secrets).count == setup.secrets.count,
               setup.rounds.count == Self.seatCount else { return nil }
         var rounds: [[Attempt]?] = []
         for slot in setup.rounds {
@@ -207,9 +210,11 @@ public struct WordClashEngine: SetupGameEngine, Equatable {
     }
 
     /// Best of 3: who took word `index` (`.won(by:)` or `.draw`), or
-    /// `.inProgress` until both have played.
+    /// `.inProgress` until both have played. Always `.inProgress` in Blitz
+    /// and for an index past the words.
     public func wordOutcome(at index: Int) -> GameOutcome {
-        guard let first = rounds[0], let second = rounds[1] else { return .inProgress }
+        guard mode == .bestOf3, let first = rounds[0], let second = rounds[1],
+              first.indices.contains(index), second.indices.contains(index) else { return .inProgress }
         switch Self.compareWord(first[index], second[index], secret: secrets[index]) {
         case .orderedAscending: return .won(by: 1)
         case .orderedDescending: return .won(by: 2)
@@ -252,8 +257,14 @@ public struct WordClashEngine: SetupGameEngine, Equatable {
             func solved(_ round: [Attempt]) -> Int {
                 zip(round, secrets).filter { result(of: $0.guesses, secret: $1).isSolved }.count
             }
-            func guesses(_ round: [Attempt]) -> Int { round.reduce(0) { $0 + $1.guesses.count } }
-            keys = [(-solved(first), -solved(second)), (guesses(first), guesses(second))]
+            // Finished words only, as in Best of 3: a word the clock cut
+            // short neither helps nor hurts.
+            func cost(_ round: [Attempt]) -> Int {
+                zip(round, secrets).reduce(0) { total, pair in
+                    isOver(pair.0.guesses, secret: pair.1) ? total + result(of: pair.0.guesses, secret: pair.1).cost : total
+                }
+            }
+            keys = [(-solved(first), -solved(second)), (cost(first), cost(second))]
         }
         for (a, b) in keys where a != b {
             return .won(by: a < b ? 1 : 2)
