@@ -1,7 +1,13 @@
-// Simulated rooms against a server, for the L0 capacity gate.
-// Each room has --players clients, who all ready up (the 3 s countdown deals);
-// the player to move plays every --interval ms (with jitter), and about 1 move
-// in 150 wins. Everyone readies again 2 s after a game ends.
+// Simulated rooms against a server, for the capacity gate, with the whole
+// protocol. Each room has --players clients, who all ready up (the 3 s
+// countdown deals); the player to move plays every --interval ms (with
+// jitter), and about 1 move in 150 wins. Every bot sends an emote or quick
+// phrase every 8–15 s. Once per game, with 3 or more seats in, one seat
+// leaves the game after --leaveAfter moves, and the rest ack its `!leave`.
+// Everyone readies again 2 s after a game ends.
+//
+// A server with the hello limit (120 per IP per minute) needs the load
+// machine's IP in LIMIT_EXEMPT_IPS (server/README.md).
 // Watch the box's CPU (`htop`) while it runs.
 //
 //   ulimit -n 65535   # the load-test machine needs file descriptors too
@@ -18,6 +24,7 @@ const players = Number(arg('players', '4'));
 const interval = Number(arg('interval', '4000'));
 const durationS = Number(arg('duration', '60'));
 const parallel = Number(arg('parallel', '20'));
+const leaveAfter = Number(arg('leaveAfter', '6'));
 const connectTimeoutMs = 10_000;
 
 const opens: number[] = [];
@@ -29,12 +36,35 @@ let errors = 0;
 let failedConnects = 0;
 let abnormalCloses = 0;
 let open = 0;
+let chats = 0;
+let chatsRelayed = 0;
+let leaves = 0;
+const endings = new Map<string, number>();
 
 function startRoom(clients: TestClient[]): void {
   const pending = new Map<TestClient, { seq: number; at: number }>();
 
   for (const c of clients) {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let leftGame = 0;
+    // Chat at random, slower than the 2 s cooldown, so none is dropped.
+    const chat = () => {
+      const kind = Math.random() < 0.5 ? 'emote' : 'quick';
+      if (c.ws.readyState === c.ws.OPEN) {
+        c.chat(kind, Math.floor(Math.random() * 8));
+        chats++;
+      }
+      setTimeout(chat, 8000 + Math.random() * 7000).unref();
+    };
+    setTimeout(chat, Math.random() * 8000).unref();
+    const maybeLeave = () => {
+      const seatsIn = c.seats.length - c.left.size;
+      if (!c.inGame || leftGame === c.gameId || c.seq < leaveAfter || seatsIn < 3) return;
+      if (c.seat !== c.gameId % c.seats.length) return; // one designated seat per game
+      leftGame = c.gameId;
+      leaves++;
+      c.leaveGame();
+    };
     const maybePlay = () => {
       if (!c.myTurn || timer) return;
       timer = setTimeout(() => {
@@ -59,8 +89,12 @@ function startRoom(clients: TestClient[]): void {
       } else if (f.t === 'error') {
         errors++;
       } else if (f.t === 'ended') {
+        if (c === clients[0]) endings.set(f.reason, (endings.get(f.reason) ?? 0) + 1);
         setTimeout(() => c.ready(), 2000);
+      } else if ((f.t === 'emote' || f.t === 'quick') && f.from === c.you) {
+        chatsRelayed++;
       }
+      maybeLeave();
       maybePlay();
     };
     c.ws.on('close', (code) => {
@@ -143,6 +177,8 @@ async function main(): Promise<void> {
   console.log(`room open: p50 ${fmt(percentile(opens, 50))}, p95 ${fmt(percentile(opens, 95))}`);
   console.log(`moves: ${movesTotal}, echo p50 ${fmt(percentile(all, 50))}, p95 ${fmt(percentile(all, 95))}, p99 ${fmt(percentile(all, 99))}`);
   console.log(`conflicts ${conflicts}, errors ${errors}`);
+  console.log(`chat: ${chats} sent, ${chatsRelayed} relayed back; leaves: ${leaves}`);
+  console.log(`games ended: ${[...endings].map(([r, n]) => `${r} ${n}`).join(', ') || 'none'} (abandoned and desync should be 0)`);
   process.exit(0);
 }
 

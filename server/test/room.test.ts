@@ -1,10 +1,11 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, CloseCode, admit, type Member, type RoomRecord, type RoomStore } from '../src/room.js';
 import { Store } from '../src/store.js';
 import {
   ABANDON_MS,
   ACK_TIMEOUT_MS,
+  CHAT_COOLDOWN_MS,
   COUNTDOWN_MS,
   IDLE_MEMBER_MS,
   PROTOCOL_VERSION,
@@ -18,7 +19,8 @@ import {
   type Log,
 } from '../src/protocol.js';
 import { FakeConn, FakeTimers, sentFrames, tempStore } from './fakes.js';
-import { OUTBOUND, fixture, matchesValid } from './fixtures.js';
+import { MAX_ROOMS } from '../src/ops.js';
+import { OUTBOUND, RELAYED, fixture, matchesValid } from './fixtures.js';
 
 // MARK: helpers
 
@@ -1639,6 +1641,150 @@ test('a room where one hello was refused for its rv still deals at rv 1', () => 
   assert.equal(conns[0]!.last('game').seats.length, 2);
 });
 
+// MARK: chat
+
+test('an emote and a quick phrase are relayed to everyone, the sender too, from their member id', () => {
+  const s = setup(3);
+  s.room.handle(s.members[1]!, s.conns[1]!, { t: 'emote', id: 4 });
+  for (const c of s.conns) assert.deepEqual(c.last('emote'), { t: 'emote', from: 2, id: 4 });
+  s.room.handle(s.members[2]!, s.conns[2]!, { t: 'quick', id: 7 });
+  for (const c of s.conns) assert.deepEqual(c.last('quick'), { t: 'quick', from: 3, id: 7 });
+});
+
+test('within 2 s a member is dropped silently, emote and quick alike; others are not held up', () => {
+  const s = setup(2);
+  const [a, b] = s.members as [Member, Member];
+  const watcher = s.conns[1]!;
+  const relayed = () => watcher.all('emote').length + watcher.all('quick').length;
+  const errors = () => s.conns[0]!.all('error').length;
+  s.room.handle(a, a.conn!, { t: 'emote', id: 0 });
+  s.timers.advance(CHAT_COOLDOWN_MS - 1);
+  s.room.handle(a, a.conn!, { t: 'emote', id: 1 });
+  s.room.handle(a, a.conn!, { t: 'quick', id: 1 }); // one cooldown for both
+  assert.equal(relayed(), 1);
+  assert.equal(errors(), 0);
+  s.room.handle(b, b.conn!, { t: 'quick', id: 2 }); // per member
+  assert.equal(relayed(), 2);
+  s.timers.advance(1); // 2 s after the last relayed one, not the dropped ones
+  s.room.handle(a, a.conn!, { t: 'quick', id: 3 });
+  assert.equal(relayed(), 3);
+});
+
+test('spectators chat during a game, and the cooldown outlives a reconnect', () => {
+  const s = setup(3);
+  for (const m of s.members.slice(0, 2)) s.room.handle(m, m.conn!, { t: 'ready', on: true });
+  s.room.handle(s.members[0]!, s.conns[0]!, { t: 'start' });
+  assert.equal(s.room.hasGame, true);
+  assert.equal(s.room.spectatorCount, 1);
+  const spec = s.members[2]!;
+  s.room.handle(spec, spec.conn!, { t: 'emote', id: 5 });
+  assert.deepEqual(s.conns[0]!.last('emote'), { t: 'emote', from: 3, id: 5 });
+  const c = new FakeConn();
+  s.room.hello(c, hello(tok('p2')));
+  s.room.handle(spec, c, { t: 'emote', id: 6 });
+  assert.equal(c.last('emote'), undefined);
+});
+
+test('an emote ends instant skips, even one the cooldown drops', () => {
+  const s = started(3);
+  let seq = 0;
+  act(s, 2, { t: 'emote', id: 0 }); // starts the cooldown
+  for (let i = 0; i < 2; i++) seq = idleRound(s, seq, 2).seq;
+  act(s, 2, { t: 'quick', id: 1 }); // dropped (no time passed), but the player is here
+  assert.equal(idleRound(s, seq, 2).inMs, TURN_MS);
+});
+
+// MARK: limits and logs
+
+test(`at ${MAX_ROOMS.toLocaleString('en')} rooms in memory a new room is refused with 1013; rooms already open still admit`, () => {
+  const timers = new FakeTimers();
+  const rooms = new Map<string, Room>();
+  const open = newRoom(timers);
+  for (let i = 0; i < MAX_ROOMS; i++) rooms.set(`room-${i}`, open);
+  const c = new FakeConn();
+  const log = mock.method(console, 'log', () => {});
+  try {
+    assert.equal(admit(rooms, 'room-new-0123456789', c, hello(tok('p0')), timers), null);
+    assert.deepEqual(JSON.parse(String(log.mock.calls[0]!.arguments[0])), { event: 'limit', kind: 'rooms' });
+  } finally {
+    log.mock.restore();
+  }
+  assert.equal(c.closed?.code, CloseCode.busy);
+  assert.equal(c.closed?.code, 1013);
+  assert.equal(rooms.size, MAX_ROOMS);
+  assert.ok(admit(rooms, 'room-7', new FakeConn(), hello(tok('p0')), timers));
+});
+
+test('at the rooms cap, a room stored in SQLite but not in memory is refused too, and its record is kept', () => {
+  const store = tempStore();
+  const timers = new FakeTimers();
+  const stored = new Map<string, Room>();
+  admit(stored, ROOM_ID, new FakeConn(), hello(tok('p0')), timers, store);
+  const rooms = new Map<string, Room>();
+  const open = newRoom(timers);
+  for (let i = 0; i < MAX_ROOMS; i++) rooms.set(`room-${i}`, open);
+  const c = new FakeConn();
+  const log = mock.method(console, 'log', () => {});
+  try {
+    assert.equal(admit(rooms, ROOM_ID, c, hello(tok('p0')), timers, store), null);
+  } finally {
+    log.mock.restore();
+  }
+  assert.equal(c.closed?.code, CloseCode.busy);
+  assert.equal(store.loadRoom(ROOM_ID, timers.now())?.members.length, 1);
+});
+
+test('a room, a deal, a game end and a recovery are logged as JSON lines with no token, name or whole room id', () => {
+  const log = mock.method(console, 'log', () => {});
+  const lines = () => log.mock.calls.map((c) => String(c.arguments[0]));
+  try {
+    const rooms = new Map<string, Room>();
+    const timers = new FakeTimers();
+    const a = admit(rooms, ROOM_ID, new FakeConn(), hello(tok('p0'), { name: 'Secretname' }), timers)!;
+    const b = admit(rooms, ROOM_ID, new FakeConn(), hello(tok('p1'), { name: 'Othername' }), timers)!;
+    const spec = admit(rooms, ROOM_ID, new FakeConn(), hello(tok('p2')), timers)!;
+    assert.ok(spec);
+    for (const j of [a, b]) a.room.handle(j.member, j.member.conn!, { t: 'ready', on: true });
+    a.room.handle(a.member, a.member.conn!, { t: 'start' }); // the spectator isn't ready, so no countdown
+    a.room.handle(a.member, a.member.conn!, { t: 'vote', end: true });
+    a.room.handle(b.member, b.member.conn!, { t: 'vote', end: true });
+    const k = crashed();
+    const back = k.back(0);
+    back.room.handle(back.member, back.conn, k.log());
+
+    const events = lines().map((l) => JSON.parse(l));
+    const tag = ROOM_ID.slice(0, 8);
+    assert.deepEqual(events.slice(0, 3), [
+      { event: 'roomCreated', room: tag, game: 'e8s' },
+      { event: 'deal', room: tag, gameId: 1, players: 2, spectators: 1, rv: 1 },
+      { event: 'gameEnded', room: tag, gameId: 1, reason: 'vote', moves: 0 },
+    ]);
+    const recovery = events.filter((e) => e.event === 'recovery').map((e) => e.outcome);
+    assert.deepEqual(recovery, ['asked', 'restored']);
+    for (const l of lines()) {
+      for (const secret of ['tkn_', 'Secretname', 'Othername', ROOM_ID]) assert.equal(l.includes(secret), false, l);
+    }
+  } finally {
+    log.mock.restore();
+  }
+});
+
+test('a refused log and a given-up recovery are logged', () => {
+  const log = mock.method(console, 'log', () => {});
+  try {
+    const k = crashed();
+    const a = k.back(0);
+    a.room.handle(a.member, a.conn, k.log({ next: 9 }));
+    const outcomes = log.mock.calls
+      .map((c) => JSON.parse(String(c.arguments[0])))
+      .filter((e) => e.event === 'recovery')
+      .map((e) => e.outcome);
+    assert.deepEqual(outcomes, ['asked', 'refused', 'abandoned']);
+  } finally {
+    log.mock.restore();
+  }
+});
+
 // MARK: whole suite (keep last)
 
 test('no frame sent in this suite contains a token, and every frame matches the shared fixtures', () => {
@@ -1649,5 +1795,11 @@ test('no frame sent in this suite contains a token, and every frame matches the 
     const frames = sentFrames.filter((f) => f.t === t);
     assert.ok(frames.length > 0, `no ${t} frame was sent`);
     for (const f of frames) assert.ok(matchesValid(f, fx), `${t} doesn't match docs/live-fixtures/${t}.json: ${JSON.stringify(f)}`);
+  }
+  for (const t of RELAYED) {
+    const relay = fixture(t).relay!;
+    const frames = sentFrames.filter((f) => f.t === t);
+    assert.ok(frames.length > 0, `no ${t} frame was sent`);
+    for (const f of frames) assert.ok(matchesValid(f, relay), `${t} doesn't match the relay in docs/live-fixtures/${t}.json: ${JSON.stringify(f)}`);
   }
 });

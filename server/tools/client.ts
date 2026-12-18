@@ -17,6 +17,13 @@ export class TestClient {
   seq = 0;
   turnSeat: number | null = null;
   seats: number[] = [];
+  /** Seats out of the current game (`!leave:<seat>`). */
+  left = new Set<number>();
+  /**
+   * Whose turn the game says it is, carried through server-written moves
+   * (when `turnSeat` is null), so every bot acks the same `next`.
+   */
+  private engineTurn: number | null = null;
   onFrame: (f: Frame, at: number) => void = () => {};
   /** Resolves with ms from connect to the first `room` frame (room open time). */
   readonly opened: Promise<number>;
@@ -50,22 +57,68 @@ export class TestClient {
       this.seat = this.seats.indexOf(this.you);
       this.seq = f.seq;
       this.turnSeat = f.turn?.seat ?? null;
+      this.engineTurn = this.turnSeat;
+      this.left = new Set((f.players as { state: string }[]).flatMap((p, i) => (p.state === 'left' ? [i] : [])));
     } else if (f.t === 'moved' && f.gameId === this.gameId) {
       this.seq = f.seq;
       this.turnSeat = f.turn?.seat ?? null;
+      if (f.by !== null) this.engineTurn = this.turnSeat;
+      else this.serverMove(f.move as string);
     } else if (f.t === 'turn' && f.gameId === this.gameId) {
       this.turnSeat = f.seat;
+      this.engineTurn = f.seat;
     } else if (f.t === 'ended') {
       this.turnSeat = null;
     }
   }
 
+  /**
+   * A stand-in for the engine's replay of `!skip` (the turn passes) and
+   * `!leave:<seat>` (the seat is out; its turn passes, anyone else's resumes),
+   * then the ack every player still in sends.
+   */
+  private serverMove(move: string): void {
+    const leave = /^!leave:(\d+)$/.exec(move);
+    if (leave) {
+      const s = Number(leave[1]);
+      this.left.add(s);
+      if (this.engineTurn === s) this.engineTurn = this.nextIn(s);
+    } else if (this.engineTurn !== null) {
+      this.engineTurn = this.nextIn(this.engineTurn);
+    }
+    if (this.inGame && this.engineTurn !== null) {
+      this.send({ t: 'ack', gameId: this.gameId, seq: this.seq, next: this.engineTurn });
+    }
+  }
+
+  /** The next seat after `seat` still in the game. */
+  nextIn(seat: number): number {
+    for (let i = 1; i <= this.seats.length; i++) {
+      const s = (seat + i) % this.seats.length;
+      if (!this.left.has(s)) return s;
+    }
+    return seat;
+  }
+
+  /** Seated in the current game and not left. */
+  get inGame(): boolean {
+    return this.seat >= 0 && !this.left.has(this.seat);
+  }
+
   get myTurn(): boolean {
-    return this.turnSeat !== null && this.turnSeat === this.seat;
+    return this.inGame && this.turnSeat === this.seat;
   }
 
   ready(on = true): void {
     this.send({ t: 'ready', on });
+  }
+
+  chat(kind: 'emote' | 'quick', id: number): void {
+    this.send({ t: kind, id });
+  }
+
+  leaveGame(): void {
+    this.send({ t: 'leaveGame' });
   }
 
   send(frame: object): void {
@@ -75,7 +128,7 @@ export class TestClient {
   /** Sends a move for the next seat; returns the seq it should land at. */
   move(move: string, winner?: number): number {
     const expectSeq = this.seq + 1;
-    const next = (this.seat + 1) % this.seats.length;
+    const next = this.nextIn(this.seat);
     this.send(winner === undefined ? { t: 'move', gameId: this.gameId, expectSeq, move, next } : { t: 'move', gameId: this.gameId, expectSeq, move, next, winner });
     return expectSeq;
   }

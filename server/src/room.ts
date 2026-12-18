@@ -12,9 +12,11 @@
 // is recovered from a phone's log (`needLog` / `log`).
 
 import { randomBytes, randomInt } from 'node:crypto';
+import { MAX_ROOMS, deals, logEvent, logLimit, roomTag } from './ops.js';
 import {
   ABANDON_MS,
   ACK_TIMEOUT_MS,
+  CHAT_COOLDOWN_MS,
   COUNTDOWN_MS,
   IDLE_MEMBER_MS,
   INSTANT_AFTER_SKIPS,
@@ -60,6 +62,8 @@ export const CloseCode = {
   badRv: 1008,
   /** The room's record couldn't be read. */
   storage: 1011,
+  /** A global limit (rooms, sockets, hellos per IP): the phone shows Couldn't connect. */
+  busy: 1013,
 } as const;
 
 export interface Member {
@@ -74,6 +78,8 @@ export interface Member {
   ready: boolean;
   joinedAt: number;
   conn: Conn | null;
+  /** When this member's last emote or quick phrase was relayed, for the cooldown. */
+  chatAt: number | null;
 }
 
 /**
@@ -205,6 +211,14 @@ export class Room {
     return n;
   }
 
+  /** Present members watching a game they aren't (or are no longer) in. */
+  get spectatorCount(): number {
+    if (!this.current) return 0;
+    let n = 0;
+    for (const m of this.members.values()) if (m.conn && this.playingSeat(m) < 0) n++;
+    return n;
+  }
+
   /**
    * Host: the room's first member, or while they're away the earliest-joined
    * member who's present. Ids grow in join order, so that's the lowest present id.
@@ -259,7 +273,7 @@ export class Room {
       const former = this.formers.get(f.token);
       this.formers.delete(f.token);
       m = former
-        ? { ...former, rv: f.rv, ready: false, conn: null }
+        ? { ...former, rv: f.rv, ready: false, conn: null, chatAt: null }
         : {
             token: f.token,
             id: this.nextMemberId++,
@@ -269,6 +283,7 @@ export class Room {
             ready: false,
             joinedAt: this.timers.now(),
             conn: null,
+            chatAt: null,
           };
       this.members.set(f.token, m);
     } else if (m.conn && m.conn !== conn) {
@@ -334,7 +349,9 @@ export class Room {
     this.lastActive = this.timers.now();
     // Frames the player sends themselves end instant skips. `ack` and `desync`
     // don't: an open phone sends them with nobody looking.
-    if (f.t === 'here' || f.t === 'move' || f.t === 'vote' || f.t === 'leaveGame') this.markBack(m);
+    if (f.t === 'here' || f.t === 'move' || f.t === 'vote' || f.t === 'leaveGame' || f.t === 'emote' || f.t === 'quick') {
+      this.markBack(m);
+    }
     switch (f.t) {
       case 'hello':
         return; // only the first hello counts
@@ -360,7 +377,24 @@ export class Room {
         return this.desync(m, f);
       case 'log':
         return this.log(m, f);
+      case 'emote':
+      case 'quick':
+        return this.chat(m, f.t, f.id);
     }
+  }
+
+  // MARK: chat
+
+  /**
+   * Relayed to everyone, the sender too (the phone shows it from the echo, as
+   * it does moves), and never stored. Within the cooldown it's dropped with no
+   * error: a fast tapper just sees fewer floats.
+   */
+  private chat(m: Member, t: 'emote' | 'quick', id: number): void {
+    const now = this.timers.now();
+    if (m.chatAt !== null && now - m.chatAt < CHAT_COOLDOWN_MS) return;
+    m.chatAt = now;
+    this.broadcast({ t, from: m.id, id });
   }
 
   // MARK: waiting room
@@ -461,9 +495,17 @@ export class Room {
       this.updateCountdown('ready'); // the rv check un-readied someone
       return false;
     }
-
+    const gameId = ++this.gameCounter;
+    deals.record(this.timers.now());
+    logEvent('deal', {
+      room: roomTag(this.id),
+      gameId,
+      players: players.length,
+      spectators: this.connectedCount - players.length,
+      rv,
+    });
     this.begin({
-      id: ++this.gameCounter,
+      id: gameId,
       seed: randomBytes(8).readBigUInt64BE().toString(),
       seats: shuffled(players.map((x) => x.id)),
       rv,
@@ -703,6 +745,7 @@ export class Room {
     this.current = null;
     this.lastGameEnded = true;
     this.save();
+    logEvent('gameEnded', { room: roomTag(this.id), gameId: g.id, reason, moves: g.moves.length });
     // Seated members who were away now start their idle clock.
     for (const m of this.members.values()) if (!m.conn) this.armIdle(m);
     this.broadcast(
@@ -753,6 +796,7 @@ export class Room {
       this.nextLog();
     }, LOG_WAIT_MS);
     this.sendTo(m, { t: 'needLog', gameId: r.gameId });
+    logEvent('recovery', { room: roomTag(this.id), gameId: r.gameId, outcome: 'asked' });
   }
 
   /** Asks the next waiting member who's still here; with none, the game is given up. */
@@ -767,6 +811,7 @@ export class Room {
     this.gameCounter = Math.max(this.gameCounter, r.gameId);
     this.lastGameEnded = true;
     this.save();
+    logEvent('recovery', { room: roomTag(this.id), gameId: r.gameId, outcome: 'abandoned' });
     this.broadcast({ t: 'ended', gameId: r.gameId, reason: 'abandoned' });
     this.updateCountdown('ready'); // members who readied while it waited can start now
   }
@@ -777,11 +822,13 @@ export class Room {
     const game = this.checkLog(f);
     if (!game) {
       this.sendTo(m, { t: 'error', code: 'bad' });
+      logEvent('recovery', { room: roomTag(this.id), gameId: r.gameId, outcome: 'refused' });
       return this.nextLog();
     }
     if (r.timer !== null) this.timers.clear(r.timer);
     this.recovery = null;
     this.gameCounter = f.gameId;
+    logEvent('recovery', { room: roomTag(this.id), gameId: f.gameId, outcome: 'restored', moves: game.moves.length });
     // Seated players still in are members again, away until back.
     game.seats.forEach((id, i) => {
       if (!game.players[i]!.left) this.revive(id);
@@ -963,7 +1010,7 @@ export class Room {
     const f = this.formerById(id);
     if (!f) return;
     this.formers.delete(f.token);
-    this.members.set(f.token, { ...f, rv: 0, ready: false, conn: null });
+    this.members.set(f.token, { ...f, rv: 0, ready: false, conn: null, chatAt: null });
   }
 
   private broadcast(frame: object): void {
@@ -1057,7 +1104,13 @@ export function admit(
     return null;
   }
   let room = rooms.get(roomId);
+  let created = false;
   if (!room) {
+    if (rooms.size >= MAX_ROOMS) {
+      logLimit('rooms', timers.now());
+      conn.close(CloseCode.busy, 'busy');
+      return null;
+    }
     let rec: RoomRecord | null;
     try {
       rec = store?.loadRoom(roomId, timers.now()) ?? null;
@@ -1072,9 +1125,11 @@ export function admit(
       return null;
     }
     room = rec ? Room.load(rec, null, timers, store) : new Room(roomId, f.g, timers, store);
+    created = !rec;
   }
   const member = room.hello(conn, f);
   if (!member) return null;
+  if (created) logEvent('roomCreated', { room: roomTag(roomId), game: f.g });
   rooms.set(roomId, room);
   return { room, member };
 }

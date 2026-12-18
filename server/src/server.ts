@@ -1,16 +1,22 @@
 // PlayText live room server. Listens on localhost; Caddy terminates HTTPS in
 // front of it and forwards wss://<host>/room/<roomID> and /health.
 
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { HelloLimiter, clientIp, deals, logEvent, logLimit, parseExempt, socketsFull } from './ops.js';
 import { MAX_LOG_BYTES, parseInbound } from './protocol.js';
-import { Room, admit, type Conn, type Member } from './room.js';
+import { CloseCode, Room, admit, type Conn, type Member } from './room.js';
 import { Store } from './store.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
 /** Holds `rooms.db` and `backup/`. */
 const DATA_DIR = process.env.DATA_DIR ?? './data';
+/** IPs the hello limit skips, comma-separated: only for load tests. */
+const limiter = new HelloLimiter(Date.now, parseExempt(process.env.LIMIT_EXEMPT_IPS));
+/** dist/src/ → package.json, which deploy.sh copies next to dist/. */
+const VERSION = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 /** 128-bit room IDs in base64url are 22 characters; allow some slack. */
 const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -30,6 +36,7 @@ const startedAt = Date.now();
 
 interface SocketState {
   roomId: string;
+  ip: string;
   room: Room | null;
   member: Member | null;
   conn: Conn;
@@ -64,7 +71,7 @@ const store = new Store(DATA_DIR);
       console.error(JSON.stringify({ event: 'restoreFailed', error: e instanceof Error ? e.message : 'unknown' }));
     }
   }
-  console.log(JSON.stringify({ event: 'restored', games: restored, failed, skipped }));
+  logEvent('restored', { games: restored, failed, skipped });
 }
 
 // MARK: HTTP
@@ -72,16 +79,26 @@ const store = new Store(DATA_DIR);
 const http = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/health') {
     let games = 0;
-    for (const r of rooms.values()) if (r.hasGame) games++;
+    let members = 0;
+    let spectators = 0;
+    for (const r of rooms.values()) {
+      if (r.hasGame) games++;
+      members += r.connectedCount;
+      spectators += r.spectatorCount;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(
       JSON.stringify({
         ok: true,
         rooms: rooms.size,
         games,
+        members,
+        spectators,
+        dealsLastHour: deals.lastHour(Date.now()),
         sockets: wss.clients.size,
         uptimeS: Math.round((Date.now() - startedAt) / 1000),
         rssMB: Math.round(process.memoryUsage().rss / 1e6),
+        version: VERSION,
       }),
     );
     return;
@@ -102,10 +119,21 @@ http.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId));
+  const ip = clientIp(req.socket.remoteAddress, req.headers['x-forwarded-for']);
+  // Before the upgrade, so the count is of sockets already open.
+  const full = socketsFull(wss.clients.size);
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    if (full) {
+      logLimit('sockets', Date.now());
+      // A malformed frame during the close handshake emits 'error'; unheard, it would crash the server.
+      ws.on('error', () => ws.terminate());
+      return ws.close(CloseCode.busy, 'busy');
+    }
+    onConnection(ws, roomId, ip);
+  });
 });
 
-function onConnection(ws: WebSocket, roomId: string): void {
+function onConnection(ws: WebSocket, roomId: string, ip: string): void {
   const conn: Conn = {
     send: (frame) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
@@ -114,6 +142,7 @@ function onConnection(ws: WebSocket, roomId: string): void {
   };
   const st: SocketState = {
     roomId,
+    ip,
     room: null,
     member: null,
     conn,
@@ -140,6 +169,7 @@ function onConnection(ws: WebSocket, roomId: string): void {
 
     if (!st.member) {
       if (f.t !== 'hello') return conn.send({ t: 'error', code: 'bad' });
+      if (!limiter.allow(st.ip)) return ws.close(CloseCode.busy, 'busy');
       const joined = admit(rooms, roomId, conn, f, undefined, store);
       if (!joined) return;
       st.room = joined.room;
@@ -187,19 +217,20 @@ const sweep = setInterval(() => {
   for (const [id, r] of rooms) {
     if (r.connectedCount === 0 && !r.busy && now - r.lastActive > IDLE_ROOM_MS) rooms.delete(id);
   }
+  limiter.prune();
 }, SWEEP_MS);
 
 function maintain(): void {
   const now = Date.now();
   try {
     const expired = store.expire(now);
-    if (expired > 0) console.log(JSON.stringify({ event: 'expired', rooms: expired }));
+    if (expired > 0) logEvent('expired', { rooms: expired });
   } catch (e) {
     console.error(JSON.stringify({ event: 'expireFailed', error: e instanceof Error ? e.message : 'unknown' }));
   }
   try {
     const file = store.backup(now);
-    if (file) console.log(JSON.stringify({ event: 'backup', file }));
+    if (file) logEvent('backup', { file });
   } catch (e) {
     console.error(JSON.stringify({ event: 'backupFailed', error: e instanceof Error ? e.message : 'unknown' }));
   }
@@ -224,7 +255,7 @@ function shutdown(signal: string): void {
   try {
     store.saveGames(games);
     store.close();
-    console.log(JSON.stringify({ event: 'shutdown', signal, games: games.length }));
+    logEvent('shutdown', { signal, games: games.length });
   } catch (e) {
     console.error(JSON.stringify({ event: 'saveGamesFailed', error: e instanceof Error ? e.message : 'unknown' }));
   }

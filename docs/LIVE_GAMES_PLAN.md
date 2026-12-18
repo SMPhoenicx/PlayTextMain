@@ -199,7 +199,7 @@ These go into the game's move log like any other move, so replay stays complete.
 | `leaveGame` / `leaveRoom` | — (`leaveGame` writes `!leave:<seat>`; `leaveRoom` removes the member at once, after a `leaveGame` if they're playing, and closes the socket with 1000) | player / member |
 | `here` | — (ends instant skips; the phone sends it when its player taps after one) | a player |
 | `vote` | `end` (true to vote, false to withdraw) | a player still in the game |
-| `emote` / `quick` | `id` | member, rate-limited |
+| `emote` / `quick` | `id` (an integer 0–7; the sets are fixed on the phone) | member, spectators too; 2 s cooldown |
 | `desync` | `gameId`, `seq` | a player |
 | `log` | `gameId`, `seed`, `seats`, `rv`, `c`, `moves` (all, server-written included), `next`, `winner?`; up to 20 KB, the one exception to the 1 KB cap | the member the server sent `needLog`, only then |
 
@@ -218,20 +218,22 @@ These go into the game's move log like any other move, so replay stays complete.
 | `ended` | `gameId`, `reason` (`won`, `vote`, `short`, `abandoned`, `desync`, `full`), `winner?` (member id, only on `won`) |
 | `needLog` | `gameId` |
 | `full` | `inGame`, `members` (`name`, `wins`), `cap`; the server closes the socket right after |
-| `emote` / `quick` | `from`, `id` |
+| `emote` / `quick` | `from` (member id), `id`; to everyone in the room, the sender too |
 | `error` | `code` (`upgrade`, `rate`, `bad`, `badGame`: a `g` not on the server's game table, closed with 4002). At `hello`, an `rv` below the game's range is `upgrade` (closed with 4001), above it `bad` (closed with 1008) |
 
 **Rules**
 - **Identity:** a `token` is sent only in `hello` and never broadcast. Every frame names members by a per-room member id (1, 2, 3…, in join order, never reused). Valid frames for each type are in `docs/live-fixtures/`.
 - **Countdown:** a ready toggle that leaves every present member (at least 2) ready starts it. An un-ready, a newcomer joining, a leave or a disconnect cancels it, and only another ready toggle (or the host's `start`) starts a new one. Ready survives a disconnect, and a ready member reconnecting mid-countdown gets the time left. The deal seats only ready, present members, and clears ready for everyone.
 - A `move` is accepted only from the seat to move, only when `gameId` matches, `expectSeq == seq + 1`, the move is at most the game's `maxMoveLength`, and the server isn't waiting for an ack.
-- **Auto-skips:** each seat counts server-written `!skip`s in a row, and a move by the seat resets the count. From 2, the seat's turns are 0 ms until its player sends `here`, `move`, `vote` or `leaveGame`, or reconnects. The automatic `ack` and `desync` don't count. With 5 already, the seat's next deadline writes `!leave:<seat>` instead of a 6th `!skip`.
+- **Auto-skips:** each seat counts server-written `!skip`s in a row, and a move by the seat resets the count. From 2, the seat's turns are 0 ms until its player sends `here`, `move`, `vote`, `leaveGame`, `emote` or `quick`, or reconnects. The automatic `ack` and `desync` don't count. With 5 already, the seat's next deadline writes `!leave:<seat>` instead of a 6th `!skip`.
 - **Leaving:** a `!leave:<seat>` takes the seat out at once (no moves, votes or acks; the member spectates) and broadcasts `player {state: "left"}`. Fewer than 2 seats still in ends the game as `short` right after the echo. Otherwise it waits for its first ack like `!skip`: someone else's turn pauses and resumes after the ack with the time it had left, and the leaver's own turn passes with a fresh 40 s. A `move` or `ack` whose `next` names a seat that left is refused.
 - **End vote:** among present players still in the game, fewer than 4 need all of them, 4 or more a majority. A disconnect, return or leave recounts it, and an away voter's vote counts again when they're back.
 - **The log cap:** `floor(15,360 / (maxMoveLength + 1))` moves (`e8s`: 1,706), server-written ones included. The move that reaches it is accepted, then the game ends as `full`, unless that move won.
 - **Per-game tables** (seat limit, `maxMoveLength`, `minRv`, `maxRv`) are looked up as own keys only (a `Map`), so `g: "__proto__"` is an unknown game.
 - **Crash recovery:** a `hello` naming a `gameId` higher than the room's last game, or its last game when that one has no recorded end and none is running, gets `needLog {gameId}` (the first such member; later ones queue, and the asked member reconnecting is asked again). No deal while it waits. The `log` must have 2 to seat-limit unique seats: those still in are members of the room (current or former; the former ones become away members, if the room has space), and those that left may name any id the room has issued, an `rv` in range, at most the cap of moves, each at most `maxMoveLength`, `!` moves only as `!skip` or `!leave:<seat>`, at least 2 seats not left, and a `next` still in. The server reads only its own `!leave` moves, to mark those seats out; skip counts and votes start empty. A valid log restores the game (`game`, then a fresh 40 s turn for `next`; with `winner`, `ended won` and the crown). An invalid one gets `error bad`, and the next queued member still connected is asked; so is one after 10 s of silence. With none left, `ended {gameId, reason: "abandoned"}`, and readied members get their countdown. A `desync` after a recovery ends it as usual.
 - A phone applies a move, its own included, only when the `moved` echo arrives. One code path, one order.
+- **Chat:** an `emote` or `quick` is relayed to the whole room, the sender included (the phone shows its own from the echo, like moves), and never stored. One cooldown covers both: within 2 s of a member's last relayed one, the frame is dropped with no error. Any member may send them, in the waiting room or a game.
+- **Global limits:** 50,000 rooms in memory, 20,000 sockets and 120 hellos per IP per minute (the IP from Caddy's `X-Forwarded-For`, trusted only from 127.0.0.1; `LIMIT_EXEMPT_IPS` exempts load-test machines). Over one, the socket closes with 1013 and no frame, and the phone shows Couldn't connect.
 - Heartbeats are WebSocket protocol pings (`sendPing`), not app frames.
 
 ## iOS client
@@ -270,8 +272,8 @@ These go into the game's move log like any other move, so replay stays complete.
 - **Upkeep:**
   - unattended security updates
   - a firewall allowing only 443 and SSH (key-only login)
-  - a free uptime monitor hitting `/health`
-  - logs in journald
+  - a free uptime monitor hitting `/health` every 5 minutes (`/health`: rooms, games, members, spectators, deals in the last hour, sockets, memory, version)
+  - logs in journald, one JSON line per event (room created, deal, game ended with its reason, recovery, limit hit), never tokens or names
   - a nightly copy of the SQLite file (only tallies are at risk)
 - **Server tuning** (in `server/README.md`, applied to every new box):
   - the kernel's connection-tracking table raised to 131,072 (the 1 GB default of 8,192 silently capped L0's test at about 4,090 sockets)

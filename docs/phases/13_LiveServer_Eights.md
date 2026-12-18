@@ -338,6 +338,17 @@ Choices the spec left open, now in the plan's protocol rules:
 ### Allowed changes
 `server/`, `docs/live-fixtures/`, the plan, this doc. Reviewer: **yes** (limits, concurrency).
 
+### Built (2026-12-18)
+Choices the spec left open, now in the plan's protocol rules:
+- **Chat** goes to the whole room, the sender too, so the phone shows its own float from the echo, as it does moves. Spectators and the waiting room may chat. One 2 s cooldown covers `emote` and `quick` together, timed from the member's last relayed frame (a dropped one doesn't extend it), and it survives a reconnect.
+- **An `emote` or `quick` ends instant skips** (Suman, 2026-12-18), as the player's other own frames do, even one the cooldown drops.
+- **The fixtures** for `emote` and `quick` hold both directions under one `t`: the client form in `valid` / `invalid`, the relay in `relay`.
+- **Limits:** the socket cap is checked before the upgrade and closes right after it with 1013. The hello limit counts each socket's first `hello` in fixed one-minute windows per IP (the last `X-Forwarded-For` entry, from loopback only). The rooms cap refuses only a room not already in memory, including one that would load from SQLite.
+- **`LIMIT_EXEMPT_IPS`** (Suman, 2026-12-18) exempts IPs from the hello limit, because one load machine otherwise gets 120 sockets a minute. Set it on the Droplet only for a load test (`server/README.md`, Limits).
+- **Logs:** `roomCreated`, `deal`, `gameEnded`, `recovery` (`asked`, `refused`, `restored`, `abandoned`) and `limit` (at most once a minute per kind, so a reconnect storm at a cap can't push journald into dropping other events; never the IP). A room appears as the first 8 characters of its id, because the whole id is the invite. The existing info lines (`restored`, `shutdown`, `expired`, `backup`) use the same helper; failures stay on stderr.
+- **`/health`:** `members` counts phones in a room. `spectators` counts those watching a game they aren't in (never seated, or left). `dealsLastHour` comes from 60 one-minute buckets. The server's version is now 0.4.0.
+- **The load test** acks server-written moves with a stand-in for the engine's turn rule, has one designated seat leave each game with 3 or more seats in, sends a chat every 8–15 s per bot, and reports chats, leaves and endings by reason. Locally, at 1,000 sockets for 90 s (2026-12-18): 0 failed, 0 errors, 0 conflicts, 262 leaves, 8,000 chats all relayed, 26 games won and none abandoned or desynced.
+
 ## Part C1 — Eights engine (Core only, no `GameType` case)
 
 `EightsEngine: SetupGameEngine, Equatable`, built like `Crazy8Engine` (same file layout, comments and test structure), but with its own deck and rules.

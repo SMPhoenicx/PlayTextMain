@@ -32,6 +32,11 @@ export const INSTANT_AFTER_SKIPS = 2;
 /** After this many `!skip`s in a row, the seat's next deadline writes `!leave:<seat>`. */
 export const LEAVE_AFTER_SKIPS = 5;
 
+/** Emote and quick-chat sets on the phone: ids 0 to 7. The server only checks the range. */
+export const CHAT_IDS = 8;
+/** One emote or quick phrase per member per this long; faster ones are dropped silently. */
+export const CHAT_COOLDOWN_MS = 2_000;
+
 /** A room record idle this long is deleted; its bubble then opens a fresh room. */
 export const ROOM_TTL_MS = 30 * 24 * 60 * 60_000;
 /** How long the server waits for a `log` after `needLog` before asking the next player. */
@@ -93,6 +98,7 @@ export type Inbound =
   | { t: 'move'; gameId: number; expectSeq: number; move: string; next: number; winner?: number }
   | { t: 'ack'; gameId: number; seq: number; next: number; winner?: number }
   | { t: 'desync'; gameId: number; seq: number }
+  | { t: 'emote' | 'quick'; id: number }
   | Log;
 
 /** A phone's copy of a game the server lost in a crash (`needLog`). */
@@ -212,6 +218,10 @@ function parseFrame(raw: string): Inbound | null {
     case 'desync':
       if (!isInt(f.gameId) || !isInt(f.seq)) return null;
       return { t: 'desync', gameId: f.gameId, seq: f.seq };
+    case 'emote':
+    case 'quick':
+      if (!isInt(f.id) || f.id < 0 || f.id >= CHAT_IDS) return null;
+      return { t: f.t, id: f.id };
     case 'log': {
       if (!isInt(f.gameId) || !isSeed(f.seed) || !isInt(f.rv) || !isInt(f.next) || !optInt(f.winner)) return null;
       if (!Array.isArray(f.seats) || f.seats.length > 16 || !f.seats.every(isInt)) return null;

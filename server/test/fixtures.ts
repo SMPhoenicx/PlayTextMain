@@ -2,12 +2,14 @@
 
 import { readFileSync } from 'node:fs';
 
-export type Fixture = { valid: any[]; invalid: any[] };
+export type Fixture = { valid: any[]; invalid: any[]; relay?: Fixture };
 
 /** From dist/test/ back up to the repo root. */
 const DIR = new URL('../../../docs/live-fixtures/', import.meta.url);
 
-export const INBOUND = ['hello', 'ready', 'start', 'rules', 'leaveRoom', 'leaveGame', 'here', 'vote', 'log'] as const;
+export const INBOUND = ['hello', 'ready', 'start', 'rules', 'leaveRoom', 'leaveGame', 'here', 'vote', 'log', 'emote', 'quick'] as const;
+/** Both ways under one `t`: the client's frame in `valid`/`invalid`, the server's relay of it in `relay`. */
+export const RELAYED = ['emote', 'quick'] as const;
 export const OUTBOUND = [
   'room',
   'countdown',
