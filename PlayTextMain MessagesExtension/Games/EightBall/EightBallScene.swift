@@ -38,6 +38,10 @@
 //  `didEvaluateActions` turns by every move the ball makes, a shot's or the
 //  end-of-replay slide's. Faces persist for the scene's life (a redraw never
 //  turns one) and reset to `PoolBallOrientation.front` on a racked table.
+//  They last across turns too (Phase 15.75 Part D): each turn's first shot
+//  records the faces as it began (`EightBallEngine.Face`, the table's
+//  frame), a replayed turn starts from them, and a table shown without its
+//  replay fast-forwards them through the turn's shots.
 //  The slots and the spin pad keep PieceArt's ball.
 //
 //  The owner hands over raw histories (the payload's stripped moves plus
@@ -88,9 +92,10 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private let controlsLayer = SKNode()
     /// The ball sprites in `ballLayer`, by id.
     private var ballSprites: [Int: SKSpriteNode] = [:]
-    /// Each table ball's orientation (presentation only: each phone turns
-    /// its balls through the shots it animated), and where its sprite was
-    /// when it was last turned, by id.
+    /// Each table ball's orientation in the table's frame (presentation
+    /// only; `PoolBallOrientation.onScreen` turns it to draw), and where its
+    /// sprite was when it was last turned, by id. A ball with none faces
+    /// the viewer straight on screen (`tableFace`).
     private var orientation: [Int: simd_quatf] = [:]
     private var lastPosition: [Int: CGPoint] = [:]
 
@@ -359,12 +364,17 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         shown = Shown(turnStart: engine.turnStartPositions, shots: engine.newestTurn.count,
                       positions: engine.latestPositions)
         guard animatingLastMove, !UIAccessibility.isReduceMotionEnabled, tableLayout != nil else {
+            // A table this scene didn't watch arrive: its faces after the turn.
+            if previous.positions != engine.latestPositions { orientation = fastForwardedFaces() }
             redraw()
             return
         }
         // Only the shots not on screen yet: a chained or sent shot extends
-        // the turn drawn; anything else (an entrance) replays the whole turn.
+        // the turn drawn; anything else (an entrance) replays the whole turn,
+        // from the faces its shooter saw. Not on the shooter's phone, whose
+        // faces are already the ones it recorded, unrounded.
         let continues = previous.turnStart == engine.turnStartPositions && previous.shots < engine.newestTurn.count
+        if !continues, fresh == nil, let faces = recordedFaces { orientation = faces }
         let first = continues ? previous.shots : 0
         let start = continues ? previous.positions : engine.turnStartPositions
         let shots = plan(from: first, start: start, fresh: fresh)
@@ -392,6 +402,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
         engine = Self.engine(for: moves)
         shownMoves = moves
+        if let faces = recordedFaces { orientation = faces }
         aimAngle = nil
         placement = nil
         spin = .zero
@@ -526,7 +537,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         case .power(let startY):
             let pulled = share(pulledFrom: startY, to: point.y, layout: layout)
             if pulled >= Self.minPowerShare, let input = shotInput(share: pulled),
-               let shot = engine.move(for: input) {
+               var shot = engine.move(for: input) {
+                shot.move.faces = faces(for: input)
                 let encoded = EightBallEngine.encodeMove(shot.move)
                 move = encoded
                 freshShot = (encoded, shot.result)
@@ -909,21 +921,98 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         controlsLayer.addChild(dot)
     }
 
+    // MARK: - Faces across turns (Phase 15.75 Part D)
+
+    /// How far the table is turned on screen, counterclockwise: a quarter
+    /// turn in portrait (its +x runs up), none in landscape.
+    private static func tableTurn(_ layout: PoolTableDrawing.Layout) -> Float {
+        Float(atan2(layout.toPoints.b, layout.toPoints.a))
+    }
+
+    /// A ball's orientation in the table's frame; one never turned faces
+    /// the viewer straight on this screen.
+    private func tableFace(_ id: Int, turn: Float) -> simd_quatf {
+        orientation[id] ?? PoolBallOrientation.onTable(PoolBallOrientation.front, turn: turn)
+    }
+
+    /// A ball's orientation as this screen shows it.
+    private func onScreenFace(_ id: Int, _ layout: PoolTableDrawing.Layout) -> simd_quatf {
+        let turn = Self.tableTurn(layout)
+        return PoolBallOrientation.onScreen(tableFace(id, turn: turn), turn: turn)
+    }
+
+    /// The faces the newest turn began with, as its first shot recorded them.
+    private var recordedFaces: [Int: simd_quatf]? {
+        engine.turnStartFaces.map { faces in
+            // Ids are strictly ascending (replay checked), so the first never loses.
+            Dictionary(faces.map { ($0.id, PoolBallOrientation.quaternion($0)) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// The faces a shot starts from, for its move: each ball on the table
+    /// (the cue too where it's placed) that has turned. One never turned is
+    /// left out, so it faces each viewer straight on their own screen. nil
+    /// when none has.
+    private func faces(for input: EightBallEngine.Input) -> [EightBallEngine.Face]? {
+        var ids = Set(engine.latestPositions.map(\.id))
+        if input.placement != nil { ids.insert(0) }
+        let faces = ids.sorted().compactMap { id in orientation[id].map { PoolBallOrientation.face(id: id, $0) } }
+        return faces.isEmpty ? nil : faces
+    }
+
+    /// Rolls each ball still on the cloth by its travel over one tick,
+    /// without slipping, in the table's frame. The one roll a watched replay
+    /// and a fast-forward share, so every phone, at any frame rate, ends a
+    /// turn on the same faces. A ball with no face yet starts from
+    /// `fallback`, or stays unturned without one.
+    private static func roll(_ faces: inout [Int: simd_quatf], from before: [Vec2], to simulation: Simulation,
+                             fallback: simd_quatf?) {
+        let radius = CGFloat(PoolTable.ballRadius)
+        for (index, ball) in simulation.balls.enumerated() where ball.capturedBy == nil && before.indices.contains(index) {
+            let d = ball.position - before[index]
+            guard d.x != 0 || d.y != 0, let q = faces[ball.id] ?? fallback else { continue }
+            faces[ball.id] = PoolBallOrientation.rolled(q, by: CGVector(dx: d.x, dy: d.y), radius: radius)
+        }
+    }
+
+    /// The recorded start faces rolled through the newest turn's shots, tick
+    /// by tick, as a replay rolls them, for a table shown without one. A
+    /// turn that recorded none starts from every ball facing front.
+    private func fastForwardedFaces() -> [Int: simd_quatf] {
+        var faces = recordedFaces ?? [:]
+        let fallback = tableLayout.map { PoolBallOrientation.onTable(PoolBallOrientation.front, turn: Self.tableTurn($0)) }
+        var positions = engine.turnStartPositions
+        for played in engine.newestTurn {
+            guard var simulation = EightBallEngine.simulation(input: played.input, from: positions) else { break }
+            while !simulation.isAtRest {
+                let before = simulation.balls.map(\.position)
+                simulation.step()
+                Self.roll(&faces, from: before, to: simulation, fallback: fallback)
+            }
+            positions = EightBallEngine.positions(after: simulation.result, isBreak: played.isBreak)
+        }
+        return faces
+    }
+
     /// Rolls each table ball by how far its sprite moved since it was last
-    /// turned, without slipping. Here, after `update` (`moveBalls`) and the
-    /// actions (the snap's slide) have moved them, so both roll alike. A
-    /// potted ball has left `ballSprites`: its drop only shrinks and fades.
+    /// turned, without slipping: here, after the actions (the snap's slide,
+    /// a placement's drag) have moved it. A replay's roll turns its balls by
+    /// whole ticks instead (`roll`), and `moveBalls` marks them as turned.
+    /// A potted ball has left `ballSprites`: its drop only shrinks and fades.
     override func didEvaluateActions() {
         guard let layout = tableLayout else { return }
         let radius = layout.ballDiameter / 2
+        let turn = Self.tableTurn(layout)
+        // The screen's move in the table's frame: turned back by the table's turn.
+        let c = CGFloat(cos(-turn)), s = CGFloat(sin(-turn))
         for (id, sprite) in ballSprites {
             guard let last = lastPosition[id], sprite.position != last else { continue }
-            let move = CGVector(dx: sprite.position.x - last.x, dy: sprite.position.y - last.y)
-            let turned = PoolBallOrientation.rolled(orientation[id] ?? PoolBallOrientation.front, by: move,
-                                                    radius: radius)
+            let dx = sprite.position.x - last.x, dy = sprite.position.y - last.y
+            let move = CGVector(dx: dx * c - dy * s, dy: dx * s + dy * c)
+            let turned = PoolBallOrientation.rolled(tableFace(id, turn: turn), by: move, radius: radius)
             orientation[id] = turned
             lastPosition[id] = sprite.position
-            PoolBallShader.setOrientation(turned, of: sprite)
+            PoolBallShader.setOrientation(PoolBallOrientation.onScreen(turned, turn: turn), of: sprite)
         }
     }
 
@@ -946,8 +1035,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private func ballNode(_ id: Int, center: CGPoint, layout: PoolTableDrawing.Layout,
                           diameter: CGFloat? = nil) -> SKSpriteNode {
         let size = diameter ?? layout.ballDiameter
-        if diameter == nil, let ball = PoolBallShader.ball(id: id, diameter: size,
-                                                           orientation: orientation[id] ?? PoolBallOrientation.front,
+        if diameter == nil, let ball = PoolBallShader.ball(id: id, diameter: size, orientation: onScreenFace(id, layout),
                                                            scale: pixelScale, traits: traits) {
             ball.position = center
             lastPosition[id] = center
@@ -1475,9 +1563,12 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                 // between it and the one before: whole ticks alone give a
                 // frame 2 or 3 ticks of travel by turns, a stutter at speed.
                 let target = (t - hold - Self.swingDuration) / Simulation.tick
+                let fallback = PoolBallOrientation.onTable(PoolBallOrientation.front, turn: Self.tableTurn(layout))
                 while !playback.simulation.isAtRest, Double(playback.simulation.ticks) < target {
-                    playback.previous = playback.simulation.balls.map(\.position)
+                    let before = playback.simulation.balls.map(\.position)
+                    playback.previous = before
                     playback.simulation.step()
+                    Self.roll(&orientation, from: before, to: playback.simulation, fallback: fallback)
                 }
                 let share = playback.simulation.isAtRest ? 1 : target - Double(playback.simulation.ticks - 1)
                 moveBalls(playback.simulation, previous: playback.previous, share: share, layout: layout)
@@ -1503,7 +1594,8 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     }
 
     /// Each ball `share` of the way from its `previous` position to its
-    /// current one (by index: the simulator never reorders its balls).
+    /// current one (by index: the simulator never reorders its balls), at
+    /// the face `roll` gave it for the tick.
     private func moveBalls(_ simulation: Simulation, previous: [Vec2]?, share: Double,
                            layout: PoolTableDrawing.Layout) {
         let share = min(max(share, 0), 1)
@@ -1512,7 +1604,11 @@ final class EightBallScene: SKScene, GameSceneProtocol {
             if let previous, previous.indices.contains(index) {
                 position = previous[index] + (ball.position - previous[index]) * share
             }
-            ballSprites[ball.id]?.position = scenePoint(position, layout)
+            guard let sprite = ballSprites[ball.id] else { continue }
+            sprite.position = scenePoint(position, layout)
+            // Turned already: `didEvaluateActions` mustn't roll this move again.
+            lastPosition[ball.id] = sprite.position
+            PoolBallShader.setOrientation(onScreenFace(ball.id, layout), of: sprite)
         }
     }
 

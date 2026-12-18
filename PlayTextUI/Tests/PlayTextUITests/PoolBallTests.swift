@@ -7,6 +7,7 @@
 //
 
 import CoreGraphics
+import PlayTextCore
 import simd
 import Testing
 import UIKit
@@ -60,6 +61,64 @@ struct PoolBallTests {
         let start = PoolBallOrientation.front
 
         #expect(PoolBallOrientation.rolled(start, by: .zero, radius: 10).vector == start.vector)
+    }
+
+    // MARK: - Faces on the wire (Phase 15.75 Part D)
+
+    /// A spread of orientations: rolls every way from the front, some past a half turn.
+    private static let samples: [simd_quatf] = (0..<24).map { i in
+        let angle = Float(i) * 0.83
+        return PoolBallOrientation.rolled(PoolBallOrientation.front,
+                                          by: CGVector(dx: CGFloat(cos(angle)) * CGFloat(i) * 7,
+                                                       dy: CGFloat(sin(angle)) * CGFloat(i) * 7),
+                                          radius: 10)
+    }
+
+    @Test("A face read back turns a ball within 1.5° of the orientation it was made from")
+    func faceRoundTrip() {
+        let nearHalfTurns = [simd_quatf(angle: .pi, axis: SIMD3(0, 1, 0)),
+                             simd_quatf(angle: 179 * .pi / 180, axis: simd_normalize(SIMD3(1, 2, -1)))]
+        for q in Self.samples + [PoolBallOrientation.front] + nearHalfTurns {
+            let back = PoolBallOrientation.quaternion(PoolBallOrientation.face(id: 3, q))
+            // The angle between two rotations: 2·acos(|a·b|).
+            let between = 2 * acos(min(abs(simd_dot(q.normalized.vector, back.vector)), 1))
+
+            #expect(between < 1.5 * .pi / 180, "\(q)")
+        }
+    }
+
+    @Test("A face keeps its id and is always a legal unit quaternion, w ≥ 0")
+    func faceIsLegal() {
+        for q in Self.samples + [simd_quatf(ix: 0.577, iy: 0.577, iz: 0.577, r: 0.0141)] {
+            let face = PoolBallOrientation.face(id: 12, q)
+            let negated = PoolBallOrientation.face(id: 12, simd_quatf(vector: -q.vector))
+
+            #expect(face.id == 12)
+            #expect(face.isUnit, "\(face)")
+            #expect(face == negated, "q and -q are one rotation, so one spelling")
+        }
+    }
+
+    @Test("Turning to the screen and back to the table gives the orientation back", arguments: [0, Float.pi / 2])
+    func framesRoundTrip(turn: Float) {
+        for q in Self.samples {
+            let back = PoolBallOrientation.onTable(PoolBallOrientation.onScreen(q, turn: turn), turn: turn)
+
+            #expect(sameRotation(back, q))
+        }
+    }
+
+    @Test("A ball rolled along the table's +x, drawn portrait, rolls up the screen")
+    func portraitRollTurnsWithTable() {
+        // Portrait turns the table so its +x runs up the screen: a quarter turn.
+        let turn = Float.pi / 2
+        let start = PoolBallOrientation.onTable(PoolBallOrientation.front, turn: turn)
+        let facing = PoolBallOrientation.front.inverse.act(SIMD3(0, 0, 1))
+
+        let rolled = PoolBallOrientation.rolled(start, by: CGVector(dx: 3, dy: 0), radius: 10)
+
+        let onScreen = PoolBallOrientation.onScreen(rolled, turn: turn).act(facing)
+        #expect(onScreen.y > 0.25 && abs(onScreen.x) < 1e-5)
     }
 
     // MARK: - Skins

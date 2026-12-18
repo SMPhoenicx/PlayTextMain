@@ -767,6 +767,188 @@ struct EightBallEngineTests {
         #expect(engine.newestTurn.first?.isBreak == true)
     }
 
+    // MARK: - Faces (Phase 15.75 Part D)
+
+    /// Two legal faces (unit quaternions in hundredths): no turn, and 74° about x.
+    private static func face(_ id: Int) -> EightBallEngine.Face {
+        id % 2 == 0 ? .init(id: id, x: 0, y: 0, z: 0, w: 100) : .init(id: id, x: 60, y: 0, z: 0, w: 80)
+    }
+
+    /// `moves` with FACES on every move, as the shooter's device writes
+    /// them: one face for each ball on the table as the shot began (the cue
+    /// too when it's placed).
+    private static func faced(_ moves: [String]) throws -> [String] {
+        var engine = EightBallEngine()
+        var out: [String] = []
+        for spelling in moves {
+            var move = try #require(EightBallEngine.decodeMove(spelling))
+            var ids = engine.latestPositions.map(\.id)
+            if move.input?.placement != nil, !ids.contains(0) { ids.append(0) }
+            move.faces = ids.sorted().map(face)
+            out.append(EightBallEngine.encodeMove(move))
+            engine.apply(move)
+        }
+        return out
+    }
+
+    private static func faces(of spelling: String) -> [EightBallEngine.Face]? {
+        EightBallEngine.decodeMove(spelling)?.faces
+    }
+
+    @Test("Moves with faces round-trip through the codec", arguments: [
+        "0,1,3000,5000||1|0:3000,5000;1:15000,5000|0:0,0,0,100;1:-70,-70,-14,0",
+        "9000,250||||5:100,0,0,0",
+        "9000,250/-60,25|3|3||0:-50,-50,-50,50;15:0,-100,0,0",
+    ])
+    func facesRoundTrip(move: String) throws {
+        let decoded = try #require(EightBallEngine.decodeMove(move))
+
+        #expect(EightBallEngine.encodeMove(decoded) == move)
+    }
+
+    @Test("Faces decode by id, all four parts, and a move without them has none")
+    func decodeFaces() throws {
+        let faced = try #require(EightBallEngine.decodeMove("9000,250||||0:1,-2,3,100;12:-70,-70,-14,1"))
+        let plain = try #require(EightBallEngine.decodeMove("9000,250|||"))
+
+        #expect(faced.faces == [EightBallEngine.Face(id: 0, x: 1, y: -2, z: 3, w: 100),
+                                EightBallEngine.Face(id: 12, x: -70, y: -70, z: -14, w: 1)])
+        #expect(plain.faces == nil)
+    }
+
+    @Test("Malformed faces don't decode", arguments: [
+        "0,500||||", "0,500|||||1:0,0,0,100", "0,500||||1:0,0,0,100|",              // field count
+        "0,500||||1:0,0,100", "0,500||||1:0,0,0,0,100", "0,500||||1:0,,0,100", "0,500||||1", // arity
+        "0,500||||1:0,0,0,100;1:0,0,0,100", "0,500||||2:0,0,0,100;1:0,0,0,100",       // order
+        "0,500||||1:-0,0,0,100", "0,500||||1:+1,0,0,100", "0,500||||1:01,0,0,100",    // spelling
+        "0,500||||01:0,0,0,100", "0,500||||-1:0,0,0,100", "0,500||||:0,0,0,100", "0,500||||1:0,0,0,100;",
+        "0,500||||1:0:0,0,0,100", "0,500||||1:x,0,0,100",
+    ])
+    func malformedFaces(move: String) {
+        #expect(EightBallEngine.decodeMove(move) == nil)
+    }
+
+    @Test("A face must be a rounded unit quaternion: each part at most 100, w ≥ 0, its squares near 100²",
+          arguments: [(100, 0, 0, 0, true), (-50, -50, -50, 50, true), (0, 0, 0, 100, true), (70, 70, 14, 0, true),
+                      (100, 14, 0, 0, true), (100, 15, 0, 0, false), (101, 0, 0, 0, false), (0, 0, 0, -100, false),
+                      (60, 60, 0, 0, false), (0, 0, 0, 0, false), (80, 80, 0, 0, false),
+                      (Int.max, 0, 0, 0, false), (0, 0, 0, Int.max, false), (Int.min, Int.min, Int.min, 0, false)])
+    func faceMustBeUnit(x: Int, y: Int, z: Int, w: Int, legal: Bool) throws {
+        var move = try #require(EightBallEngine.decodeMove("0,500,\(Self.kitchen.x),\(Self.kitchen.y)||1|"))
+
+        move.faces = [EightBallEngine.Face(id: 1, x: x, y: y, z: z, w: w)]
+
+        #expect(EightBallEngine().isLegal(move) == legal)
+    }
+
+    @Test("Faces name only balls on the table as the shot began, the placed cue among them")
+    func facesNameBallsOnTable() throws {
+        var table = Table()
+        // Player 2 pots the 3 and shoots again, then scratches.
+        let engine = try play(opening(&table) + [table.shot(pot: [3], fc: 3)])
+        let shot = try #require(EightBallEngine.decodeMove(table.shot(pot: [0], fc: 4)))
+        func with(_ id: Int) -> EightBallEngine.Move {
+            var move = shot
+            move.faces = [Self.face(id)]
+            return move
+        }
+        var scratched = engine
+        scratched.apply(shot)
+        var placed = try #require(EightBallEngine.decodeMove(table.shot(place: Self.kitchen, fc: 4)))
+        placed.faces = [Self.face(0)]
+
+        #expect(engine.isLegal(with(0)))
+        #expect(engine.isLegal(with(15)))
+        #expect(!engine.isLegal(with(3)))       // potted
+        #expect(!engine.isLegal(with(16)))
+        #expect(scratched.isLegal(placed))      // the cue went down, and is placed again
+    }
+
+    @Test("After the 8 respots on the break, the next shot's faces name it")
+    func facesAfterRespot() throws {
+        var table = Table()
+        let engine = try play([table.shot(place: Self.kitchen, pot: [2, 8], fc: 1, eightTo: PoolTable.rackCenter)])
+        var next = try #require(EightBallEngine.decodeMove(table.shot(fc: 1)))
+
+        next.faces = engine.latestPositions.map(\.id).map(Self.face)
+
+        #expect(next.faces?.contains { $0.id == 8 } == true)
+        #expect(engine.isLegal(next))
+    }
+
+    @Test("Faces need a shot, and are never empty")
+    func facesNeedAnInput() throws {
+        let stripped = EightBallEngine.Move(input: nil, potted: [], firstContact: 1, positions: nil,
+                                            faces: [Self.face(1)])
+        var empty = try #require(EightBallEngine.decodeMove("0,500,\(Self.kitchen.x),\(Self.kitchen.y)||1|"))
+        empty.faces = []
+
+        #expect(!EightBallEngine().isLegal(stripped))
+        #expect(!EightBallEngine().isLegal(empty))
+    }
+
+    @Test("Only the newest turn's first move keeps its faces")
+    func facesStripToTurnStart() throws {
+        let full = try Self.faced(strippingGame())
+
+        let stripped = try #require(EightBallEngine.stripped(full))
+
+        #expect(stripped.prefix(3).allSatisfy { Self.faces(of: $0) == nil })
+        #expect(stripped[3] == "4500,600|9|9||" + String(full[3].split(separator: "|", omittingEmptySubsequences: false)[4]))
+        #expect(Self.faces(of: stripped[4]) == nil)
+        #expect(Self.faces(of: stripped[3]) == Self.faces(of: full[3]))
+    }
+
+    @Test("The turn's start faces come from its first move, or are nil when it has none")
+    func turnStartFaces() throws {
+        let full = try Self.faced(strippingGame())
+        var unfaced = full
+        unfaced[3] = strippingGame()[3]
+
+        #expect(try play(full).turnStartFaces == Self.faces(of: full[3]))
+        #expect(try play(unfaced).turnStartFaces == nil)
+        #expect(try play(Array(full.prefix(1))).turnStartFaces == Self.faces(of: full[0]))
+    }
+
+    @Test("Faces where they're stripped fail replay: each place has one spelling", arguments: [0, 2, 4])
+    func facesInWrongPlace(index: Int) throws {
+        let full = try Self.faced(strippingGame())
+        var moves = try #require(EightBallEngine.stripped(full))
+        let faces = try #require(full[index].split(separator: "|", omittingEmptySubsequences: false).last)
+
+        moves[index] += "|" + faces
+
+        #expect(EightBallEngine.replay(moves) == nil)
+    }
+
+    @Test("A faced history replays to the state its moves reach one by one, and still extends its prefix")
+    func facedReplayMatchesIncremental() throws {
+        var table = Table()
+        let moves = try Self.faced(opening(&table) + [
+            table.shot(pot: [3], fc: 3), table.shot(fc: 4), table.shot(pot: [9], fc: 9), table.shot(pot: [0], fc: 10),
+            table.shot(place: PoolPoint(x: 10000, y: 2000), pot: [1], fc: 1),
+        ])
+        let shorter = try #require(Self.received(Array(moves.prefix(4))))
+        let longer = try #require(Self.received(moves))
+
+        try assertReplayMatchesIncremental(EightBallEngine.self, moves: moves, replayForm: Self.received)
+        #expect(GameType.eightBall.historyExtends(shorter, to: longer))
+    }
+
+    @Test("A history whose turn-start faces changed doesn't extend the one it came from")
+    func changedFacesDontExtend() throws {
+        let full = try Self.faced(strippingGame())
+        let shorter = try #require(Self.received(Array(full.prefix(4))))
+        var longer = try #require(Self.received(full))
+        // The newest turn starts at move 3 in both: give it other faces.
+        var start = try #require(EightBallEngine.decodeMove(longer[3]))
+        start.faces = start.faces?.map { .init(id: $0.id, x: 0, y: 100, z: 0, w: 0) }
+        longer[3] = EightBallEngine.encodeMove(start)
+
+        #expect(EightBallEngine.replay(longer) != nil)
+        #expect(!GameType.eightBall.historyExtends(shorter, to: longer))
+    }
+
     // MARK: - Plausibility
 
     @Test("Resting balls may overlap by the rounding tolerance, no more")
@@ -1018,6 +1200,20 @@ struct EightBallEngineTests {
         moves.append(table.shot(35999, 1000, place: far, spin: spin, pot: [10], fc: 10))
         moves += (11...15).map { table.shot(35999, 1000, spin: spin, pot: [$0], fc: $0) }
         moves.append(table.shot(35999, 1000, spin: spin, pot: [8], fc: 8))
+        // The run-out's first shot keeps its faces (Phase 15.75 Part D), one
+        // per ball on the table as it began, at the longest spelling. A turn
+        // can start with more balls up (16 at most), so the budget also has
+        // to hold the faces of the balls this one lacks.
+        let runOut = moves.count - 7
+        var start = EightBallEngine()
+        for spelling in moves.prefix(runOut) { start.apply(try #require(EightBallEngine.decodeMove(spelling))) }
+        var first = try #require(EightBallEngine.decodeMove(moves[runOut]))
+        let longest = { (id: Int) in EightBallEngine.Face(id: id, x: -50, y: -50, z: -50, w: 50) }
+        first.faces = Set(start.latestPositions.map(\.id) + [0]).sorted().map(longest)
+        let missing = (0...15).filter { id in !(first.faces ?? []).contains { $0.id == id } }
+        // Each in the URL's base64: four characters per three.
+        let missingCost = missing.map { ";\($0):-50,-50,-50,50".count }.reduce(0, +) * 4 / 3 + 4
+        moves[runOut] = EightBallEngine.encodeMove(first)
         let stripped = try #require(EightBallEngine.stripped(moves))
         let payload = GamePayload(g: "8bl", p: Self.fullSeats, m: stripped, i: testGameID)
 
@@ -1025,6 +1221,7 @@ struct EightBallEngineTests {
 
         #expect(moves.count == EightBallEngine.maxShots)
         #expect(try play(moves).outcome == .won(by: 2))
-        #expect(url.absoluteString.count <= GamePayload.maxURLLength)
+        #expect(stripped[runOut].split(separator: "|", omittingEmptySubsequences: false).count == 5)
+        #expect(url.absoluteString.count + missingCost <= GamePayload.maxURLLength, "\(url.absoluteString.count) + \(missingCost)")
     }
 }
