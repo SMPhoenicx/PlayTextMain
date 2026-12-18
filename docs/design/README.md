@@ -14,3 +14,5 @@
 ## Word grid game (working name "Word Trail", not yet in the menu)
 
 `WordGrid_Mockups.png` is the render, `WordGrid_Mockups.html` its source: the Game Night tokens converted from OKLCH, Anagrams' chrome, and a 4×4 board of letter tiles. Every tunable number is in its TUNE block. A style mock, not a spec.
+
+`WordGrid_Directions.{html,png}` (after Suman: "not really tiles, more like a sheet of paper") draws the board as one surface three ways: a puzzle card with a highlighter trace (recommended), a dimpled card, and a slate.

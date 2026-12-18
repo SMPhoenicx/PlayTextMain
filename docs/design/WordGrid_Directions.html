@@ -1,0 +1,124 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  Word grid board directions (Suman, 2026-12-18: "it's not really tiles,
+  it's more of a grid... like a sheet of paper"). Three ways to draw one
+  continuous surface in the Game Night look, each mid-trace on the same
+  board, then the recommended one in its other states. Colors are the real
+  Theme.play tokens. Render with render_mockup.js at 2x.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:#F3ECDF}
+h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
+.sub{margin:0 0 20px 4px;color:#ddd;font-size:15px}
+.row{display:grid;grid-template-columns:repeat(4,390px);gap:20px;margin-bottom:26px}
+.label{font-size:14px;color:#fff;margin:0 0 2px 4px;font-weight:700}
+.desc{font-size:12.5px;color:#ddd;margin:0 0 8px 4px;height:52px;line-height:1.35}
+.card{width:390px;height:560px;padding:16px;border-radius:8px;position:relative;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.scorecard{flex:1;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:700;font-size:22px}
+.timer,.count{width:92px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center}
+.timer{font-family:'Bricolage Grotesque';font-weight:700;font-size:19px}
+.count{font-weight:600;font-size:15px}
+.line{height:34px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:800;font-size:22px;letter-spacing:.5px}
+svg{display:block;overflow:visible}
+.pick{outline:3px solid #F6C945;outline-offset:4px}
+.bubble{width:230px;border-radius:18px;overflow:hidden;background:#E9E9EB;color:#111;margin-top:8px}
+.cap{padding:8px 12px 10px;font-size:14px;font-family:-apple-system,Figtree,sans-serif}
+.cap b{display:block;font-size:15px}.cap span{opacity:.6}
+</style></head><body>
+<h1>Word grid: the board as one surface</h1>
+<div class="sub">Three directions, each mid-trace on "QUIE…" (Qu → I → E). Bottom row: the recommended one (outlined in gold) as a word plays, as a word misses, and as a bubble.</div>
+<div class="row" id="r1"></div>
+<div class="row" id="r2"></div>
+<script>
+function oklch(L,C,H,a=1){
+  const h=H*Math.PI/180,A=C*Math.cos(h),B=C*Math.sin(h);
+  const l_=L+0.3963377774*A+0.2158037573*B,m_=L-0.1055613458*A-0.0638541728*B,s_=L-0.0894841775*A-1.2914855480*B;
+  const l=l_**3,m=m_**3,s=s_**3;
+  let r=4.0767416621*l-3.3077115913*m+0.2309699292*s,g=-1.2684380046*l+2.6097574011*m-0.3413193965*s,b=-0.0041960863*l-0.7034186147*m+1.7076147010*s;
+  const f=x=>{x=Math.min(1,Math.max(0,x));return Math.round(255*(x<=0.0031308?12.92*x:1.055*x**(1/2.4)-0.055))};
+  return a<1?`rgba(${f(r)},${f(g)},${f(b)},${a})`:'#'+[r,g,b].map(x=>f(x).toString(16).padStart(2,'0')).join('');
+}
+const white=a=>`rgba(255,255,255,${a})`;
+const T={feltHi:oklch(.393,.060,167),felt:oklch(.319,.045,175),feltLo:oklch(.248,.032,175),surface:white(.07),line:white(.12),
+  ink:oklch(.945,.019,83),inkMuted:oklch(.945,.019,83,.65),danger:oklch(.60,.20,25),win:oklch(.853,.152,89),
+  markDark:oklch(.296,.029,296),markCream:oklch(.959,.018,86),bone:oklch(.927,.026,85),boneLedge:oklch(.809,.040,84),
+  well:oklch(.837,.040,84),wellShadow:oklch(.731,.051,84)};
+// ---- TUNE ----
+const HUE=205;
+const A={marking:oklch(.74,.07,HUE),tile:oklch(.72,.13,HUE),tileLedge:oklch(.60,.13,HUE),slab:oklch(.60,.072,HUE),ledge:oklch(.48,.068,HUE),
+  well:oklch(.51,.058,HUE),wellShadow:oklch(.41,.047,HUE),slate:oklch(.36,.045,HUE),slateLedge:oklch(.27,.04,HUE)};
+const W=358,PAD=18,CELL=(W-PAD*2)/4,H=W;
+const LETTER_SIZE=.50;        // a letter's cap height, fraction of the cell
+const MARKER_WIDTH=.62;       // the highlighter capsule's width, fraction of the cell
+const MARKER_ALPHA=.55;
+const LETTERS=['C','A','T','S','O','R','E','Qu','D','N','I','L','G','H','U','M'];
+const ctr=i=>[PAD+CELL*(i%4+.5),PAD+CELL*(Math.floor(i/4)+.5)];
+const svg=b=>`<svg width="${W}" height="${H+10}" viewBox="0 0 ${W} ${H+10}"><defs><filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".35"/></filter></defs>${b}</svg>`;
+const slab=(fill,ledge)=>`<rect x="0" y="6" width="${W}" height="${H}" rx="18" fill="${ledge}" filter="url(#drop)"/><rect x="0" y="0" width="${W}" height="${H}" rx="18" fill="${fill}"/>`;
+function letters(color,{dim=[],bold=[]}={}){
+  return LETTERS.map((L,i)=>{const [x,y]=ctr(i),fs=CELL*LETTER_SIZE*1.38*(L==='Qu'?.8:1);
+    return `<text x="${x}" y="${y+fs*.36}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="${bold.includes(i)?800:700}" font-size="${fs}" fill="${color}">${L}</text>`}).join('');
+}
+const pts=p=>p.map(i=>ctr(i).join(',')).join(' ');
+function marker(path,color,alpha){
+  if(path.length===1){const [x,y]=ctr(path[0]);return `<circle cx="${x}" cy="${y}" r="${CELL*MARKER_WIDTH/2}" fill="${color}" fill-opacity="${alpha}"/>`;}
+  return `<polyline points="${pts(path)}" fill="none" stroke="${color}" stroke-opacity="${alpha}" stroke-width="${CELL*MARKER_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+// 1. Puzzle card: a bone card printed like a word-search page. Hairline grid in the game's marking shade; the trace is a highlighter capsule.
+function puzzleCard(path,state){
+  let b=slab(T.bone,T.boneLedge);
+  for(let k=1;k<4;k++){b+=`<line x1="${PAD+CELL*k}" y1="${PAD+8}" x2="${PAD+CELL*k}" y2="${H-PAD-8}" stroke="${A.marking}" stroke-width="2" stroke-linecap="round"/>`;
+    b+=`<line y1="${PAD+CELL*k}" x1="${PAD+8}" y2="${PAD+CELL*k}" x2="${W-PAD-8}" stroke="${A.marking}" stroke-width="2" stroke-linecap="round"/>`;}
+  const color=state==='win'?T.win:state==='miss'?T.danger:A.tile, alpha=state==='win'?.85:state==='miss'?.45:MARKER_ALPHA;
+  if(path.length) b+=marker(path,color,alpha);
+  b+=letters(T.markDark,{bold:path});
+  return svg(b);
+}
+// 2. Dimpled card: one bone card, each letter pressed into a shallow round dimple (the set's sunken wells); traced dimples fill with the game color, joined by a groove.
+function dimpled(path){
+  let b=slab(T.bone,T.boneLedge);const r=CELL*.40;
+  if(path.length>1) b+=`<polyline points="${pts(path)}" fill="none" stroke="${T.wellShadow}" stroke-width="${CELL*.22}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  LETTERS.forEach((_,i)=>{const [x,y]=ctr(i),on=path.includes(i),id='c'+i+Math.random().toString(36).slice(2,6);
+    b+=`<clipPath id="${id}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath><circle cx="${x}" cy="${y}" r="${r}" fill="${on?A.tileLedge:T.wellShadow}"/><circle cx="${x}" cy="${y+r*.12}" r="${r}" fill="${on?A.tile:T.well}" clip-path="url(#${id})"/>`;});
+  if(path.length>1) b+=`<polyline points="${pts(path)}" fill="none" stroke="${A.tile}" stroke-width="${CELL*.14}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  b+=letters(T.markDark,{bold:path});
+  return svg(b);
+}
+// 3. Slate: a dark slab in the game hue, letters in cream; the trace is a flat cream stroke, like chalk without the texture.
+function slate(path){
+  let b=slab(A.slate,A.slateLedge);
+  LETTERS.forEach((_,i)=>{const [x,y]=ctr(i);b+=`<circle cx="${x}" cy="${y}" r="${CELL*.40}" fill="${white(.05)}"/>`;});
+  if(path.length>1) b+=`<polyline points="${pts(path)}" fill="none" stroke="${T.markCream}" stroke-opacity=".9" stroke-width="${CELL*.10}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  path.forEach(i=>{const [x,y]=ctr(i);b+=`<circle cx="${x}" cy="${y}" r="${CELL*.36}" fill="none" stroke="${T.markCream}" stroke-width="${CELL*.06}"/>`;});
+  b+=letters(T.markCream,{bold:path});
+  return svg(b);
+}
+const felt=`background:radial-gradient(120% 80% at 50% 30%,${T.feltHi} 0%,${T.felt} 65%,${T.feltLo} 100%)`;
+function screen(board,word,{color=T.markCream,score='3,400',timer='00:47',danger=false,pick=false}={}){
+  return `<div class="card ${pick?'pick':''}" style="${felt}">
+   <div class="top"><div class="count" style="background:${T.surface};color:${T.inkMuted}">12 words</div>
+   <div class="scorecard" style="background:${T.surface};box-shadow:inset 0 0 0 1px ${T.line};color:${T.ink}">${score}</div>
+   <div class="timer" style="background:${danger?T.danger:T.surface};color:${danger?'#fff':T.ink}">${timer}</div></div>
+   <div class="line" style="color:${color}">${word}</div>
+   <div style="position:absolute;left:16px;bottom:30px">${board}</div></div>`;
+}
+const trace=[7,10,6];
+const dirs=[
+ ['1 · Puzzle card (recommended)','A bone card printed like a word-search page: ink letters, a hairline grid in the game\'s color. Your finger lays a highlighter stroke across it, as you would circle a word on paper.',screen(puzzleCard(trace),'QUIE',{pick:true})],
+ ['2 · Dimpled card','One bone card with each letter pressed into a shallow dimple, like the other games\' holes. Traced dimples fill with the game color, joined by a groove. Closer to the set, less "paper".',screen(dimpled(trace),'QUIE')],
+ ['3 · Slate','A dark slab in the game\'s hue with cream letters; the trace is a flat cream line with rings. The calmest, but it reads as a screen more than an object.',screen(slate(trace),'QUIE')],
+];
+const r1=document.getElementById('r1');
+for(const [l,d,h] of dirs) r1.innerHTML+=`<div><div class="label">${l}</div><div class="desc">${d}</div>${h}</div>`;
+const bub=`<div style="${felt};padding:14px"><div style="transform:scale(${202/W});transform-origin:0 0;width:${W}px;height:${(H+10)*202/W}px">${(()=>{let b=slab(T.bone,T.boneLedge);
+  for(let k=1;k<4;k++){b+=`<line x1="${PAD+CELL*k}" y1="${PAD+8}" x2="${PAD+CELL*k}" y2="${H-PAD-8}" stroke="${A.marking}" stroke-width="2"/><line y1="${PAD+CELL*k}" x1="${PAD+8}" y2="${PAD+CELL*k}" x2="${W-PAD-8}" stroke="${A.marking}" stroke-width="2"/>`;}
+  LETTERS.forEach((_,i)=>{const [x,y]=ctr(i);b+=`<circle cx="${x}" cy="${y}" r="${CELL*.13}" fill="${T.boneLedge}"/>`;});return svg(b);})()}</div></div>`;
+const r2=document.getElementById('r2');
+r2.innerHTML+=`<div><div class="label">Puzzle card · a word plays</div><div class="desc">The stroke turns gold for a beat, then fades ("+800" on the label line).</div>${screen(puzzleCard([7,10,6,2],'win'),'QUIET (+800)',{score:'4,200',timer:'00:46'})}</div>`;
+r2.innerHTML+=`<div><div class="label">Puzzle card · a miss, last 10 s</div><div class="desc">The stroke turns red and fades; the timer goes red as in Anagrams.</div>${screen(puzzleCard([0,1,5,2],'miss'),'CART (Not a word)',{color:T.danger,score:'6,100',timer:'00:08',danger:true})}</div>`;
+r2.innerHTML+=`<div><div class="label">Puzzle card · bubble in play</div><div class="desc">The card with its letters hidden (a dot per cell) until the game is over, so the board isn't given away.</div><div class="bubble">${bub}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div></div>`;
+</script></body></html>
