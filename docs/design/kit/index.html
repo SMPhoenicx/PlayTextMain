@@ -38,7 +38,8 @@ svg{display:block;width:100%;height:auto}
 <section class="band"><div class="in"><h2>Games: hue, tile and board</h2><p>A game picks one hue; tile, slab, ledge and wells come from shared lightness and chroma.</p><div class="grid" id="games"></div></div></section>
 <section class="band alt"><div class="in"><h2>Pieces</h2><p><code>chip</code> (stone, disc, king), <code>dot</code>, <code>well</code>, <code>lastMove</code>.</p><div class="wide" id="pieces"></div></div></section>
 <section class="band"><div class="in"><h2>Cards</h2><p>Proposed card room set: <code>card</code> with a rank and suit, a back, or a colored deck value; <code>fan</code>; <code>pokerChip</code>.</p><div class="wide" id="cards"></div></div></section>
-<section class="band alt"><div class="in"><h2>Chrome and a composed screen</h2><p><code>pill</code>, <code>button</code>, <code>screen</code>, <code>slab</code> and <code>well</code> composed into a Connect Four screen.</p><div class="phone" id="screen"></div></div></section>
+<section class="band alt"><div class="in"><h2>Dice</h2><p>Proposed for Yacht: <code>die</code>, cream (default) and ink, at rest, held and previewed.</p><div class="wide" id="dice"></div></div></section>
+<section class="band"><div class="in"><h2>Chrome and a composed screen</h2><p><code>pill</code>, <code>button</code>, <code>screen</code>, <code>slab</code> and <code>well</code> composed into a Connect Four screen.</p><div class="phone" id="screen"></div></div></section>
 
 <script src="kit.js"></script>
 <script>
@@ -64,6 +65,9 @@ PTKit.load('tokens.json').then(kit=>{
   ${['0','7','skip','rev','+2'].map((v,i)=>kit.card(214+i*62,190,54,{color:['coral','gold','cobalt','plum','coral'][i],value:v})).join('')}
   ${kit.card(530,190,54,{color:'wild',value:'wild'})}${kit.card(592,190,54,{color:'wild',value:'back'})}
   ${kit.pokerChip(50,260,16,1,2)}${kit.pokerChip(92,260,16,5,3)}${kit.pokerChip(134,260,16,25,1)}${kit.pokerChip(176,260,16,100,2)}</svg>`;
+ document.getElementById('dice').innerHTML=`<svg viewBox="0 0 640 130" role="img" aria-label="Dice">${kit.felt(640,130)}
+  ${[1,2,3,4,5,6].map((v,i)=>kit.die(20+i*52,24,40,v)).join('')}${[1,2,3].map((v,i)=>kit.die(332+i*52,24,40,v,{look:'ink'})).join('')}
+  ${kit.die(500,24,40,5,{held:true,heldColor:p1})}${kit.die(560,24,40,5,{ghost:.45})}</svg>`;
  let body=kit.pill(14,16,160,'You',p1,{on:true,sub:'2'})+kit.pill(186,16,160,'Maya',p2,{sub:'1'});
  body+=kit.slab(20,110,320,280,{game:'c4'});
  const cell=320/7;

@@ -25,6 +25,8 @@ docs/design/
     index.html            gallery: every primitive drawn from the tokens
   GameNight_Mockups.*     Phase 8.5 look (history and reference)
   CardRoom_Mockups.html   card games proposal (predates the kit; keeps its own copy of the card code)
+  Yacht_Mockups.html      Yacht proposal, drawn with the kit (kit.die)
+  WordClash_Mockups.html  Word Clash proposal, drawn with the kit
 ```
 
 ## The look in eight rules (Game Night, §11)
@@ -67,7 +69,7 @@ Every `kit.js` primitive has the same proportions as its Swift counterpart, so a
 
 | `kit.js` | Swift | Notes |
 |---|---|---|
-| `felt(w, h)` | `FeltView` / `FeltBackground` | `felt(w, h, hex)` takes a proposed card-room felt |
+| `felt(w, h)` | `FeltView` / `FeltBackground` | `felt(w, h, hex)` takes a proposed card-room felt; `feltCss()` is the same felt as a CSS background for HTML-laid-out mocks |
 | `screen(body)` | a game screen (header, scene, buttons) | 360×560, iPhone upright (§4) |
 | `slab(x, y, w, h, {game})` | `BoardDrawing.slab`, `BoardNodes.slab` | no drop shadow in the kit (bubbles have none either) |
 | `well(cx, cy, r, {game})` | `BoardDrawing.well`, `BoardNodes.wells` | round wells; other shapes follow `WellShape` |
@@ -77,10 +79,12 @@ Every `kit.js` primitive has the same proportions as its Swift counterpart, so a
 | `card(x, y, w, {rank, suit} / {back} / {color, value})` | proposed `PieceArt` `.card`, `.cardBack`, `.colorCard` | card room proposal; replaces today's `drawCardFace` |
 | `fan(cards, cx, y, w, step)` | a hand layout in a card scene | step at least 45% of w |
 | `pokerChip(x, y, r, value, stack)` | proposed `PieceArt` `.chip(value)` | |
+| `die(x, y, s, face, {look, held, heldColor, ghost})` | proposed `PieceArt` `.die(face:)` | Yacht proposal; cream (default) or ink, sizes in `proposed.die` |
 | `pill(x, y, w, name, hex, {on, sub})` | `TurnHeaderView` pill | |
 | `button(x, y, w, label, kind)` | `PressableButton` `.primary`, `.highlight`; quiet is the card room's secondary | never two filled buttons at once (§5) |
 | `text(x, y, s, {ramp})` | `Theme.font(_:)`, `Theme.sceneFont(_:size:)` | scene text is sized from board metrics in Swift |
 | `c(name)`, `accent(shade, hue)`, `boardColors(game)`, `shift(hex, dL)` | `Theme` tokens, per-hue methods, `slab/slabLedge/wells(on:)`, `adjustingOKLCHLightness(by:)` | |
+| `color({l, c, h})`, `black(a)`, `white(a)` | a `proposed` value; `Theme+Play`'s `black(_:)` / `white(_:)` overlays | |
 
 Not in the kit yet: X/O marks, chess silhouettes, ships, darts, letter tiles, pool balls, the pool table and the golf course. Add one when a mockup needs it, mirroring its `PieceArt` block, and list it here.
 

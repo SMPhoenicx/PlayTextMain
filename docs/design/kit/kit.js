@@ -49,6 +49,11 @@
     /** An app token by name ('brand', 'bone', …) as a CSS color. */
     kit.c = name => { const t = A.colors[name]; if (!t) throw new Error('No token ' + name); return css(t); };
     kit.oklch = (l, c, h, a) => css({ l, c, h, a });
+    /** A tokens.json OKLCH object ({ l, c, h, a? }) as a CSS color, for `proposed` values. */
+    kit.color = t => css(t);
+    /** Black or white at an alpha: the overlays Theme+Play builds with black(_:) and white(_:). */
+    kit.black = a => `rgba(0,0,0,${a})`;
+    kit.white = a => `rgba(255,255,255,${a})`;
     /** Any hex shifted in OKLCH lightness: PieceArt's chip edge is shift(base, -0.12). */
     kit.shift = (hex, dl) => { const [l, c, h] = oklch(...fromHex(hex)); return toHex(srgb(l + dl, c, h)); };
     /** A per-game accent shade ('tile', 'marking', 'coloredSlab', …) at `hue`. */
@@ -81,11 +86,13 @@
 
     // ---------- table ----------
     /** The felt: radial gradient feltHi → background → feltLo (UIUX §11 rule 1). `base` hex overrides it for a card-room felt. */
+    const feltStops = base => base ? [kit.shift(base, 0.07), base, kit.shift(base, -0.07)] : [kit.c('feltHi'), kit.c('background'), kit.c('feltLo')];
     kit.felt = (w, h, base) => {
-      const g = id('felt');
-      const [hi, mid, lo] = base ? [kit.shift(base, 0.07), base, kit.shift(base, -0.07)] : [kit.c('feltHi'), kit.c('background'), kit.c('feltLo')];
+      const g = id('felt'), [hi, mid, lo] = feltStops(base);
       return `<defs><radialGradient id="${g}" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="${hi}"/><stop offset=".6" stop-color="${mid}"/><stop offset="1" stop-color="${lo}"/></radialGradient></defs><rect width="${w}" height="${h}" fill="url(#${g})"/>`;
     };
+    /** The same felt as a CSS background, for mocks laid out in HTML. */
+    kit.feltCss = base => { const [hi, mid, lo] = feltStops(base); return `radial-gradient(120% 90% at 50% 40%,${hi},${mid} 60%,${lo})`; };
     /** A phone-sized game screen (360×560 by default) on the felt. */
     kit.screen = (body, o = {}) => {
       const w = o.w || 360, h = o.h || 560;
@@ -126,6 +133,39 @@
     kit.dot = (cx, cy, r, color) => `<circle cx="${n(cx)}" cy="${n(cy + r * P.flatShadowDrop)}" r="${n(r)}" fill="#000" fill-opacity="0.28"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}" fill="${color}"/>`;
     /** The gold last-move ring: 3 pt, 4 pt outside a piece of radius r. */
     kit.lastMove = (cx, cy, r) => `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r + 4)}" fill="none" stroke="${kit.c('lastMove')}" stroke-width="3"/>`;
+
+    // ---------- dice (proposed: Yacht) ----------
+    const DIE = X.die;
+    // Pip spots on a 3×3 grid (column, row), per face.
+    const PIPS = {
+      1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]],
+      4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]],
+      6: [[0, 0], [0, 1], [0, 2], [2, 0], [2, 1], [2, 2]]
+    };
+    /**
+     * A die whose stack (face top to shadow bottom) fills the square (x, y, s): contact shadow,
+     * an edge band at edgeLightness, the face, and drilled pips (a dark crescent along each top).
+     * Cream with markDark pips by default: a die belongs to the table, never a seat.
+     * o: look ('cream' | 'ink'), held (lifts it), heldColor (a bar under a held die), ghost (alpha).
+     */
+    kit.die = (x, y, s, value, o = {}) => {
+      const ink = o.look === 'ink', face = kit.c(ink ? 'markDark' : 'markCream'), pip = kit.c(ink ? 'markCream' : 'markDark');
+      const th = s * DIE.thickness, dr = s * DIE.drop, h = s - th - dr, r = s * DIE.corner;
+      const fy = y - (o.held ? s * DIE.lift : 0), spread = o.held ? s * 0.02 : 0;
+      // The shadow stays on the table; a lifted die's spreads a little and fades.
+      let b = `<rect x="${n(x - spread)}" y="${n(y + th + dr)}" width="${n(s + 2 * spread)}" height="${n(h)}" rx="${n(r)}" fill="#000" fill-opacity="${o.held ? 0.22 : 0.28}"/>` +
+        `<rect x="${n(x)}" y="${n(fy + th)}" width="${n(s)}" height="${n(h)}" rx="${n(r)}" fill="${kit.shift(face, P.edgeLightness)}"/>` +
+        `<rect x="${n(x)}" y="${n(fy)}" width="${n(s)}" height="${n(h)}" rx="${n(r)}" fill="${face}"/>`;
+      const step = (s - 2 * s * DIE.pipInset) / 2, pr = s * DIE.pip;
+      for (const [i, j] of PIPS[value] || []) {
+        const px = x + s * DIE.pipInset + i * step, py = fy + h / 2 + (j - 1) * step * (h / s), c = id('pip');
+        b += `<clipPath id="${c}"><circle cx="${n(px)}" cy="${n(py)}" r="${n(pr)}"/></clipPath>` +
+          `<circle cx="${n(px)}" cy="${n(py)}" r="${n(pr)}" fill="#000" fill-opacity="${ink ? 0.35 : 0.55}"/>` +
+          `<circle cx="${n(px)}" cy="${n(py + s * DIE.pipDepth)}" r="${n(pr)}" fill="${pip}" clip-path="url(#${c})"/>`;
+      }
+      if (o.held && o.heldColor) b += `<rect x="${n(x + s * 0.18)}" y="${n(y + s * 1.05)}" width="${n(s * 0.64)}" height="${n(Math.max(3, s * 0.06))}" rx="${n(s * 0.03)}" fill="${o.heldColor}"/>`;
+      return `<g${o.ghost ? ` opacity="${o.ghost}"` : ''}>${b}</g>`;
+    };
 
     // ---------- cards (proposed: card room) ----------
     const CF = X.cardFace, CC = X.colorCard, DECK = X.colorDeck, CARD = X.cards;

@@ -19,14 +19,10 @@
 
 `WordGrid_Directions.{html,png}` (after Suman: "not really tiles, more like a sheet of paper") draws the board as one surface three ways: a puzzle card with a highlighter trace (recommended), a dimpled card, and a slate.
 
-## Design kit (`kit.js`)
-
-`kit.js` holds the shared pieces for HTML style mocks: the `Theme.play` tokens converted from OKLCH, `accent(hue)`, slab, rounded wells, buttons, player pills, and `Kit.die`, a matte cream die with drilled `markDark` pips (an ink look too) whose numbers sit in its `DIE` tune block. New mocks include it with `<script src="kit.js"></script>` instead of copying primitives. The older mocks keep their inline copies.
-
 ## Yacht (not yet in the menu)
 
-`Yacht_Mockups.{html,png}`: the dice kit sheet, the tray options, a mid-turn screen (three casino-red tray options; Suman chose A, red velvet in a wood rail, 2026-12-18; dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box (the whole row in a coral band; Suman chose coral, 2026-12-18), the bubble and a joker. A style mock, not a spec.
+`Yacht_Mockups.{html,png}`, drawn with the design kit (serve `docs/design` over http to render it; the `.png` predates the move to the kit): the dice kit sheet (`kit.die`, sized by `tokens.json` → `proposed.die`), a mid-turn screen (red velvet in 8-Ball's wood rail, Suman's pick of three casino-red trays, 2026-12-18; dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box (the whole row in a coral band; Suman chose coral, 2026-12-18), the bubble and a joker. A style mock, not a spec.
 
 ## Word Clash (not yet in the menu)
 
-`WordClash_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.
+`WordClash_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.
