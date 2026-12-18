@@ -12,7 +12,7 @@ import Testing
 struct GamePayloadRoomTests {
 
     /// The creator's fresh room: nobody else in it and nobody ready.
-    static let room = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42)
+    static let room = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
 
     /// `tokens` joined to `room`, in order.
     private func joined(_ tokens: [String], to room: GamePayload = GamePayloadRoomTests.room) throws -> GamePayload {
@@ -32,6 +32,15 @@ struct GamePayloadRoomTests {
         #expect(one.p == ["alice", "bob"])
         #expect(two.p == ["alice", "carol", "bob"])
         #expect(two.su == [nil, nil, nil])
+    }
+
+    @Test("Join, Ready and Leave keep the game id")
+    func roomActionsKeepGameID() throws {
+        let room = try readied(["alice"], in: joined(["alice", "carol"]))
+        let left = try #require(room.leavingRoom(token: "carol"))
+
+        #expect(room.i == testGameID)
+        #expect(left.i == testGameID)
     }
 
     @Test("A join keeps every ready flag with its seat")
@@ -200,9 +209,9 @@ struct GamePayloadRoomTests {
         (c8x(["bob"], [nil]), .leave, "bob"),                                         // the last seat
         (c8x(["alice", "bob"], [nil, nil]), .leave, "carol"),                         // not in the room
         (c8x(["alice", "bob"], ["r", "r"]), .leave, "alice"),                         // dealt
-        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42), .join, "alice"),  // not a room
-        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42), .ready, "bob"),
-        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42), .leave, "bob"),
+        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID), .join, "alice"),  // not a room
+        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID), .ready, "bob"),
+        (GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID), .leave, "bob"),
     ]
 
     @Test("A room action that isn't allowed returns nil", arguments: disallowed)

@@ -1,0 +1,56 @@
+<html><head><style>
+@font-face{font-family:'Bricolage Grotesque';font-weight:800;src:url('fonts/BricolageGrotesque-ExtraBold.ttf')}
+@font-face{font-family:'Figtree';font-weight:600;src:url('fonts/Figtree-SemiBold.ttf')}
+body{margin:0;background:#163a31}</style></head><body>
+<canvas id="out"></canvas>
+<script>
+// ---- Skin layout (equirectangular, 2:1). Same as SPEC §2a. ----
+const COLORS = {1:'#f3c935',2:'#3c78d8',3:'#d6453a',4:'#6c3c9a',5:'#ee8a3a',6:'#2f8a5a',7:'#8e3b3b',8:'#2e2a3a'};
+const CREAM = '#f7f1e4', INK = '#2e2a3a', CUE_DOT = '#d6453a';
+const BAND = 0.18;        // stripe: rows within ±18% of the height of the equator (±32° latitude)
+const DISC = 0.5;         // number disc angular radius, radians
+function skin(id, W = 256) {
+  const H = W / 2, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const col = id === 0 ? CREAM : COLORS[id > 8 ? id - 8 : id];
+  if (id > 8) { g.fillStyle = CREAM; g.fillRect(0, 0, W, H); g.fillStyle = col; g.fillRect(0, H * (0.5 - BAND), W, H * 2 * BAND); }
+  else { g.fillStyle = col; g.fillRect(0, 0, W, H); }
+  const rr = DISC / Math.PI * H;      // a disc's radius in pixels (same both ways on a 2:1 map)
+  for (const u of [0.25, 0.75]) {
+    const cx = u * W, cy = H / 2;
+    if (id === 0) { g.fillStyle = CUE_DOT; g.beginPath(); g.arc(cx, cy, rr * .35, 0, 7); g.fill(); continue; }
+    g.fillStyle = CREAM; g.beginPath(); g.arc(cx, cy, rr, 0, 7); g.fill();
+    g.fillStyle = INK; g.font = `800 ${rr * (id > 9 ? 1.05 : 1.3)}px 'Bricolage Grotesque'`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    // Digits upright with north up; v increases downward in the image.
+    g.fillText(String(id), cx, cy + rr * .06);
+  }
+  return c;
+}
+// ---- The shader, ported line for line, sampling the skin. ----
+function qmul(a, b) { return [a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1], a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0], a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3], a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]]; }
+function qaxis(ax, ay, az, ang) { const s = Math.sin(ang / 2); return [ax*s, ay*s, az*s, Math.cos(ang / 2)]; }
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+function unrotate(q, v) { const u = [-q[0], -q[1], -q[2]]; const t = cross(u, v).map((x, i) => x + q[3] * v[i]); const w = cross(u, t); return v.map((x, i) => x + 2 * w[i]); }
+function render(skinCanvas, q, D) {
+  const sg = skinCanvas.getContext('2d'), SW = skinCanvas.width, SH = skinCanvas.height, sd = sg.getImageData(0, 0, SW, SH).data;
+  const c = document.createElement('canvas'); c.width = c.height = D; const g = c.getContext('2d'), img = g.createImageData(D, D), px = img.data;
+  const L = (() => { const v = [-0.45, 0.55, 0.7], l = Math.hypot(...v); return v.map((x) => x / l); })(), aa = 1.5 / (D / 2);
+  for (let j = 0; j < D; j++) for (let i = 0; i < D; i++) {
+    const p = [(i + .5) / D * 2 - 1, 1 - (j + .5) / D * 2];       // y up, as v_tex_coord
+    const qq = p[0]*p[0] + p[1]*p[1]; if (qq > 1) continue;
+    const n = [p[0], p[1], Math.sqrt(1 - qq)], b = unrotate(q, n);
+    const u = Math.atan2(b[1], b[0]) / (2 * Math.PI) + .5, v = Math.asin(Math.max(-1, Math.min(1, b[2]))) / Math.PI + .5;
+    const sx = Math.min(SW - 1, Math.floor(u * SW)), sy = Math.min(SH - 1, Math.floor((1 - v) * SH)); // image rows run top-down
+    const k = (sy * SW + sx) * 4;
+    const nl = n[0]*L[0] + n[1]*L[1] + n[2]*L[2], shade = nl > 0.15 ? 1 : 0.78;
+    const rf = [2*nl*n[0]-L[0], 2*nl*n[1]-L[1], 2*nl*n[2]-L[2]];
+    const ss = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const spec = ss(0.965, 0.99, rf[2]), a = 1 - ss(1 - aa, 1, Math.sqrt(qq));
+    const o = (j * D + i) * 4;
+    for (let ch = 0; ch < 3; ch++) px[o + ch] = Math.min(255, sd[k + ch] * shade + spec * 0.6 * 255);
+    px[o + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0); return c;
+}
+window.SKIN = skin; window.RENDER = render; window.QAXIS = qaxis; window.QMUL = qmul;
+</script></body></html>

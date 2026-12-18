@@ -1,0 +1,12 @@
+{
+  "valid": [
+    {"t": "moved", "gameId": 1, "seq": 1, "by": 0, "move": "p:R7", "turn": {"seat": 1, "inMs": 40000}},
+    {"t": "moved", "gameId": 1, "seq": 2, "by": null, "move": "!skip", "turn": null},
+    {"t": "moved", "gameId": 1, "seq": 3, "by": null, "move": "!leave:2", "turn": null}
+  ],
+  "invalid": [
+    {"t": "moved", "gameId": 1, "seq": 1, "by": "0", "move": "d", "turn": null},
+    {"t": "moved", "gameId": 1, "seq": 1, "by": 0, "turn": null},
+    {"t": "moved", "gameId": 1, "seq": 1, "by": 0, "move": "d", "turn": {"seat": 1}}
+  ]
+}

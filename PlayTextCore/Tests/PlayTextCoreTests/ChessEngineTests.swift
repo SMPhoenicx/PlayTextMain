@@ -613,7 +613,7 @@ struct ChessEngineTests {
     @Test("A 300-ply game fits in the URL budget")
     func worstCasePayloadFits() {
         let moves = Array(repeating: "e7e8q", count: 300)
-        let payload = GamePayload(g: "chs", p: Self.fullSeats, m: moves)
+        let payload = GamePayload(g: "chs", p: Self.fullSeats, m: moves, i: testGameID)
 
         let url = payload.encodeToURL()
 

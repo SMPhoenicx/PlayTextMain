@@ -1,0 +1,187 @@
+{
+  "valid": [
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "18446744073709551615",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        1,
+        2,
+        3
+      ],
+      "rv": 1,
+      "c": "d=1",
+      "moves": [
+        "d",
+        "!skip",
+        "!leave:2",
+        "p:R5"
+      ],
+      "next": 1
+    },
+    {
+      "t": "log",
+      "gameId": 7,
+      "seed": "0",
+      "seats": [
+        4,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [
+        "p:G2"
+      ],
+      "next": 1,
+      "winner": 0
+    }
+  ],
+  "invalid": [
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": 42,
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "18446744073709551616",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "-1",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        "2",
+        "1"
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": "D=1",
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [
+        ""
+      ],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "moves": [],
+      "next": 0
+    },
+    {
+      "t": "log",
+      "gameId": 3,
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0,
+      "winner": "0"
+    },
+    {
+      "t": "log",
+      "seed": "42",
+      "seats": [
+        2,
+        1
+      ],
+      "rv": 1,
+      "c": null,
+      "moves": [],
+      "next": 0
+    }
+  ]
+}

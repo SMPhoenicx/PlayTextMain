@@ -1,0 +1,8 @@
+{
+  "valid": [
+    { "t": "start" }
+  ],
+  "invalid": [
+    { "t": "Start" }
+  ]
+}

@@ -148,7 +148,7 @@ A re-route of the same board (a resize) stays static, as today. Reduce Motion st
 - **Opening PlayText from the app drawer** keeps the height Messages opens at. (Asking for expanded from `didBecomeActive` was built, didn't take on the phone, and was removed 2026-11-25: the small tray scrolls, so it isn't needed.)
 - **Tapping a game tile** opens its setup card:
   - It's a secondary screen (UIUX §4) at both heights (changed from a pop-up in the small tray after the phone test, 2026-11-25: more room for Phase 10's options).
-  - Either way it shows a `.title` with the game's name, the tile art, a one-line note ("Whoever joins moves first.", which holds in group chats too), the primary **Send** and a close control. Until Phase 10 the card has no options; it exists so that one mis-tap can't post to the chat.
+  - Either way it shows a `.title` with the game's name, the tile art, a one-line note ("Whoever joins moves first.", which holds in group chats too; dropped in Phase 15.7 Part B), the primary **Send** and a close control. Until Phase 10 the card has no options; it exists so that one mis-tap can't post to the chat.
   - The card survives a resize: the menu child and its state are kept across re-routes, and only `isCompact` changes. It closes on resign.
 - **Send** builds the invite as today (`newInvite`), calls `conversation.send` and then `dismiss()`.
   - If `send` fails, it falls back to `insert` and then `dismiss()`, as moves do.

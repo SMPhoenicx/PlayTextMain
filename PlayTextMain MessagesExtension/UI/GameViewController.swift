@@ -156,6 +156,10 @@ final class GameViewController: UIViewController {
     /// A move joined the chain → owner saves the whole chain, so it survives
     /// swiping out until the turn is sent.
     var onChainChanged: (([String]) -> Void)?
+    /// My result (the celebration, or `lose`) has played → owner shows the
+    /// achievement toasts, so they can't give the result away first.
+    /// One-shot: cleared as it fires.
+    var onResultShown: (() -> Void)?
     /// The scene's Start, in a game with a `turnClock` → owner saves the
     /// deadline and sets `turnDeadline`.
     var onStartClock: (() -> Void)?
@@ -295,7 +299,8 @@ final class GameViewController: UIViewController {
     private var outgoingMoves: [String] = []
     /// A restored chain is on screen without its last move, waiting for the
     /// entrance to replay just that one. Any re-route or tap drops the wait,
-    /// since either leaves a board the entrance must not replay over.
+    /// since either leaves a board the entrance must not replay over; a
+    /// board played by drag takes no input until it ends (Phase 15.75 Part E).
     private var chainEntrancePending = false
     /// Whether the last `update` brought a different history: a reused
     /// board opened on another bubble, whose restored chain then replays its
@@ -784,6 +789,9 @@ final class GameViewController: UIViewController {
             return
         }
         if reduceMotion {
+            // The whole board shows, so a restored chain waits for nothing
+            // (a drag-played board takes no input while it waits).
+            chainEntrancePending = false
             scene?.render(moves: boardMoves)
             chimeIfMyTurn(animated: false)
             concludeIfNeeded()
@@ -901,6 +909,7 @@ final class GameViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.view.window != nil else { return }
             SoundPlayer.shared.play(.lose)
+            self.reportResultShown()
         }
     }
 
@@ -919,7 +928,14 @@ final class GameViewController: UIViewController {
             self.view.bringSubviewToFront(self.rotateScreen)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             SoundPlayer.shared.play(.win)
+            self.reportResultShown()
         }
+    }
+
+    private func reportResultShown() {
+        let report = onResultShown
+        onResultShown = nil
+        report?()
     }
 
     // MARK: - Owner-driven state
@@ -1003,10 +1019,10 @@ final class GameViewController: UIViewController {
         scene?.clearSelection()
         let replaysLast = replaysEntrance && !reduceMotion
         if replaysLast, !hasPlayedEntrance {
-            scene?.render(moves: Array(boardMoves.dropLast()))
+            scene?.renderAwaitingReplay(moves: Array(boardMoves.dropLast()))
             chainEntrancePending = true
         } else if replaysLast, lastUpdateChangedMoves || replayWaiting {
-            scene?.render(moves: Array(boardMoves.dropLast()))
+            scene?.renderAwaitingReplay(moves: Array(boardMoves.dropLast()))
             chainEntrancePending = true
             scheduleReplay()
         } else {
@@ -1231,6 +1247,12 @@ final class GameViewController: UIViewController {
     /// A tap at `viewPoint` in the SKView, from either recognizer.
     private func tapBoard(at viewPoint: CGPoint) {
         guard let scene, mode != .sending, waitingOverlay.isHidden else { return }
+        // Mini Golf's overview button belongs to the view, not the game: it
+        // works on any turn, mid-replay, and for spectators too.
+        if let miniGolf = scene as? MiniGolfScene,
+           miniGolf.toggleOverview(atScenePoint: scene.convertPoint(fromView: viewPoint)) {
+            return
+        }
         // In chess and checkers a preview locks the board: Undo is the only
         // way back, Send the only way forward.
         if case .previewing = mode, gameType.hasUndo { return }
@@ -1246,10 +1268,11 @@ final class GameViewController: UIViewController {
         }
         // A scene played by drag takes a tap only for its own controls
         // (8-Ball's cue placement and tap-to-aim), on my turn, and never catches
-        // the board up: a tap mustn't cut the opponent's replay short. The
-        // scene ignores taps while it replays.
+        // the board up: a tap mustn't cut the opponent's replay short. Nor
+        // while a replay waits (Phase 15.75 Part E): the board is a move
+        // behind. The scene ignores taps while it replays.
         if scene.usesLocalRound {
-            guard isMyTurn, let move = scene.move(atScenePoint: scene.convertPoint(fromView: viewPoint)) else {
+            guard isMyTurn, !replayWaiting, !chainEntrancePending, let move = scene.move(atScenePoint: scene.convertPoint(fromView: viewPoint)) else {
                 return
             }
             onProposeMove?(move)
@@ -1266,8 +1289,8 @@ final class GameViewController: UIViewController {
 
     /// A board waiting on its replay (or a restored chain held back for it)
     /// is a move behind: show it all first, so a tap (a cell, or a Sea
-    /// Battle pill reading my energy) or a throw hits the real board, and the
-    /// replay won't play over it. The result still lands, and the chime too
+    /// Battle pill reading my energy) hits the real board, and the replay
+    /// won't play over it. A board played by drag waits instead. The result still lands, and the chime too
     /// unless the input goes on to preview or send.
     private func catchUpBoard() {
         guard replayWaiting || chainEntrancePending else { return }
@@ -1294,11 +1317,13 @@ final class GameViewController: UIViewController {
                 cancel(recognizer)
                 return
             }
-            guard mode != .sending, waitingOverlay.isHidden, isMyTurn else {
+            // Not while a replay waits (Phase 15.75 Part E): catching the
+            // board up would cut it short. The scene ignores drags while it
+            // replays, and the wait is a second at most.
+            guard mode != .sending, waitingOverlay.isHidden, isMyTurn, !replayWaiting, !chainEntrancePending else {
                 cancel(recognizer)
                 return
             }
-            catchUpBoard()
             // Where the finger went down: a pan begins only after UIKit's
             // movement threshold, and the flight follows the finger's path
             // from the touch.

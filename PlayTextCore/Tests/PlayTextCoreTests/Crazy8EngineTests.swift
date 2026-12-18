@@ -487,7 +487,7 @@ struct Crazy8EngineTests {
     func worstCasePayloadFits() {
         let moves = Array(repeating: "dp:8C:H", count: 200)
         let payload = GamePayload(g: "c8x", p: Self.fullSeats, m: moves, s: .max,
-                                  su: [String?](repeating: "r", count: 6))
+                                  su: [String?](repeating: "r", count: 6), i: testGameID)
 
         let url = payload.encodeToURL()
 

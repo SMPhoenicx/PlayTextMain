@@ -3,8 +3,9 @@
 //  PlayTextUITests
 //
 //  The shared dartboard drawing: every segment is painted where
-//  `DartboardGeometry` scores it, in the right color group; the badges'
-//  labels; which darts the board shows; and the bubble's size and traits.
+//  `DartboardGeometry` scores it, in the right color group and Darts'
+//  violet; the newest dart's ring and the bust's score; which darts the
+//  board shows; and the bubble, with no score badges.
 //
 
 import PlayTextCore
@@ -44,26 +45,43 @@ struct DartsRendererTests {
         }
     }
 
-    @Test("Sector 20 is dark and its rings are the dark sectors' red")
+    @Test("Sector 20 is dark")
     func twentyIsDark() {
         let top = Self.point(sector: 0, radius: Self.singleRadius)
 
         #expect(DartboardGeometry.sectorNumbers[0] == 20)
         #expect(DartboardDrawing.path(.darkSectors).contains(top))
-        #expect(resolve(DartboardDrawing.color(.ringsOnDark), .light)
-                == resolve(GameType.dartsRingColors.onDark, .light))
     }
 
-    @Test("The bulls sit at the center; the number ring is surround only")
-    func bullsAndSurround() {
+    /// The handoff's ring shades: `marking` (L 0.74, C 0.07) on the dark
+    /// sectors and the inner bull, `coloredSlab` (L 0.60, C 0.072) on the
+    /// cream sectors and the outer bull, both at Darts' violet, 270.
+    @Test("The rings are Darts' violet: the light shade on dark sectors, the darker on cream", arguments: [
+        (DartboardDrawing.Region.ringsOnDark, 0.74, 0.07), (.innerBull, 0.74, 0.07),
+        (.ringsOnCream, 0.60, 0.072), (.outerBull, 0.60, 0.072),
+    ])
+    func ringColors(region: DartboardDrawing.Region, lightness: Double, chroma: Double) {
+        let rgb = resolve(DartboardDrawing.color(region), .light)
+        let lch = OKLCH.oklch(r: rgb.r, g: rgb.g, b: rgb.b)
+
+        #expect(abs(lch.l - lightness) < 0.005)
+        #expect(abs(lch.c - chroma) < 0.005)
+        #expect(abs(lch.h - 270) < 1)
+    }
+
+    @Test("The bulls sit at the center; the numbers sit on the bone, outside the well")
+    func bullsAndNumbers() {
         let numberRing = CGPoint(x: 0, y: DartboardDrawing.numberRadiusUnits)
+        let wellRadius = DartboardDrawing.wellRect.width / 2
 
         #expect(DartboardDrawing.path(.innerBull).contains(.zero))
         #expect(DartboardDrawing.path(.outerBull).contains(CGPoint(x: 0, y: 65)))
         #expect(!DartboardDrawing.path(.innerBull).contains(CGPoint(x: 0, y: 65)))
-        #expect(DartboardDrawing.path(.surround).contains(numberRing))
-        #expect(!DartboardDrawing.path(.darkSectors).contains(numberRing))
-        #expect(!DartboardDrawing.path(.creamSectors).contains(numberRing))
+        for region in DartboardDrawing.Region.allCases {
+            #expect(!DartboardDrawing.path(region).contains(numberRing), "\(region)")
+        }
+        #expect(wellRadius > CGFloat(DartboardGeometry.boardRadius))
+        #expect(DartboardDrawing.numberRadiusUnits - DartboardDrawing.numberSizeUnits / 2 > wellRadius)
     }
 
     @Test("Each number sits on its sector's center line, outside the scoring edge",
@@ -76,22 +94,41 @@ struct DartsRendererTests {
         #expect(hypot(center.x, center.y) < DartboardDrawing.surroundUnits)
     }
 
-    @Test("Badges name each segment: T20, 1, D20, 25, 50, Miss")
-    func labels() throws {
-        // P1: T20, S1, D20; P2: outer bull, inner bull, a miss.
-        let engine = try #require(DartsEngine.replay(["0,605", "244,752", "0,976", "0,65", "0,0", "0,-1500"]))
+    /// P1 throws six inner bulls (1 left) around P2's misses.
+    static let oneLeft301: [String] = {
+        let rounds = Array(repeating: "0,0", count: 3) + Array(repeating: "0,-1500", count: 3)
+        return rounds + rounds
+    }()
 
-        #expect(engine.history.map { DartboardDrawing.label(for: $0) } == ["T20", "1", "D20", "25", "50", "Miss"])
+    @Test("After a 301 bust the board says the score it went back to, the round's start")
+    func bustScore() throws {
+        let engine = try #require(DartsEngine.replay(Self.oneLeft301 + ["0,0"], setup: .init(mode: .threeOhOne)))
+
+        #expect(engine.history.last?.busted == true)
+        #expect(DartboardDrawing.bustScore(engine) == 1)
     }
 
-    @Test("The 301 dart that goes under reads Bust")
-    func bustLabel() throws {
-        // P1 throws six inner bulls (1 left) around P2's misses, then busts.
-        let rounds = Array(repeating: "0,0", count: 3) + Array(repeating: "0,-1500", count: 3)
-        let engine = try #require(DartsEngine.replay(rounds + rounds + ["0,0"], setup: .init(mode: .threeOhOne)))
-        let last = try #require(engine.history.last)
+    @Test("No bust, no bust score", arguments: [
+        // 301 before the bust, and P2 throwing after it.
+        (DartsRendererTests.oneLeft301, DartsEngine.Rules.Mode.threeOhOne),
+        (DartsRendererTests.oneLeft301 + ["0,0", "0,-1500"], .threeOhOne),
+        (["0,605", "0,0", "0,-1500"], .highScore),
+        ([], .highScore),
+    ])
+    func noBustScore(moves: [String], mode: DartsEngine.Rules.Mode) throws {
+        let engine = try #require(DartsEngine.replay(moves, setup: .init(mode: mode)))
 
-        #expect(DartboardDrawing.label(for: last) == "Bust")
+        #expect(DartboardDrawing.bustScore(engine) == nil)
+    }
+
+    @Test("Only the newest dart is ringed: gold, or danger when it busted")
+    func newestDartRing() throws {
+        let turn = try #require(DartsEngine.replay(["0,605", "0,0"]))
+        let bust = try #require(DartsEngine.replay(Self.oneLeft301 + ["0,0"], setup: .init(mode: .threeOhOne)))
+
+        #expect(DartboardDrawing.ringColor(for: 0, in: turn) == nil)
+        #expect(DartboardDrawing.ringColor(for: 1, in: turn) == Theme.current.lastMove)
+        #expect(DartboardDrawing.ringColor(for: bust.history.count - 1, in: bust) == Theme.current.danger)
     }
 
     @Test("The board shows only the newest turn's darts", arguments: [
@@ -286,18 +323,73 @@ struct DartsRendererTests {
         #expect(corner.x < 0 && abs(corner.x - corner.y) < 1e-6)
     }
 
-    // At 300 pt the slab spans 9…285 down; the lowest pinned dart's badge
-    // must end above the canvas's bottom.
-    @Test("The lowest pinned dart's badge stays inside a 300 pt bubble")
-    func pinnedBadgeFits() {
+    // At 300 pt the slab spans 9…285 down; a pinned dart's ring must end
+    // inside the canvas, below and to either side.
+    @Test("A pinned dart's ring stays inside a 300 pt bubble")
+    func pinnedRingFits() {
         let side = 300 * (1 - 2 * 0.03) - Theme.current.metrics.boardLedge
         let unit = DartboardDrawing.pointsPerUnit(slabSide: side)
-        let tipY = 300 * 0.03 + side / 2 + DartboardDrawing.displayRadiusUnits * unit
-        let font = Theme.sceneFont(.score, size: DartboardDrawing.badgeFontUnits * unit)
-        let badgeHeight = ("Miss" as NSString).size(withAttributes: [.font: font]).height
-            + 2 * DartboardDrawing.badgePaddingUnits.height * unit
+        let ringOuter = DartboardDrawing.stuckDartRadiusUnits + DartboardDrawing.lastDartRingGapUnits
+            + DartboardDrawing.lastDartRingWidthUnits / 2
+        let reach = (DartboardDrawing.displayRadiusUnits + ringOuter) * unit
 
-        #expect(tipY + DartboardDrawing.badgeDropUnits * unit + badgeHeight / 2 <= 300)
+        #expect(300 * 0.03 + side / 2 + reach <= 300)
+        #expect(150 - reach >= 0 && 150 + reach <= 300)
+    }
+
+    /// The bubble's slab center at 300 pt, and its points per board unit.
+    private static var bubbleBoard: (center: CGPoint, unit: CGFloat) {
+        let side = 300 * (1 - 2 * 0.03) - Theme.current.metrics.boardLedge
+        return (CGPoint(x: 150, y: 300 * 0.03 + side / 2), DartboardDrawing.pointsPerUnit(slabSide: side))
+    }
+
+    /// A bubble pixel at board units (y up), as straight sRGB bytes.
+    private static func bubblePixel(_ bitmap: Bitmap, x: CGFloat, y: CGFloat) -> [UInt8] {
+        let board = bubbleBoard
+        return bitmap.pixel(x: Int(board.center.x + x * board.unit), y: Int(board.center.y - y * board.unit)).rgb
+    }
+
+    @Test("The bubble draws no score badge under a dart")
+    func noBadge() throws {
+        let light = traits(.light, scale: 1)
+        // P1's treble 1, a cream sector, where the old `markDark` badge would
+        // show: it sat 150 board units under the dart, on the inner single.
+        let engine = try #require(DartsEngine.replay(["187,575"]))
+        let empty = try #require(Bitmap(DartsRenderer.image(for: DartsEngine(), style: GameType.darts.boardStyle,
+                                                            traits: light)))
+        let thrown = try #require(Bitmap(DartsRenderer.image(for: engine, style: GameType.darts.boardStyle,
+                                                             traits: light)))
+
+        #expect(DartboardGeometry.segment(x: 187, y: 425) == .single(1))
+        #expect(Self.bubblePixel(empty, x: 187, y: 425) == Self.bubblePixel(thrown, x: 187, y: 425))
+    }
+
+    @Test("The board sits in a well darker than its bone slab, its crescent along the top, 4 pt deep")
+    func boardWell() throws {
+        let light = traits(.light, scale: 1)
+        let bitmap = try #require(Bitmap(DartsRenderer.image(for: DartsEngine(), style: GameType.darts.boardStyle,
+                                                             traits: light)))
+        let colors = DartboardDrawing.wellColors(traits: light)
+        func bytes(_ color: UIColor) -> [UInt8] {
+            let c = RGBA8(color.resolvedColor(with: light))
+            return [c.r, c.g, c.b]
+        }
+        func near(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 3 } }
+        func lightness(_ rgb: [UInt8]) -> Double {
+            OKLCH.oklch(r: Double(rgb[0]) / 255, g: Double(rgb[1]) / 255, b: Double(rgb[2]) / 255).l
+        }
+        // Between the double ring (1000) and the well's edge (1034): the face
+        // at the bottom, and at the top, above the face's top (1034 − 27), the
+        // crescent. With the formula's depth the face would start far lower.
+        let face = Self.bubblePixel(bitmap, x: 0, y: -1017)
+        let crescent = Self.bubblePixel(bitmap, x: 0, y: 1022)
+
+        #expect(near(face, bytes(colors.well)))
+        #expect(near(crescent, bytes(colors.shadow)))
+        // The bone, clear of the numbers, toward the slab's corner.
+        #expect(near(Self.bubblePixel(bitmap, x: 1100, y: -1100), bytes(Theme.current.bone)))
+        #expect(lightness(crescent) < lightness(face))
+        #expect(lightness(face) < lightness(bytes(Theme.current.bone)))
     }
 
     @Test("A stuck dart's hub is drawn where it landed")

@@ -158,12 +158,13 @@ public enum PoolTableDrawing {
 
     // MARK: Balls
 
-    /// `PieceArt` draws a ball `1 + poolBallShadowDrop` of its diameter tall,
-    /// its shadow below. The rect (y down) that centers a ball `diameter`
-    /// wide on `center`.
+    /// `PieceArt` draws a ball at the top center of a square
+    /// `1 + poolBallShadowDrop` of its diameter wide, its shadow below and to
+    /// the right inside it. That square (y down), placed so the ball is
+    /// `diameter` wide and centered on `center`: the same one `ballSprite` gives.
     public static func ballRect(center: CGPoint, diameter: CGFloat) -> CGRect {
-        CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
-               width: diameter, height: diameter * (1 + PieceArt.poolBallShadowDrop))
+        let side = diameter * (1 + PieceArt.poolBallShadowDrop)
+        return CGRect(x: center.x - side / 2, y: center.y - diameter / 2, width: side, height: side)
     }
 
     /// For a square sprite (y up): its side, and where it goes so the ball
@@ -357,12 +358,12 @@ enum EightBallRenderer {
         return (canvas, layout)
     }
 
-    /// The table, landscape, with every ball where the newest shot left it.
-    /// Nothing in 8-Ball is hidden and the table has no sides, so every
-    /// viewer's image is the same. The image is `size` wide and as tall as
-    /// the table needs.
-    static func image(for engine: EightBallEngine, size: CGFloat = 300,
-                      traits: UITraitCollection) -> UIImage {
+    /// The table, landscape, racked, for every message of a game (Phase 15.75,
+    /// GamePigeon's bubble): the scene turns each ball as it rolls, but this
+    /// can only draw them facing front, so a played table here would show
+    /// every number turned up. The caption carries the game's state. The
+    /// image is `size` wide and as tall as the table needs.
+    static func image(size: CGFloat = 300, traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
         let (canvas, table) = layout(size: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -374,7 +375,7 @@ enum EightBallRenderer {
             PoolTableDrawing.drawTable(table, ctx: ctx, traits: traits)
 
             let diameter = table.ballDiameter
-            for ball in engine.latestPositions {
+            for ball in PoolTable.rack {
                 PieceArt.draw(.poolBall(ball.id), color: theme.markCream,
                               in: PoolTableDrawing.ballRect(center: table.point(ball.point), diameter: diameter),
                               ctx: ctx, traits: traits)

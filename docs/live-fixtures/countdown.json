@@ -1,0 +1,10 @@
+{
+  "valid": [
+    { "t": "countdown", "inMs": 3000 },
+    { "t": "countdown", "inMs": null }
+  ],
+  "invalid": [
+    { "t": "countdown" },
+    { "t": "countdown", "inMs": "3000" }
+  ]
+}

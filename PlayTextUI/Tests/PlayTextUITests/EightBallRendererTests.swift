@@ -4,7 +4,7 @@
 //
 //  The shared pool table drawing: the layout's orientation in both axes
 //  and both turns, balls centered on their points, pockets on their
-//  capture centers, and the bubble's size and contents.
+//  capture centers, and the bubble's size and contents (always the rack).
 //
 
 import PlayTextCore
@@ -128,26 +128,25 @@ struct EightBallRendererTests {
 
     @Test("The bubble is 300 pt wide and as tall as the landscape table needs")
     func bubbleSize() {
-        let image = EightBallRenderer.image(for: EightBallEngine(), traits: traits(.light, scale: 2))
+        let image = EightBallRenderer.image(traits: traits(.light, scale: 2))
 
         #expect(image.size.width == 300)
         #expect(image.size.height < 200)
         #expect(image.size == EightBallRenderer.layout(size: 300).canvas)
     }
 
-    @Test("The bubble draws each ball in its color, leaves potted balls off, and draws the rail, caps, cushions and pockets")
+    @Test("The bubble draws the rack, each ball in its color and no cue, and the rail, caps, cushions and pockets")
     func bubbleBalls() throws {
         // Twice the bubble's size (only `BoardImage` caps it), so the samples
         // sit well inside each ball.
         let size: CGFloat = 600, scale: CGFloat = 3
-        let engine = try #require(EightBallEngine.replay(Self.breakPot))
-        let bitmap = try #require(Bitmap(EightBallRenderer.image(for: engine, size: size,
-                                                                 traits: traits(.light, scale: scale))))
+        let bitmap = try #require(Bitmap(EightBallRenderer.image(size: size, traits: traits(.light, scale: scale))))
         let layout = EightBallRenderer.layout(size: size).layout
-        func pixel(at p: PoolPoint, right fraction: CGFloat = 0) -> [UInt8] {
+        func pixel(at p: PoolPoint, offset: CGPoint = .zero) -> [UInt8] {
             let point = layout.point(p)
-            return bitmap.pixel(x: Int((point.x + fraction * layout.ballDiameter) * scale),
-                                y: Int(point.y * scale)).rgb
+            let r = layout.ballDiameter / 2
+            return bitmap.pixel(x: Int((point.x + offset.x * r) * scale),
+                                y: Int((point.y - offset.y * r) * scale)).rgb
         }
         func rgb(_ color: UIColor) -> [UInt8] {
             let c = resolve(color, .light)
@@ -157,10 +156,12 @@ struct EightBallRendererTests {
         let eight = try #require(PoolTable.rack.first { $0.id == 8 }).point
         let one = try #require(PoolTable.rack.first { $0.id == 1 }).point
 
-        // Inside each ball's body, clear of its rim (0.44) and its glint (upper left).
-        #expect(near(pixel(at: eight, right: 0.3), rgb(Theme.current.markDark)))
-        #expect(near(pixel(at: one, right: 0.3), rgb(PieceArt.poolBallColor(1))))
-        #expect(near(pixel(at: PoolPoint(x: 3000, y: 5000), right: 0.3), rgb(Theme.current.markCream)))
+        // On each ball where its plain color shows: lit, off its discs and its highlight.
+        let plain = PoolBallTests.plainPoint
+        #expect(near(pixel(at: eight, offset: plain), rgb(Theme.current.markDark)))
+        #expect(near(pixel(at: one, offset: plain), rgb(PieceArt.poolBallColor(1))))
+        // No cue where a game would place it for the break.
+        #expect(!near(pixel(at: PoolPoint(x: 3000, y: 5000), offset: plain), rgb(Theme.current.markCream)))
         // The cloth far from its lighter middle, the top cushion behind its
         // nose line, the wood between grain lines and sights, a side cap
         // beside its hole, and a pocket.

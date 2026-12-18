@@ -1,0 +1,32 @@
+{
+  "valid": [
+    {
+      "t": "room",
+      "you": 2,
+      "members": [
+        { "id": 1, "name": "Sam", "wins": 3, "ready": true, "present": true },
+        { "id": 2, "name": "Player 2", "wins": 0, "ready": false, "present": false }
+      ],
+      "host": 1,
+      "rules": null,
+      "inGame": false
+    },
+    {
+      "t": "room",
+      "you": 1,
+      "members": [
+        { "id": 1, "name": "Sam", "wins": 3, "ready": false, "present": true }
+      ],
+      "host": null,
+      "rules": "d=1",
+      "inGame": true
+    }
+  ],
+  "invalid": [
+    { "t": "room", "members": [], "host": 1, "rules": null, "inGame": false },
+    { "t": "room", "you": 1, "members": [{ "id": "1", "name": "Sam", "wins": 0, "ready": false, "present": true }], "host": 1, "rules": null, "inGame": false },
+    { "t": "room", "you": 1, "members": [{ "id": 1, "name": "Sam", "wins": 0, "present": true }], "host": 1, "rules": null, "inGame": false },
+    { "t": "room", "you": 1, "members": [], "host": "1", "rules": null, "inGame": false },
+    { "t": "room", "you": 1, "members": [], "host": 1, "rules": 1, "inGame": false }
+  ]
+}

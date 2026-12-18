@@ -1,0 +1,17 @@
+{
+  "valid": [
+    {"t": "game", "gameId": 1, "seed": "18446744073709551615", "seats": [3, 1], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": {"seat": 0, "inMs": 40000}, "awaitingAck": null, "players": [{"id": 3, "state": "here"}, {"id": 1, "state": "away"}], "votes": {"yes": [], "needed": 1}},
+    {"t": "game", "gameId": 2, "seed": "42", "seats": [1, 2, 4], "rv": 1, "c": "d=1", "seq": 5, "from": 3, "moves": ["d", "!skip"], "turn": null, "awaitingAck": 5, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "left"}, {"id": 4, "state": "here"}], "votes": {"yes": [4], "needed": 2}}
+  ],
+  "invalid": [
+    {"t": "game", "gameId": 1, "seed": 42, "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": ["tok-a", "tok-b"], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": 1, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": {"seat": 0}, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": "tkn_a", "state": "here"}], "votes": {"yes": [], "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": 2, "needed": 2}},
+    {"t": "game", "gameId": 1, "seed": "42", "seats": [1, 2], "rv": 1, "c": null, "seq": 0, "from": 0, "moves": [], "turn": null, "awaitingAck": null, "players": [{"id": 1, "state": "here"}, {"id": 2, "state": "here"}], "votes": {"yes": []}}
+  ]
+}

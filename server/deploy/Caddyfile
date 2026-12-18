@@ -1,0 +1,5 @@
+# Caddy terminates HTTPS (automatic Let's Encrypt) and forwards everything,
+# WebSocket upgrades included, to the server on localhost.
+live.1612125.xyz {
+	reverse_proxy 127.0.0.1:8787
+}

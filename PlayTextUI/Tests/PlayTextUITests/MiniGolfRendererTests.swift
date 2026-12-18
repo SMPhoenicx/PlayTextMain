@@ -79,16 +79,6 @@ struct MiniGolfRendererTests {
         #expect(layout.pointsPerUnit > gridScale)
     }
 
-    @Test("The zoom never passes the cap")
-    func zoomCap() {
-        let cap: CGFloat = 0.01
-
-        let layout = MiniGolfDrawing.layout(fitting: Self.box, course: Self.holeOne, maxPointsPerUnit: cap)
-
-        #expect(layout.pointsPerUnit == cap)
-        #expect(abs(layout.outer.midX - Self.box.midX) < 0.001)
-    }
-
     // MARK: - What a board shows
 
     @Test("Before anyone putts, hole 1 with the ball on its tee")
@@ -165,5 +155,38 @@ struct MiniGolfRendererTests {
         #expect(near(pixel(resting, wall), rgb(Theme.current.bone)))
         #expect(near(pixel(resting, onBall), rgb(Theme.current.markCream)))
         #expect(!near(pixel(holed, onBall), rgb(Theme.current.markCream)))
+    }
+
+    @Test("A small bubble still draws the ball at the minimum size, in cream")
+    func bubbleMinimumBall() throws {
+        let size: CGFloat = 40, scale: CGFloat = 3
+        let course = MiniGolfEngine.course(hole: 1, seed: Self.seed)
+        let layout = MiniGolfRenderer.layout(for: course, size: size).layout
+        let image = MiniGolfRenderer.image(for: try engine(Self.secondPutting), size: size,
+                                           traits: traits(.light, scale: scale))
+        let bitmap = try #require(Bitmap(image))
+        let tee = layout.point(course.tee)
+        // Inside the minimum ball but outside the true one, clear of the glint.
+        let probe = CGPoint(x: tee.x + MiniGolfRenderer.bubbleMinBallPoints * 0.3, y: tee.y)
+        let cream = RGBA8(Theme.current.markCream.resolvedColor(with: traits(.light, scale: 1)))
+        let rgb = bitmap.pixel(x: Int(probe.x * scale), y: Int(probe.y * scale)).rgb
+
+        #expect(layout.ballDiameter < MiniGolfRenderer.bubbleMinBallPoints * 0.5)
+        #expect(MiniGolfRenderer.ballDiameter(layout) == MiniGolfRenderer.bubbleMinBallPoints)
+        #expect(zip(rgb, [cream.r, cream.g, cream.b]).allSatisfy { abs(Int($0) - Int($1)) <= 8 })
+    }
+
+    @Test("The cup keeps its true size above the minimum and the minimum below it")
+    func cupMinimum() {
+        let course = MiniGolfEngine.course(hole: 1, seed: Self.seed)
+        let big = MiniGolfRenderer.layout(for: course, size: 300).layout
+        let small = MiniGolfRenderer.layout(for: course, size: 40).layout
+        let minimum = MiniGolfRenderer.bubbleMinBallPoints
+        let natural = CGFloat(MiniGolfCourse.cupDrawRadius) * big.pointsPerUnit
+
+        #expect(natural > minimum / 2)
+        #expect(MiniGolfDrawing.cupRadius(layout: big, minPoints: minimum) == natural)
+        #expect(MiniGolfDrawing.cupRadius(layout: small, minPoints: minimum) == minimum / 2)
+        #expect(MiniGolfDrawing.cupRadius(layout: small, minPoints: 0) < minimum / 2)
     }
 }

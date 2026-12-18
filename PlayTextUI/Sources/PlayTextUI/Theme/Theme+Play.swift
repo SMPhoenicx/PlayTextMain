@@ -30,6 +30,9 @@ extension Theme {
         // Gold, like a win: there's one highlight.
         lastMove:      oklch(0.853, 0.152, 89),
         danger:        oklch(0.60, 0.20, 25),
+        // The arcade handoff's #FFD9D6: `danger`'s hue at low chroma, since
+        // `danger` itself raised to this lightness would clip.
+        dangerTint:    oklch(0.916, 0.043, 23),
         // Hue 259.5 rather than 259 so it lands on the mockup's #3C78D8.
         markP1:        oklch(0.582, 0.160, 259.5),
         // The same coral as `brand`: the Send button belongs to the table,
@@ -50,7 +53,15 @@ extension Theme {
         // Both inside sRGB, so neither clips, and clear of the seat chips'
         // blue and red. Tuned from screenshots.
         poolYellow:    oklch(0.85, 0.16, 92),
+        // The arcade handoff's ball colors (Phase 15.6 Part A) in OKLCH,
+        // with red's chroma brought down from 0.18 to 0.16.
+        poolBlue:      oklch(0.58, 0.16, 259),
+        poolRed:       oklch(0.59, 0.16, 28),
         poolPurple:    oklch(0.46, 0.15, 305),
+        poolOrange:    oklch(0.73, 0.15, 55),
+        poolGreen:     oklch(0.57, 0.11, 156),
+        poolMaroon:    oklch(0.46, 0.11, 23),
+        poolBallShadow: black(0.34),
         // A pocket is black: darker than every slab, the 8 included.
         poolPocket:    oklch(0.18, 0.008, 60),
         poolPocketShadow: oklch(0.10, 0, 0),
@@ -59,7 +70,6 @@ extension Theme {
         poolRail:      oklch(0.36, 0.085, 32),
         poolRailEdge:  oklch(0.46, 0.09, 38),
         poolRailGrain: oklch(0.31, 0.075, 30),
-        poolCueShaft:  oklch(0.84, 0.07, 75),
         poolCueButt:   oklch(0.33, 0.08, 35),
         // Off the spec's 0.937 / 0.262 at chroma 0.002 so they land on
         // #E9E9EB / #262628, the Messages chat's own grays.

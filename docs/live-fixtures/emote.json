@@ -1,0 +1,24 @@
+{
+  "valid": [
+    {"t": "emote", "id": 0},
+    {"t": "emote", "id": 7}
+  ],
+  "invalid": [
+    {"t": "emote"},
+    {"t": "emote", "id": -1},
+    {"t": "emote", "id": 8},
+    {"t": "emote", "id": 1.5},
+    {"t": "emote", "id": "3"}
+  ],
+  "relay": {
+    "valid": [
+      {"t": "emote", "from": 1, "id": 0},
+      {"t": "emote", "from": 4, "id": 7}
+    ],
+    "invalid": [
+      {"t": "emote", "id": 3},
+      {"t": "emote", "from": "tkn_a", "id": 3},
+      {"t": "emote", "from": 2}
+    ]
+  }
+}

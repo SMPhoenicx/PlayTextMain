@@ -146,6 +146,17 @@ struct MancalaEngineTests {
         #expect(engine.store(for: 1) == 1)
     }
 
+    @Test("The last move's capture counts the opponent's stones it took, and resets on the next move")
+    func lastCaptured() {
+        let capturing = play([4, 7, 0])
+        let next = play([4, 7, 0, 10])
+
+        // Pit 8's 6 stones, not the capturing stone.
+        #expect(capturing.lastCaptured == 6)
+        #expect(next.lastCaptured == 0)
+        #expect(play([5, 7, 1]).lastCaptured == 0)
+    }
+
     // MARK: - End, sweep and outcome
 
     @Test("Emptying one side sweeps the other side into its store")
@@ -249,7 +260,7 @@ struct MancalaEngineTests {
     @Test("A 400-move game of two-digit moves fits in the URL budget")
     func worstCasePayloadFits() {
         let payload = GamePayload(g: "man", p: Self.fullSeats,
-                                  m: Array(repeating: "12", count: 400))
+                                  m: Array(repeating: "12", count: 400), i: testGameID)
 
         let url = payload.encodeToURL()
 
@@ -422,7 +433,7 @@ struct MancalaEngineTests {
     @Test("A 400-move Avalanche game of two-digit moves fits in the URL budget")
     func avalancheWorstCasePayloadFits() {
         let payload = GamePayload(g: "man", p: Self.fullSeats,
-                                  m: Array(repeating: "12", count: 400), c: "m=ava")
+                                  m: Array(repeating: "12", count: 400), c: "m=ava", i: testGameID)
 
         let url = payload.encodeToURL()
 

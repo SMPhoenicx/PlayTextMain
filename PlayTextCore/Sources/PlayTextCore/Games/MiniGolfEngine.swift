@@ -4,7 +4,7 @@
 //
 //  Pure-logic Mini Golf (Phase 15 Part D2). Each seat plays the same three
 //  holes (Suman, Part E1: nine was too long), generated from the payload's
-//  seed: easy, medium and hard, the generator's holes 1, 5 and 9
+//  seed: easy, medium and hard, the generator's tiers 1, 3 and 5
 //  (`courseHoles`). A turn is one whole hole: seat 0's hole 1, seat 1's
 //  hole 1, seat 0's hole 2, and so on. A move is one putt with its recorded outcome:
 //  - "a,p|x,y": the angle in hundredths of a degree and the power; the ball
@@ -67,9 +67,10 @@ public struct MiniGolfEngine: SetupGameEngine, Equatable {
     public static let seatCount = 2
     /// A game's holes. Frozen wire data, with `courseHoles`.
     public static let holes = 3
-    /// The generator's hole (its difficulty tier, 1–9) each game hole plays,
-    /// hole 1 first: the generator's easy-to-hard ramp, compressed.
-    public static let courseHoles = [1, 5, 9]
+    /// The generator's tier (1–`MiniGolfCourse.holes`) each game hole
+    /// plays, hole 1 first: the easy-to-hard ramp, compressed. A 5-hole
+    /// game could play every tier.
+    public static let courseHoles = [1, 3, 5]
     /// The eighth putt that doesn't drop picks the ball up.
     public static let maxStrokes = 8
     public static let maxAngle = 35999

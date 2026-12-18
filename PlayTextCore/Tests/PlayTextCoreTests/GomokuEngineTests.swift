@@ -224,7 +224,7 @@ struct GomokuEngineTests {
 
     @Test("The longest game (225 moves) fits in the URL budget")
     func worstCasePayloadFits() {
-        let payload = GamePayload(g: "gmk", p: Self.fullSeats, m: encoded(Self.drawGame))
+        let payload = GamePayload(g: "gmk", p: Self.fullSeats, m: encoded(Self.drawGame), i: testGameID)
 
         let url = payload.encodeToURL()
 

@@ -190,6 +190,23 @@ struct SimulationTests {
         return simulate(world, balls: [ball(0, 5000 + offset, 3000)], shot: shot(9000, speed), tuning: tuning)
     }
 
+    @Test("A lip radius under the capture radius turns only a fast ball that rolls over the hole")
+    func lipRadius() throws {
+        var t = centeredCup
+        t.cupCaptureRadius = 400
+        t.cupLipRadius = 200
+        let fast = 6000.0
+
+        let beside = cupPutt(offset: 300, speed: fast, tuning: t)
+        let over = cupPutt(offset: 100, speed: fast, tuning: t)
+
+        #expect(beside.captured.isEmpty && over.captured.isEmpty)
+        let besideEnd = try #require(beside.finalPositions.first).position
+        let overEnd = try #require(over.finalPositions.first).position
+        #expect(besideEnd.x == 5300, "it rolled straight by")
+        #expect(overEnd.x > 5100 + 100, "it turned away from the center")
+    }
+
     @Test("A firm putt drops when its line is centered and lips out when it clips the rim")
     func centeredCapture() {
         let t = centeredCup

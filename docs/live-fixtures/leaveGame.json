@@ -1,0 +1,8 @@
+{
+  "valid": [
+    {"t": "leaveGame"}
+  ],
+  "invalid": [
+    {"t": "leavegame"}
+  ]
+}

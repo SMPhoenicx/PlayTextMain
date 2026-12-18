@@ -1,0 +1,12 @@
+{
+  "valid": [
+    {"t": "error", "code": "upgrade"},
+    {"t": "error", "code": "rate"},
+    {"t": "error", "code": "bad"},
+    {"t": "error", "code": "badGame"}
+  ],
+  "invalid": [
+    {"t": "error"},
+    {"t": "error", "code": 1}
+  ]
+}

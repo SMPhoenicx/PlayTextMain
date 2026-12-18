@@ -1,0 +1,24 @@
+{
+  "valid": [
+    {"t": "quick", "id": 0},
+    {"t": "quick", "id": 7}
+  ],
+  "invalid": [
+    {"t": "quick"},
+    {"t": "quick", "id": -1},
+    {"t": "quick", "id": 8},
+    {"t": "quick", "id": 1.5},
+    {"t": "quick", "id": "3"}
+  ],
+  "relay": {
+    "valid": [
+      {"t": "quick", "from": 1, "id": 0},
+      {"t": "quick", "from": 4, "id": 7}
+    ],
+    "invalid": [
+      {"t": "quick", "id": 3},
+      {"t": "quick", "from": "tkn_a", "id": 3},
+      {"t": "quick", "from": 2}
+    ]
+  }
+}

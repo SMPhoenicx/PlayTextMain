@@ -453,7 +453,7 @@ struct SeaBattleEngineTests {
     /// exact worst case.
     @Test("The longest game fits in the URL budget")
     func worstCaseSize() throws {
-        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: Self.longestGame, su: Self.setup)
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: Self.longestGame, su: Self.setup, i: testGameID)
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }
@@ -745,7 +745,7 @@ struct SeaBattleEngineTests {
         #expect(engine.outcome == .won(by: 1))
         #expect(engine.shotsFired(player: 1).count == setup.rules.cells.count)
 
-        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves, su: setup.placements, c: c)
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves, su: setup.placements, c: c, i: testGameID)
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
@@ -795,7 +795,8 @@ struct SeaBattleEngineTests {
         let engine = try #require(SeaBattleEngine.replay(Self.longestGame, setup: setup))
         #expect(engine.outcome == .won(by: 1))
 
-        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: Self.longestGame, su: Self.setup, c: "t=1")
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: Self.longestGame, su: Self.setup, c: "t=1",
+                                  i: testGameID)
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
@@ -1036,7 +1037,8 @@ struct SeaBattleEngineTests {
         #expect(engine.outcome == .won(by: 1))
         #expect(engine.shotsFired(player: 1).count == 100)
 
-        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves, su: setup.placements, c: "f=arm;t=1")
+        let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves, su: setup.placements, c: "f=arm;t=1",
+                                  i: testGameID)
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
@@ -1823,7 +1825,7 @@ struct SeaBattleEngineTests {
         let attacks = 2 * SeaBattleEngine.cellCount - 1
         let moves = Array(repeating: "tr3e", count: attacks) + Array(repeating: "s00", count: bound - attacks)
         let payload = GamePayload(g: "sea", p: Self.fullSeats, m: moves,
-                                  su: [Self.layoutA + "+msta", Self.layoutB + "+sbta"], c: "f=cls;t=1;p=1")
+                                  su: [Self.layoutA + "+msta", Self.layoutB + "+sbta"], c: "f=cls;t=1;p=1", i: testGameID)
 
         let url = try #require(payload.encodeToURL())
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)

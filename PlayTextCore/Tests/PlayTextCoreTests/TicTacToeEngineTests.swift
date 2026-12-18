@@ -494,7 +494,7 @@ struct TicTacToeEngineTests {
     func ultimateWorstCasePayloadFits() {
         // No game outlasts 81 moves, and none is longer on the wire than 81 two-digit cells.
         let seats: [String?] = [String(repeating: "A", count: 36), String(repeating: "B", count: 36)]
-        let payload = GamePayload(g: "ttt", p: seats, m: Array(repeating: "80", count: 81), c: "m=ult")
+        let payload = GamePayload(g: "ttt", p: seats, m: Array(repeating: "80", count: 81), c: "m=ult", i: testGameID)
 
         let url = payload.encodeToURL()
 

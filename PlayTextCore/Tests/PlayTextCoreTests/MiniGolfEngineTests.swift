@@ -119,7 +119,7 @@ struct MiniGolfEngineTests {
         #expect(afterFirst.hole == 1)
         #expect(afterSecond.currentPlayerNumber == 1)
         #expect(afterSecond.hole == 2)
-        #expect(afterSecond.course == MiniGolfCourse.hole(5, seed: Self.seed))
+        #expect(afterSecond.course == MiniGolfCourse.hole(MiniGolfEngine.courseHoles[1], seed: Self.seed))
     }
 
     @Test("A resting putt keeps the turn and moves the ball")
@@ -214,10 +214,10 @@ struct MiniGolfEngineTests {
         #expect(engine.hole == 3)
     }
 
-    @Test("A game is 3 holes, easy to hard: generator holes 1, 5 and 9")
+    @Test("A game is 3 holes, easy to hard: generator tiers 1, 3 and 5")
     func threeHoles() {
         #expect(MiniGolfEngine.holes == 3)
-        #expect(MiniGolfEngine.courseHoles == [1, 5, 9])
+        #expect(MiniGolfEngine.courseHoles == [1, 3, 5])
         for hole in 1...MiniGolfEngine.holes {
             let engine = Self.engine(atHole: hole)
             #expect(engine.hole == hole)
@@ -308,8 +308,9 @@ struct MiniGolfEngineTests {
     }
 
     @Test("A resting point past the grid is rejected", arguments: [
-        CoursePoint(x: 5001, y: 500), CoursePoint(x: 500, y: 7001), CoursePoint(x: Int.max, y: Int.max),
-        CoursePoint(x: Int.max / 2, y: 500),
+        CoursePoint(x: MiniGolfCourse.gridColumns * MiniGolfCourse.cellSize + 1, y: 500),
+        CoursePoint(x: 500, y: MiniGolfCourse.gridRows * MiniGolfCourse.cellSize + 1),
+        CoursePoint(x: Int.max, y: Int.max), CoursePoint(x: Int.max / 2, y: 500),
     ])
     func pastTheGrid(_ point: CoursePoint) {
         let engine = MiniGolfEngine(seed: Self.seed)
@@ -360,7 +361,12 @@ struct MiniGolfEngineTests {
 
     private struct ObstacleNotFound: Error {}
 
-    @Test("A resting point at an obstacle's center is rejected", arguments: CourseObstacle.Kind.allCases)
+    /// Not bars: since Phase 15.5 Part B a bar is 100 thick, so no point is
+    /// the margin (50) deep and the gate accepts one. A real ball (radius
+    /// 100) can't rest there; only a modified client could report it, which
+    /// the gate doesn't try to stop (Suman, 2026-12-02).
+    @Test("A resting point at an obstacle's center is rejected",
+          arguments: CourseObstacle.Kind.allCases.filter { $0 != .bar })
     func insideObstacle(_ kind: CourseObstacle.Kind) throws {
         let (engine, obstacle) = try Self.obstacle(kind)
 
@@ -387,10 +393,12 @@ struct MiniGolfEngineTests {
         let margin = MiniGolfEngine.plausibilityMargin
         let a = block.vertices[0], b = block.vertices[1]
         let mid = CoursePoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-        // A block's center is 200 in from each edge's midpoint.
+        // A block's center is its half side in from each edge's midpoint;
+        // blocks come in three sizes (Phase 15.5 Part E).
+        let half = Int(hypot(Double(block.center.x - mid.x), Double(block.center.y - mid.y)).rounded())
         func at(_ depth: Int) -> MiniGolfEngine.Move {
-            Self.putt(CoursePoint(x: mid.x + (block.center.x - mid.x) * depth / 200,
-                                  y: mid.y + (block.center.y - mid.y) * depth / 200))
+            Self.putt(CoursePoint(x: mid.x + (block.center.x - mid.x) * depth / half,
+                                  y: mid.y + (block.center.y - mid.y) * depth / half))
         }
 
         #expect(engine.isLegal(at(margin / 2)))
@@ -608,51 +616,112 @@ struct MiniGolfEngineTests {
         #expect(MiniGolfEngine.power(forRoll: 1e9) == MiniGolfEngine.maxPower)
     }
 
-    /// The scene's mapping: a full pull rolls 10 cells, linearly.
-    private static let fullPullPoints = 150.0, fullRoll = 10_000.0
+    // MARK: - The cup (Phase 15.5 Part B)
 
-    @Test("A centered straight putt from 3 cells drops over a band of pulls at least 20 pt wide")
+    private static let cell = Double(MiniGolfCourse.cellSize)
+    /// The scene's mapping: a full pull rolls 7 cells, linearly.
+    private static let fullPullPoints = 150.0, fullRoll = 7 * cell
+    private static let halfPull = fullRoll / 2
+    private static let tuning = MiniGolfCourse.tuning
+
+    /// Open fairway with only the cup, at `cup`.
+    private static func cupWorld(_ cup: Vec2) -> PhysicsWorld {
+        PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius), captureZones: [CaptureZone(center: cup, kind: .cup)])
+    }
+
+    private static func straightUp(_ speed: Double) -> Shot {
+        Shot(ball: 0, direction: Direction(angle: 9000), speed: speed)
+    }
+
+    /// A putt straight up from (offset, 0) at a cup `cells` up the y axis,
+    /// rolling `roll` on open fairway.
+    private static func cupPutt(offset: Double = 0, cells: Double, roll: Double) -> SimResult {
+        let speed = MiniGolfEngine.speed(power: MiniGolfEngine.power(forRoll: roll), tuning: tuning)
+        return simulate(cupWorld(Vec2(0, cells * cell)), balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
+                        shot: straightUp(speed), tuning: tuning)
+    }
+
+    /// A ball rolling straight up at `speed` from 1000 below the cup at
+    /// (0, 1000), its line `offset` to the side, stepped until it's past
+    /// the cup or dropped.
+    private static func pass(offset: Double, speed: Double) -> Ball? {
+        var simulation = Simulation(world: cupWorld(Vec2(0, 1000)), balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
+                                    shot: straightUp(speed), tuning: tuning)
+        while let b = simulation.balls.first, b.capturedBy == nil, b.position.y < 1500, !simulation.isAtRest {
+            simulation.step()
+        }
+        return simulation.balls.first
+    }
+
+    @Test("A ball passing within the draw-in radius under the capture speed drops; one just outside rolls by")
+    func drawInRadius() throws {
+        let r = Self.tuning.cupCaptureRadius
+
+        let inside = try #require(Self.pass(offset: r - 20, speed: 3000))
+        let outside = try #require(Self.pass(offset: r + 20, speed: 3000))
+
+        #expect(inside.capturedBy == 0)
+        #expect(outside.capturedBy == nil)
+        #expect(outside.velocity.x == 0, "nothing pulls a ball that misses the radius")
+    }
+
+    @Test("A ball over the capture speed passing inside the draw-in radius, off the hole, rolls straight by")
+    func fastPassRollsStraight() throws {
+        let fast = Self.tuning.maxCaptureSpeed + 1500
+        let offset = (Self.tuning.cupCaptureRadius + (Self.tuning.cupLipRadius ?? 0)) / 2
+
+        let ball = try #require(Self.pass(offset: offset, speed: fast))
+
+        #expect(ball.capturedBy == nil)
+        #expect(ball.velocity.x == 0)
+    }
+
+    @Test("A ball over the capture speed rolling over the hole lips out: it goes on, turned away from the center")
+    func fastOverTheHoleLipsOut() throws {
+        let fast = Self.tuning.maxCaptureSpeed + 1500
+
+        let ball = try #require(Self.pass(offset: 100, speed: fast))
+
+        #expect(ball.capturedBy == nil)
+        #expect(ball.velocity.x > 0)
+    }
+
+    @Test("A putt dying within the draw-in radius drops; one dying outside it stops there")
+    func dyingPutt() {
+        let r = Self.tuning.cupCaptureRadius
+
+        // 100 off the radius: a power step rolls about 40 units further here.
+        #expect(Self.cupPutt(cells: 3, roll: 3 * Self.cell - (r - 100)).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(cells: 3, roll: 3 * Self.cell - (r + 100)).captured.isEmpty)
+    }
+
+    @Test("A half pull over the cup drops from near or far, dead center or off it", arguments: [1.0, 2, 3])
+    func halfPullDrops(cells: Double) {
+        #expect(Self.cupPutt(cells: cells, roll: Self.halfPull).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(offset: 250, cells: cells, roll: Self.halfPull).captured.map(\.ball) == [0])
+    }
+
+    @Test("A firm putt drops: three quarters of a pull from 1 cell, a full pull from 3")
+    func firmPuttDrops() {
+        #expect(Self.cupPutt(cells: 1, roll: 0.75 * Self.fullRoll).captured.map(\.ball) == [0])
+        #expect(Self.cupPutt(cells: 3, roll: Self.fullRoll).captured.map(\.ball) == [0])
+    }
+
+    @Test("A full pull over the cup from 1 cell runs over")
+    func fullPullRunsOver() {
+        #expect(Self.cupPutt(cells: 1, roll: Self.fullRoll).captured.isEmpty)
+    }
+
+    @Test("A centered straight putt from 3 cells drops over a band of pulls at least 80 pt wide")
     func holingWindow() {
-        let cup = Vec2(0, 3000)
-        let world = PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius),
-                                 captureZones: [CaptureZone(center: cup, kind: .cup)])
         func drops(pull: Double) -> Bool {
-            let power = MiniGolfEngine.power(forRoll: pull / Self.fullPullPoints * Self.fullRoll)
-            let shot = Shot(ball: 0, direction: Direction(angle: 9000),
-                            speed: MiniGolfEngine.speed(power: power, tuning: MiniGolfCourse.tuning))
-            let result = simulate(world, balls: [BallPosition(id: 0, position: Vec2(0, 0))], shot: shot,
-                                  tuning: MiniGolfCourse.tuning)
-            return !result.captured.isEmpty
+            !Self.cupPutt(cells: 3, roll: pull / Self.fullPullPoints * Self.fullRoll).captured.isEmpty
         }
 
-        let dropping = stride(from: 1.0, through: 150, by: 0.5).filter(drops)
+        let dropping = stride(from: 1.0, through: Self.fullPullPoints, by: 0.5).filter(drops)
 
         let band = (dropping.last ?? 0) - (dropping.first ?? 0)
-        #expect(band >= 20, "drops from \(dropping.first ?? 0) to \(dropping.last ?? 0) pt")
-    }
-
-    /// A putt straight up at the cup at (0, 3000) on open fairway, its line
-    /// `offset` to the side, with `MiniGolfCourse.tuning`.
-    private static func cupPutt(offset: Double, roll: Double) -> SimResult {
-        let world = PhysicsWorld(ballRadius: Double(MiniGolfCourse.ballRadius),
-                                 captureZones: [CaptureZone(center: Vec2(0, 3000), kind: .cup)])
-        let speed = MiniGolfEngine.speed(power: MiniGolfEngine.power(forRoll: roll), tuning: MiniGolfCourse.tuning)
-        return simulate(world, balls: [BallPosition(id: 0, position: Vec2(offset, 0))],
-                        shot: Shot(ball: 0, direction: Direction(angle: 9000), speed: speed),
-                        tuning: MiniGolfCourse.tuning)
-    }
-
-    @Test("A putt that would die on the lip is drawn in")
-    func lipDrops() {
-        #expect(!Self.cupPutt(offset: 0, roll: 2750).captured.isEmpty)
-    }
-
-    @Test("A firm putt drops dead center and lips out when it clips the rim")
-    func firmPuttNeedsTheCenter() {
-        // About 1.6 cells of roll left at the cup (about 2500 u/s): within
-        // the center's limit, past the rim's.
-        #expect(!Self.cupPutt(offset: 0, roll: 4600).captured.isEmpty)
-        #expect(Self.cupPutt(offset: 160, roll: 4600).captured.isEmpty)
+        #expect(band >= 80, "drops from \(dropping.first ?? 0) to \(dropping.last ?? 0) pt")
     }
 
     // MARK: - Payload size
@@ -663,19 +732,24 @@ struct MiniGolfEngineTests {
 
     @Test("The longest game fits the URL budget: 5 collapsed turns and an 8-putt hole 3")
     func worstCasePayloadFits() throws {
-        var engine = MiniGolfEngine(seed: Self.seed)
+        // Hole 3 (tier 5) is 8 columns by up to 9 rows of 1600, so a resting
+        // point's x and y both reach 5 digits.
+        func farthest(on engine: MiniGolfEngine) -> CoursePoint? {
+            (100..<128).lazy.flatMap { x in (100..<144).lazy.map { CoursePoint(x: x * 100, y: $0 * 100) } }
+                .first { engine.isLegal(Self.putt($0)) }
+        }
+        let seed = try #require((0..<500 as Range<UInt64>).first { farthest(on: Self.engine(atHole: MiniGolfEngine.holes, seed: $0)) != nil })
+        var engine = MiniGolfEngine(seed: seed)
         var moves: [String] = []
         for _ in 0..<5 { moves += Self.turn(8, pickup: true, on: &engine) }
-        // The longest resting point: both coordinates four digits.
-        let far = try #require((10..<50).lazy.flatMap { x in (10..<70).lazy.map { CoursePoint(x: x * 100, y: $0 * 100) } }
-            .first { engine.isLegal(Self.putt($0)) }, "no four-digit resting point on hole 3")
+        let far = try #require(farthest(on: engine), "no resting point with a 5-digit x and y on hole 3")
         moves += (0..<8).map { _ in Self.rest(far, angle: 35999, power: 1000) }
-        let stripped = try #require(MiniGolfEngine.stripped(moves, seed: Self.seed))
-        let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max)
+        let stripped = try #require(MiniGolfEngine.stripped(moves, seed: seed))
+        let payload = GamePayload(g: "mgf", p: Self.fullSeats, m: stripped, s: UInt64.max, i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 
-        #expect(try play(moves).outcome != .inProgress)
+        #expect(try play(moves, seed: seed).outcome != .inProgress)
         #expect(stripped.count == 13)
         #expect(url.absoluteString.count <= GamePayload.maxURLLength)
     }

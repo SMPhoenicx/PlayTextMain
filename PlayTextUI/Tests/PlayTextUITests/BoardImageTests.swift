@@ -39,7 +39,7 @@ struct BoardImageTests {
         // Seed 18's game partway, with a named suit, then won.
         (.crazy8, Array(Crazy8RendererTests.toWin.prefix(41))),
         (.crazy8, Crazy8RendererTests.toWin),
-        // P1's T20, inner bull and a miss: a whole round with three badges.
+        // P1's T20, inner bull and a miss: a whole round, the miss ringed.
         (.darts, ["0,605", "0,0", "0,-1500"]),
         // P1 misses all 9 and P2 hits 9 inner bulls: the newest turn is P2's last.
         (.darts, (0..<3).flatMap { _ in Array(repeating: "0,-1500", count: 3) + Array(repeating: "0,0", count: 3) }),
@@ -47,8 +47,9 @@ struct BoardImageTests {
         // ring. Anagrams has no moves: these are its rounds, in seat order.
         (.anagrams, ["cat"]),
         (.anagrams, ["cat", "star"]),
-        // P1's break pots the 3 (the cue placed, an empty spot in the rack),
-        // then a stripped history with groups taken.
+        // P1's break pots the 3, then a stripped history with groups taken.
+        // Both draw the rack (Phase 15.75 Part B), but the histories still
+        // run through `BoardImage`'s size and trait checks.
         (.eightBall, EightBallRendererTests.breakPot),
         (.eightBall, EightBallRendererTests.solids),
         // The invite's hole 1 with its ball on the tee, P2 putting on hole 1,
@@ -187,6 +188,21 @@ struct BoardImageTests {
         #expect(tampered == fresh)
     }
 
+    // The scene turns each ball as it rolls, but a bubble can only draw them
+    // facing front, so it never shows the game's table (Phase 15.75 Part B).
+    @Test("8-Ball's bubble is the racked table, whatever the game's history",
+          arguments: [EightBallRendererTests.breakPot, EightBallRendererTests.solids])
+    func eightBallBubbleIsTheRack(moves: [String]) throws {
+        let light = traits(.light, scale: 2)
+
+        let played = try #require(BoardImage.make(gameType: .eightBall, payload: Self.payload(.eightBall, moves),
+                                                  traits: light).pngData())
+
+        let invite = try #require(BoardImage.make(gameType: .eightBall, payload: Self.payload(.eightBall, []),
+                                                  traits: light).pngData())
+        #expect(played == invite)
+    }
+
     // The deal depends on the seat count and the seed, so both must reach it.
     @Test("Crazy 8 draws the table its seats and seed deal", arguments: [2, 4, 6])
     func crazy8Table(seats: Int) throws {
@@ -236,7 +252,7 @@ struct BoardImageTests {
     @Test("An open Sea Battle invite draws the empty grid")
     func seaBattleInviteDrawsEmptyGrid() throws {
         let light = traits(.light, scale: 2)
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, id: "AAAAAAAA")
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 
@@ -251,7 +267,7 @@ struct BoardImageTests {
     func skirmishInviteDrawsEightByEight() throws {
         let light = traits(.light, scale: 2)
         let config = GameConfig(defaultsFor: .seaBattle).setting("f", to: "sk")
-        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, config: config)
+        let invite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, id: "AAAAAAAA", config: config)
 
         let bubble = try #require(BoardImage.make(gameType: .seaBattle, payload: invite, traits: light).pngData())
 

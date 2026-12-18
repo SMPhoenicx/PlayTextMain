@@ -422,7 +422,7 @@ struct DartsEngineTests {
         // Off the board, so nobody scores and the game runs all 60 darts.
         let moves = Array(repeating: "-1500,-1500", count: 2 * DartsEngine.maxRounds301 * DartsEngine.dartsPerRound)
         let engine = try replay(moves, rules: Self.threeOhOne)
-        let payload = GamePayload(g: "drt", p: Self.fullSeats, m: moves, c: "m=301")
+        let payload = GamePayload(g: "drt", p: Self.fullSeats, m: moves, c: "m=301", i: testGameID)
 
         let url = try #require(payload.encodeToURL())
 

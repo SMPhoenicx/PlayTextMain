@@ -1,0 +1,225 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pool ball study (standalone)</title><style>@font-face{font-family:'Bricolage Grotesque';font-weight:800;src:url('fonts/BricolageGrotesque-ExtraBold.ttf')}@font-face{font-family:'Figtree';font-weight:600;src:url('fonts/Figtree-SemiBold.ttf')}body{margin:0;background:#163a31;font-family:Figtree,sans-serif;padding:24px;color:#f3ecdf}button{height:36px;padding:0 14px;border-radius:10px;border:0;font:600 14px Figtree;margin-right:8px;cursor:pointer}</style></head><body>
+<p style="margin:0 0 12px;font-weight:600">Pool ball study. The CPU reference for SPEC §2a; the shipped version is the shader in PoolBallShader.fsh.</p>
+<canvas id="a" style="width:764px;height:250px;display:block;border-radius:12px"></canvas>
+<div style="margin:14px 0"><button id="mode">Mode: spots</button><button id="brk">Break again</button></div>
+<canvas id="b" style="width:764px;height:380px;display:block;border-radius:12px"></canvas>
+<script>class DCLogic{constructor(p){this.props=p||{}} setState(o){this.state=Object.assign({},this.state,o)}}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'spots' };
+    this.COL = { y: ['#f3c935', '#b98a17'], p: ['#7a46ad', '#4f2a78'], k: ['#2e2a3a', '#17141e'], c: ['#f7f1e4', '#cdbfa4'] };
+    this.LIGHT = [-0.42, -0.5];
+  }
+  componentDidMount() { if (document.fonts) document.fonts.ready.then(() => { this.staticDrawn = false; }); this.reset(); this.last = performance.now(); this.loop = requestAnimationFrame((t) => this.frame(t)); }
+  componentWillUnmount() { cancelAnimationFrame(this.loop); }
+  setup(cv, w, h) {
+    const d = window.devicePixelRatio || 1; cv.width = w * d; cv.height = h * d;
+    const ctx = cv.getContext('2d'); ctx.setTransform(d, 0, 0, d, 0, 0); return ctx;
+  }
+  // ---- orientation: a 3x3 matrix, rotated by rolling ----
+  rot(M, ax, ay, th) {
+    const c = Math.cos(th), s = Math.sin(th), t = 1 - c;
+    const R = [[c + ax * ax * t, ax * ay * t, ay * s], [ay * ax * t, c + ay * ay * t, -ax * s], [-ay * s, ax * s, c]];
+    const out = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out[i][j] = R[i][0] * M[0][j] + R[i][1] * M[1][j] + R[i][2] * M[2][j];
+    // Re-orthonormalize the columns so drift never skews the decal.
+    const col = (k) => [out[0][k], out[1][k], out[2][k]], nrm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+    let a = nrm(col(0)), b = col(1); const dt = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = nrm(b.map((x, i) => x - dt * a[i]));
+    const cz = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    for (let i = 0; i < 3; i++) { out[i][0] = a[i]; out[i][1] = b[i]; out[i][2] = cz[i]; }
+    return out;
+  }
+  apply(M, v) { return [M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2], M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2], M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]]; }
+  // ---- drawing ----
+  // style: 'flat' (today's), 'puck' (pass 1's), 'shade' (proposed)
+  ball(ctx, x, y, r, kind, M, style, spot, id) {
+    const [base, dark] = this.COL[kind];
+    if (style === 'flat') {
+      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.arc(x, y + r * .24, r, 0, 7); ctx.fill();
+      ctx.fillStyle = base; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = dark; ctx.lineWidth = r * .12; ctx.beginPath(); ctx.arc(x, y, r - r * .06, 0, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - r * .4 + r * .3, y - r * .72 + r * .24, r * .3, r * .24, 0, 0, 7); ctx.fill();
+      return;
+    }
+    if (style === 'puck') {
+      const e = r * .12;
+      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.arc(x, y + e * .6, r, 0, 7); ctx.fill();
+      ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.fillStyle = base; ctx.beginPath(); ctx.arc(x, y - e, r - e * .2, 0, 7); ctx.fill();
+      return;
+    }
+    const [lx, ly] = this.LIGHT;
+    // 1. Contact shadow: tight, down and right, away from the light.
+    ctx.save(); ctx.filter = `blur(${Math.max(.6, r * .1)}px)`; ctx.fillStyle = 'rgba(0,0,0,.34)';
+    ctx.beginPath(); ctx.ellipse(x + r * .22, y + r * .3, r * .95, r * .82, 0, 0, 7); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
+    if (id != null) {
+      // 2–3, numbered: color, stripe and both number discs, painted on the sphere.
+      ctx.restore(); this.paintNumbered(ctx, x, y, r, id, M);
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
+    } else {
+      // 2. The ball's color, flat.
+      ctx.fillStyle = base; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      // 3. The decal, sphere-mapped: it rolls with the ball.
+      if (spot || kind === 'k') this.decal(ctx, x, y, r, kind, M);
+    }
+    // 4. Core shadow: everything outside a lit circle nudged toward the light.
+    ctx.beginPath(); ctx.rect(x - r - 2, y - r - 2, 2 * r + 4, 2 * r + 4); const ox = x + lx * r * .46, oy = y + ly * r * .46; ctx.moveTo(ox + r * 1.04, oy); ctx.arc(ox, oy, r * 1.04, 0, Math.PI * 2, true);
+    ctx.fillStyle = (kind === 'k' && id == null) || id === 8 ? 'rgba(0,0,0,.45)' : 'rgba(20,10,40,.26)'; ctx.fill('evenodd');
+    // 5. Bounce light off the cloth: a thin crescent on the lower-right rim.
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.moveTo(x - r * .1 + r * .98, y - r * .12); ctx.arc(x - r * .1, y - r * .12, r * .98, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(160,215,170,.22)'; ctx.fill('evenodd');
+    ctx.restore();
+    // 6. The highlight stays put: the light doesn't roll.
+    ctx.fillStyle = kind === 'k' ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.ellipse(x + lx * r * .62, y + ly * r * .58, r * .2, r * .13, -0.7, 0, 7); ctx.fill();
+  }
+  // Every pixel inside the ball: its point on the sphere, turned back into the
+  // ball's own frame (the transpose), decides stripe, number disc or color.
+  paintNumbered(ctx, x, y, r, id, M) {
+    const C = { 1: [243, 201, 53], 2: [60, 120, 216], 3: [214, 69, 58], 4: [108, 60, 154], 5: [238, 138, 58], 6: [47, 138, 90], 7: [142, 59, 59], 8: [46, 42, 58] };
+    const col = C[id > 8 ? id - 8 : id], cream = [247, 241, 228], stripe = id > 8;
+    const d = window.devicePixelRatio || 1, R = Math.ceil(r * d), S = 2 * R;
+    if (!this.buf || this.buf.width !== S) { this.buf = document.createElement('canvas'); this.buf.width = this.buf.height = S; this.bctx = this.buf.getContext('2d'); }
+    const img = this.bctx.createImageData(S, S), px = img.data;
+    const discCos = Math.cos(.5), band = .5, ss = [-.25, .25];
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      let rr = 0, gg = 0, bb = 0, cov = 0;
+      for (const oy of ss) for (const ox of ss) {
+        const u = (i + .5 + ox - R) / R, v = (j + .5 + oy - R) / R, q = u * u + v * v;
+        if (q > 1) continue;
+        const w = Math.sqrt(1 - q);
+        const bx = M[0][0] * u + M[1][0] * v + M[2][0] * w, by = M[0][1] * u + M[1][1] * v + M[2][1] * w, bz = M[0][2] * u + M[1][2] * v + M[2][2] * w;
+        let c = col;
+        if (Math.abs(bz) > discCos) c = cream;
+        else if (stripe && Math.abs(bx) > band) c = cream;
+        rr += c[0]; gg += c[1]; bb += c[2]; cov++;
+      }
+      const k = (j * S + i) * 4;
+      if (cov) { px[k] = rr / cov; px[k + 1] = gg / cov; px[k + 2] = bb / cov; px[k + 3] = 255 * cov / 4; }
+    }
+    this.bctx.putImageData(img, 0, 0);
+    ctx.drawImage(this.buf, x - R / d, y - R / d, S / d, S / d);
+    // The digits ride the two discs, squashed the same way as the spot.
+    for (const sgn of [1, -1]) {
+      const w = this.apply(M, [0, 0, sgn]);
+      if (w[2] < .12) continue;
+      const ang = Math.atan2(w[1], w[0]), up = this.apply(M, [0, -sgn, 0]);
+      ctx.save(); ctx.translate(x + r * w[0], y + r * w[1]); ctx.rotate(ang); ctx.scale(Math.max(.05, w[2]), 1); ctx.rotate(-ang);
+      ctx.rotate(Math.atan2(up[1], up[0]) + Math.PI / 2);
+      ctx.fillStyle = '#2e2a3a'; ctx.font = `800 ${r * (id > 9 ? .5 : .62)}px 'Bricolage Grotesque', sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(id), 0, r * .03); ctx.restore();
+    }
+  }
+  decal(ctx, x, y, r, kind, M) {
+    const w = this.apply(M, [0, 0, 1]), alpha = kind === 'k' ? .42 : .24;
+    const sa = Math.sin(alpha);
+    if (w[2] < -sa) return;
+    const px = x + r * w[0], py = y + r * w[1], ang = Math.atan2(w[1], w[0]);
+    const squash = Math.max(.02, w[2]);
+    const fill = kind === 'c' ? '#d6453a' : '#f7f1e4';
+    const rr = kind === 'c' ? r * sa * .55 : r * sa;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(ang); ctx.scale(squash, 1);
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(0, 0, rr, 0, 7); ctx.fill();
+    if (kind === 'k') {
+      const u = this.apply(M, [0, -1, 0]);
+      ctx.rotate(-ang); ctx.rotate(Math.atan2(u[1], u[0]) + Math.PI / 2 - 0);
+      ctx.fillStyle = '#2e2a3a'; ctx.font = `800 ${rr * 1.35}px 'Bricolage Grotesque', sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('8', 0, rr * .06);
+    }
+    ctx.restore();
+  }
+  table(ctx, W, H) {
+    ctx.fillStyle = '#9a7a4e'; ctx.beginPath(); ctx.roundRect(0, 0, W, H, 18); ctx.fill();
+    ctx.fillStyle = '#4f7a5b'; ctx.beginPath(); ctx.roundRect(16, 16, W - 32, H - 32, 8); ctx.fill();
+    ctx.fillStyle = '#5e8c6a'; ctx.fillRect(24, 24, W - 48, H - 48);
+  }
+  drawStatic() {
+    const cv = this.staticCv; if (!cv) return;
+    const W = 764, H = 250, ctx = this.setup(cv, W, H); this.staticH = H;
+    ctx.fillStyle = '#5e8c6a'; ctx.fillRect(0, 0, W, H);
+    const tilt = this.rot(this.rot([[1, 0, 0], [0, 1, 0], [0, 0, 1]], 0, 1, .4), 1, 0, -.4);
+    const cols = [['flat', false, 'Today: flat disc, rim stroke'], ['num', false, 'Proposed: numbered'], ['shade', false, 'Proposed: shaded'], ['shade', true, 'Proposed: shaded + spot']];
+    const kinds = ['y', 'p', 'k', 'c'];
+    ctx.font = "600 12px Figtree, sans-serif"; ctx.textAlign = 'center';
+    cols.forEach(([style, spot, label], ci) => {
+      const cx = 96 + ci * 191;
+      ctx.fillStyle = 'rgba(243,236,223,.85)'; ctx.fillText(label, cx, 22);
+      if (style === 'num') {
+        const big = [3, 11, 6, 13], small = [1, 9, 5, 12], kd = (id) => id === 8 ? 'k' : id < 8 ? 'y' : 'p';
+        big.forEach((id, ki) => this.ball(ctx, cx - 34 + (ki % 2) * 68, ki < 2 ? 72 : 140, 24, kd(id), tilt, 'shade', false, id));
+        small.forEach((id, ki) => this.ball(ctx, cx - 36 + ki * 24, 214, 9, kd(id), tilt, 'shade', false, id));
+        return;
+      }
+      kinds.forEach((k, ki) => this.ball(ctx, cx - 34 + (ki % 2) * 68, ki < 2 ? 72 : 140, 24, k, tilt, style, spot));
+      kinds.forEach((k, ki) => this.ball(ctx, cx - 36 + ki * 24, 214, 9, k, tilt, style, spot));
+    });
+  }
+  reset() {
+    const W = 764, H = 380, r = 13, cx = W * .62, cy = H / 2;
+    const RACK = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+    const kindOf = (id) => id === 0 ? 'c' : id === 8 ? 'k' : id < 8 ? 'y' : 'p';
+    const rnd = () => this.rot(this.rot([[1, 0, 0], [0, 1, 0], [0, 0, 1]], 0, 1, Math.random() * 6), 1, 0, Math.random() * 6);
+    const balls = [];
+    let n = 0;
+    for (let row = 0; row < 5; row++) for (let i = 0; i <= row; i++) {
+      const id = RACK[n++];
+      balls.push({ id, x: cx + row * r * 1.75, y: cy + (i - row / 2) * r * 2.02, vx: 0, vy: 0, k: kindOf(id), M: rnd() });
+    }
+    balls.push({ id: 0, x: W * .18, y: cy + (Math.random() - .5) * 30, vx: 1600 + Math.random() * 300, vy: (Math.random() - .5) * 60, k: 'c', M: rnd() });
+    this.balls = balls; this.r = r;
+  }
+  step(dt) {
+    const r = this.r, W = 764, H = 380, x0 = 24 + r, x1 = W - 24 - r, y0 = 24 + r, y1 = H - 24 - r, B = this.balls;
+    for (const b of B) {
+      const sp = Math.hypot(b.vx, b.vy);
+      if (sp > 0) {
+        const ns = Math.max(0, sp - 260 * dt), k = ns / sp; b.vx *= k; b.vy *= k;
+        const d = ns * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+        if (ns > 0) b.M = this.rot(b.M, -b.vy / ns, b.vx / ns, d / r);
+      }
+      if (b.x < x0) { b.x = x0; b.vx = -b.vx * .8; } if (b.x > x1) { b.x = x1; b.vx = -b.vx * .8; }
+      if (b.y < y0) { b.y = y0; b.vy = -b.vy * .8; } if (b.y > y1) { b.y = y1; b.vy = -b.vy * .8; }
+    }
+    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
+      const a = B[i], b = B[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > 0 && d < 2 * r) {
+        const nx = dx / d, ny = dy / d, o = (2 * r - d) / 2;
+        a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
+        const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (rv < 0) { const jm = -rv * .96; a.vx -= jm * nx; a.vy -= jm * ny; b.vx += jm * nx; b.vy += jm * ny; }
+      }
+    }
+  }
+  frame(t) {
+    const dt = Math.min(.033, (t - this.last) / 1000); this.last = t;
+    if (this.balls) { for (let i = 0; i < 4; i++) this.step(dt / 4); }
+    const cv = this.liveCv;
+    if (cv) {
+      if (!this.liveCtx || cv.width === 0) this.liveCtx = this.setup(cv, 764, 380);
+      const ctx = this.liveCtx; ctx.clearRect(0, 0, 764, 380); this.table(ctx, 764, 380);
+      for (const b of this.balls) {
+        if (this.state.mode === 'numbered' && b.id !== 0) this.ball(ctx, b.x, b.y, this.r, b.k, b.M, 'shade', false, b.id);
+        else this.ball(ctx, b.x, b.y, this.r, b.k, b.M, 'shade', this.state.mode !== 'plain');
+      }
+    }
+    if (this.staticCv && !this.staticDrawn) { this.drawStatic(); this.staticDrawn = true; }
+    this.loop = requestAnimationFrame((tt) => this.frame(tt));
+  }
+  renderVals() {
+    return {
+      setStatic: (el) => { if (el && el !== this.staticCv) { this.staticCv = el; this.staticDrawn = false; } },
+      setLive: (el) => { if (el && el !== this.liveCv) { this.liveCv = el; this.liveCtx = null; } },
+      shoot: () => this.reset(),
+      toggleSpot: () => this.setState({ mode: { plain: 'spots', spots: 'numbered', numbered: 'plain' }[this.state.mode] }),
+      spotLabel: { plain: 'Plain', spots: 'Spots', numbered: 'Numbered' }[this.state.mode] + ' · tap to change',
+    };
+  }
+}
+
+const c=new Component({}); const v=c.renderVals(); v.setStatic(document.getElementById("a")); v.setLive(document.getElementById("b")); c.componentDidMount();
+document.getElementById("brk").onclick=()=>c.reset();
+document.getElementById("mode").onclick=(e)=>{ c.renderVals().toggleSpot(); e.target.textContent="Mode: "+c.state.mode; };
+</script></body></html>

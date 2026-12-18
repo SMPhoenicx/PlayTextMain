@@ -1,0 +1,16 @@
+{
+  "valid": [
+    { "t": "rules", "c": null },
+    { "t": "rules", "c": "d=1" },
+    { "t": "rules", "c": "a=2;d=1" }
+  ],
+  "invalid": [
+    { "t": "rules" },
+    { "t": "rules", "c": "" },
+    { "t": "rules", "c": "D=1" },
+    { "t": "rules", "c": "d=1 " },
+    { "t": "rules", "c": "d:1" },
+    { "t": "rules", "c": 1 },
+    { "t": "rules", "c": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  ]
+}

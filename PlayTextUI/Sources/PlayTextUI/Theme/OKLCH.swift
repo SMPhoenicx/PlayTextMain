@@ -72,7 +72,7 @@ extension UIColor {
     /// The same chroma and hue at a shifted OKLCH lightness, keeping alpha.
     /// Call it on a resolved color: a dynamic color's components follow
     /// `UITraitCollection.current`.
-    func adjustingOKLCHLightness(by delta: Double) -> UIColor {
+    public func adjustingOKLCHLightness(by delta: Double) -> UIColor {
         let rgba = RGBA8(self)
         let lch = OKLCH.oklch(r: Double(rgba.r) / 255, g: Double(rgba.g) / 255, b: Double(rgba.b) / 255)
         return UIColor(oklchL: min(max(lch.l + delta, 0), 1), c: lch.c, h: lch.h,

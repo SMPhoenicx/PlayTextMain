@@ -11,6 +11,10 @@
 import PlayTextCore
 import Testing
 
+/// A game id of the real length (`GamePayload.newGameID`), for invites and
+/// for every worst-case size test.
+let testGameID = "AAAAAAAA"
+
 /// Applies `moves` one at a time and, after every step, checks that replaying
 /// the prefix gives the same state, outcome and current player. `moves` must
 /// be a legal history.

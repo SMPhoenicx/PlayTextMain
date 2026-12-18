@@ -1,0 +1,19 @@
+{
+  "valid": [
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2" },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2", "name": "Sam" },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2", "name": "Sam", "gameId": 3, "gameSeq": 41 },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2", "name": "   " },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2", "name": "  Twenty-four characters!!  " },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFyYmF6cXV4MTIzNDU2", "name": "Twenty-five characters ab" }
+  ],
+  "invalid": [
+    { "t": "hello", "pv": "1", "g": "e8s", "rv": 1, "token": "Zm9vYmFy" },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1 },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "" },
+    { "t": "hello", "pv": 1, "g": "", "rv": 1, "token": "Zm9vYmFy" },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1.5, "token": "Zm9vYmFy" },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFy", "name": 7 },
+    { "t": "hello", "pv": 1, "g": "e8s", "rv": 1, "token": "Zm9vYmFy", "gameId": "3" }
+  ]
+}

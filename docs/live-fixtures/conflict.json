@@ -1,0 +1,9 @@
+{
+  "valid": [
+    {"t": "conflict", "gameId": 1, "seq": 4}
+  ],
+  "invalid": [
+    {"t": "conflict", "seq": 4},
+    {"t": "conflict", "gameId": 1, "seq": "4"}
+  ]
+}

@@ -73,6 +73,12 @@ protocol GameSceneProtocol: SKScene {
     /// the newest turn.
     func renderBeforeEntrance(moves: [String])
 
+    /// Draw the board a restored chain shows while its last move waits to
+    /// replay (Phase 15.75 Part E). The default is the static board; a scene
+    /// with live controls (8-Ball) hides them and takes no input until the
+    /// next render, since the replay is about to play over it.
+    func renderAwaitingReplay(moves: [String])
+
     /// How long after a winning move's render the celebration plays: long
     /// enough for the move to land. The default is
     /// `GameSceneDefaults.celebrationDelay`; 8-Ball waits for its roll.
@@ -154,6 +160,10 @@ extension GameSceneProtocol {
 
     func renderBeforeEntrance(moves: [String]) {
         render(moves: Array(moves.dropLast()))
+    }
+
+    func renderAwaitingReplay(moves: [String]) {
+        render(moves: moves)
     }
 
     func clearSelection() {}

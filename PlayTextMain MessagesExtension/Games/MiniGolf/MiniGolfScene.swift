@@ -11,11 +11,16 @@
 //  and where that ball ended (`MiniGolfDrawing.newestHole`). Each player
 //  putts alone, so the opponent's ball is never drawn beside mine.
 //
-//  Every hole is drawn at one scale, the tallest hole's frame fitted to
-//  the scene, so the ball is the same size on every hole and a short hole
-//  sits centered in the frame.
+//  The camera (Phase 15.5 Part C): play is zoomed in, `cameraCellsAcross`
+//  cells across the view, and the camera follows the ball. A hole opens on
+//  its overview (the whole hole as large as fits), holds, then zooms to the
+//  ball; a corner button toggles the overview, from which a putt still
+//  plays. The course is drawn once at play scale, so play zoom is the
+//  camera's scale 1 and the overview zooms out. The hole's label, the hint
+//  and the button are the camera's children: they stay put on screen.
 //
-//  Input (`usesLocalRound`, Part E2): pull back from anywhere and let go.
+//  Input (`usesLocalRound`, Part E2): pull back from anywhere and let go,
+//  measured in view points whatever the zoom.
 //  The shot runs along the pull, away from the finger, its power the pull's
 //  length through a curve; a fixed-length aim line shows the direction and
 //  fills with the power. The aim and power are read from the drag as it was
@@ -38,6 +43,7 @@
 
 import SpriteKit
 import UIKit
+import os
 import PlayTextCore
 import PlayTextUI
 
@@ -66,14 +72,20 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
 
+    /// What the camera looks at: the course, the aim line and the ball.
+    /// Under Reduce Motion a zoom change fades it as one.
+    private let worldLayer = SKNode()
     /// The course sprite.
     private let courseLayer = SKNode()
     /// The aim line, on the fairway under the ball.
     private let aimLayer = SKNode()
-    /// The ball, over the course.
+    /// The ball, over the course, and a kicker's ring.
     private let ballLayer = SKNode()
-    /// The hole's label above the course and the hint below it.
+    /// The camera, and fixed on screen as its children: the hole's label
+    /// above the course and the hint below it, and the overview button.
+    private let cameraNode = SKCameraNode()
     private let labelLayer = SKNode()
+    private let controlsLayer = SKNode()
     /// The ball's sprite in `ballLayer`; nil once it dropped.
     private var ballSprite: SKSpriteNode?
     /// The course and scene size the course sprite was drawn for, so a
@@ -87,6 +99,27 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     private var freshMove: String?
     /// The putt animation in progress.
     private var playback: Playback?
+
+    // MARK: Camera state (presentation only; none of it is saved)
+
+    /// The hole the camera frames; a different one opens on its overview.
+    private var cameraCourse: MiniGolfCourse?
+    /// The overview button's choice, for as long as the game is open.
+    private var overviewChosen = false
+    /// The overview's hold left after a hole opens, before it zooms in.
+    private var openingHold: TimeInterval = 0
+    /// Between the overview (0) and play zoom (1).
+    private var zoom = ZoomMove(from: 0, to: 0, elapsed: 0)
+    /// Where play zoom centers, in course units, and how fast it's moving
+    /// (units/s): it trails the ball, critically damped.
+    private var follow = CGPoint.zero
+    private var followVelocity = CGVector.zero
+    /// What the follow chases, in course units: the ball, or the cup once
+    /// it dropped, so the camera still settles there.
+    private var followTarget = CGPoint.zero
+    /// The last frame's time, and that frame's step for the camera.
+    private var lastFrameTime: TimeInterval?
+    private var frameStep: TimeInterval = 0
 
     /// Whose hole the newest turn is.
     private struct TurnKey: Equatable {
@@ -109,12 +142,37 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     }
 
     private struct Drag {
-        /// Where the finger went down, in scene points.
+        /// Where the finger went down, in view points (the camera's space).
         let start: CGPoint
         /// Where it is now.
         var current: CGPoint
         /// Recent points and when they came, for the release filter.
         var samples: [(time: TimeInterval, point: CGPoint)]
+    }
+
+    /// A zoom change: the share eases from `from` to `to` over `zoomDuration`.
+    private struct ZoomMove {
+        var from: CGFloat
+        var to: CGFloat
+        var elapsed: TimeInterval
+
+        var share: CGFloat {
+            let t = CGFloat(min(max(elapsed / MiniGolfScene.zoomDuration, 0), 1))
+            // easeInEaseOut: no jolt at either end.
+            return from + (to - from) * t * t * (3 - 2 * t)
+        }
+
+        static func settled(_ share: CGFloat) -> ZoomMove { ZoomMove(from: share, to: share, elapsed: 0) }
+    }
+
+    /// How the camera frames the hole at both ends of the zoom, in course
+    /// units and view points per unit (`overview.zoom <= play`).
+    private struct Frames {
+        let overviewZoom: CGFloat
+        let overviewCenter: CGPoint
+        let playZoom: CGFloat
+        /// Whether play zoom is the overview: the camera never moves.
+        var isFixed: Bool { playZoom <= overviewZoom }
     }
 
     /// A putt's input, from a pull.
@@ -137,12 +195,38 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     private static let labelTextFraction: CGFloat = 0.62
     /// The hint's strip below the course, per the label strip's height
     /// (0 removes it), and its text per strip height. Always reserved, so
-    /// the course doesn't move when the hint goes.
+    /// the overview doesn't move when the hint goes.
     private static let hintStripShare: CGFloat = 1
     private static let hintTextFraction: CGFloat = 0.5
-    /// The most a course cell is drawn across, in points: each hole fills the
-    /// card (Part E3), but a short, narrow one stops short of comical.
-    private static let maxCellPoints: CGFloat = 110
+    /// The course texture's most pixels (4 bytes each): past it, it's drawn
+    /// at a lower scale. Extension memory is tight, and an 8 × 10 hole at
+    /// play zoom on a 3× screen would be about 6 M.
+    private static let maxCourseTexturePixels: CGFloat = 4_000_000
+
+    // MARK: Camera (Phase 15.5 Part C)
+
+    /// Play zoom fits this many cells across the view's width, and keeps at
+    /// least `minCellsTall` in its height (the small card), whichever is less.
+    private static let cameraCellsAcross: CGFloat = 4.5
+    private static let minCellsTall: CGFloat = 3
+    /// The follow's time constant: critically damped, it trails a rolling
+    /// ball by about twice this and settles on it once it stops.
+    private static let followLag: TimeInterval = 0.15
+    /// How far past the hole's walls play zoom may look, in cells.
+    private static let cameraMargin: CGFloat = 0.5
+    /// A zoom change between play and the overview, and the overview's hold
+    /// when a hole opens.
+    nonisolated private static let zoomDuration: TimeInterval = 0.35
+    private static let overviewHold: TimeInterval = 0.8
+    /// Under Reduce Motion a zoom change is a fade through, out then in.
+    private static let reducedZoomFade: TimeInterval = 0.2
+    /// The overview button's diameter per the hint strip's height (1 keeps
+    /// it off the overview's course), its icon per its diameter, and its
+    /// smallest tap target in points.
+    private static let buttonShare: CGFloat = 1
+    private static let buttonIconShare: CGFloat = 0.45
+    private static let minButtonTarget: CGFloat = 44
+    private static let zoomFadeKey = "zoomFade"
 
     // MARK: Putting (input leniency; none of it reaches the wire)
 
@@ -153,11 +237,13 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// A pull shorter than this puts the putt back. Past UIKit's pan slop
     /// (about 10 pt), or every pan that begins would putt.
     private static let minPullPoints: CGFloat = 16
-    /// A full pull rolls this far on open, flat fairway (course units; a
-    /// cell is 1000), and a shorter pull proportionally less: the pull is a
-    /// distance, so half a pull goes half as far (Part E3). Power comes from
-    /// Core's `power(forRoll:)`, which inverts the simulator's own roll.
-    private static let maxRollUnits = 10_000.0
+    /// A full pull rolls this many cells on open, flat fairway, and a
+    /// shorter pull proportionally less: the pull is a distance, so half a
+    /// pull goes half as far (Part E3). Power comes from Core's
+    /// `power(forRoll:)`, which inverts the simulator's own roll. The course
+    /// lab's bot mirrors it (`Bot.fullRoll`).
+    private static let maxRollCells = 7.0
+    private static var maxRollUnits: Double { maxRollCells * Double(MiniGolfCourse.cellSize) }
     /// The aim and power are read from the drag this long before the
     /// finger lifts, so the wobble as it lifts doesn't jerk the putt.
     private static let releaseLookback: TimeInterval = 0.06
@@ -166,9 +252,12 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     // MARK: Aim line
 
-    /// The line's length and width in course units (a cell is 1000), and
-    /// where it starts, in ball radii from the ball's center.
-    private static let aimLineUnits: CGFloat = 1800
+    /// The line's length in cells and its width in course units (a cell is
+    /// 1600), drawn at the current zoom; its width is never under
+    /// `minAimPoints` on screen. Where it starts, in ball radii from the
+    /// ball's center.
+    private static let aimLineCells: CGFloat = 1.1
+    private static var aimLineUnits: CGFloat { aimLineCells * CGFloat(MiniGolfCourse.cellSize) }
     private static let aimWidthUnits: CGFloat = 60
     private static let minAimPoints: CGFloat = 2
     private static let aimStartRadii: CGFloat = 1.6
@@ -210,6 +299,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     private static let kickerPulseDuration: TimeInterval = 0.25
     private static let kickerRingUnits: CGFloat = 40
 
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "PlayText", category: "miniGolf")
     private static let settleKey = "settle"
     /// The simulator's preset; never `PhysicsTuning()`, sized for 8-Ball's ball.
     private static let tuning = MiniGolfCourse.tuning
@@ -221,10 +311,17 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         scaleMode = .resizeFill
         aimLayer.zPosition = 1
         ballLayer.zPosition = 2
-        labelLayer.zPosition = 3
-        for layer in [courseLayer, aimLayer, ballLayer, labelLayer] {
-            addChild(layer)
+        for layer in [courseLayer, aimLayer, ballLayer] {
+            worldLayer.addChild(layer)
         }
+        addChild(worldLayer)
+        // Above the world, so the label, hint and button draw over the course.
+        cameraNode.zPosition = 3
+        controlsLayer.zPosition = 1
+        cameraNode.addChild(labelLayer)
+        cameraNode.addChild(controlsLayer)
+        addChild(cameraNode)
+        camera = cameraNode
         redraw()
     }
 
@@ -269,8 +366,12 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         let playback = Playback(putts: putts, changesBoard: changesBoard,
                                 changesCourse: end.course != last.course)
         self.playback = playback
-        lastAnimationDuration = Self.duration(of: playback)
+        // Drawing the first putt's hole may open it on its overview; a
+        // replayed first putt then waits for the camera to zoom in on the
+        // ball. The putt just played here never waits: "Sent" waits it out.
         beginPutt(playback)
+        if putts[0].holds { playback.puttBegan = cameraLead }
+        lastAnimationDuration = Self.duration(of: playback)
     }
 
     /// The hole as the newest turn found it, its ball on the tee, so its
@@ -301,8 +402,22 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         render(moves: realMoves)
     }
 
-    /// A tap does nothing: a putt is a pull.
+    /// A tap plays nothing: a putt is a pull. The overview button takes its
+    /// tap through `toggleOverview(atScenePoint:)`, on any turn.
     func move(atScenePoint point: CGPoint) -> String? { nil }
+
+    /// A tap on the overview button toggles play zoom and the overview, on
+    /// any turn and mid-replay: it's the view's, not a move. False when the
+    /// tap misses it or there's nothing to toggle.
+    func toggleOverview(atScenePoint scenePoint: CGPoint) -> Bool {
+        guard let course = cameraCourse, let frames = frames(for: course), !frames.isFixed,
+              overviewButtonTarget.contains(hudPoint(viewPoint(scenePoint))) else { return false }
+        overviewChosen.toggle()
+        openingHold = 0
+        setZoomGoal(overviewChosen ? 0 : 1)
+        drawButton()
+        return true
+    }
 
     /// A pull in progress goes back unplayed.
     func clearSelection() {
@@ -334,14 +449,22 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     // MARK: - Input
 
-    func panBegan(at point: CGPoint) {
+    /// A pull is measured in view points (the camera's space), so the zoom
+    /// doesn't change how hard it hits: scene points scale with the camera.
+    private func viewPoint(_ scenePoint: CGPoint) -> CGPoint {
+        cameraNode.convert(scenePoint, from: self)
+    }
+
+    func panBegan(at scenePoint: CGPoint) {
         guard controlsShown else { return }
+        let point = viewPoint(scenePoint)
         drag = Drag(start: point, current: point, samples: [(CACurrentMediaTime(), point)])
         drawStatic()
     }
 
-    func panChanged(to point: CGPoint) {
+    func panChanged(to scenePoint: CGPoint) {
         guard var drag else { return }
+        let point = viewPoint(scenePoint)
         let now = CACurrentMediaTime()
         drag.current = point
         drag.samples.append((now, point))
@@ -355,9 +478,10 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     /// Letting go putts, simulated to rest at once for the move; a pull
     /// inside the dead zone goes back unplayed.
-    func panEnded(at point: CGPoint, velocity: CGVector) -> String? {
+    func panEnded(at scenePoint: CGPoint, velocity: CGVector) -> String? {
         guard var drag else { return nil }
         self.drag = nil
+        let point = viewPoint(scenePoint)
         let now = CACurrentMediaTime()
         drag.samples.append((now, point))
         // The finger as it was just before it lifted.
@@ -378,8 +502,8 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     /// The putt a pull from `start` to `finger` makes: along the pull, away
     /// from the finger, rolling as far as its share of a full pull. nil
-    /// inside the dead zone. Scene space is course space here (`yUp`, one positive
-    /// scale), so the angle carries over.
+    /// inside the dead zone. View points (y up), the scene and course space
+    /// differ only by positive scales and offsets, so the angle carries over.
     private func puttInput(from start: CGPoint, to finger: CGPoint) -> PuttInput? {
         let dx = start.x - finger.x, dy = start.y - finger.y
         let pull = hypot(dx, dy)
@@ -433,15 +557,61 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     private var hintHeight: CGFloat { labelHeight * Self.hintStripShare }
 
-    /// `course` as large as fits between the label and the hint, at most
-    /// `maxCellPoints` a cell.
-    private func layout(for course: MiniGolfCourse) -> MiniGolfDrawing.Layout? {
+    /// Where the course may show in the view, between the label and the
+    /// hint (y up, the view's bottom-left at the origin): the overview fits
+    /// it, and play zoom stops at its edges.
+    private var courseBox: CGRect? {
         let ledge = MiniGolfDrawing.wallLedgePoints
         let box = CGRect(x: margin, y: margin + hintHeight + ledge, width: size.width - 2 * margin,
                          height: size.height - 2 * margin - ledge - labelHeight - hintHeight)
-        guard box.width > 0, box.height > 0 else { return nil }
-        return MiniGolfDrawing.layout(fitting: box, course: course,
-                                      maxPointsPerUnit: Self.maxCellPoints / CGFloat(MiniGolfCourse.cellSize), yUp: true)
+        return box.width > 0 && box.height > 0 ? box : nil
+    }
+
+    /// The overview, `course` as large as fits the box and centered in it,
+    /// and play zoom, `cameraCellsAcross` across (or `minCellsTall` tall),
+    /// never smaller than the overview.
+    private func frames(for course: MiniGolfCourse) -> Frames? {
+        guard let box = courseBox else { return nil }
+        let units = MiniGolfDrawing.bounds(of: course)
+        let cell = CGFloat(MiniGolfCourse.cellSize)
+        let overview = min(box.width / units.width, box.height / units.height)
+        let play = min(size.width / (Self.cameraCellsAcross * cell), size.height / (Self.minCellsTall * cell))
+        // The bounds' center on the box's center.
+        let center = CGPoint(x: units.midX - (box.midX - size.width / 2) / overview,
+                             y: units.midY - (box.midY - size.height / 2) / overview)
+        return Frames(overviewZoom: overview, overviewCenter: center, playZoom: max(play, overview))
+    }
+
+    /// The world: `course` laid out at play zoom, its walls' bottom-left
+    /// corner at the origin. The camera frames it.
+    private func layout(for course: MiniGolfCourse) -> MiniGolfDrawing.Layout? {
+        guard let frames = frames(for: course) else { return nil }
+        let units = MiniGolfDrawing.bounds(of: course)
+        let world = CGRect(x: 0, y: 0, width: units.width * frames.playZoom, height: units.height * frames.playZoom)
+        return MiniGolfDrawing.layout(fitting: world, course: course, yUp: true)
+    }
+
+    /// The camera's children sit here, so they place in view points with
+    /// the view's bottom-left at the origin, as the scene did before it had
+    /// a camera.
+    private var hudOrigin: CGPoint { CGPoint(x: -size.width / 2, y: -size.height / 2) }
+
+    /// A point in the camera's space, in the HUD's.
+    private func hudPoint(_ cameraPoint: CGPoint) -> CGPoint {
+        CGPoint(x: cameraPoint.x - hudOrigin.x, y: cameraPoint.y - hudOrigin.y)
+    }
+
+    /// The overview button, in the HUD's space: bottom-right, inside the margin.
+    private var overviewButtonRect: CGRect {
+        let side = hintHeight * Self.buttonShare
+        return CGRect(x: size.width - margin - side, y: margin, width: side, height: side)
+    }
+
+    /// What a tap on the button may hit: at least `minButtonTarget` across.
+    private var overviewButtonTarget: CGRect {
+        let rect = overviewButtonRect
+        let grow = max(Self.minButtonTarget - rect.width, 0) / 2
+        return rect.insetBy(dx: -grow, dy: -grow)
     }
 
     private func scenePoint(_ v: Vec2, _ layout: MiniGolfDrawing.Layout) -> CGPoint {
@@ -468,7 +638,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         aimLayer.removeAllChildren()
         guard playback == nil else { return }
         guard let board = staticBoard, let layout = layout(for: board.course) else {
-            for layer in [courseLayer, ballLayer, labelLayer] { layer.removeAllChildren() }
+            for layer in [courseLayer, ballLayer, labelLayer, controlsLayer] { layer.removeAllChildren() }
             ballSprite = nil
             drawnCourse = nil
             return
@@ -490,10 +660,12 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
 
     private func draw(_ board: Board, layout: MiniGolfDrawing.Layout, hint: Bool) {
         drawCourse(board.course, layout: layout)
+        openIfNew(board.course, ball: board.ball)
         ballLayer.removeAllChildren()
         ballSprite = nil
         if let ball = board.ball { placeBall(at: layout.point(ball), layout: layout) }
         drawLabels(hole: board.hole, par: board.course.par, hint: hint)
+        drawButton()
     }
 
     /// The hole as one sprite, drawn by `MiniGolfDrawing.drawCourse` as the
@@ -511,6 +683,10 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         // 8 bits a channel: the scene's largest texture needn't be wide-gamut.
         format.preferredRange = .standard
         if traits.displayScale <= 0, let scale = view?.contentScaleFactor { format.scale = scale }
+        let area = imageSize.width * imageSize.height
+        if area * format.scale * format.scale > Self.maxCourseTexturePixels {
+            format.scale = (Self.maxCourseTexturePixels / area).squareRoot()
+        }
         let image = UIGraphicsImageRenderer(size: imageSize, format: format).image { context in
             MiniGolfDrawing.drawCourse(course, layout: local, ctx: context.cgContext, traits: traits)
         }
@@ -539,6 +715,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     /// the hint in the strip below it.
     private func drawLabels(hole: Int, par: Int, hint: Bool) {
         labelLayer.removeAllChildren()
+        labelLayer.position = hudOrigin
         addText("Hole \(hole) of \(MiniGolfEngine.holes) · Par \(par)", size: labelHeight * Self.labelTextFraction,
                 color: Theme.current.ink, y: size.height - margin - labelHeight / 2)
         guard hint, hintHeight > 0 else { return }
@@ -571,7 +748,8 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         let start = center + direction * Double(CGFloat(MiniGolfCourse.ballRadius) * Self.aimStartRadii)
         let end = start + direction * Double(Self.aimLineUnits)
         let filled = start + direction * Double(Self.aimLineUnits * min(max(share, 0), 1))
-        let width = max(Self.aimWidthUnits * layout.pointsPerUnit, Self.minAimPoints)
+        // The camera's scale is world points per view point.
+        let width = max(Self.aimWidthUnits * layout.pointsPerUnit, Self.minAimPoints * cameraNode.xScale)
         let theme = Theme.current
         let cream = theme.markCream.resolvedColor(with: traits)
         let shadow = theme.contactShadow.resolvedColor(with: traits).withAlphaComponent(Self.aimShadowAlpha)
@@ -594,6 +772,189 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         node.lineWidth = width
         node.lineCap = .round
         aimLayer.addChild(node)
+    }
+
+    /// The overview button, while there's a zoom to toggle: a cream disc
+    /// (Anagrams' Shuffle) with a magnifier, minus to zoom out to the
+    /// overview, plus to zoom back in.
+    private func drawButton() {
+        controlsLayer.removeAllChildren()
+        controlsLayer.position = hudOrigin
+        guard let course = cameraCourse, let frames = frames(for: course), !frames.isFixed else { return }
+        let theme = Theme.current
+        let rect = overviewButtonRect
+        let disc = SKShapeNode(circleOfRadius: rect.width / 2)
+        disc.position = CGPoint(x: rect.midX, y: rect.midY)
+        disc.fillColor = theme.markCream.resolvedColor(with: traits)
+        disc.strokeColor = .clear
+        controlsLayer.addChild(disc)
+        let name = overviewChosen ? "plus.magnifyingglass" : "minus.magnifyingglass"
+        let configuration = UIImage.SymbolConfiguration(pointSize: max(rect.width * Self.buttonIconShare, 1),
+                                                        weight: .bold)
+        guard let symbol = UIImage(systemName: name, withConfiguration: configuration)?
+            .withTintColor(theme.markDark.resolvedColor(with: traits), renderingMode: .alwaysOriginal) else {
+            Self.log.error("The \(name, privacy: .public) symbol is missing")
+            return
+        }
+        let icon = SKSpriteNode(texture: SKTexture(image: symbol))
+        icon.size = symbol.size
+        icon.position = disc.position
+        controlsLayer.addChild(icon)
+    }
+
+    // MARK: - Camera
+
+    /// A hole the camera isn't framing yet opens on its overview, the
+    /// follow already on its ball, and holds there before zooming in,
+    /// unless the overview is chosen. A redraw of the same hole (a resize,
+    /// the next putt) keeps the camera where it is.
+    private func openIfNew(_ course: MiniGolfCourse, ball: CoursePoint?) {
+        guard course != cameraCourse, let frames = frames(for: course), let world = layout(for: course) else { return }
+        cameraCourse = course
+        worldLayer.removeAction(forKey: Self.zoomFadeKey)
+        worldLayer.alpha = 1
+        zoom = .settled(0)
+        openingHold = overviewChosen ? 0 : Self.overviewHold
+        snapFollow(to: ball ?? course.cup, course: course, frames: frames)
+        placeCamera(frames: frames, world: world)
+    }
+
+    /// The follow straight on `spot`, at rest.
+    private func snapFollow(to spot: CoursePoint, course: MiniGolfCourse, frames: Frames) {
+        followTarget = CGPoint(x: spot.x, y: spot.y)
+        follow = keptInView(followTarget, center: clampedPlayCenter(followTarget, course: course, frames: frames),
+                            frames: frames)
+        followVelocity = .zero
+    }
+
+    /// How long a replay waits for the camera: the opening's hold left,
+    /// then the zoom in, while they're still to come.
+    private var cameraLead: TimeInterval {
+        guard openingHold > 0, let course = cameraCourse, let frames = frames(for: course),
+              !frames.isFixed else { return 0 }
+        return openingHold + Self.zoomDuration
+    }
+
+    /// After the frame's actions, so the camera sees where the slides and
+    /// drops put the ball this frame.
+    override func didFinishUpdate() {
+        updateCamera(step: frameStep)
+    }
+
+    /// The opening's hold, the follow, then the camera between the overview
+    /// and play zoom.
+    private func updateCamera(step: TimeInterval) {
+        guard let course = cameraCourse, let frames = frames(for: course), let world = layout(for: course) else { return }
+        if openingHold > 0 {
+            openingHold -= step
+            if openingHold <= 0 {
+                openingHold = 0
+                setZoomGoal(1)
+            }
+        }
+        zoom.elapsed += step
+        if let ball = ballCenter(world) { followTarget = ball }
+        let goal = clampedPlayCenter(followTarget, course: course, frames: frames)
+        if UIAccessibility.isReduceMotionEnabled {
+            follow = goal
+            followVelocity = .zero
+        } else {
+            dampFollow(toward: goal, step: step)
+        }
+        // The lag can't let a fast ball (a kicker's, or any on the small
+        // card) leave the view.
+        follow = keptInView(followTarget, center: follow, frames: frames)
+        placeCamera(frames: frames, world: world)
+    }
+
+    /// The ball sprite's center in course units; nil once it dropped.
+    private func ballCenter(_ world: MiniGolfDrawing.Layout) -> CGPoint? {
+        guard let sprite = ballSprite else { return nil }
+        // The sprite hangs off the center by its shadow's offset.
+        let offset = spritePosition(.zero, world)
+        return CGPoint(x: sprite.position.x - offset.x, y: sprite.position.y - offset.y)
+            .applying(world.toPoints.inverted())
+    }
+
+    /// `point` as play zoom's center, kept so the view between the label
+    /// and the hint looks at most `cameraMargin` past the hole's walls, and
+    /// centered on an axis where the hole and its margin are narrower.
+    private func clampedPlayCenter(_ point: CGPoint, course: MiniGolfCourse, frames: Frames) -> CGPoint {
+        guard let box = courseBox else { return point }
+        let scale = frames.playZoom
+        let margin = Self.cameraMargin * CGFloat(MiniGolfCourse.cellSize)
+        let bounds = MiniGolfDrawing.bounds(of: course).insetBy(dx: -margin, dy: -margin)
+        func clamp(_ value: CGFloat, low: CGFloat, high: CGFloat, boxLow: CGFloat, boxHigh: CGFloat,
+                   viewMid: CGFloat) -> CGFloat {
+            // The box's edges from the view's center, in course units.
+            let near = (boxLow - viewMid) / scale, far = (boxHigh - viewMid) / scale
+            if far - near >= high - low { return (low + high) / 2 - (near + far) / 2 }
+            return min(max(value, low - near), high - far)
+        }
+        return CGPoint(x: clamp(point.x, low: bounds.minX, high: bounds.maxX, boxLow: box.minX, boxHigh: box.maxX,
+                                viewMid: size.width / 2),
+                       y: clamp(point.y, low: bounds.minY, high: bounds.maxY, boxLow: box.minY, boxHigh: box.maxY,
+                                viewMid: size.height / 2))
+    }
+
+    /// `center` moved just enough that `point` stays a ball's radius inside
+    /// the box between the label and the hint at play zoom. Unchanged on an
+    /// axis too small to hold the ball.
+    private func keptInView(_ point: CGPoint, center: CGPoint, frames: Frames) -> CGPoint {
+        guard let box = courseBox else { return center }
+        let scale = frames.playZoom
+        let radius = CGFloat(MiniGolfCourse.ballRadius)
+        func keep(_ value: CGFloat, _ target: CGFloat, boxLow: CGFloat, boxHigh: CGFloat, viewMid: CGFloat) -> CGFloat {
+            let near = (boxLow - viewMid) / scale + radius, far = (boxHigh - viewMid) / scale - radius
+            guard far > near else { return value }
+            return min(max(value, target - far), target - near)
+        }
+        return CGPoint(x: keep(center.x, point.x, boxLow: box.minX, boxHigh: box.maxX, viewMid: size.width / 2),
+                       y: keep(center.y, point.y, boxLow: box.minY, boxHigh: box.maxY, viewMid: size.height / 2))
+    }
+
+    /// One frame of a critically damped spring toward `goal`, solved
+    /// exactly (time constant `followLag`), so it never overshoots a still
+    /// ball and doesn't depend on the frame rate.
+    private func dampFollow(toward goal: CGPoint, step: TimeInterval) {
+        let omega = 1 / CGFloat(Self.followLag), t = CGFloat(step)
+        let decay = exp(-omega * t)
+        func axis(_ x: CGFloat, _ v: CGFloat, _ target: CGFloat) -> (CGFloat, CGFloat) {
+            let offset = x - target
+            let a = v + omega * offset
+            return (target + (offset + a * t) * decay, (v - omega * a * t) * decay)
+        }
+        let (x, vx) = axis(follow.x, followVelocity.dx, goal.x)
+        let (y, vy) = axis(follow.y, followVelocity.dy, goal.y)
+        follow = CGPoint(x: x, y: y)
+        followVelocity = CGVector(dx: vx, dy: vy)
+    }
+
+    /// The camera `zoom.share` of the way from the overview to play zoom:
+    /// the zoom geometric (it reads as even), the center straight.
+    private func placeCamera(frames: Frames, world: MiniGolfDrawing.Layout) {
+        let share = frames.isFixed ? 0 : zoom.share
+        let from = frames.overviewCenter
+        let to = frames.isFixed ? from : follow
+        let pointsPerUnit = frames.overviewZoom * pow(frames.playZoom / frames.overviewZoom, share)
+        let center = CGPoint(x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share)
+        cameraNode.setScale(world.pointsPerUnit / pointsPerUnit)
+        cameraNode.position = world.point(x: center.x, y: center.y)
+    }
+
+    /// Eases to play zoom (1) or the overview (0); under Reduce Motion, a
+    /// fade through instead.
+    private func setZoomGoal(_ goal: CGFloat) {
+        guard UIAccessibility.isReduceMotionEnabled else {
+            zoom = ZoomMove(from: zoom.share, to: goal, elapsed: 0)
+            return
+        }
+        let half = Self.reducedZoomFade / 2
+        worldLayer.run(.sequence([
+            .fadeOut(withDuration: half),
+            .run { [weak self] in self?.zoom = .settled(goal) },
+            .fadeIn(withDuration: half),
+        ]), withKey: Self.zoomFadeKey)
     }
 
     // MARK: - Playback
@@ -635,6 +996,8 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         var lastClick = -TimeInterval.infinity
         /// The kickers the current putt has hit, which rang.
         var kicked: [Int] = []
+        /// Whether the current putt's aim line is up.
+        var aimDrawn = false
         var finished = false
 
         var course: MiniGolfCourse { putts[index].course }
@@ -678,9 +1041,10 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         putt.runHoles || putt.played.result == .holed ? dropDuration : snapDuration
     }
 
-    /// The whole playback, with `settlePad` for the first frame's start.
+    /// The whole playback, with the first putt's wait for the camera and
+    /// `settlePad` for the first frame's start.
     private static func duration(of playback: Playback) -> TimeInterval {
-        var total = Double(playback.putts.count - 1) * puttGap + settlePad
+        var total = playback.puttBegan + Double(playback.putts.count - 1) * puttGap + settlePad
         for putt in playback.putts {
             total += (putt.holds ? aimHold : 0) + Double(putt.ticks) * Simulation.tick + tail(putt)
         }
@@ -689,6 +1053,8 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     }
 
     override func update(_ currentTime: TimeInterval) {
+        frameStep = lastFrameTime.map { min(max(currentTime - $0, 0), Self.maxFrameStep) } ?? 0
+        lastFrameTime = currentTime
         guard let playback, !playback.finished, let layout = layout(for: playback.course) else { return }
         if let last = playback.lastFrame {
             playback.elapsed += min(max(currentTime - last, 0), Self.maxFrameStep)
@@ -704,11 +1070,9 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         guard let layout = layout(for: putt.course) else { return }
         draw(Board(course: putt.course, hole: putt.played.hole, ball: putt.played.start, hint: false),
              layout: layout, hint: false)
+        // `advance` draws a replayed putt's aim once any camera lead is
+        // over, at the zoom it then has.
         aimLayer.removeAllChildren()
-        if putt.holds {
-            drawAim(angle: putt.played.angle, share: Self.share(forPower: putt.played.power),
-                    from: putt.played.start, layout: layout)
-        }
     }
 
     /// Plays the current putt forward to `elapsed` (seconds since the
@@ -719,7 +1083,15 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
             let putt = playback.putts[playback.index]
             let t = elapsed - playback.puttBegan
             let hold = putt.holds ? Self.aimHold : 0
-            if t < hold { return }
+            if t < 0 { return }
+            if t < hold {
+                if !playback.aimDrawn {
+                    playback.aimDrawn = true
+                    drawAim(angle: putt.played.angle, share: Self.share(forPower: putt.played.power),
+                            from: putt.played.start, layout: layout)
+                }
+                return
+            }
             aimLayer.removeAllChildren()
             if playback.restedAt == nil {
                 // Stepped to the tick at or past the frame's time, and drawn
@@ -749,6 +1121,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
             playback.restedAt = nil
             playback.eventCursor = 0
             playback.kicked = []
+            playback.aimDrawn = false
             beginPutt(playback)
         }
     }
@@ -809,7 +1182,7 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
         ring.fillColor = .clear
         ring.lineWidth = layout.line(Self.kickerRingUnits)
         ring.position = layout.point(kicker.center)
-        labelLayer.addChild(ring)
+        ballLayer.addChild(ring)
         let grow = SKAction.scale(to: Self.kickerPulseScale, duration: Self.kickerPulseDuration)
         grow.timingMode = .easeOut
         ring.run(.sequence([.group([grow, .fadeOut(withDuration: Self.kickerPulseDuration)]), .removeFromParent()]))
@@ -819,12 +1192,17 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     private func drop(into cup: CoursePoint, layout: MiniGolfDrawing.Layout) {
         guard let sprite = ballSprite else { return }
         ballSprite = nil
-        let parts: [SKAction] = [.move(to: spritePosition(layout.point(cup), layout), duration: Self.dropDuration),
-                                 .scale(to: Self.dropScale, duration: Self.dropDuration),
-                                 .fadeOut(withDuration: Self.dropDuration)]
+        followTarget = CGPoint(x: cup.x, y: cup.y)
+        // The slide eases out: a ball drawn in from beside the cup (up to
+        // `cupCaptureRadius` off, rolling fast) keeps its momentum into the
+        // hole instead of stopping dead first (review, Phase 15.5 Part B).
+        let slide = SKAction.move(to: spritePosition(layout.point(cup), layout), duration: Self.dropDuration)
+        slide.timingMode = .easeOut
+        let shrink: [SKAction] = [.scale(to: Self.dropScale, duration: Self.dropDuration),
+                                  .fadeOut(withDuration: Self.dropDuration)]
         // A group's timing mode doesn't reach its actions: each eases.
-        for part in parts { part.timingMode = .easeIn }
-        sprite.run(.sequence([.group(parts), .removeFromParent()]))
+        for part in shrink { part.timingMode = .easeIn }
+        sprite.run(.sequence([.group([slide] + shrink), .removeFromParent()]))
     }
 
     /// At rest, the ball goes where the record says (a no-op on the
@@ -871,6 +1249,13 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
                 guard let self else { return }
                 self.playback = nil
                 self.drawStatic()
+                // On the same hole (my ball back on the tee) the camera cuts
+                // to it while the ball is faded out; a new hole opened on
+                // its overview in the redraw.
+                if !changesCourse, let course = self.cameraCourse, let frames = self.frames(for: course),
+                   let ball = self.staticBoard?.ball {
+                    self.snapFollow(to: ball, course: course, frames: frames)
+                }
                 self.fadingLayers(changesCourse).forEach { $0.run(.fadeIn(withDuration: half)) }
             },
             .wait(forDuration: half),
@@ -878,14 +1263,14 @@ final class MiniGolfScene: SKScene, GameSceneProtocol {
     }
 
     private func fadingLayers(_ changesCourse: Bool) -> [SKNode] {
-        changesCourse ? [courseLayer, ballLayer, labelLayer] : [ballLayer, labelLayer]
+        changesCourse ? [courseLayer, ballLayer, labelLayer, controlsLayer] : [ballLayer, labelLayer]
     }
 
     /// Stops a playback and its end, leaving every layer opaque.
     private func cancelPlayback() {
         playback = nil
         removeAction(forKey: Self.settleKey)
-        for layer in [courseLayer, ballLayer, labelLayer] {
+        for layer in [courseLayer, ballLayer, labelLayer, controlsLayer] {
             layer.removeAllActions()
             layer.alpha = 1
         }

@@ -10,6 +10,11 @@
 //  - POT: the ids that dropped, ascending (0 is the cue)
 //  - FC: the first ball the cue touched, or empty
 //  - POS: "id:x,y" for every ball left, ascending, joined by ";"
+//  - FACES (Phase 15.75 Part D), only when present: "id:x,y,z,w" for balls
+//    on the table as the shot began, ascending, joined by ";": each ball's
+//    orientation in the table's frame, its unit quaternion in hundredths
+//    with w ≥ 0. Presentation only, so the turn's replay starts from the
+//    faces its shooter saw; replay checks its form, never its meaning.
 //
 //  The shooter's device simulates the shot and reports the outcome; replay
 //  never simulates. The rules follow from POT and FC alone. Positions are
@@ -76,6 +81,36 @@ public struct EightBallEngine: GameEngine, Equatable {
         }
     }
 
+    /// A ball's orientation as the shot began, in the table's frame (x
+    /// along the table, y across it, z up): its unit quaternion in
+    /// hundredths, w ≥ 0 (q and −q are one rotation). All four parts travel:
+    /// rebuilding w from the others magnifies rounding where w is small.
+    /// Presentation only: the scene turns it into the ball's faces.
+    public struct Face: Equatable, Sendable {
+        public var id: Int
+        public var x: Int
+        public var y: Int
+        public var z: Int
+        public var w: Int
+
+        public init(id: Int, x: Int, y: Int, z: Int, w: Int) {
+            self.id = id
+            self.x = x
+            self.y = y
+            self.z = z
+            self.w = w
+        }
+
+        /// A unit quaternion rounded to hundredths: each part −100…100, w ≥ 0,
+        /// and its squares summing to within `faceTolerance` of 100².
+        public var isUnit: Bool {
+            let most = EightBallEngine.maxFace
+            // The range first: squaring a received huge number would trap.
+            guard [x, y, z].allSatisfy({ (-most...most).contains($0) }), (0...most).contains(w) else { return false }
+            return abs(x * x + y * y + z * z + w * w - most * most) <= EightBallEngine.faceTolerance
+        }
+    }
+
     /// One shot. Fields a place in the history doesn't keep are nil.
     public struct Move: Equatable, Sendable {
         public var input: Input?
@@ -83,12 +118,16 @@ public struct EightBallEngine: GameEngine, Equatable {
         public var firstContact: Int?
         /// nil when stripped, and when no ball is left (both spell "").
         public var positions: [PoolBall]?
+        /// The faces as the shot began, by ascending id; nil when stripped
+        /// or never recorded (an older app). Never empty.
+        public var faces: [Face]?
 
-        public init(input: Input?, potted: [Int], firstContact: Int?, positions: [PoolBall]?) {
+        public init(input: Input?, potted: [Int], firstContact: Int?, positions: [PoolBall]?, faces: [Face]? = nil) {
             self.input = input
             self.potted = potted
             self.firstContact = firstContact
             self.positions = positions
+            self.faces = faces
         }
     }
 
@@ -110,6 +149,12 @@ public struct EightBallEngine: GameEngine, Equatable {
     public static let maxPower = 1000
     /// A spin component at the cue ball's edge (`ShotSpin`).
     public static let maxSpin = 100
+    /// A face component for a whole unit (`Face`).
+    public static let maxFace = 100
+    /// How far a rounded face's squares may sum from `maxFace`²: rounding
+    /// four parts of a unit by half a hundredth each moves it by at most
+    /// Σ|part| + 1 ≤ 201.
+    public static let faceTolerance = 201
     /// Resting balls may overlap by this much: each coordinate is rounded at rest.
     public static let overlapTolerance = 2
     /// Nearest-placement search step, in table units.
@@ -130,6 +175,8 @@ public struct EightBallEngine: GameEngine, Equatable {
     private var positions: [PoolBall]? = PoolTable.rack.sorted { $0.id < $1.id }
     /// Where the newest move's turn began.
     private var turnStart: [PoolBall]? = PoolTable.rack.sorted { $0.id < $1.id }
+    /// The faces the newest turn's first shot recorded, if it did.
+    private var turnFaces: [Face]?
     /// Who played the newest move.
     private var lastShooter: Int?
     /// The newest move's turn, shot by shot.
@@ -166,11 +213,17 @@ public struct EightBallEngine: GameEngine, Equatable {
     /// shots from here (`newestTurn`), then snaps to `latestPositions`.
     public var turnStartPositions: [PoolBall] { turnStart ?? [] }
 
+    /// The faces the newest turn began with, as its first shot recorded
+    /// them: the receiver turns `turnStartPositions`' balls to these before
+    /// replaying. nil when that shot carries none (an older app).
+    public var turnStartFaces: [Face]? { turnFaces }
+
     // MARK: - Codec
 
     public static func decodeMove(_ s: String) -> Move? {
         let fields = s.split(separator: "|", omittingEmptySubsequences: false)
-        guard fields.count == 4 else { return nil }
+        // FACES is written only when present, so a fifth field is never empty.
+        guard fields.count == 4 || (fields.count == 5 && !fields[4].isEmpty) else { return nil }
         var move = Move(input: nil, potted: [], firstContact: nil, positions: nil)
 
         if !fields[0].isEmpty {
@@ -213,6 +266,18 @@ public struct EightBallEngine: GameEngine, Equatable {
             guard isStrictlyAscending(balls.map(\.id)) else { return nil }
             move.positions = balls
         }
+        if fields.count == 5 {
+            var faces: [Face] = []
+            for entry in fields[4].split(separator: ";", omittingEmptySubsequences: false) {
+                let idAndFace = entry.split(separator: ":", omittingEmptySubsequences: false)
+                guard idAndFace.count == 2, let id = decodeNumber(idAndFace[0]), id >= 0,
+                      let parts = allPresent(idAndFace[1].split(separator: ",", omittingEmptySubsequences: false)
+                        .map({ decodeNumber($0) })), parts.count == 4 else { return nil }
+                faces.append(Face(id: id, x: parts[0], y: parts[1], z: parts[2], w: parts[3]))
+            }
+            guard isStrictlyAscending(faces.map(\.id)) else { return nil }
+            move.faces = faces
+        }
         return move
     }
 
@@ -225,7 +290,8 @@ public struct EightBallEngine: GameEngine, Equatable {
         let potted = m.potted.map(String.init).joined(separator: ",")
         let firstContact = m.firstContact.map(String.init) ?? ""
         let positions = (m.positions ?? []).map { "\($0.id):\($0.x),\($0.y)" }.joined(separator: ";")
-        return [input, potted, firstContact, positions].joined(separator: "|")
+        let faces = (m.faces ?? []).map { "\($0.id):\($0.x),\($0.y),\($0.z),\($0.w)" }.joined(separator: ";")
+        return ([input, potted, firstContact, positions] + (faces.isEmpty ? [] : [faces])).joined(separator: "|")
     }
 
     /// A canonical decimal: an optional minus sign, no "+", "-0", leading
@@ -252,6 +318,15 @@ public struct EightBallEngine: GameEngine, Equatable {
             // Unknown positions mean an older move, which may not carry an
             // input at all; `replay` rejects it there.
             if let placement = input.placement, positions != nil, !isLegalPlacement(placement) { return false }
+        }
+        if let faces = move.faces {
+            // Only a shot carries faces: each of a ball on the table as it
+            // began (the cue too once placed), one spelling each.
+            guard let input = move.input, !faces.isEmpty, Self.isStrictlyAscending(faces.map(\.id)),
+                  faces.allSatisfy({ face in
+                      face.isUnit && (onTable.indices.contains(face.id) && onTable[face.id]
+                                          || face.id == 0 && input.placement != nil)
+                  }) else { return false }
         }
         // The cue is always on the table when a shot starts.
         guard move.potted.allSatisfy({ $0 == 0 || isObjectBallOnTable($0) }) else { return false }
@@ -397,6 +472,7 @@ public struct EightBallEngine: GameEngine, Equatable {
 
         if lastShooter != player {
             turnStart = positions
+            turnFaces = move.faces
             newestTurn = []
             lastShooter = player
         }
@@ -454,7 +530,8 @@ public struct EightBallEngine: GameEngine, Equatable {
     }
 
     /// `moves` cut to the fields each place keeps:
-    /// - the newest move: everything
+    /// - the newest move: everything but FACES, unless it starts its turn
+    /// - the newest turn's first move: FACES too, when it has them
     /// - the newest turn's other moves: INPUT, POT and FC
     /// - the previous turn's last move: POT, FC and POS
     /// - every older move: POT and FC
@@ -487,7 +564,8 @@ public struct EightBallEngine: GameEngine, Equatable {
             if keepsInput, move.input == nil { return nil }
             if keepsPositions, move.positions == nil, !emptied[index] { return nil }
             forms.append(Move(input: keepsInput ? move.input : nil, potted: move.potted,
-                              firstContact: move.firstContact, positions: keepsPositions ? move.positions : nil))
+                              firstContact: move.firstContact, positions: keepsPositions ? move.positions : nil,
+                              faces: index == turnStart ? move.faces : nil))
         }
         return forms
     }

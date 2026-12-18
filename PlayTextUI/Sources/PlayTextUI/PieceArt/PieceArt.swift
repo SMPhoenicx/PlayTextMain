@@ -9,12 +9,14 @@
 //
 //  Game Night style (UIUX §11): matte chips (a contact shadow, a darker edge,
 //  a raised face, an optional ring) and marks with a darker drop, no
-//  highlights, gloss or gradients. Chess pieces are flat silhouettes over the
+//  highlights, gloss or gradients, except 8-Ball's balls, which are lit
+//  spheres (see `drawPoolBall`). Chess pieces are flat silhouettes over the
 //  same drop, cream ones outlined in `markDark` (see `drawChessPiece`).
 //  Crazy 8 cards are cream with a `line` hairline (see `drawCardFace`).
 //
 
 import CoreText
+import os
 import PlayTextCore
 import SpriteKit
 import UIKit
@@ -108,15 +110,17 @@ public enum PieceArt {
             drawMine(in: rect, base: base, ctx: ctx, traits: traits)
         case .dart(let view):
             switch view {
-            case .held:  drawHeldDart(in: rect, base: base, ctx: ctx)
+            case .held:  drawHeldDart(in: rect, base: base, ctx: ctx, traits: traits)
             case .stuck: drawStuckDart(in: rect, base: base, ctx: ctx, traits: traits)
             }
         case .letterTile(let letter):
             drawLetterTile(letter, in: rect, base: base, ctx: ctx, traits: traits)
         case .poolBall(let id):
             drawPoolBall(id, in: rect, ctx: ctx, traits: traits)
+        case .spinBall:
+            drawSpinBall(in: rect, ctx: ctx, traits: traits)
         case .golfBall:
-            drawPoolBall(0, in: rect, ctx: ctx, traits: traits)
+            drawGolfBall(in: rect, ctx: ctx, traits: traits)
         case .flag:
             drawFlag(in: rect, base: base, ctx: ctx, traits: traits)
         case .sounding(let count):
@@ -134,55 +138,272 @@ public enum PieceArt {
 
     // MARK: - Pool balls
 
-    /// The shadow sits this fraction of the diameter below the ball.
-    public static let poolBallShadowDrop: CGFloat = 0.12
-    /// The rim's darkening and width, as a fraction of the diameter.
-    private static let poolRimLightness = -0.12
-    private static let poolRimWidth: CGFloat = 0.06
-    /// A soft highlight up and to the left: its size, its top-left corner
-    /// from the ball's, and its height over its width.
-    private static let poolHighlightAlpha: CGFloat = 0.35
-    private static let poolHighlightSize: CGFloat = 0.3
-    private static let poolHighlightOffset = CGPoint(x: 0.2, y: 0.14)
-    private static let poolHighlightAspect: CGFloat = 0.8
+    // A pool ball is a lit sphere (Phase 15.6 Part A, UIUX §2's one
+    // exception to the matte rule): a contact shadow cast away from the
+    // light, then `PoolBallRaster`'s ball facing the viewer (`PoolBallOrientation.front`). Its
+    // markings come from a skin, an equirectangular (2:1) map of its surface.
 
-    /// A ball's color: yellow for the 1 to the 7, purple for the 9 to the
-    /// 15, `markDark` for the 8 and cream for the cue.
+    /// The contact shadow: an ellipse with these semi-axes (fractions of
+    /// the ball's radius), its center this far right and down of the ball's.
+    /// The scene's shadow sprite (`PoolBallShader.shadowTexture`) reads them too.
+    static let poolShadowSize = CGSize(width: 0.95, height: 0.82)
+    static let poolShadowOffset = CGPoint(x: 0.22, y: 0.30)
+
+    /// The room a ball's rect leaves for its shadow, as a fraction of the
+    /// diameter: the rect is `1 + poolBallShadowDrop` diameters tall, the
+    /// ball at its top, and a square sprite splits the extra width either
+    /// side, so the shadow's reach right counts double. 0.17 today.
+    public static let poolBallShadowDrop: CGFloat = max(
+        poolShadowOffset.x + poolShadowSize.width - 1,
+        (poolShadowOffset.y + poolShadowSize.height - 1) / 2)
+
+    /// A ball's color: 1 to 7 yellow, blue, red, purple, orange, green and
+    /// maroon, 9 to 15 the same as stripes, `markDark` for the 8 and cream
+    /// for the cue.
     public static func poolBallColor(_ id: Int) -> UIColor {
         let theme = Theme.current
         switch id {
-        case 1...7:  return theme.poolYellow
-        case 9...15: return theme.poolPurple
+        case 1, 9:   return theme.poolYellow
+        case 2, 10:  return theme.poolBlue
+        case 3, 11:  return theme.poolRed
+        case 4, 12:  return theme.poolPurple
+        case 5, 13:  return theme.poolOrange
+        case 6, 14:  return theme.poolGreen
+        case 7, 15:  return theme.poolMaroon
         case 8:      return theme.markDark
         default:     return theme.markCream
         }
     }
 
-    /// A plain ball in its color, with no number or stripe, so it looks
-    /// the same however it turns: a rolling ball needs no spin.
+    /// The ball's square in a pool ball's rect: at the top, the shadow's
+    /// room below.
+    private static func poolBallSquare(in rect: CGRect) -> CGRect {
+        let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
+        return CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
+                      width: diameter, height: diameter)
+    }
+
+    private static func drawPoolShadow(under ball: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let r = ball.width / 2
+        ctx.setFillColor(Theme.current.poolBallShadow.resolvedColor(with: traits).cgColor)
+        ctx.fillEllipse(in: CGRect(x: ball.midX + r * (poolShadowOffset.x - poolShadowSize.width),
+                                   y: ball.midY + r * (poolShadowOffset.y - poolShadowSize.height),
+                                   width: 2 * r * poolShadowSize.width, height: 2 * r * poolShadowSize.height))
+    }
+
     private static func drawPoolBall(_ id: Int, in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let ball = poolBallSquare(in: rect)
+        let diameter = ball.width
+        drawPoolShadow(under: ball, ctx: ctx, traits: traits)
+
+        // At the device's pixel size, so the raster is drawn 1:1.
+        let device = ctx.userSpaceToDeviceSpaceTransform
+        let pixels = Int((diameter * hypot(device.a, device.b)).rounded())
+        guard let image = PoolBallRaster.image(id: id, diameter: pixels,
+                                               orientation: PoolBallOrientation.front, traits: traits)
+        else { return }
+        // `draw(_:in:)` paints y up; the context is y down.
+        ctx.saveGState()
+        ctx.translateBy(x: ball.minX, y: ball.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(origin: .zero, size: ball.size))
+        ctx.restoreGState()
+    }
+
+    // MARK: Skins
+
+    /// A skin's width in pixels at scale 1; it is half as tall. May drop to
+    /// 256 if digits shimmer in the scene (Part B).
+    public static let skinWidth = 512
+    /// A stripe's band, either side of the equator, as a fraction of the
+    /// skin's height (±32° of latitude).
+    private static let stripeBand: CGFloat = 0.18
+    /// A number disc's angular radius in radians: on a 2:1 map it's this
+    /// over π of the height, the same both ways.
+    private static let discRadius: CGFloat = 0.5
+    /// The discs' longitudes, as fractions of the width. Nothing goes near
+    /// 0 or 1, where the map's two edges meet on the ball.
+    private static let discPositions: [CGFloat] = [0.25, 0.75]
+    /// The digits' font size over the disc's radius, for one digit and two.
+    private static let oneDigitSize: CGFloat = 1.3
+    private static let twoDigitSize: CGFloat = 1.05
+    /// The cue ball's red dots, over the disc's radius.
+    private static let cueDotRadius: CGFloat = 0.35
+
+    private struct SkinKey: Hashable {
+        let id: Int
+        let style: UIUserInterfaceStyle
+    }
+
+    private static let skinCache = OSAllocatedUnfairLock<[SkinKey: PoolBallSkin]>(uncheckedState: [:])
+
+    /// Ball `id`'s skin (Phase 15.6 Part A): `skinWidth` × `skinWidth / 2`
+    /// pixels at scale 1, north up, longitude left to right. Solids are their
+    /// color all over; stripes are cream with the color in a band round the
+    /// equator; two cream discs on the equator hold the number in `markDark`;
+    /// the cue has a `danger` dot at each disc. nil only if Core Graphics
+    /// can't make the bitmap.
+    public static func poolBallSkin(_ id: Int, traits: UITraitCollection) -> UIImage? {
+        poolBallSkinPixels(id, traits: traits)?.image.map { UIImage(cgImage: $0, scale: 1, orientation: .up) }
+    }
+
+    /// The skin's bytes, cached per id and style. Only the bytes are kept
+    /// (512 KB a skin at 512 wide): the raster reads them, and an image is
+    /// made from them on request.
+    static func poolBallSkinPixels(_ id: Int, traits: UITraitCollection) -> PoolBallSkin? {
+        let key = SkinKey(id: id, style: traits.userInterfaceStyle)
+        if let cached = skinCache.withLockUnchecked({ $0[key] }) { return cached }
+
+        let width = skinWidth, height = skinWidth / 2
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let drew = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            // y down, like every other PieceArt drawing: row 0 is north.
+            ctx.translateBy(x: 0, y: CGFloat(height))
+            ctx.scaleBy(x: 1, y: -1)
+            drawSkin(id, size: CGSize(width: width, height: height), ctx: ctx, traits: traits)
+            return true
+        }
+        guard drew else { return nil }
+        let skin = PoolBallSkin(bytes: bytes, width: width, height: height)
+        skinCache.withLockUnchecked { $0[key] = skin }
+        return skin
+    }
+
+    private static func drawSkin(_ id: Int, size: CGSize, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let cream = theme.markCream.resolvedColor(with: traits).cgColor
+        let color = poolBallColor(id).resolvedColor(with: traits).cgColor
+        let striped = id > 8
+
+        ctx.setFillColor(striped ? cream : color)
+        ctx.fill(CGRect(origin: .zero, size: size))
+        if striped {
+            ctx.setFillColor(color)
+            ctx.fill(CGRect(x: 0, y: size.height * (0.5 - stripeBand), width: size.width,
+                            height: size.height * 2 * stripeBand))
+        }
+
+        let radius = discRadius / .pi * size.height
+        for u in discPositions {
+            let center = CGPoint(x: u * size.width, y: size.height / 2)
+            func disc(_ r: CGFloat) -> CGRect { CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r) }
+            if id == 0 {
+                ctx.setFillColor(theme.danger.resolvedColor(with: traits).cgColor)
+                ctx.fillEllipse(in: disc(radius * cueDotRadius))
+                continue
+            }
+            ctx.setFillColor(cream)
+            ctx.fillEllipse(in: disc(radius))
+            let font = Theme.sceneFont(.title, size: radius * (id > 9 ? twoDigitSize : oneDigitSize))
+            drawSkinDigits(String(id), font: font, color: theme.markDark.resolvedColor(with: traits),
+                           at: center, ctx: ctx)
+        }
+    }
+
+    /// `text` at its font size, its ink centered on `center`, upright in a
+    /// y-down context.
+    private static func drawSkinDigits(_ text: String, font: UIFont, color: UIColor, at center: CGPoint,
+                                       ctx: CGContext) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: -ink.midX, y: -ink.midY)
+        ctx.textMatrix = .identity
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
+
+    // MARK: - Mini Golf's ball
+
+    /// Today's flat ball, until Phase 15.5 Part G makes it a chip: cream
+    /// with a darker rim, a soft glint at the top left and a shadow
+    /// `golfBallShadowDrop` of its diameter below. It shares the pool ball's
+    /// rect (`PoolTableDrawing.ballRect` and `ballSprite`), so it sizes
+    /// itself by the pool ball's room and sits at the rect's top.
+    private static let golfBallShadowDrop: CGFloat = 0.12
+    /// The rim's darkening and width, as a fraction of the diameter.
+    /// The spin pad's ball: the crescent's shade under the whole ball, the
+    /// lit side over it in plain cream, then the glint, each a path
+    /// (`PoolBallRaster`'s outlines), so the edges stay sharp however large
+    /// the pad draws it. The colors are the raster's: cream times
+    /// `crescentShade`, and cream plus `highlightStrength`.
+    private static func drawSpinBall(in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let ball = poolBallSquare(in: rect)
+        drawPoolShadow(under: ball, ctx: ctx, traits: traits)
+        let cream = Theme.current.markCream.resolvedColor(with: traits)
+        // The outlines are y up on the unit disc; the context is y down.
+        func path(_ outline: [SIMD2<Float>]) -> CGPath {
+            let shape = CGMutablePath()
+            shape.addLines(between: outline.map {
+                CGPoint(x: ball.midX + CGFloat($0.x) * ball.width / 2, y: ball.midY - CGFloat($0.y) * ball.height / 2)
+            })
+            shape.closeSubpath()
+            return shape
+        }
+
+        ctx.setFillColor(lit(cream, times: CGFloat(PoolBallRaster.crescentShade), plus: 0))
+        ctx.fillEllipse(in: ball)
+        ctx.setFillColor(cream.cgColor)
+        ctx.addPath(path(PoolBallRaster.litOutline))
+        ctx.fillPath()
+        ctx.setFillColor(lit(cream, times: 1, plus: CGFloat(PoolBallRaster.highlightStrength)))
+        ctx.addPath(path(PoolBallRaster.glintOutline))
+        ctx.fillPath()
+    }
+
+    /// `color` lit as the raster lights a skin: each channel times `times`,
+    /// plus `plus`, at most 1.
+    private static func lit(_ color: UIColor, times: CGFloat, plus: CGFloat) -> CGColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func channel(_ x: CGFloat) -> CGFloat { min(x * times + plus, 1) }
+        return UIColor(red: channel(r), green: channel(g), blue: channel(b), alpha: a).cgColor
+    }
+
+    private static let golfRimLightness = -0.12
+    private static let golfRimWidth: CGFloat = 0.06
+    /// The glint: its alpha, its size, its top-left corner from the ball's,
+    /// and its height over its width.
+    private static let golfHighlightAlpha: CGFloat = 0.35
+    private static let golfHighlightSize: CGFloat = 0.3
+    private static let golfHighlightOffset = CGPoint(x: 0.2, y: 0.14)
+    private static let golfHighlightAspect: CGFloat = 0.8
+
+    private static func drawGolfBall(in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
         let theme = Theme.current
         let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
-        let drop = diameter * poolBallShadowDrop
-        let ball = CGRect(x: rect.midX - diameter / 2, y: rect.midY - (diameter + drop) / 2,
+        let drop = diameter * golfBallShadowDrop
+        let ball = CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
                           width: diameter, height: diameter)
-        let color = poolBallColor(id).resolvedColor(with: traits)
+        let color = theme.markCream.resolvedColor(with: traits)
 
         ctx.setFillColor(theme.contactShadow.resolvedColor(with: traits).cgColor)
         ctx.fillEllipse(in: ball.offsetBy(dx: 0, dy: drop))
         ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: ball)
 
-        let rimWidth = diameter * poolRimWidth
-        ctx.setStrokeColor(color.adjustingOKLCHLightness(by: poolRimLightness).cgColor)
+        let rimWidth = diameter * golfRimWidth
+        ctx.setStrokeColor(color.adjustingOKLCHLightness(by: golfRimLightness).cgColor)
         ctx.setLineWidth(rimWidth)
         ctx.strokeEllipse(in: ball.insetBy(dx: rimWidth / 2, dy: rimWidth / 2))
 
-        let glint = diameter * poolHighlightSize
-        ctx.setFillColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(poolHighlightAlpha).cgColor)
-        ctx.fillEllipse(in: CGRect(x: ball.minX + diameter * poolHighlightOffset.x,
-                                   y: ball.minY + diameter * poolHighlightOffset.y,
-                                   width: glint, height: glint * poolHighlightAspect))
+        let glint = diameter * golfHighlightSize
+        ctx.setFillColor(theme.onAccent.resolvedColor(with: traits).withAlphaComponent(golfHighlightAlpha).cgColor)
+        ctx.fillEllipse(in: CGRect(x: ball.minX + diameter * golfHighlightOffset.x,
+                                   y: ball.minY + diameter * golfHighlightOffset.y,
+                                   width: glint, height: glint * golfHighlightAspect))
     }
 
     // MARK: - Mini Golf's flag
@@ -297,131 +518,130 @@ public enum PieceArt {
 
     // MARK: - Dart
 
-    // Every view is drawn once in the edge color `markDrop` lower, then in
-    // the base color (rule 5, like the marks). Fractions are of the rect's
-    // short side, and every part stays inside half of it, so the corners
-    // stay clear.
+    // The arcade handoff's darts (Phase 15.6 Part D). Every part draws three
+    // times, top layer last: a `contactShadow` copy, the edge color (the base
+    // at `edgeLightness`) a little lower, then the face.
 
-    /// The held dart's needle width.
-    private static let dartNeedleWidth: CGFloat = 0.025
+    /// Stuck, end on: the radius r of the X as a fraction of the rect's side.
+    /// The flights reach 1.1 r and the shadow another 0.22 r, inside the
+    /// rect at any twist.
+    public static let stuckDartRadius: CGFloat = 0.34
+    /// Each flight is an ellipse this wide and long (semi-axes, per r),
+    /// centered `stuckFlightCenter` r out from the shaft.
+    private static let stuckFlightHalfWidth: CGFloat = 0.22
+    private static let stuckFlightHalfLength: CGFloat = 0.55
+    private static let stuckFlightCenter: CGFloat = 0.55
+    /// The shaft's end at the center, `markDark`, per r.
+    private static let stuckHub: CGFloat = 0.2
+    /// The shadow's offset (right, down) and the edge's drop, per r: the
+    /// handoff's (1.4, 2) and 1.2 pt at r = 11.
+    private static let stuckShadowOffset = CGSize(width: 0.127, height: 0.182)
+    private static let stuckEdgeDrop: CGFloat = 0.109
 
-    /// In hand, from behind (y down from the rect's top): the needle and a
-    /// foreshortened barrel and shaft, then the hub the flights spread from.
-    private static let heldNeedle: (top: CGFloat, end: CGFloat) = (0.05, 0.15)
+    /// In hand, top down, tip up: the handoff's shape in a box `heldDartBox`
+    /// units tall (its 150 plus the shadow's drop), which fills the rect's
+    /// height. x is from the center line, y down from the tip.
+    private static let heldDartBox: CGFloat = 155
+    /// Half the flights' span, the dart's widest part.
+    private static let heldDartHalfWidth: CGFloat = 22
+    private static let heldShadowDrop: CGFloat = 5
+    private static let heldEdgeDrop: CGFloat = 2
+    private static let heldNeedle: [CGPoint] = [CGPoint(x: -1.6, y: 0), CGPoint(x: 1.6, y: 0),
+                                                CGPoint(x: 2.4, y: 34), CGPoint(x: -2.4, y: 34)]
+    private static let heldBarrel = CGRect(x: -7, y: 34, width: 14, height: 44)
+    private static let heldBarrelCorner: CGFloat = 5
+    private static let heldShaft = CGRect(x: -3, y: 78, width: 6, height: 24)
+    private static let heldFlights: [CGPoint] = [CGPoint(x: 0, y: 92), CGPoint(x: 22, y: 124),
+                                                 CGPoint(x: 22, y: 150), CGPoint(x: 0, y: 136),
+                                                 CGPoint(x: -22, y: 150), CGPoint(x: -22, y: 124)]
+    /// The barrel's grip lines (their tops) and height, in cream's edge color.
+    private static let heldGripTops: [CGFloat] = [44, 52, 60, 68]
+    private static let heldGripHeight: CGFloat = 2.2
+    /// The flights' center line, in the seat's edge color.
+    private static let heldSpine: (top: CGFloat, bottom: CGFloat, width: CGFloat) = (96, 140, 2)
     /// How far above the rect's center the held dart's tip is, as a fraction
-    /// of the side, so a scene can measure a throw from the tip.
-    public static var heldDartTip: CGFloat { 0.5 - heldNeedle.top }
-    private static let heldBarrel: (top: CGFloat, bottom: CGFloat, half: CGFloat) = (0.13, 0.36, 0.05)
-    private static let heldShaft: (bottom: CGFloat, half: CGFloat) = (0.64, 0.022)
-    private static let heldHub: CGFloat = 0.62
-    /// The near flights reach down and out, the far ones up and out behind
-    /// the shaft: each (angle from straight down, length, half-width).
-    private static let heldNearFlight: (angle: CGFloat, length: CGFloat, half: CGFloat) = (0.62, 0.33, 0.11)
-    private static let heldFarFlight: (angle: CGFloat, length: CGFloat, half: CGFloat) = (2.3, 0.22, 0.08)
+    /// of the rect's height, so a scene can place the hint above it.
+    public static let heldDartTip: CGFloat = 0.5
+    /// The held dart's box units per point for a rect `height` tall, so a
+    /// scene can size what it draws around the dart in the same units.
+    public static func heldDartUnit(height: CGFloat) -> CGFloat { height / heldDartBox }
 
-    /// Stuck, end on: each flight's length and half-width, the round end of
-    /// the shaft at the center, and the shadow's offset down and right.
-    private static let stuckFlight: (length: CGFloat, half: CGFloat) = (0.36, 0.10)
-    private static let stuckHub: CGFloat = 0.07
-    private static let stuckShadow: CGFloat = 0.05
-
-    /// A flight as a kite from `hub` along `angle` (radians clockwise from
-    /// straight down, y down), widest at 0.6 of its length, with a flat back.
-    private static func flight(from hub: CGPoint, angle: CGFloat, length: CGFloat, half: CGFloat) -> CGPath {
-        let along = CGPoint(x: -sin(angle), y: cos(angle))
-        let across = CGPoint(x: -along.y, y: along.x)
-        func point(_ a: CGFloat, _ c: CGFloat) -> CGPoint {
-            CGPoint(x: hub.x + along.x * a + across.x * c, y: hub.y + along.y * a + across.y * c)
-        }
-        let path = CGMutablePath()
-        path.addLines(between: [point(0, 0), point(length * 0.6, half), point(length, half * 0.7),
-                                point(length, -half * 0.7), point(length * 0.6, -half)])
-        path.closeSubpath()
-        return path
-    }
-
-    /// Fills `parts` in order, each `[(path, color)]` pass shifted down by
-    /// its offset. One fill per part, so their windings can't cancel where
-    /// they overlap.
-    private static func fill(_ passes: [(offset: CGFloat, parts: [(CGPath, UIColor)])], ctx: CGContext) {
-        for pass in passes {
-            ctx.saveGState()
-            ctx.translateBy(x: 0, y: pass.offset)
-            for (path, color) in pass.parts {
-                ctx.setFillColor(color.cgColor)
-                ctx.addPath(path)
-                ctx.fillPath()
-            }
-            ctx.restoreGState()
-        }
-    }
-
-    /// In hand, from behind: the needle, barrel and shaft pointing up the
-    /// rect, the far flights behind them in the edge color and the near
-    /// flights over them in the base color.
-    private static func drawHeldDart(in rect: CGRect, base: UIColor, ctx: CGContext) {
-        let side = min(rect.width, rect.height)
-        let origin = CGPoint(x: rect.midX - side / 2, y: rect.midY - side / 2)
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: origin.x + x * side, y: origin.y + y * side) }
-        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
-        let hub = at(0.5, heldHub)
-
-        let needle = CGPath(rect: CGRect(x: at(0.5, 0).x - side * dartNeedleWidth / 2, y: at(0, heldNeedle.top).y,
-                                         width: side * dartNeedleWidth,
-                                         height: (heldNeedle.end - heldNeedle.top) * side), transform: nil)
-        let barrelRect = CGRect(x: at(0.5 - heldBarrel.half, 0).x, y: at(0, heldBarrel.top).y,
-                                width: 2 * heldBarrel.half * side, height: (heldBarrel.bottom - heldBarrel.top) * side)
-        let barrel = CGPath(roundedRect: barrelRect, cornerWidth: heldBarrel.half * side,
-                            cornerHeight: heldBarrel.half * side, transform: nil)
-        let shaft = CGPath(rect: CGRect(x: at(0.5 - heldShaft.half, 0).x, y: barrelRect.maxY,
-                                        width: 2 * heldShaft.half * side,
-                                        height: at(0, heldShaft.bottom).y - barrelRect.maxY), transform: nil)
-        let far = [-1, 1].map { flight(from: hub, angle: CGFloat($0) * heldFarFlight.angle,
-                                       length: heldFarFlight.length * side, half: heldFarFlight.half * side) }
-        let near = [-1, 1].map { flight(from: hub, angle: CGFloat($0) * heldNearFlight.angle,
-                                        length: heldNearFlight.length * side, half: heldNearFlight.half * side) }
-
-        let drop = side * markDrop
-        let shape: [CGPath] = far + [needle, shaft, barrel] + near
-        let outline: [(CGPath, UIColor)] = shape.map { ($0, edge) }
-        var face: [(CGPath, UIColor)] = far.map { ($0, edge) }
-        face += [(needle, edge), (shaft, base), (barrel, base)]
-        face += near.map { ($0, base) }
-        fill([(drop, outline), (0, face)], ctx: ctx)
-    }
-
-    /// Stuck, end on: a soft shadow down and right, then an X of flights
-    /// around the shaft's round end at the rect's center. The two flights
-    /// of one plane are a shade darker, so the X reads as two planes.
-    private static func drawStuckDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
-        let side = min(rect.width, rect.height)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
-        let shade = base.adjustingOKLCHLightness(by: edgeLightness / 2)
-        let flights = (0..<4).map { index in
-            flight(from: center, angle: .pi / 4 + CGFloat(index) * .pi / 2,
-                   length: stuckFlight.length * side, half: stuckFlight.half * side)
-        }
-        let hubRadius = stuckHub * side
-        let hub = CGPath(ellipseIn: CGRect(x: center.x - hubRadius, y: center.y - hubRadius,
-                                           width: 2 * hubRadius, height: 2 * hubRadius), transform: nil)
-
-        let shadow = stuckShadow * side
+    /// Fills each `(path, color)` in order, shifted by `offset`. One fill per
+    /// part, so their windings can't cancel where they overlap.
+    private static func fill(_ parts: [(CGPath, UIColor)], offset: CGSize, ctx: CGContext) {
         ctx.saveGState()
-        ctx.translateBy(x: shadow, y: shadow)
-        ctx.setFillColor(Theme.current.contactShadow.resolvedColor(with: traits).cgColor)
-        for path in flights + [hub] {
+        ctx.translateBy(x: offset.width, y: offset.height)
+        for (path, color) in parts {
+            ctx.setFillColor(color.cgColor)
             ctx.addPath(path)
             ctx.fillPath()
         }
         ctx.restoreGState()
+    }
 
-        let drop = side * markDrop
-        let colors = [base, shade, base, shade]
-        let outline: [(CGPath, UIColor)] = (flights + [hub]).map { ($0, edge) }
-        var face: [(CGPath, UIColor)] = zip(flights, colors).map { ($0, $1) }
-        face.append((hub, edge))
-        fill([(drop, outline), (0, face)], ctx: ctx)
+    /// In hand, from above: the needle, the barrel and shaft, and the
+    /// flights in the seat color, pointing up the rect.
+    private static func drawHeldDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let u = min(rect.height / heldDartBox, rect.width / (2 * heldDartHalfWidth))
+        let tip = CGPoint(x: rect.midX, y: rect.midY - heldDartBox * u / 2)
+        var toRect = CGAffineTransform(a: u, b: 0, c: 0, d: u, tx: tip.x, ty: tip.y)
+        func polygon(_ points: [CGPoint]) -> CGPath {
+            let path = CGMutablePath()
+            path.addLines(between: points, transform: toRect)
+            path.closeSubpath()
+            return path
+        }
+        let needle = polygon(heldNeedle)
+        let barrel = CGPath(roundedRect: heldBarrel, cornerWidth: heldBarrelCorner, cornerHeight: heldBarrelCorner,
+                            transform: &toRect)
+        let shaft = CGPath(rect: heldShaft, transform: &toRect)
+        let flights = polygon(heldFlights)
+
+        let dark = theme.markDark.resolvedColor(with: traits)
+        let cream = theme.markCream.resolvedColor(with: traits)
+        let parts: [(CGPath, UIColor)] = [(needle, dark), (barrel, cream), (shaft, cream), (flights, base)]
+        let shadow = theme.contactShadow.resolvedColor(with: traits)
+        fill(parts.map { ($0.0, shadow) }, offset: CGSize(width: 0, height: heldShadowDrop * u), ctx: ctx)
+        fill(parts.map { ($0.0, $0.1.adjustingOKLCHLightness(by: edgeLightness)) },
+             offset: CGSize(width: 0, height: heldEdgeDrop * u), ctx: ctx)
+        fill(parts, offset: .zero, ctx: ctx)
+
+        let grips = heldGripTops.map {
+            CGPath(rect: CGRect(x: heldBarrel.minX, y: $0, width: heldBarrel.width, height: heldGripHeight),
+                   transform: &toRect)
+        }
+        fill(grips.map { ($0, cream.adjustingOKLCHLightness(by: edgeLightness)) }, offset: .zero, ctx: ctx)
+        ctx.setStrokeColor(base.adjustingOKLCHLightness(by: edgeLightness).cgColor)
+        ctx.setLineWidth(heldSpine.width * u)
+        ctx.move(to: CGPoint(x: 0, y: heldSpine.top).applying(toRect))
+        ctx.addLine(to: CGPoint(x: 0, y: heldSpine.bottom).applying(toRect))
+        ctx.strokePath()
+    }
+
+    /// Stuck, end on: four elliptical flights in an X around the shaft's
+    /// `markDark` end at the rect's center.
+    private static func drawStuckDart(in rect: CGRect, base: UIColor, ctx: CGContext, traits: UITraitCollection) {
+        let theme = Theme.current
+        let r = min(rect.width, rect.height) * stuckDartRadius
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        // One flight pointing up from the center, turned to each arm of the X.
+        let flight = CGRect(x: -stuckFlightHalfWidth * r, y: -(stuckFlightCenter + stuckFlightHalfLength) * r,
+                            width: 2 * stuckFlightHalfWidth * r, height: 2 * stuckFlightHalfLength * r)
+        let flights = (0..<4).map { index in
+            var turn = CGAffineTransform(translationX: center.x, y: center.y)
+                .rotated(by: .pi / 4 + CGFloat(index) * .pi / 2)
+            return CGPath(ellipseIn: flight, transform: &turn)
+        }
+        let shadow = theme.contactShadow.resolvedColor(with: traits)
+        let edge = base.adjustingOKLCHLightness(by: edgeLightness)
+        fill(flights.map { ($0, shadow) },
+             offset: CGSize(width: stuckShadowOffset.width * r, height: stuckShadowOffset.height * r), ctx: ctx)
+        fill(flights.map { ($0, edge) }, offset: CGSize(width: 0, height: stuckEdgeDrop * r), ctx: ctx)
+        fill(flights.map { ($0, base) }, offset: .zero, ctx: ctx)
+        let hub = stuckHub * r
+        fill([(CGPath(ellipseIn: CGRect(x: center.x - hub, y: center.y - hub, width: 2 * hub, height: 2 * hub),
+                      transform: nil), theme.markDark.resolvedColor(with: traits))], offset: .zero, ctx: ctx)
     }
 
     /// Spikes in the edge color radiating to the rect's edge, under a ringless
@@ -1135,7 +1355,7 @@ public enum PieceArt {
             }
             return outline
         case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
-             .mine, .sounding, .dart, .letterTile, .poolBall, .golfBall, .flag:
+             .mine, .sounding, .dart, .letterTile, .poolBall, .spinBall, .golfBall, .flag:
             return nil
         }
     }
@@ -1351,11 +1571,15 @@ public enum PieceArt {
         return texture
     }
 
-    /// Drops every cached texture. `GameViewController` calls it on teardown
-    /// and on a memory warning.
+    /// Drops every cached texture, pool skin, pool ball and the scene's pool
+    /// skins and shadows (`PoolBallShader`). `GameViewController`
+    /// calls it on teardown and on a memory warning.
     @MainActor
     public static func purge() {
         cache.removeAll()
+        skinCache.withLockUnchecked { $0.removeAll() }
+        PoolBallRaster.purge()
+        PoolBallShader.purge()
     }
 }
 

@@ -1,0 +1,9 @@
+{
+  "valid": [
+    {"t": "needLog", "gameId": 3}
+  ],
+  "invalid": [
+    {"t": "needLog"},
+    {"t": "needLog", "gameId": "3"}
+  ]
+}

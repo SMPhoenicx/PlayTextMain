@@ -53,6 +53,8 @@ public struct Theme: Sendable {
     public let winLedge: UIColor
     public let lastMove: UIColor
     public let danger: UIColor
+    /// A pale `danger` for text on a `danger`-tinted fill (Darts' bust slot).
+    public let dangerTint: UIColor
     public let markP1: UIColor
     public let markP2: UIColor
     public let markDark: UIColor
@@ -73,10 +75,19 @@ public struct Theme: Sendable {
     public let boneSquare: UIColor
     /// Mancala's three stone tones.
     public let pebbles: [UIColor]
-    /// 8-Ball's two groups: the 1 to the 7 are yellow, the 9 to the 15
-    /// purple. The cue is `markCream`, the 8 `markDark`.
+    /// 8-Ball's standard set: the 1 to the 7 are yellow, blue, red, purple,
+    /// orange, green and maroon, and the 9 to the 15 repeat them as stripes.
+    /// The cue is `markCream`, the 8 `markDark`.
     public let poolYellow: UIColor
+    public let poolBlue: UIColor
+    public let poolRed: UIColor
     public let poolPurple: UIColor
+    public let poolOrange: UIColor
+    public let poolGreen: UIColor
+    public let poolMaroon: UIColor
+    /// The soft-cornered ellipse a ball casts away from the light: darker
+    /// than `contactShadow`, because a sphere sits on one point.
+    public let poolBallShadow: UIColor
     /// A pocket's black hole and the darker crescent along its top.
     public let poolPocket: UIColor
     public let poolPocketShadow: UIColor
@@ -85,8 +96,7 @@ public struct Theme: Sendable {
     public let poolRail: UIColor
     public let poolRailEdge: UIColor
     public let poolRailGrain: UIColor
-    /// The cue stick's maple shaft and dark wooden butt.
-    public let poolCueShaft: UIColor
+    /// The cue stick's dark wooden butt.
     public let poolCueButt: UIColor
     /// The live bubble's caption bar and its text: dynamic, because the bar
     /// sits in the chat rather than on the felt.

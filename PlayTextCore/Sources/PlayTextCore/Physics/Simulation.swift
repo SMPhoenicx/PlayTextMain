@@ -365,18 +365,21 @@ public struct Simulation: Sendable {
                         drop(i, into: z)
                     }
                 case .cup:
-                    let r2 = tuning.cupCaptureRadius * tuning.cupCaptureRadius
-                    guard swept2 < r2 else {
+                    let capture2 = tuning.cupCaptureRadius * tuning.cupCaptureRadius
+                    let lip = tuning.cupLipRadius ?? tuning.cupCaptureRadius
+                    let lip2 = lip * lip
+                    guard swept2 < max(capture2, lip2) else {
                         if balls[i].lipZone == z { balls[i].lipZone = nil }
                         continue
                     }
                     let v = balls[i].velocity
-                    if v.lengthSquared <= Self.captureSpeedSquared(v, at: p, cup: zone.center, tuning: tuning) {
+                    if swept2 < capture2,
+                       v.lengthSquared <= Self.captureSpeedSquared(v, at: p, cup: zone.center, tuning: tuning) {
                         drop(i, into: z)
-                    } else if balls[i].lipZone != z {
+                    } else if swept2 < lip2, balls[i].lipZone != z {
                         balls[i].lipZone = z
                         balls[i].velocity = Self.lippedOut(v, offset: p - zone.center, deflection: tuning.lipOutDeflection)
-                    } else if (p - zone.center).lengthSquared >= r2 {
+                    } else if balls[i].lipZone == z, (p - zone.center).lengthSquared >= lip2 {
                         balls[i].lipZone = nil
                     }
                 }

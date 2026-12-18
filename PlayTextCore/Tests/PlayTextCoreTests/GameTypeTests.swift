@@ -96,10 +96,10 @@ struct GameTypeTests {
     }
 
     /// A Sea Battle invite nobody has joined: no fleets yet.
-    private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42)
+    private static let openInvite = GameType.seaBattle.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
     /// The joiner's fleet is in, with their claim; the creator places next.
     private static let joinerPlaced = GamePayload(g: GameType.seaBattle.rawValue, p: ["alice", "bob"], m: [],
-                                                  su: [SeaBattleEngineTests.layoutA, nil])
+                                                  su: [SeaBattleEngineTests.layoutA, nil], i: testGameID)
 
     // MARK: - snapshot(payload:)
 
@@ -352,7 +352,7 @@ struct GameTypeTests {
         (.darts, ["0,605", "0,0"], Scores(p1: "110", p2: "0")),
         // Each seat's group and how many of it are down; "Open" before groups.
         (.eightBall, [], Scores(p1: "Open", p2: "Open")),
-        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Purples 0", p2: "Yellows 1")),
+        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Stripes 0", p2: "Solids 1")),
         // Every putt so far, the mover's on the hole in play included.
         (.miniGolf, [], Scores(p1: "0", p2: "0")),
         (.miniGolf, [GameTypeTests.golfRest()], Scores(p1: "1", p2: "0")),
@@ -779,7 +779,7 @@ struct GameTypeTests {
     // The pills show no score in 8-Ball (its rows are drawn), so VoiceOver gets the counts here.
     @Test("8-Ball notes each seat's group and how many are down, or an open table", arguments: [
         ([String](), "Open table."),
-        (GameTypeTests.poolSolids, "Player 1 Purples 0, Player 2 Yellows 1."),
+        (GameTypeTests.poolSolids, "Player 1 Stripes 0, Player 2 Solids 1."),
     ])
     func eightBallNote(moves: [String], note: String) {
         #expect(GameType.eightBall.accessibilityNote(payload: payload(.eightBall, moves: moves)) == note)
@@ -950,7 +950,7 @@ struct GameTypeTests {
 
     @Test("A saved chain of resting putts restores; one with a holed putt doesn't")
     func golfRestorableChain() {
-        let invite = GameType.miniGolf.invitePayload(creatorToken: "bob", seed: Self.golfSeed)
+        let invite = GameType.miniGolf.invitePayload(creatorToken: "bob", seed: Self.golfSeed, id: testGameID)
         let chain = [Self.golfRest(), Self.golfRest()]
 
         #expect(GameType.miniGolf.restorableChain(payload: invite, token: "alice", moves: chain) == chain)
@@ -1005,17 +1005,41 @@ struct GameTypeTests {
         #expect(!GameType.ticTacToe.historyExtends(["4", "0"], to: ["4"]))
     }
 
-    // MARK: - invitePayload(creatorToken:seed:)
+    // MARK: - invitePayload(creatorToken:seed:id:)
 
     @Test("An invite puts the creator in the last seat and leaves the rest open",
           arguments: GameType.allCases)
     func inviteSeatsCreatorLast(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42)
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
 
         #expect(invite.p.count == gameType.seatCount.lowerBound)
         #expect(invite.p.last == "bob")
         #expect(invite.p.dropLast().allSatisfy { $0 == nil })
         #expect(invite.m.isEmpty)
+    }
+
+    @Test("An invite carries the game id it's given", arguments: GameType.allCases)
+    func inviteCarriesGameID(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: "xY-_09ab")
+
+        #expect(invite.i == "xY-_09ab")
+    }
+
+    @Test("Every game's next message keeps the game id", arguments: GameType.allCases)
+    func appendKeepsGameID(gameType: GameType) {
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
+
+        let next = gameType.preparePayloadForAppend(payload: invite.claimingOpenSeat(for: "alice"), newMove: "0")
+
+        #expect(next.i == testGameID)
+    }
+
+    @Test("A fleet set up keeps the game id")
+    func settingUpKeepsGameID() {
+        let placed = Self.openInvite.claimingOpenSeat(for: "alice")
+            .settingUp(seat: 0, with: SeaBattleEngineTests.layoutA)
+
+        #expect(placed.i == testGameID)
     }
 
     // A seeded game's invite also carries its seed.
@@ -1024,22 +1048,22 @@ struct GameTypeTests {
     func inviteMatchesPhase2(gameType: GameType) {
         let config = GameConfig.onTheWire(for: gameType)
 
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: config)
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID, config: config)
 
-        #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: [], c: config.encoded))
+        #expect(invite == GamePayload(g: gameType.rawValue, p: [nil, "bob"], m: [], c: config.encoded, i: testGameID))
     }
 
     @Test("A Crazy 8 invite is a room holding only its creator, not yet ready, with the seed")
     func crazy8Invite() {
-        let invite = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42)
+        let invite = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
 
-        #expect(invite == GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil]))
+        #expect(invite == GamePayload(g: "c8x", p: ["bob"], m: [], s: 42, su: [nil], i: testGameID))
     }
 
     @Test("Only Crazy 8, Anagrams and Mini Golf carry a seed", arguments: GameType.allCases)
     func usesSeed(gameType: GameType) {
         #expect(gameType.usesSeed == [.crazy8, .anagrams, .miniGolf].contains(gameType))
-        #expect((gameType.invitePayload(creatorToken: "bob", seed: 42).s != nil) == gameType.usesSeed)
+        #expect((gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID).s != nil) == gameType.usesSeed)
     }
 
     // MARK: - Crazy 8's room
@@ -1051,7 +1075,7 @@ struct GameTypeTests {
     }
 
     /// The creator's fresh room: nobody else in it and nobody ready.
-    private static let room = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42)
+    private static let room = GameType.crazy8.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)
 
     @Test("A room that hasn't dealt loads with nobody to move", arguments: [
         GameTypeTests.room,
@@ -1106,7 +1130,7 @@ struct GameTypeTests {
 
     @Test("Only a room waits to deal", arguments: GameType.allCases.filter { !$0.joinsBeforePlaying })
     func otherGamesHaveDealt(gameType: GameType) {
-        #expect(gameType.hasDealt(payload: gameType.invitePayload(creatorToken: "bob", seed: 42)))
+        #expect(gameType.hasDealt(payload: gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID)))
     }
 
     // MARK: - seatNeedingSetup(payload:role:)
@@ -1139,7 +1163,7 @@ struct GameTypeTests {
         (.seaBattle, GameTypeTests.joinerPlaced, .seated(0)),
         (.seaBattle, GameTypeTests.openInvite, .spectator),
         (.seaBattle, GameTypeTests.joinerPlaced.settingUp(seat: 1, with: SeaBattleEngineTests.layoutB), .seated(1)),
-        (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42), .joinCandidate(0)),
+        (.ticTacToe, GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID), .joinCandidate(0)),
     ])
     func nobodyElseNeedsSetup(gameType: GameType, payload: GamePayload, role: PlayerRole) {
         #expect(gameType.seatNeedingSetup(payload: payload, role: role) == nil)
@@ -1411,25 +1435,26 @@ struct GameTypeTests {
 
     @Test("An invite carries its config's canonical string")
     func inviteCarriesConfig() {
-        let invite = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, config: Self.misere)
+        let invite = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 42, id: testGameID, config: Self.misere)
 
-        #expect(invite == GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=mis"))
+        #expect(invite == GamePayload(g: "ttt", p: [nil, "bob"], m: [], c: "m=mis", i: testGameID))
     }
 
     @Test("A default config leaves c out of the invite", arguments: GameType.allCases.filter(\.generatedKeys.isEmpty))
     func defaultInviteHasNoConfig(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: GameConfig(defaultsFor: gameType))
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID,
+                                            config: GameConfig(defaultsFor: gameType))
 
         #expect(invite.c == nil)
-        #expect(invite == gameType.invitePayload(creatorToken: "bob", seed: 42))
+        #expect(invite == gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID))
     }
 
     @Test("An Anagrams invite always carries its letters")
     func anagramsInviteCarriesLetters() {
-        let invite = GameType.anagrams.invitePayload(creatorToken: "bob", seed: 42,
+        let invite = GameType.anagrams.invitePayload(creatorToken: "bob", seed: 42, id: testGameID,
                                                      config: .onTheWire(for: .anagrams))
 
-        #expect(invite == GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: "l=rtseac"))
+        #expect(invite == GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: "l=rtseac", i: testGameID))
     }
 
     @Test("A rematch built from a finished game's config keeps it")
@@ -1437,7 +1462,7 @@ struct GameTypeTests {
         let finished = misere(["0", "3", "1", "4", "2"])
         let config = try #require(GameConfig(finished.c, for: .ticTacToe))
 
-        let rematch = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 7, config: config)
+        let rematch = GameType.ticTacToe.invitePayload(creatorToken: "bob", seed: 7, id: testGameID, config: config)
 
         #expect(rematch.c == finished.c)
         #expect(rematch.m.isEmpty)
@@ -1453,7 +1478,7 @@ struct GameTypeAnagramsTests {
     private let game = GameType.anagrams
     /// One each of a, c, e, r, s, t.
     private static let c = "l=\(GameConfig.fixtureLetters)"
-    private static let invite = GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: c)
+    private static let invite = GamePayload(g: "ana", p: [nil, "bob"], m: [], s: 42, c: c, i: testGameID)
 
     /// Both seats claimed, with `rounds` in `su`.
     private func payload(_ rounds: [String?]) -> GamePayload {
@@ -1472,7 +1497,7 @@ struct GameTypeAnagramsTests {
 
     @Test("A real invite loads: it carries a seed and the dealt letters")
     func realInviteLoads() {
-        let invite = game.invitePayload(creatorToken: "bob", seed: 7, config: .onTheWire(for: .anagrams))
+        let invite = game.invitePayload(creatorToken: "bob", seed: 7, id: testGameID, config: .onTheWire(for: .anagrams))
 
         #expect(game.snapshot(payload: invite) != nil)
     }
@@ -1557,7 +1582,8 @@ struct GameTypeAnagramsTests {
 
     @Test("Every other game's player may play exactly on their turn", arguments: GameType.allCases.filter { !$0.playsRounds })
     func canPlayIsTheTurn(gameType: GameType) throws {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID,
+                                            config: .onTheWire(for: gameType))
         let snapshot = try #require(gameType.snapshot(payload: invite))
 
         for player in 1...2 {
@@ -1586,7 +1612,8 @@ struct GameTypeAnagramsTests {
 
         let next = try #require(game.addingRound(["star", "cat"], seat: 0, to: claimed))
 
-        #expect(next == GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: ["star,cat", nil], c: Self.c))
+        #expect(next == GamePayload(g: "ana", p: ["alice", "bob"], m: [], s: 42, su: ["star,cat", nil], c: Self.c,
+                                    i: testGameID))
         #expect(game.canPlay(payload: next, player: 2))
     }
 
@@ -1636,7 +1663,8 @@ struct GameTypeAnagramsTests {
 
     @Test("Games without rounds never build one", arguments: GameType.allCases.filter { !$0.playsRounds })
     func otherGamesHaveNoRounds(gameType: GameType) {
-        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, config: .onTheWire(for: gameType))
+        let invite = gameType.invitePayload(creatorToken: "bob", seed: 42, id: testGameID,
+                                            config: .onTheWire(for: gameType))
 
         #expect(gameType.addingRound([], seat: 0, to: invite) == nil)
         #expect(gameType.roundScores(viewer: 1, round: ["cat"]) == nil)

@@ -159,6 +159,14 @@ class MessagesViewController: MSMessagesAppViewController {
 
     private static let notInGameToast = "You're not part of this game."
     private static let moveFailedToast = "Couldn't send your move. Try again."
+    /// From counting a game to its first achievement toast, where no
+    /// result plays on screen first (my own send, which celebrated from its tap).
+    private static let achievementToastDelay: TimeInterval = 2.0
+    /// From an opened board's result (the confetti starting, or `lose`) to
+    /// its first achievement toast, so the toast follows the celebration.
+    private static let achievementToastAfterResult: TimeInterval = 1.5
+    /// Between achievement toasts: a toast is up for 2.5 s with its fades.
+    private static let achievementToastSpacing: TimeInterval = 2.6
 
     // MARK: - Lifecycle (selectedMessage is the source of truth on open)
 
@@ -272,7 +280,7 @@ class MessagesViewController: MSMessagesAppViewController {
         isTransitioning = false
         // A reused controller reopens on the grid, with Send live again.
         if let menu = currentChild as? HomeMenuViewController {
-            menu.model.setupGame = nil
+            menu.model.setup = nil
             menu.model.isSending = false
         }
         // A placement left by closing the extension: a reused controller
@@ -529,6 +537,13 @@ class MessagesViewController: MSMessagesAppViewController {
             self?.sendInvite(gameType, config: config)
         }, onOpenSettings: { [weak self] in
             self?.showSheet(.settings)
+        }, onShowDetails: { [weak self] in
+            // The setup card's Details: the one place the menu asks for full
+            // height (UIUX §4). willTransition re-routes, and the kept menu
+            // lays the open card out at full height with its picks. A gear
+            // tap whose expansion Messages dropped mustn't open Settings here.
+            self?.pendingSheet = nil
+            self?.requestPresentationStyle(.expanded)
         })
         setChild(menu)
     }
@@ -625,16 +640,16 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     /// A fresh invite with the creator in the last seat, its generated
-    /// options (Anagrams' letters) dealt fresh, so a Rematch gets new ones.
-    /// Only replay needs the seed and the deal to be deterministic, so both
-    /// come from the system RNG. nil, with a toast, if the deal's word list
+    /// options (Anagrams' letters) dealt fresh, so a Rematch gets new ones,
+    /// and a new game id. Only replay needs the seed and the deal to be
+    /// deterministic, so all three come from the system RNG. nil, with a toast, if the deal's word list
     /// won't load.
     private func newInvite(_ gameType: GameType, config: GameConfig) -> GamePayload? {
         var rng = SystemRandomNumberGenerator()
         do {
             let dealt = try config.dealingGeneratedKeys(using: &rng)
             return gameType.invitePayload(creatorToken: PlayerIdentity.token, seed: UInt64.random(in: .min ... .max),
-                                          config: dealt)
+                                          id: GamePayload.newGameID(using: &rng), config: dealt)
         } catch {
             Self.log.error("Dealing an invite failed: \(error.localizedDescription, privacy: .public)")
             showToast("Couldn't start the game. Try again.")
@@ -832,6 +847,9 @@ class MessagesViewController: MSMessagesAppViewController {
                           payload: GamePayload, role: PlayerRole,
                           session: MSSession?, conversation: MSConversation,
                           display: GameDisplay = .opened, base: String?, unsentRound: GamePayload? = nil) {
+        // Every board shown passes here, so this is where a finished game
+        // opened from its bubble counts (a sent one counts in `didSend`).
+        let unlocked = countIfFinished(gameType: gameType, payload: payload, snapshot: snapshot)
         let gameVC: GameViewController
         let scores = gameType.scores(payload: payload, viewer: role.playerNumber)
         let canPlay = role.playerNumber.map { gameType.canPlay(payload: payload, player: $0) } ?? false
@@ -876,6 +894,18 @@ class MessagesViewController: MSMessagesAppViewController {
             gameVC.showSent(moves: payload.m, role: role,
                             currentPlayer: snapshot.currentPlayer, canPlay: canPlay, outcome: snapshot.outcome,
                             scores: scores, finishingSend: display == .finishingSend)
+        }
+        // An opened board plays my result once the opponent's last turn has
+        // replayed, and the toasts wait for it so they can't give it away.
+        // A board that plays no result for me (my own turn) gets the delay.
+        if !unlocked.isEmpty {
+            if display == .opened, replaysEntrance {
+                gameVC.onResultShown = { [weak self] in
+                    self?.showAchievementToasts(unlocked, after: Self.achievementToastAfterResult)
+                }
+            } else {
+                showAchievementToasts(unlocked, after: Self.achievementToastDelay)
+            }
         }
         displayedSession = session
         gameVC.hasUnsentRound = display == .opened && unsentRound != nil
@@ -1287,6 +1317,10 @@ class MessagesViewController: MSMessagesAppViewController {
                          in conversation: MSConversation, base: String?) {
         if let base { SavedTurns.clear(base: base) }
         SavedTurns.removeExpired()
+        // Before the screen check below, so a win counts even if the board
+        // moved on before the send finished. The win celebrated from its tap.
+        showAchievementToasts(countIfFinished(gameType: gameType, payload: payload, snapshot: snapshot),
+                              after: Self.achievementToastDelay)
         // Every round is in: this device's copy has nothing left to repair.
         if gameType.playsRounds, snapshot.outcome != .inProgress, let key = Self.roundKey(payload, in: conversation) {
             FinishedRounds.clear(game: key)
@@ -1318,6 +1352,33 @@ class MessagesViewController: MSMessagesAppViewController {
         let role = PlayerRole.resolve(token: PlayerIdentity.token, seats: payload.p)
         showGame(gameType: gameType, snapshot: snapshot, payload: payload, role: role,
                  session: session, conversation: conversation, display: .finishingSend, base: nil)
+    }
+
+    /// Adds a finished game to this device's stats. `GameStats.record`
+    /// decides whether it counts (once per game id, from my seat); the
+    /// outcome check only spares an in-progress board the store read and
+    /// second replay on every route. Returns the achievements it unlocked,
+    /// for their toasts: once, since a game counts only once.
+    private func countIfFinished(gameType: GameType, payload: GamePayload,
+                                 snapshot: GameType.Snapshot) -> [Achievement] {
+        guard snapshot.outcome != .inProgress,
+              let unlocked = GameStats.record(payload: payload, token: PlayerIdentity.token) else { return [] }
+        let ids = unlocked.map(\.id).joined(separator: ",")
+        Self.log.notice("Counted a finished \(gameType.rawValue, privacy: .public) game, unlocked [\(ids, privacy: .public)]")
+        return unlocked
+    }
+
+    /// "Achievement: Clean 301", one toast per unlock, the first `delay`
+    /// from now and each after the last has gone.
+    private func showAchievementToasts(_ unlocked: [Achievement], after delay: TimeInterval) {
+        for (index, achievement) in unlocked.enumerated() {
+            let start = delay + Double(index) * Self.achievementToastSpacing
+            DispatchQueue.main.asyncAfter(deadline: .now() + start) { [weak self] in
+                // Not into a closing extension.
+                guard let self, self.view.window != nil else { return }
+                self.showToast("Achievement: \(achievement.title)")
+            }
+        }
     }
 
     // MARK: - Child VC swapping

@@ -106,6 +106,27 @@ struct PoolTableTests {
         #expect((result.finalPositions.first?.position.x ?? 0) > Double(PoolTable.width / 2))
     }
 
+    /// GamePigeon's cloth, fit from Suman's recordings (Phase 15.75): a ball
+    /// slows at `c + k·v`, with c = 1000 units/s² and k = 0.4/s. A roll
+    /// from `v0` then lasts ln(1 + k·v0/c)/k and covers (v0 − c·t)/k.
+    @Test("A lone ball rolls as far and as long as GamePigeon's", arguments: [6000.0, 9000.0, 12000.0])
+    func rollMatchesGamePigeon(speed: Double) throws {
+        let c = 1000.0, k = 0.4
+        let seconds = log(1 + k * speed / c) / k
+        let distance = (speed - c * seconds) / k
+        // Down the table's middle from near the head rail, clear of every cushion.
+        let start = 500.0
+        let ball = BallPosition(id: 0, position: Vec2(start, 5000))
+
+        let result = simulate(PoolTable.world, balls: [ball],
+                              shot: Shot(ball: 0, direction: Direction(angle: 0), speed: speed),
+                              tuning: PoolTable.tuning)
+
+        let rest = try #require(result.finalPositions.first)
+        #expect(abs(rest.position.x - start - distance) < distance * 0.05, "rolled \(rest.position.x - start), want \(distance)")
+        #expect(abs(Double(result.ticks) * Simulation.tick - seconds) < 0.25, "took \(Double(result.ticks) / 240) s, want \(seconds)")
+    }
+
     @Test("A lone ball shot any way at full speed drops or stays on the table",
           arguments: [PoolPoint(x: 10000, y: 5000), PoolPoint(x: 400, y: 400), PoolPoint(x: 9700, y: 400),
                       PoolPoint(x: 19500, y: 9600)])
@@ -264,8 +285,10 @@ struct PoolTableTests {
 
     @Test("Soft draw still comes back, though the hit leaves the cue all but stopped")
     func softDrawComesBack() throws {
-        let stunned = try Self.fullHitCueRest(follow: 0, speed: 1900, gap: 2000)
-        let drawn = try Self.fullHitCueRest(follow: -1, speed: 1900, gap: 2000)
+        // Reaches the ball 1240 on at about 530 units/s: the softest shot that
+        // still gets there on the cloth.
+        let stunned = try Self.fullHitCueRest(follow: 0, speed: 2050, gap: 2000)
+        let drawn = try Self.fullHitCueRest(follow: -1, speed: 2050, gap: 2000)
 
         #expect(drawn.x < stunned.x - 200)
     }

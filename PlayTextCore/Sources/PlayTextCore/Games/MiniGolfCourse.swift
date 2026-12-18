@@ -4,8 +4,9 @@
 //
 //  A Mini Golf hole (Phase 15 Part D1): the drawn shapes, in integer course
 //  units, x right and y up, the origin at the grid's bottom-left corner. A
-//  cell is `cellSize` units; a hole uses columns 0..<gridColumns and rows
-//  0..<rows, the tee in row 0 and the cup in the top row.
+//  cell is `cellSize` units; a hole uses columns 0..<columns and rows
+//  0..<rows, the tee in row 0 and the cup in the top row. Since Phase 15.5
+//  Part D it's built from pieces: rooms joined by walled necks, with arms.
 //
 //  Generated from the payload's seed by CourseGenerator. The generator is
 //  wire data, frozen once 1.0 ships (PAYLOAD_POLICY.md rule 2). The physics
@@ -14,6 +15,66 @@
 //
 
 import Foundation
+
+/// One piece of a hole's fairway (Phase 15.5 Part D). Pieces touch only
+/// where the generator joined them, so a neck is walled on both sides and an
+/// arm is a dead end.
+public struct CoursePiece: Equatable, Sendable {
+    public enum Kind: Int, Sendable, CaseIterable {
+        /// The tee's 1-cell pocket in the bottom row, with one fairway neighbor.
+        case tee
+        /// An open rectangle, 2–3 cells a side; a 3×3 room may be a ring
+        /// around a 1-cell island. The cup may be one of its top corners.
+        case room
+        /// A straight run 1–2 cells long and 1 or 2 wide, between the tee,
+        /// rooms and the cup.
+        case neck
+        /// A dead-end run 1 wide and 1–2 long off a room's side.
+        case arm
+        /// The cup's 1-cell pocket, a dead end. Absent when the cup is a room's corner.
+        case cup
+    }
+
+    public let kind: Kind
+    /// By row, then column.
+    public let cells: [CourseCell]
+
+    public init(kind: Kind, cells: [CourseCell]) {
+        self.kind = kind
+        self.cells = cells
+    }
+}
+
+/// Why an obstacle or a slope is where it is (Phase 15.5 Part E): every
+/// feature is placed by one job's rule.
+enum CourseJob: Sendable, Equatable {
+    enum Hill: Sendable, Equatable {
+        /// One cell pushing against the route.
+        case uphill
+        /// One or two cells pushing with it.
+        case downhill
+        /// A 2-long neck's two cells pushing at each other.
+        case valley
+    }
+
+    case neckSlope(Hill)
+    /// An arm's root cell pushing toward its dead end.
+    case trapSlope
+    /// A large obstacle across a room's line.
+    case centerpiece
+    /// Just past a neck's mouth, near its axis.
+    case exitGuard
+    /// A triangle beside a room's line, an edge facing an arm.
+    case deflector
+    /// A kicker of a pair, a bar, or a small triangle, in an arm.
+    case armContent
+    /// A bar angled off a wall near it.
+    case wallBar
+    /// An uphill out of the cup's neck, or something in front of or beside the cup.
+    case cupGuard
+    /// A small block or triangle near the route.
+    case clutter
+}
 
 /// A point on the course, in course units.
 public struct CoursePoint: Equatable, Hashable, Sendable {
@@ -112,23 +173,44 @@ public struct CourseSlope: Equatable, Sendable {
     }
 }
 
-public struct MiniGolfCourse: Equatable, Sendable {
-    public static let cellSize = 1000
-    public static let gridColumns = 5
-    public static let gridRows = 7
-    public static let holes = 9
-    /// A fifth of a cell across, about what GamePigeon shows.
-    public static let ballRadius = 100
-    /// The cup as drawn. It catches a ball farther out than this
-    /// (`tuning.cupCaptureRadius`), so a putt that clips the lip drops.
-    public static let cupDrawRadius = 150
+/// Where a ball's center may lie: samples every `step` units from the
+/// grid's origin, `width` across and `height` up, row by row. A sample is
+/// blocked when a ball centered there would touch a wall or an obstacle. The
+/// generator's passability check floods it; the course lab measures on it.
+public struct CourseRaster: Equatable, Sendable {
+    public let step: Int
+    public let width: Int
+    public let height: Int
+    public let blocked: [Bool]
+}
 
-    /// 1–9.
+public struct MiniGolfCourse: Equatable, Sendable {
+    /// Phase 15.5 Part B: 1600, with the ball unchanged, for GamePigeon's
+    /// proportions (a ball an eighth of a cell across, the cup 0.15).
+    public static let cellSize = 1600
+    /// The largest tier's grid (Phase 15.5 Part D): every hole fits in it.
+    public static let gridColumns = 8
+    public static let gridRows = 10
+    /// The generator's difficulty tiers. A game plays 3 of them (`MiniGolfEngine.courseHoles`).
+    public static let holes = 5
+    /// An eighth of a cell across, as GamePigeon's. Everything sized to the
+    /// ball (gaps, insets, capture speeds, no-tunneling) depends on it.
+    public static let ballRadius = 100
+    /// The cup as drawn. It draws in a ball farther out than this
+    /// (`tuning.cupCaptureRadius`), so a putt that passes near it drops.
+    public static let cupDrawRadius = 120
+
+    /// The tier, 1–`holes`.
     public let hole: Int
+    /// The tier's grid width. The fairway may use fewer columns.
+    public let columns: Int
     /// Rows used, from 0. The cup is in row `rows - 1`.
     public let rows: Int
     /// The fairway's cells, by row, then column.
     public let cells: [CourseCell]
+    /// The tee's pocket, then the rooms and necks in order to the cup, the
+    /// cup's pocket if it has one, then the arms. Together they're `cells`.
+    public let pieces: [CoursePiece]
     /// The generator's walk from the tee's cell to the cup's.
     public let path: [CourseCell]
     /// Heading changes along `path`.
@@ -145,6 +227,11 @@ public struct MiniGolfCourse: Equatable, Sendable {
     public let cup: CoursePoint
     /// 2–5.
     public let par: Int
+    /// Each obstacle's and each slope's job, in their orders (Phase 15.5
+    /// Part E). Derived with the hole, never sent: the validity sweep checks
+    /// every one against its rule.
+    let obstacleJobs: [CourseJob]
+    let slopeJobs: [CourseJob]
 
     /// The hole for a game's seed (`GamePayload.s`). The same seed always gives the same course.
     public static func hole(_ hole: Int, seed: UInt64) -> MiniGolfCourse {
@@ -157,11 +244,16 @@ public struct MiniGolfCourse: Equatable, Sendable {
         CourseGenerator.segments(of: [outline] + islands)
     }
 
+    /// The ball-radius raster the generator's passability check uses.
+    public var raster: CourseRaster {
+        CourseGenerator.raster(walls: walls, obstacles: obstacles, columns: columns, rows: rows)
+    }
+
     // MARK: Physics
 
     /// Mini Golf's simulator preset, sized for `ballRadius` 100 (the
-    /// defaults are for 225). Retuned in Part E3 from phone feel; not wire
-    /// data.
+    /// defaults are for 225). Retuned in Part E3 from phone feel and in
+    /// Phase 15.5 Part B for the cup's draw-in; not wire data.
     public static let tuning: PhysicsTuning = {
         var tuning = PhysicsTuning()
         // 83 units a tick at most, under the radius, so nothing tunnels.
@@ -172,24 +264,38 @@ public struct MiniGolfCourse: Equatable, Sendable {
         tuning.rollingDecel = 2000
         tuning.restSpeed = 20
         tuning.stallDistance = 5
-        // The thinnest body is then 2 × (15 + 30) = 90, under the 200 bar.
-        tuning.obstacleInset = 15
-        tuning.cornerRadius = 30
+        // The thinnest body is then 2 × (10 + 15) = 50, under the 100 bar.
+        tuning.obstacleInset = 10
+        tuning.cornerRadius = 15
         // The floor kicks once per kicker per putt and later hits bounce as a
         // wall does, so a kicker beside a wall can't keep a putt alive (review).
+        // 3500 rolls about 2 cells on: still a kick, but 6000 (5½ cells)
+        // caromed a clipped putt around the room (Phase 15.5 Part F lab).
         tuning.kickerBoost = 0
-        tuning.kickerMinSpeed = 6000
-        // Well over the rolling decel, so a slope bends and slows a putt.
-        tuning.slopePush = 4500
-        tuning.cupCaptureRadius = 180
-        tuning.cupPullRadius = 280
-        // Over the rolling decel, so a putt dying on the lip is drawn in.
-        tuning.cupPull = 2500
-        // The limits at the capture radius. The ball slows while it crosses
-        // and the check runs every tick, so the entry speeds that drop are a
-        // little higher (review: about 3000 dead center, 1600 at the rim).
-        tuning.maxCaptureSpeed = 2800
-        tuning.cupEdgeCaptureSpeed = 1400
+        tuning.kickerMinSpeed = 3500
+        // Over the rolling decel, so a slope bends and slows a putt. Lowered
+        // from 4500 in Part F: slopes became whole cells in Part E.
+        tuning.slopePush = 3000
+        // The cup draws a ball in, as GamePigeon's does (Suman, 2026-12-02):
+        // no pull field, but a ball whose path comes within this of the
+        // cup's center drops if it's under the capture speed, and the scene
+        // slides it into the cup. 3 ball radii: its edge 80 outside the rim.
+        tuning.cupCaptureRadius = 300
+        tuning.cupPull = 0
+        // One limit on every line through the radius, checked every tick
+        // while the ball is inside it, so in effect at the speed it leaves
+        // with. A ball rolls at √(2 · rollingDecel · d), d the roll it has
+        // left, so a centered ball drops if it would have rolled on up to
+        // about 4.9 cells past the center: a cup 1 cell away runs over from
+        // about 85% of a full pull, one 2 cells away only at a full pull,
+        // and from 3 cells nothing does (review). A ball just over the limit
+        // may lip out at the hole and still drop as it slows.
+        tuning.maxCaptureSpeed = 5500
+        tuning.cupEdgeCaptureSpeed = 5500
+        // A ball too fast to drop lips out only when it rolls over the hole
+        // (its center within 180), not when it merely passes inside the
+        // draw-in radius.
+        tuning.cupLipRadius = 180
         return tuning
     }()
 

@@ -114,6 +114,11 @@ public struct PhysicsTuning: Sendable, Equatable {
     /// A lip-out turns the ball away from the cup's center by this fraction
     /// of its speed, sideways, once per crossing. Its speed is kept.
     public var lipOutDeflection = 0.15
+    /// A ball too fast to drop lips out only when its center comes this
+    /// close to the cup's, so a capture radius wider than the drawn cup
+    /// (Mini Golf's draw-in) doesn't turn a fast ball that only passes
+    /// near it. nil is `cupCaptureRadius`.
+    public var cupLipRadius: Double?
 
     public init() {}
 }

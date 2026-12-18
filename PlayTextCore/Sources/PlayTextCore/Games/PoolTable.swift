@@ -125,12 +125,12 @@ public enum PoolTable {
         // Every throat inside it, so a ball there always drops; short of
         // every legal cue placement and of a ball rolling along the rail.
         tuning.pocketCaptureRadius = 740
-        // Miniclip's balls slow at a nearly constant 1.5–2.5 ball widths/s²
-        // at any speed we could measure (Suman's recording, 2026-12-01), so
-        // the drag that grows with speed is light and the constant part does
-        // most of the stopping: soft shots glide, and a break rests in ~7 s.
-        tuning.friction = 0.9998
-        tuning.rollingDecel = 1260
+        // GamePigeon's balls slow at about 1000 units/s² plus 0.4/s of their
+        // speed (Suman's recordings, Phase 15.75): fast balls slow hard, slow
+        // ones glide, so a strong launch still stops in a sensible distance.
+        // friction = e^(−0.4/240) per tick.
+        tuning.friction = 0.99833
+        tuning.rollingDecel = 1000
         tuning.maxBallSpeed = 60_000
         // Spin (Part C3), first guesses to tune from a Miniclip recording:
         // full draw on a full hit brings the cue back at most of its speed,

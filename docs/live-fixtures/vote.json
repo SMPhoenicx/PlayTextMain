@@ -1,0 +1,11 @@
+{
+  "valid": [
+    {"t": "vote", "end": true},
+    {"t": "vote", "end": false}
+  ],
+  "invalid": [
+    {"t": "vote"},
+    {"t": "vote", "end": "yes"},
+    {"t": "vote", "end": 1}
+  ]
+}
