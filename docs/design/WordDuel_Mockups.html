@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Word duel: Game Night mockups</title>
+<!--
+  Word duel (working name), a style mock in the Game Night look, drawn with the design kit
+  (kit/kit.js + kit/tokens.json). Serve docs/design over http (python3 -m http.server) and open this
+  page; it can't fetch tokens.json from file://. A style mock, not a spec.
+
+  The look is the game's own, not the familiar green/yellow/gray grid: a letter's mark is a physical
+  state of its tile, so it reads without color too.
+    exact      raised tile filled in the game hue (and a dot under the letter)
+    elsewhere  raised cream tile with a game-hue ring
+    absent     the tile sinks into its well, letter faded
+  Every tunable number is in TUNE.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#0B1D18;color:#F3ECDF;font:15px/1.5 Figtree,system-ui,sans-serif;padding:28px}
+h1{font:800 34px/1.1 'Bricolage Grotesque',Figtree,sans-serif;margin:0 0 6px}
+p{color:rgba(243,236,223,.7);max-width:80ch;margin:0 0 18px}
+.row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+figure{margin:0;width:300px}
+figure.bubble{width:220px}
+figcaption{font-size:13px;color:rgba(243,236,223,.7);margin-top:8px}
+figcaption b{color:#F3ECDF}
+.phone{border-radius:30px;overflow:hidden;border:6px solid #050908}
+.bub{border-radius:18px;overflow:hidden}
+svg{display:block;width:100%;height:auto}
+#err{color:#EE6A4C}
+</style>
+<h1>Word duel</h1>
+<p>Both players solve the same hidden five-letter word on their own board, six tries each. Fewer guesses wins. Rounds, not turns, like Anagrams: the other player's letters stay hidden until your round is in, and a bubble shows nothing until the game is over.</p>
+<p id="err"></p>
+<div class="row" id="screens"></div>
+<h1 style="font-size:24px;margin-top:30px">Bubbles</h1>
+<p>300 × 300, P1's perspective. In play: two face-down boards, no marks, so the bubble gives away nothing. Game over: marks only, never letters, with each player's count.</p>
+<div class="row" id="bubbles"></div>
+<script src="kit/kit.js"></script>
+<script>
+const TUNE = {
+  hue: 320,            // the game's accent hue (mocked; must pass the tile-adjacency test)
+  tile: 46,            // board tile size, pt
+  gap: 7,              // between tiles
+  pad: 12,             // slab padding around the tiles
+  tileRadius: 8,
+  tileLedge: 3,        // a raised tile's ledge
+  ringWidth: .1,       // elsewhere ring, × tile
+  dotR: .055,          // exact's dot under the letter, × tile
+  absentAlpha: .42,    // an absent letter's opacity
+  letterSize: .5,      // × tile
+  keyW: 31, keyH: 44, keyGap: 5, keyRadius: 7,
+};
+
+PTKit.load('kit/tokens.json').then(kit => {
+  const n = kit.n, H = TUNE.hue;
+  const C = {
+    cream: kit.c('markCream'), dark: kit.c('markDark'), boneLedge: kit.c('boneLedge'),
+    well: kit.c('well'), wellShadow: kit.c('wellShadow'),
+    hit: kit.accent('tile', H), hitLedge: kit.accent('tileLedge', H),
+  };
+  const F = kit.fonts.display;
+
+  // A rounded sunken well, darker than the bone slab, with a dark lip on top (BoardDrawing.well, square).
+  let uid = 0;
+  function well(x, y, s, r) {
+    const c = 'w' + uid++, d = Math.max(2, s * .07);
+    return `<clipPath id="${c}"><rect x="${n(x)}" y="${n(y)}" width="${s}" height="${s}" rx="${r}"/></clipPath>` +
+      `<rect x="${n(x)}" y="${n(y)}" width="${s}" height="${s}" rx="${r}" fill="${C.wellShadow}"/>` +
+      `<rect x="${n(x)}" y="${n(y + d)}" width="${s}" height="${s}" rx="${r}" fill="${C.well}" clip-path="url(#${c})"/>`;
+  }
+  function letter(x, y, s, ch, color, alpha = 1, dy = 0) {
+    return `<text x="${n(x + s / 2)}" y="${n(y + s * .66 + dy)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(s * TUNE.letterSize)}" fill="${color}" fill-opacity="${alpha}">${ch.toUpperCase()}</text>`;
+  }
+  // state: '' empty well, 't' typed, 'x' exact, 'e' elsewhere, '-' absent, 'd' face down.
+  function tile(x, y, s, ch, state) {
+    const r = TUNE.tileRadius * s / TUNE.tile, L = Math.max(1.5, TUNE.tileLedge * s / TUNE.tile);
+    if (state === '') return well(x, y, s, r);
+    if (state === '-') return well(x, y, s, r) + (ch ? letter(x, y, s, ch, C.dark, TUNE.absentAlpha, s * .05) : '');
+    const face = state === 'x' ? C.hit : C.cream, ledge = state === 'x' ? C.hitLedge : state === 'd' ? kit.shift(C.boneLedge, -.08) : C.boneLedge;
+    let o = well(x, y, s, r) +
+      `<rect x="${n(x)}" y="${n(y)}" width="${s}" height="${s}" rx="${r}" fill="${ledge}"/>` +
+      `<rect x="${n(x)}" y="${n(y - L)}" width="${s}" height="${s}" rx="${r}" fill="${state === 'd' ? C.boneLedge : face}"/>`;
+    if (state === 'e') { const w = s * TUNE.ringWidth; o += `<rect x="${n(x + w / 2)}" y="${n(y - L + w / 2)}" width="${n(s - w)}" height="${n(s - w)}" rx="${n(r - w / 2)}" fill="none" stroke="${C.hit}" stroke-width="${n(w)}"/>`; }
+    if (state === 'x') o += `<circle cx="${n(x + s / 2)}" cy="${n(y - L + s * .86)}" r="${n(s * TUNE.dotR)}" fill="${C.dark}" fill-opacity=".55"/>`;
+    if (ch && state !== 'd') o += letter(x, y - L - (state === 'x' ? s * .03 : 0), s, ch, C.dark);
+    return o;
+  }
+
+  // Marks for a guess, the engine's rule (exact first, then unclaimed copies left to right).
+  function marks(g, s) {
+    const m = Array(5).fill('-'), left = {};
+    for (let i = 0; i < 5; i++) if (g[i] === s[i]) m[i] = 'x'; else left[s[i]] = (left[s[i]] || 0) + 1;
+    for (let i = 0; i < 5; i++) if (m[i] !== 'x' && left[g[i]]) { m[i] = 'e'; left[g[i]]--; }
+    return m.join('');
+  }
+
+  // A board: rows of guesses (judged), a typed row, then empty wells. o: s, gap, pad, letters, down.
+  function board(x, y, guesses, secret, o = {}) {
+    const s = o.s || TUNE.tile, g = o.gap ?? TUNE.gap, p = o.pad ?? TUNE.pad;
+    const w = 5 * s + 4 * g + 2 * p, h = 6 * s + 5 * g + 2 * p;
+    let out = kit.slab(x, y, w, h, { style: { style: 'bone' }, r: o.r });
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 5; c++) {
+      const tx = x + p + c * (s + g), ty = y + p + r * (s + g), gs = guesses ? guesses[r] : null;
+      let ch = '', st = '';
+      if (o.down) st = r < o.down ? 'd' : '';
+      else if (gs != null && r < guesses.length - (o.typing ? 1 : 0)) { st = marks(gs, secret)[c]; ch = o.letters === false ? '' : gs[c]; }
+      else if (o.typing && r === guesses.length - 1) { ch = gs[c] || ''; st = ch ? 't' : ''; }
+      out += tile(tx, ty, s, ch, st);
+    }
+    return { svg: out, w, h };
+  }
+
+  function keyboard(y, guesses, secret) {
+    const best = {}; const rank = { '-': 0, e: 1, x: 2 };
+    guesses.forEach(gs => { const m = marks(gs, secret); [...gs].forEach((ch, i) => { if (best[ch] == null || rank[m[i]] > rank[best[ch]]) best[ch] = m[i]; }); });
+    const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+    let o = '';
+    rows.forEach((row, ri) => {
+      const extra = ri === 2 ? 2 * (TUNE.keyW * 1.5 + TUNE.keyGap) : 0;
+      const total = row.length * TUNE.keyW + (row.length - 1) * TUNE.keyGap + extra;
+      let x = (390 - total) / 2;
+      const ky = y + ri * (TUNE.keyH + 9);
+      const key = (kx, w, label, st, size) => {
+        const face = st === 'x' ? C.hit : st === '-' ? '#000' : '#fff';
+        const fo = st === 'x' ? 1 : st === '-' ? .18 : .13;
+        let k = `<rect x="${n(kx)}" y="${n(ky + 3)}" width="${n(w)}" height="${TUNE.keyH}" rx="${TUNE.keyRadius}" fill="#000" fill-opacity=".25"/>` +
+          `<rect x="${n(kx)}" y="${n(ky)}" width="${n(w)}" height="${TUNE.keyH}" rx="${TUNE.keyRadius}" fill="${face}" fill-opacity="${fo}"/>`;
+        if (st === 'e') k += `<rect x="${n(kx + 1.5)}" y="${n(ky + 1.5)}" width="${n(w - 3)}" height="${TUNE.keyH - 3}" rx="${TUNE.keyRadius - 1}" fill="none" stroke="${C.hit}" stroke-width="3"/>`;
+        k += kit.text(kx + w / 2, ky + TUNE.keyH / 2 + 6, label, { ramp: 'button', size: size || 17, color: st === 'x' ? C.dark : kit.c('ink'), alpha: st === '-' ? .35 : 1 });
+        return k;
+      };
+      if (ri === 2) { o += key(x, TUNE.keyW * 1.5, 'Enter', null, 12); x += TUNE.keyW * 1.5 + TUNE.keyGap; }
+      [...row].forEach(ch => { o += key(x, TUNE.keyW, ch.toUpperCase(), best[ch]); x += TUNE.keyW + TUNE.keyGap; });
+      if (ri === 2) o += key(x, TUNE.keyW * 1.5, '⌫', null, 18);
+    });
+    return o;
+  }
+
+  const P1 = kit.c('markP1'), P2 = kit.c('markP2');
+  const header = (subMe, subThem, o = {}) =>
+    kit.pill(16, 18, 170, 'You', P1, { sub: subMe, on: o.meOn }) + kit.pill(204, 18, 170, 'Maya', P2, { sub: subThem, on: o.themOn });
+  const W = 390, Hh = 700;
+  const secret = 'crane';
+  const mine = ['slate', 'pound', 'trace', 'crane'], theirs = ['audio', 'snare', 'brine', 'grand', 'crane'];
+  const screens = [];
+
+  // 1. Playing: three guesses in, typing the fourth.
+  {
+    const b = board(0, 0, [...mine.slice(0, 3), 'cr'], secret, { typing: true });
+    const bx = (W - b.w) / 2, by = 104;
+    const bb = board(bx, by, [...mine.slice(0, 3), 'cr'], secret, { typing: true });
+    let s = header('3 / 6', '?') + kit.text(W / 2, 80, 'Guess the word', { ramp: 'caption', size: 14, alpha: .8 });
+    s += bb.svg + keyboard(by + bb.h + 30, mine.slice(0, 3), secret);
+    screens.push(['Your round', 'Three guesses in, the fourth being typed. Maya\'s count is "?" while your round is open.', s]);
+  }
+  // 2. Refused guess: the typed row flashes danger, label under the board.
+  {
+    const bb = board((W - 282) / 2, 104, [...mine.slice(0, 3), 'crnae'], secret, { typing: true });
+    let s = header('3 / 6', '?') + kit.text(W / 2, 80, 'Guess the word', { ramp: 'caption', size: 14, alpha: .8 });
+    const ry = 104 + TUNE.pad + 3 * (TUNE.tile + TUNE.gap) - 4;
+    s += bb.svg + `<rect x="${n((W - 282) / 2 + 6)}" y="${n(ry)}" width="270" height="${TUNE.tile + 8}" rx="10" fill="none" stroke="${kit.c('danger')}" stroke-width="3"/>`;
+    s += kit.text(W / 2, 104 + bb.h + 24, 'CRNAE (Not in the list)', { ramp: 'button', size: 15, color: kit.c('danger') });
+    s += keyboard(104 + bb.h + 40, mine.slice(0, 3), secret);
+    screens.push(['A refused guess', 'The row shakes and flashes red; the letters stay so you can fix them. Repeats read "(Already guessed)".', s]);
+  }
+  // 3. Waiting: my round in, theirs face down.
+  {
+    const s0 = 27, g0 = 4, p0 = 8;
+    const a = board(18, 150, mine, secret, { s: s0, gap: g0, pad: p0, r: 14 });
+    const b = board(W - 18 - a.w, 150, null, secret, { s: s0, gap: g0, pad: p0, r: 14, down: 6 });
+    let s = header('4', '?') + kit.text(W / 2, 80, 'Solved in 4', { ramp: 'result', size: 26 });
+    s += kit.text(18 + a.w / 2, 138, 'You', { ramp: 'caption', color: P1 }) + kit.text(W - 18 - a.w / 2, 138, 'Maya', { ramp: 'caption', color: P2 });
+    s += a.svg + b.svg;
+    s += kit.text(W / 2, 150 + a.h + 46, 'Waiting for the other player…', { ramp: 'body', size: 15, alpha: .8 });
+    screens.push(['Waiting', 'My round is in. Maya\'s board stays face down: no letters, no marks, no count.', s]);
+  }
+  // 4. Results.
+  {
+    const s0 = 27, g0 = 4, p0 = 8;
+    const a = board(18, 190, mine, secret, { s: s0, gap: g0, pad: p0, r: 14 });
+    const b = board(W - 18 - a.w, 190, theirs, secret, { s: s0, gap: g0, pad: p0, r: 14 });
+    let s = header('4', '5') + kit.text(W / 2, 84, 'You win!', { ramp: 'title', size: 30 });
+    // The word, on cream tiles.
+    [...secret].forEach((ch, i) => { s += tile(W / 2 - 2.5 * 38 - 2 * 4 + i * 42, 104, 38, ch, 'x'); });
+    const cap = (cx, label, win) => win
+      ? `<rect x="${n(cx - 40)}" y="162" width="80" height="22" rx="11" fill="${kit.c('win')}"/>` + kit.text(cx, 178, label, { ramp: 'score', size: 14, color: kit.c('markDark') })
+      : kit.text(cx, 178, label, { ramp: 'score', size: 14, alpha: .85 });
+    s += cap(18 + a.w / 2, 'You · 4', true) + cap(W - 18 - a.w / 2, 'Maya · 5', false);
+    s += a.svg + b.svg + kit.button(60, 190 + a.h + 40, 270, 'Rematch', 'win', 50);
+    screens.push(['Results', 'Both boards with letters, the word on top, the winner\'s count in gold (danger red on the loser\'s own screen).', s]);
+  }
+  document.getElementById('screens').innerHTML = screens.map(([t, c, s]) =>
+    `<figure><div class="phone">${kit.screen(s, { w: W, h: Hh, label: t })}</div><figcaption><b>${t}.</b> ${c}</figcaption></figure>`).join('');
+
+  // Bubbles, 300 × 300.
+  const bubble = over => {
+    const s0 = 17, g0 = 3, p0 = 7;
+    const a = board(26, 58, over ? mine : null, secret, { s: s0, gap: g0, pad: p0, r: 10, letters: false, down: over ? 0 : 6 });
+    const b = board(300 - 26 - a.w, 58, over ? theirs : null, secret, { s: s0, gap: g0, pad: p0, r: 10, letters: false, down: over ? 0 : 6 });
+    let s = kit.text(150, 36, 'Word duel', { ramp: 'score', size: 18 }) + a.svg + b.svg;
+    if (over) {
+      s += `<rect x="${n(26 + a.w / 2 - 22)}" y="${n(58 + a.h + 20)}" width="44" height="26" rx="13" fill="none" stroke="${kit.c('win')}" stroke-width="3"/>`;
+      s += kit.text(26 + a.w / 2, 58 + a.h + 39, '4', { ramp: 'score', size: 17, color: P1 }) + kit.text(300 - 26 - a.w / 2, 58 + a.h + 39, '5', { ramp: 'score', size: 17, color: P2 });
+    }
+    return kit.screen(s, { w: 300, h: 300, label: 'bubble' });
+  };
+  document.getElementById('bubbles').innerHTML =
+    `<figure class="bubble"><div class="bub">${bubble(false)}</div><figcaption><b>In play.</b> Face down, so it tells nothing about either round.</figcaption></figure>` +
+    `<figure class="bubble"><div class="bub">${bubble(true)}</div><figcaption><b>Game over.</b> Marks only, never letters; the winner's count ringed in gold.</figcaption></figure>`;
+}).catch(e => { document.getElementById('err').textContent = e.message; });
+</script>
