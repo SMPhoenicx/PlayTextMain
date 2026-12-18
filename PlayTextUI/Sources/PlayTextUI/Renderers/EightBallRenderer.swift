@@ -358,12 +358,12 @@ enum EightBallRenderer {
         return (canvas, layout)
     }
 
-    /// The table, landscape, with every ball where the newest shot left it.
-    /// Nothing in 8-Ball is hidden and the table has no sides, so every
-    /// viewer's image is the same. The image is `size` wide and as tall as
-    /// the table needs.
-    static func image(for engine: EightBallEngine, size: CGFloat = 300,
-                      traits: UITraitCollection) -> UIImage {
+    /// The table, landscape, racked, for every message of a game (Phase 15.75,
+    /// GamePigeon's bubble): the scene turns each ball as it rolls, but this
+    /// can only draw them facing front, so a played table here would show
+    /// every number turned up. The caption carries the game's state. The
+    /// image is `size` wide and as tall as the table needs.
+    static func image(size: CGFloat = 300, traits: UITraitCollection) -> UIImage {
         let theme = Theme.current
         let (canvas, table) = layout(size: size)
         let renderer = UIGraphicsImageRenderer(size: canvas, format: UIGraphicsImageRendererFormat(for: traits))
@@ -375,7 +375,7 @@ enum EightBallRenderer {
             PoolTableDrawing.drawTable(table, ctx: ctx, traits: traits)
 
             let diameter = table.ballDiameter
-            for ball in engine.latestPositions {
+            for ball in PoolTable.rack {
                 PieceArt.draw(.poolBall(ball.id), color: theme.markCream,
                               in: PoolTableDrawing.ballRect(center: table.point(ball.point), diameter: diameter),
                               ctx: ctx, traits: traits)

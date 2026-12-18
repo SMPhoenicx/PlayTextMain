@@ -47,8 +47,9 @@ struct BoardImageTests {
         // ring. Anagrams has no moves: these are its rounds, in seat order.
         (.anagrams, ["cat"]),
         (.anagrams, ["cat", "star"]),
-        // P1's break pots the 3 (the cue placed, an empty spot in the rack),
-        // then a stripped history with groups taken.
+        // P1's break pots the 3, then a stripped history with groups taken.
+        // Both draw the rack (Phase 15.75 Part B), but the histories still
+        // run through `BoardImage`'s size and trait checks.
         (.eightBall, EightBallRendererTests.breakPot),
         (.eightBall, EightBallRendererTests.solids),
         // The invite's hole 1 with its ball on the tee, P2 putting on hole 1,
@@ -185,6 +186,21 @@ struct BoardImageTests {
                                                  traits: light).pngData())
 
         #expect(tampered == fresh)
+    }
+
+    // The scene turns each ball as it rolls, but a bubble can only draw them
+    // facing front, so it never shows the game's table (Phase 15.75 Part B).
+    @Test("8-Ball's bubble is the racked table, whatever the game's history",
+          arguments: [EightBallRendererTests.breakPot, EightBallRendererTests.solids])
+    func eightBallBubbleIsTheRack(moves: [String]) throws {
+        let light = traits(.light, scale: 2)
+
+        let played = try #require(BoardImage.make(gameType: .eightBall, payload: Self.payload(.eightBall, moves),
+                                                  traits: light).pngData())
+
+        let invite = try #require(BoardImage.make(gameType: .eightBall, payload: Self.payload(.eightBall, []),
+                                                  traits: light).pngData())
+        #expect(played == invite)
     }
 
     // The deal depends on the seat count and the seed, so both must reach it.

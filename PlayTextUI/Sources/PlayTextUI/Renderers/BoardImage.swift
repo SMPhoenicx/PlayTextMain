@@ -110,8 +110,7 @@ public enum BoardImage {
                                           style: config.map(gameType.boardStyle(config:)) ?? gameType.boardStyle,
                                           size: size, traits: traits)
         case .eightBall:
-            let engine = EightBallEngine.replay(moves) ?? EightBallEngine()
-            return EightBallRenderer.image(for: engine, size: size, traits: traits)
+            return EightBallRenderer.image(size: size, traits: traits)
         case .miniGolf:
             // A payload without its seed never passes replay; 0 only draws a course.
             let seed = payload.s ?? 0

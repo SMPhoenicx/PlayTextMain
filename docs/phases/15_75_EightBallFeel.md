@@ -108,7 +108,7 @@ Cushions take speed too, so on the table every roll is shorter than this.
 - The caption still carries the game's state ("8-Ball · Yellows 3 – Purples 1", the result). 8-Ball has nothing hidden and no win highlight, so the image loses nothing the bubble rules require.
 - Today's invite bubble is already exactly this image (a fresh engine's positions are the rack, with no cue), so the invite doesn't change.
 
-**Tests (`PlayTextUITests`, Suman runs them):** `EightBallRendererTests.bubbleBalls` checks the rack's 8 and 1 where they rack, and plain cloth where `breakPot`'s cue rested (3000, 5000). `bubbleSize` loses its engine. `BoardImageTests`' 8-Ball histories render the same image as a fresh game's.
+**Tests (`PlayTextUITests`, Suman runs them):** `EightBallRendererTests.bubbleBalls` checks the rack's 8 and 1 where they rack, and no cue where `breakPot`'s cue rested (3000, 5000). `bubbleSize` loses its engine. New `BoardImageTests.eightBallBubbleIsTheRack`: the bubbles for `breakPot` and `solids` are byte-for-byte the invite's.
 
 **Allowed changes:** `EightBallRenderer.swift`, `BoardImage.swift` (the 8-Ball case), `EightBallRendererTests.swift`, `BoardImageTests.swift`, UIUX §11 rule 9 (one line: the bubble is always the racked table), this doc. **Reviewer:** no. It changes a drawing and its call site, with no logic.
 

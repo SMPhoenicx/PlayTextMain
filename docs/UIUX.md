@@ -188,6 +188,7 @@ No other haptics. Sounds respect the settings toggle and the silent switch.
   - Sea Battle's bubble is one tracking grid: the newest shooter's (P1's before the first shot), so every turn shows in its bubble. Ships appear only once sunk, as dark ships with their hit pegs.
   - Anagrams' bubble is a constant 300 × 300 square, like every board but Mancala's (Part H): the rack on its slab, centered on the felt with room kept for the totals, with the six tiles face down and no score until the game is over, so it gives away neither the letters nor how the first player did. Then the tiles turn face up and both totals show under the rack in the mark colors, the winner's ringed in gold. Never any words. The caption has no score until then either: "Anagrams" in play, then "Anagrams — game over! · 1200 – 400".
   - Crazy 8's bubble is the table as a spectator sees it: the stock, the top discard (with the suit an 8 named) and one card-count chip per seat in seat order. Never a hand: its renderer only receives counts. Before the deal it's the felt with one chip per seat and no cards, checked once that seat is ready.
+  - 8-Ball's bubble is always the racked table, every ball facing front, for every message of a game (Phase 15.75 Part B, GamePigeon's): the scene turns each ball as it rolls, and a bubble drawn from positions would show every number turned up. The caption carries the state.
 - **Sessions:** replies reuse the tapped message's session, so the bubble updates in place. Only new games and rematches create sessions.
 
 ## 10. Copy voice
