@@ -7,7 +7,7 @@ let package = Package(
     products: [.library(name: "PlayTextCore", targets: ["PlayTextCore"])],
     targets: [
         .target(name: "PlayTextCore", resources: [.copy("Resources/wordlist.txt"), .copy("Resources/wordlist-LICENSE.txt"),
-                                                        .copy("Resources/duelanswers.txt"), .copy("Resources/duelanswers-LICENSE.txt")]),
+                                                        .copy("Resources/clashanswers.txt"), .copy("Resources/clashanswers-LICENSE.txt")]),
         .testTarget(name: "PlayTextCoreTests", dependencies: ["PlayTextCore"]),
     ]
 )

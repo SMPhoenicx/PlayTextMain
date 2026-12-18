@@ -13,4 +13,4 @@
 
 ## Word Clash (not yet in the menu)
 
-`WordDuel_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.
+`WordClash_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.

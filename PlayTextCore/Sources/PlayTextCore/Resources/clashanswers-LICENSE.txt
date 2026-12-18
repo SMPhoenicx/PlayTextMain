@@ -1,4 +1,4 @@
-duelanswers.txt is derived from SCOWL (Spell Checker Oriented Word Lists),
+clashanswers.txt is derived from SCOWL (Spell Checker Oriented Word Lists),
 release 2020.12.07, http://wordlist.aspell.net/: the five-letter lowercase
 words of the english and american lists at sizes 10, 20 and 35, kept only if
 they are also in wordlist.txt, with regular inflections (plurals, -ed, -ing)

@@ -1,17 +1,17 @@
 //
-//  DuelWords.swift
+//  ClashWords.swift
 //  PlayTextCore
 //
-//  Word duel's two lists. The answers (`Resources/duelanswers.txt`) are
+//  Word Clash's two lists. The answers (`Resources/clashanswers.txt`) are
 //  2,024 common five-letter words from SCOWL sizes 10–35 (a permissive
-//  license: its notice ships beside the file as `duelanswers-LICENSE.txt`),
+//  license: its notice ships beside the file as `clashanswers-LICENSE.txt`),
 //  minus regular inflections (plurals, -ed, -ing) and a few words nobody
 //  wants as a surprise answer. Allowed guesses are every five-letter word in
 //  Anagrams' `wordlist.txt` (Wordnik, 11,801 words), which already holds
 //  every answer, so there's no second guess file.
 //
 //  Replay doesn't depend on either list: the creator's device picks the
-//  secret and it travels in `c`, and only the guesser's device checks a
+//  secrets and they travel in `c`, and only the guesser's device checks a
 //  guess against the list, as in Anagrams. Both lists may change between
 //  versions without breaking a game in flight.
 //
@@ -24,7 +24,7 @@
 
 import Foundation
 
-public struct DuelWords: WordChecker {
+public struct ClashWords: WordChecker {
     public enum LoadError: Error, Equatable {
         /// A bundled file isn't in the package's resources.
         case missing
@@ -56,14 +56,14 @@ public struct DuelWords: WordChecker {
     /// Reads both bundled files: the answers (about 12 KB) and Anagrams'
     /// list (about 230 KB, of which the 47 KB packed array stays). Throws
     /// only if a file is missing from the resource bundle.
-    public static func bundled() throws -> DuelWords {
-        DuelWords(answers: try contents(of: "duelanswers"), words: try contents(of: "wordlist"))
+    public static func bundled() throws -> ClashWords {
+        ClashWords(answers: try contents(of: "clashanswers"), words: try contents(of: "wordlist"))
     }
 
-    /// Only the answers (about 12 KB), for an invite's `pickSecret`, which
+    /// Only the answers (about 12 KB), for an invite's `pickSecrets`, which
     /// needs no guess list.
-    public static func bundledAnswers() throws -> DuelWords {
-        DuelWords(answers: try contents(of: "duelanswers"), words: "")
+    public static func bundledAnswers() throws -> ClashWords {
+        ClashWords(answers: try contents(of: "clashanswers"), words: "")
     }
 
     static func contents(of name: String) throws -> String {
@@ -85,12 +85,18 @@ public struct DuelWords: WordChecker {
         return low < guesses.count && guesses[low] == key
     }
 
-    /// A new game's secret, the `c` value: an answer at random. Only the
-    /// creator's device picks it, and it travels in `c`, so `rng` is the
-    /// system RNG in the app; replay never depends on it.
-    public func pickSecret(using rng: inout some RandomNumberGenerator) -> String {
-        precondition(!answers.isEmpty, "an answer list with no words")
-        return answers.randomElement(using: &rng)!
+    /// A new game's secrets, the `c` value (`WordClashEngine.encodeSecrets`):
+    /// `count` different answers at random. Only the creator's device picks
+    /// them, and they travel in `c`, so `rng` is the system RNG in the app;
+    /// replay never depends on it.
+    public func pickSecrets(_ count: Int, using rng: inout some RandomNumberGenerator) -> [String] {
+        precondition(answers.count >= count, "an answer list with fewer than \(count) words")
+        var picked: [String] = []
+        while picked.count < count {
+            let word = answers.randomElement(using: &rng)!
+            if !picked.contains(word) { picked.append(word) }
+        }
+        return picked
     }
 
     // MARK: - Packing
@@ -99,7 +105,7 @@ public struct DuelWords: WordChecker {
     /// packed order is alphabetical order. nil for anything else.
     static func pack(_ word: some StringProtocol) -> UInt32? {
         let bytes = word.utf8
-        guard bytes.count == WordDuelEngine.wordLength else { return nil }
+        guard bytes.count == WordClashEngine.wordLength else { return nil }
         var key: UInt32 = 0
         for byte in bytes {
             guard (0x61...0x7A).contains(byte) else { return nil }
