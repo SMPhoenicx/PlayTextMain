@@ -250,6 +250,12 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let guideAlpha: CGFloat = 0.85
     private static let ghostStroke: CGFloat = 2
     private static let ghostAlpha: CGFloat = 0.8
+    /// On a ball the shooter may not hit first, the ring turns `danger`
+    /// with an X across it, each arm reaching this share of the ball's
+    /// radius from the center, at this stroke (points), and no paths
+    /// (Miniclip's and GamePigeon's, Phase 15.75 Part C).
+    private static let illegalCrossReach: CGFloat = 0.5
+    private static let illegalCrossStroke: CGFloat = 2.5
     private static let pathDots = 5
     private static let pathDotRadius: CGFloat = 2
     private static let pathDotStep: CGFloat = 11
@@ -1071,7 +1077,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     /// What the guide's ray reaches first.
     private enum GuideHit {
-        case ball(center: Vec2)
+        case ball(id: Int, center: Vec2)
         case cushion
         case pocket
         case nothing
@@ -1097,7 +1103,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         }
         for ball in balls where ball.id != 0 {
             let center = Vec2(Double(ball.x), Double(ball.y))
-            consider(rayCircle(origin, direction, center: center, radius: 2 * r), .ball(center: center))
+            consider(rayCircle(origin, direction, center: center, radius: 2 * r), .ball(id: ball.id, center: center))
         }
         for wall in PoolTable.world.walls {
             consider(rayCapsule(origin, direction, wall.a, wall.b, radius: r), .cushion)
@@ -1155,7 +1161,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// Dots from the cue ball's edge to its first contact, a ghost ring
     /// there, and on a ball, two short fading paths: the object ball's
     /// (along the contact normal) and the cue's (along the tangent). Matte
-    /// `markCream`, sized in points; the geometry is `guideHit`'s.
+    /// `markCream`, sized in points; the geometry is `guideHit`'s. On a ball
+    /// the shooter may not hit first (`legalTargets`), the ring is a
+    /// `danger` X instead, with no paths.
     private func drawGuide(angle: Int, cue: PoolPoint, layout: PoolTableDrawing.Layout) {
         let s = panelScale
         let direction = Direction(angle: angle).vector
@@ -1179,14 +1187,31 @@ final class EightBallScene: SKScene, GameSceneProtocol {
                     alphas: Self.guideAlpha...Self.guideAlpha, color: cream)
         }
         guard hit.drawsGhost else { return }
+        let illegal = if case .ball(let id, _) = hit { !engine.legalTargets.contains(id) } else { false }
         let ring = SKShapeNode(circleOfRadius: ballRadius)
         ring.position = center
-        ring.strokeColor = cream.withAlphaComponent(Self.ghostAlpha)
         ring.fillColor = .clear
         ring.lineWidth = Self.ghostStroke * s
         guideLayer.addChild(ring)
+        guard !illegal else {
+            let danger = Theme.current.danger.resolvedColor(with: traits)
+            ring.strokeColor = danger
+            let arm = ballRadius * Self.illegalCrossReach / CGFloat(2).squareRoot()
+            let cross = CGMutablePath()
+            for dx in [arm, -arm] {
+                cross.move(to: CGPoint(x: center.x - dx, y: center.y - arm))
+                cross.addLine(to: CGPoint(x: center.x + dx, y: center.y + arm))
+            }
+            let node = SKShapeNode(path: cross)
+            node.strokeColor = danger
+            node.lineWidth = Self.illegalCrossStroke * s
+            node.lineCap = .round
+            guideLayer.addChild(node)
+            return
+        }
+        ring.strokeColor = cream.withAlphaComponent(Self.ghostAlpha)
 
-        guard case .ball(let object) = hit else { return }
+        guard case .ball(_, let object) = hit else { return }
         let toObject = object - ghost
         guard toObject.lengthSquared > 0 else { return }
         let normal = toObject / toObject.length

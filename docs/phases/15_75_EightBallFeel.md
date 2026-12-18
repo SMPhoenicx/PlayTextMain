@@ -3,9 +3,10 @@
 **Ships:**
 - Shots feel like GamePigeon's across the whole bar: the launch grows in step with the pull (soft and mid pulls launch about twice as fast as before), and the cloth slows fast balls harder, so mid and hard shots roll about as far as GamePigeon's instead of farther.
 - The 8-Ball bubble always shows the racked table, never the game's positions.
+- Aiming at a ball the shooter may not hit first shows a red X on the ghost ring, with no paths.
 - No wire-format change: moves, `INPUT`'s ranges and replay stay as they are. Replay never simulates, so the new physics can't break a game in flight.
 
-**Order:** A → B. One Part per session, one commit per Part. B doesn't depend on A and may go first.
+**Order:** A → B → C. One commit per Part. B and C don't depend on A. Suman asked for B and C in the same session as A, and checks all three on the phones together.
 
 **Timing:** written 2026-12-18 from Suman's six recordings of the same day (GamePigeon 1–3, ours 4–6: an iPad break, iPhone shots, an iPad game). It runs now, before Phase 15.8.
 
@@ -119,7 +120,25 @@ Cushions take speed too, so on the table every roll is shorter than this.
 
 ---
 
+## Part C — An X on a ball you may not hit
+
+Added 2026-12-18 (Suman): aiming at a ball that isn't yours shows an X, as in Miniclip and GamePigeon.
+
+- When the guide's first contact is a ball not in `engine.legalTargets`, the ghost ring turns `danger` at full alpha with a `danger` X across it, and neither path (the object ball's or the cue's) shows. The dots up to the ring stay as they are.
+- Illegal means what the foul rule uses: the 8 while the shooter has balls left (on the break and an open table too), and the other group once groups are set. The scene asks the engine and doesn't re-implement the rule.
+- `GuideHit.ball` carries the ball's id. Knobs: `illegalCrossReach` (0.5 of the ball's radius from the center to each arm's end) and `illegalCrossStroke` (2.5 pt at a 390 pt panel). `danger` is UIUX §2's color for an invalid action.
+
+**Allowed changes:** `EightBallScene.swift`, UIUX §6 (the guide's line), this doc. **Reviewer:** no. It's scene drawing only. **Tests:** none; the guide lives in the scene, which `swift test` can't reach.
+
+**Phone checks:**
+1. On an open table, aim at the 8: a red X on a red ring, with no paths. Aim at any other ball: the normal cream guide.
+2. Once you have a group, aim at one of theirs: the X. Aim at one of yours: normal.
+3. Once your group is cleared, aiming at the 8 shows the normal guide, and the opponent's balls show the X.
+4. Does the X read at the small card, or does it need a thicker stroke?
+
+---
+
 ## Acceptance
 - Part A's checks 1–5 pass on two phones, and the recordings from check 6, measured, sit near GamePigeon's numbers above (within about 20% per pull).
-- Part B's checks pass.
+- Part B's and Part C's checks pass.
 - `swift test` passes; Suman has run the `PlayTextUI` tests for B.
