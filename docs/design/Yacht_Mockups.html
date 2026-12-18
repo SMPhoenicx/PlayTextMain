@@ -14,7 +14,7 @@
 body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:#F3ECDF}
 h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
 .sub{margin:0 0 20px 4px;color:#ddd;font-size:15px;max-width:1640px}
-.grid{display:grid;grid-template-columns:repeat(4,390px);gap:20px}
+.grid{display:grid;grid-template-columns:repeat(5,390px);gap:20px}
 .label{font-size:13px;color:#ddd;margin:0 0 6px 4px;font-weight:600}
 .card{width:390px;height:780px;padding:16px;border-radius:8px;position:relative;overflow:hidden}
 .k{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;opacity:.7;margin:14px 0 8px}
@@ -40,8 +40,18 @@ const {T,die,svg,slab,rwell,felt,button,pill,accent,oklch,black,white}=Kit;
 // ---------- TUNE ----------
 // The game's hue. 320 sits between Chess (300) and Tic-Tac-Toe (340); its
 // menu neighbours decide whether it passes the 40° tile rule.
-const HUE=320;
-const A=accent(HUE);
+// Casino-room reds (Suman: "much more of a red or casino room type game").
+// Three trays to pick from; TRAY picks the one the screens use.
+const TRAYS={
+  // A: red velvet in a wood rail (the rail is 8-Ball's poolRail tokens).
+  velvet:{name:'A · Red velvet, wood rail',slab:oklch(.45,.15,22),ledge:oklch(.36,.13,22),rail:oklch(.36,.085,32),railLedge:oklch(.28,.07,32)},
+  // B: a brighter table red with a cream table line, like a craps layout.
+  table:{name:'B · Table red, cream line',slab:oklch(.52,.16,25),ledge:oklch(.42,.14,25),line:white(.45)},
+  // C: dark wine, quieter, no rail.
+  wine:{name:'C · Wine, cream line',slab:oklch(.36,.10,12),ledge:oklch(.28,.08,12),line:white(.28)},
+};
+const TRAY='velvet';
+const RAIL=8;                   // the wood rail's width (velvet only)
 const TRAY_W=358, TRAY_H=104;   // the dice tray slab
 const DIE_S=56;                 // a die's side in the tray
 const DIE_GAP=12;
@@ -52,10 +62,17 @@ const SELECTED=T.brand;         // the previewed box: the Send button's coral
 
 const CATS=['Ones','Twos','Threes','Fours','Fives','Sixes','3 of a kind','4 of a kind','Full house','Sm. straight','Lg. straight','Yacht','Chance'];
 
-function tray(dice,held=[],{rot=[],ghost=false}={}){
-  const x0=(TRAY_W-(5*DIE_S+4*DIE_GAP))/2, y0=(TRAY_H-DIE_S)/2+4;
-  let b=slab(0,0,TRAY_W,TRAY_H,A.slab,A.ledge);
-  dice.forEach((v,i)=>{ b+=die(x0+i*(DIE_S+DIE_GAP),y0,DIE_S,v,{held:held.includes(i),heldColor:T.markP1,rot:rot[i]||0,ghost:ghost?.45:0}); });
+function tray(dice,held=[],{ghost=false,style=TRAY}={}){
+  const x0=(TRAY_W-(5*DIE_S+4*DIE_GAP))/2, y0=(TRAY_H-DIE_S)/2+4, t=TRAYS[style];
+  let b;
+  if(t.rail){
+    b=slab(0,0,TRAY_W,TRAY_H,t.rail,t.railLedge);
+    b+=rwell(RAIL,RAIL,TRAY_W-2*RAIL,TRAY_H-2*RAIL,12,t.slab,t.ledge);
+  }else{
+    b=slab(0,0,TRAY_W,TRAY_H,t.slab,t.ledge);
+    b+=`<rect x="9" y="9" width="${TRAY_W-18}" height="${TRAY_H-18}" rx="11" fill="none" stroke="${t.line}" stroke-width="1.5"/>`;
+  }
+  dice.forEach((v,i)=>{ b+=die(x0+i*(DIE_S+DIE_GAP),y0,DIE_S,v,{held:held.includes(i),heldColor:T.markP1,ghost:ghost?.45:0}); });
   return svg(TRAY_W,TRAY_H+10,b);
 }
 
@@ -102,16 +119,20 @@ const frames=[];
   b+=row('cream',44,0);
   b+=row('ink',44,64);
   b+=[1,2,3,4,5,6].map((v,i)=>die(i*34,134,24,v)).join('');
-  b+=die(0,184,56,5)+die(72,184,56,5,{held:true,heldColor:T.markP1})+die(144,184,56,5,{ghost:.45})+die(216,184,56,3,{rot:-18})+die(288,184,56,6,{rot:12});
-  b+=[['rest',28],['held',100],['preview',172],['tumbling',280]].map(([t,x])=>`<text x="${x}" y="268" text-anchor="middle" font-size="12" font-weight="600" fill="${T.inkMuted}">${t}</text>`).join('');
+  b+=die(0,184,56,5)+die(72,184,56,5,{held:true,heldColor:T.markP1})+die(144,184,56,5,{ghost:.45})+die(216,184,56,3)+die(288,184,56,6);
+  b+=[['rest',28],['held',100],['preview',172],['a roll swaps faces in place',280]].map(([t,x])=>`<text x="${x}" y="268" text-anchor="middle" font-size="12" font-weight="600" fill="${T.inkMuted}">${t}</text>`).join('');
   frames.push(frame('The dice kit (kit.js · Kit.die)',`
     <div style="font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;margin:0 4px 10px">Dice kit</div>
     <div class="k">Cream (default) and ink, 44 pt · 24 pt (bubble size)</div>
     ${svg(358,276,b)}
-    <div class="k" style="margin-top:22px">On a tray slab, and in a well</div>
-    ${svg(358,96,slab(0,0,170,80,A.slab,A.ledge)+die(18,14,46,2)+die(72,14,46,6,{held:true,heldColor:T.markP1})+slab(188,0,170,80,T.bone,T.boneLedge)+rwell(204,10,60,60,14,T.well,T.wellShadow)+die(211,15,46,1)+rwell(282,10,60,60,14,T.well,T.wellShadow))}
-    <div style="font-size:13px;line-height:1.5;margin-top:22px;opacity:.85">A die is a rounded slab like a letter tile: contact shadow, an edge band at L −0.12, then the face. Pips are drilled: a dark crescent along each pip's top. It belongs to the table, so it never takes a seat color; a held die lifts ${Math.round(Kit.DIE.lift*100)}% and gets a bar in the holder's color.</div>`));
+    <div style="font-size:13px;line-height:1.5;margin-top:22px;opacity:.85">A die is a rounded slab like a letter tile: contact shadow, an edge band at L −0.12, then the face. Pips are drilled: a dark crescent along each pip's top. It belongs to the table, so it never takes a seat color. A roll doesn't tumble: each unheld die swaps its face in place. A held die lifts ${Math.round(Kit.DIE.lift*100)}% and gets a bar in the holder's color.</div>`));
 }
+
+// 1b. Tray options
+frames.push(frame('Casino-red trays: pick one',`
+  <div style="font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;margin:0 4px 14px">Tray options</div>
+  ${Object.keys(TRAYS).map(k=>`<div class="k">${TRAYS[k].name}${k===TRAY?' · used in the screens':''}</div><div style="margin-bottom:10px">${tray([6,6,3,6,1],[0,1,3],{style:k})}</div>`).join('')}
+  <div style="font-size:13px;line-height:1.5;margin-top:10px;opacity:.85">Red is crowded in the menu (Anagrams 0, Crazy 8 20, the coral buttons 34), so these go darker and richer than the other games' slabs to stay apart on the home tiles.</div>`));
 
 // 2. Mid-turn: rolled twice, holding the three 4s
 frames.push(frame('Mid-turn · second roll, holding three 4s',`
@@ -122,7 +143,7 @@ frames.push(frame('Mid-turn · second roll, holding three 4s',`
   ${button('Roll · 1 left','primary','position:absolute;left:16px;right:16px;bottom:20px')}`));
 
 // 3. A box previewed
-frames.push(frame('A box tapped: the preview, then Send',`
+frames.push(frame('A box tapped: its number turns coral until you Send',`
   ${head(57,125)}
   <div style="margin:4px 0 0">${tray([4,4,4,4,6])}</div>
   <div style="display:flex;justify-content:center;gap:6px;margin:6px 0 12px">${[0,1,2].map(()=>`<div style="width:9px;height:9px;border-radius:5px;background:${T.ink}"></div>`).join('')}</div>
@@ -153,6 +174,6 @@ frames.push(frame('A box tapped: the preview, then Send',`
 document.getElementById('grid').innerHTML=frames.join('');
 document.getElementById('notes').innerHTML=`
 <b>The dice kit.</b> <code>kit.js</code> is now the shared design kit for mocks: Theme tokens, slab, wells, buttons, pills and <code>Kit.die</code>. Proposed app side: one <code>PieceKind.die(face:)</code> in PieceArt with the same stack as the letter tile, numbers in a TUNE block, cream face and <code>markDark</code> pips, and the ink look for any game that needs a second die color.<br>
-<b>Open choices.</b> Hue ${HUE} (between Chess and Tic-Tac-Toe) · held = lift plus a seat bar, or held dice sliding into a separate row · the previewed box in coral (gold stays for wins) · the bubble shows the newest dice plus both totals, never the opponent's preview.`;
+<b>Rolling.</b> No tumbling dice: they're tiles, and a roll swaps each unheld face in place with a short pop. <b>Open choices.</b> The tray (A, B or C) · the previewed box in coral (gold stays for wins) · the bubble shows the newest dice plus both totals, never the opponent's preview.`;
 </script>
 </body></html>

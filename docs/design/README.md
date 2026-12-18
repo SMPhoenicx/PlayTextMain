@@ -17,4 +17,4 @@
 
 ## Yacht (not yet in the menu)
 
-`Yacht_Mockups.{html,png}`: the dice kit sheet, a mid-turn screen (dice tray on a slab in hue 320, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box, the bubble and a joker. A style mock, not a spec.
+`Yacht_Mockups.{html,png}`: the dice kit sheet, the tray options, a mid-turn screen (three casino-red tray options, dice as tiles that swap faces in place rather than tumble, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box, the bubble and a joker. A style mock, not a spec.
