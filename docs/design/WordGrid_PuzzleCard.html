@@ -116,7 +116,7 @@ function card({path=[],trail=TRAIL,alpha=TRAIL_ALPHA,hidden=false,finger=null,fa
     if(finger){const [x,y]=finger;b+=`<polyline points="${ctr(path[path.length-1]).join(',')} ${x},${y}" fill="none" stroke="${trail}" stroke-opacity="${alpha*fade}" stroke-width="${CELL*TRAIL_WIDTH}" stroke-linecap="round"/>`;}
   }
   LETTERS.forEach((L,i)=>{const [x,y]=ctr(i);
-    if(hidden){b+=`<circle cx="${x}" cy="${y}" r="${CELL*.11}" fill="${T.boneLedge}"/>`;return;}
+    if(hidden) return;  // face down: blank cells, grid lines only
     const fs=CELL*LETTER_SIZE*1.38*(L==='Qu'?.8:1);
     b+=`<text x="${x}" y="${y+fs*.36}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="${path.includes(i)?800:700}" font-size="${fs}" fill="${T.markDark}">${L}</text>`;});
   if(finger){const [x,y]=finger;b+=`<circle cx="${x}" cy="${y}" r="22" fill="${black(.18)}"/><circle cx="${x}" cy="${y}" r="22" fill="none" stroke="${white(.5)}" stroke-width="1.5"/>`;}
@@ -145,7 +145,7 @@ function phone({status='Your round',top={},bandHtml='',cardOpts={},button=null,e
 const startBtn=`<div class="btn" style="bottom:34px;background:${T.brand};color:#fff;box-shadow:0 4px 0 ${T.brandLedge}">Start</div>`;
 const fingerAt=(i,dx=0,dy=0)=>{const [x,y]=ctr(i);return [x+dx,y+dy]};
 const screens=[
- ['1 · Before Start','The card face down: a dot in every cell. Start starts the 80 s clock and reveals the letters (as in Anagrams).',
+ ['1 · Before Start','The card face down: blank cells, grid lines only. Start starts the 80 s clock and reveals the letters (as in Anagrams).',
   phone({bandHtml:band('Find words in 80 seconds',{color:T.inkMuted,size:17}),cardOpts:{hidden:true},button:startBtn})],
  ['2 · Dragging, not a word yet','The trail follows the finger in the game\'s color, from cell center to the finger. The word builds at the top in cream: no points yet.',
   phone({top:{score:'3,400',timer:'00:47',words:'12 words'},bandHtml:band('QUIE'),cardOpts:{path:[7,10,6],finger:fingerAt(6,-10,-30)}})],
@@ -203,7 +203,7 @@ for(const [l,fr] of strips) st.innerHTML+=`<div class="stripLabel">${l}</div><di
 function bub(hidden,tot){const k=(240-28)/W;
   let t=tot?`<div style="display:flex;justify-content:center;gap:18px;margin-top:8px;font-family:'Bricolage Grotesque';font-weight:800;font-size:17px"><span style="color:${T.markP1};padding:1px 10px;border-radius:12px;box-shadow:inset 0 0 0 2px ${T.win}">8900</span><span style="color:${T.markP2};padding:1px 10px">6500</span></div>`:'';
   return `<div style="${felt};padding:14px 14px ${tot?10:16}px"><div style="transform:scale(${k});transform-origin:0 0;width:${W}px;height:${(H+10)*k}px">${card({hidden})}</div>${t}</div>`}
-function chat(dark){return `<div><div class="label">8 · Bubbles (${dark?'dark':'light'})</div><div class="desc">Face down while anyone's round is still to play, so the card isn't given away; the letters and both totals once it's over.</div>
+function chat(dark){return `<div><div class="label">8 · Bubbles (${dark?'dark':'light'})</div><div class="desc">Blank while anyone's round is still to play, so the card isn't given away; the letters and both totals once it's over.</div>
  <div class="chat ${dark?'dark':''}"><div class="msgs"><div class="b-in">bet you can't beat me at this</div>
  <div class="bubble">${bub(true)}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div><div class="b-out">oh it's on</div>
  <div class="bubble out">${bub(false,true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div></div></div></div>`}
