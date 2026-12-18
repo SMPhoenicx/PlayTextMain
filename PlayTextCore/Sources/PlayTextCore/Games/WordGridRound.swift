@@ -3,9 +3,12 @@
 //  PlayTextCore
 //
 //  One word grid round as it's played on the device: the path under the
-//  finger and the words found so far. A drag enters tiles one by one
-//  (`enter`); sliding back onto the previous tile takes the last one off,
-//  so a finger can undo a wrong turn without lifting. Lifting submits.
+//  finger and the words found so far. A drag enters cells one by one
+//  (`enter`). There's no backtracking (Suman, 2026-12-18): a used cell,
+//  the previous one included, is ignored, and lifting the finger ends the
+//  word. While the finger is down, `preview` says what lifting would do,
+//  so the trail turns green on a new word before the lift, and the word
+//  at the top shows its points, or turns red on a repeat.
 //
 //  None of this goes on the wire: only the found words do. The check uses
 //  the board's words (`BoardWords`), found once when the round opens.
@@ -26,13 +29,26 @@ public struct WordGridRound: Equatable, Sendable {
         case tooShort
     }
 
-    /// What entering a tile did to the path, for the scene's feedback.
+    /// What entering a cell did to the path, for the scene's feedback.
     public enum EnterResult: Equatable, Sendable {
         case extended
-        /// The finger slid back onto the previous tile, which took the last one off.
-        case backedUp
-        /// Not adjacent, already in the path further back, or off the board.
+        /// Not adjacent, already in the path (the previous cell included:
+        /// there's no backtracking), or off the board.
         case ignored
+    }
+
+    /// What lifting the finger now would do, shown while it's still down.
+    public enum Preview: Equatable, Sendable {
+        /// Fewer than three letters.
+        case tooShort
+        /// A new word: the trail turns green and the word shows its points.
+        case valid(points: Int)
+        /// Found already this round: the word turns red.
+        case alreadyFound
+        /// Not a word (or not one this board holds): nothing changes.
+        case notAWord
+        /// The round can't hold another word.
+        case roundFull
     }
 
     public let engine: WordGridEngine
@@ -55,8 +71,8 @@ public struct WordGridRound: Equatable, Sendable {
     public var score: Int { WordGridEngine.points(for: words) }
 
     /// The finger entered `tile`. The first tile starts a path; after that a
-    /// tile adjacent to the last and not yet used extends it, and the
-    /// previous tile backs up one step. Anything else is ignored.
+    /// tile adjacent to the last and not yet used extends it. Anything else
+    /// is ignored, so sliding back over the trail changes nothing.
     @discardableResult
     public mutating func enter(_ tile: Int) -> EnterResult {
         guard (0..<WordGrid.tileCount).contains(tile) else { return .ignored }
@@ -64,16 +80,23 @@ public struct WordGridRound: Equatable, Sendable {
             path = [tile]
             return .extended
         }
-        if path.count >= 2, tile == path[path.count - 2] {
-            path.removeLast()
-            return .backedUp
-        }
         guard !path.contains(tile), WordGrid.areAdjacent(last, tile) else { return .ignored }
         path.append(tile)
         return .extended
     }
 
-    /// The finger left the board or the touch was cancelled: drop the path.
+    /// What lifting the finger now would do to the traced word.
+    public func preview(words list: some WordChecker) -> Preview {
+        guard word.utf8.count >= WordGridEngine.minWordLength else { return .tooShort }
+        switch engine.check(word, after: words, words: list) {
+        case .valid(let points): return .valid(points: points)
+        case .alreadyFound: return .alreadyFound
+        case .notAWord: return .notAWord
+        case .roundFull: return .roundFull
+        }
+    }
+
+    /// The touch was cancelled: drop the path.
     public mutating func cancel() {
         path = []
     }

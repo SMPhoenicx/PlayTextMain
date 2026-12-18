@@ -33,19 +33,46 @@ struct WordGridRoundTests {
         #expect(round.word == "star")
     }
 
-    @Test("Sliding back onto the previous tile takes the last one off")
-    func backUp() throws {
+    @Test("There's no backtracking: sliding back onto the previous cell changes nothing")
+    func noBacktrack() throws {
         var round = try traced([0, 1, 2])
 
         let result = round.enter(1)
 
-        #expect(result == .backedUp)
-        #expect(round.path == [0, 1])
+        #expect(result == .ignored)
+        #expect(round.path == [0, 1, 2])
+    }
+
+    @Test("While the finger is down, the preview says what lifting would do", arguments: [
+        ([0, 1], [String](), WordGridRound.Preview.tooShort),
+        ([0, 1, 2], [], .valid(points: 100)),
+        ([7, 10, 6, 2], [], .valid(points: 800)),
+        ([0, 1, 2], ["cat"], .alreadyFound),
+        ([0, 1, 5, 2], [], .notAWord),            // "cart" isn't in the fixture
+    ])
+    func preview(tiles: [Int], found: [String], expected: WordGridRound.Preview) throws {
+        let round = try traced(tiles, words: found)
+
+        #expect(round.preview(words: Self.words) == expected)
+        #expect(round.path == tiles)   // previewing changes nothing
+    }
+
+    @Test("The preview follows the path: a word, then a longer word, then a non-word")
+    func previewFollowsPath() throws {
+        var round = try traced([0, 1, 2])
+        #expect(round.preview(words: Self.words) == .valid(points: 100))   // cat
+
+        round.enter(3)
+        #expect(round.preview(words: Self.words) == .valid(points: 400))   // cats
+
+        round = try traced([3, 2, 1])
+        #expect(round.preview(words: Self.words) == .notAWord)             // sta
     }
 
     @Test("A tile that doesn't touch, or one used further back, is ignored", arguments: [
         ([0, 4], 2),       // doesn't touch the last tile
-        ([0, 1, 5], 0),    // used, and not the previous tile
+        ([0, 1, 5], 0),    // used further back
+        ([0, 1, 5], 1),    // the previous cell: no backtracking
         ([0, 1], 16),      // off the board
         ([0, 1], -1),
     ])

@@ -1,0 +1,214 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  Word grid game, puzzle-card direction, fleshed out (Suman, 2026-12-18):
+  full expanded screens on an iPhone (393 x 852 pt), every round state,
+  the lift animations as timed strips, results and bubbles. Colors are
+  Theme.play tokens converted from OKLCH, except the proposed new `valid`
+  green (no token has a green meaning yet). Every tunable number is in
+  TUNE. Render: node render_mockup.js "$PWD/WordGrid_PuzzleCard.html" "$PWD/WordGrid_PuzzleCard.png" 2
+-->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:#F3ECDF}
+h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
+.sub{margin:0 0 22px 4px;color:#ddd;font-size:15px;max-width:1700px}
+.row{display:flex;gap:22px;margin-bottom:30px;flex-wrap:wrap}
+.label{font-size:14px;color:#fff;margin:0 0 2px 6px;font-weight:700}
+.desc{font-size:12.5px;color:#ddd;margin:0 0 10px 6px;width:393px;height:50px;line-height:1.35}
+.phone{width:409px;height:868px;border-radius:56px;background:#111;padding:8px;position:relative}
+.screen{width:393px;height:852px;border-radius:48px;overflow:hidden;position:relative}
+.status{height:54px;display:flex;justify-content:space-between;align-items:center;padding:0 34px 0 40px;font:600 16px -apple-system,Figtree;color:#fff}
+.grab{position:absolute;top:60px;left:50%;width:36px;height:5px;margin-left:-18px;border-radius:3px;background:rgba(255,255,255,.35)}
+.app{position:absolute;top:70px;left:0;right:0;bottom:0}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin:6px 20px 12px}
+.name{font-family:'Bricolage Grotesque';font-weight:800;font-size:20px}
+.st{font-size:13px;font-weight:600}
+.top{display:flex;align-items:center;gap:10px;margin:0 16px}
+.scorecard{flex:1;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque';font-weight:700;font-size:22px}
+.pillbox{width:92px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center}
+.timer{font-family:'Bricolage Grotesque';font-weight:700;font-size:19px}
+.count{font-weight:600;font-size:15px}
+.band{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.word{font-family:'Bricolage Grotesque';font-weight:800;letter-spacing:2px}
+.pts{margin-top:8px;height:30px;padding:0 14px;border-radius:15px;display:flex;align-items:center;font-family:'Bricolage Grotesque';font-weight:800;font-size:17px}
+.btn{position:absolute;left:16px;right:16px;height:54px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+svg{display:block;overflow:visible}
+.strip{width:1700px;border-radius:12px;padding:16px;display:flex;gap:16px}
+.frame{width:250px;height:190px;border-radius:10px;position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.t{position:absolute;left:10px;top:8px;font-size:12px;font-weight:700;color:rgba(255,255,255,.6)}
+.stripLabel{font-size:14px;color:#fff;margin:0 0 8px 6px;font-weight:700}
+.notes{max-width:1700px;color:#eee;font-size:14px;line-height:1.55;margin-top:6px}
+.notes b{color:#fff}
+.chat{width:393px;background:#fff;color:#111;font-family:-apple-system,Figtree,sans-serif;padding:16px;border-radius:12px}
+.chat.dark{background:#000;color:#fff}
+.msgs{display:flex;flex-direction:column;gap:8px}
+.b-in{align-self:flex-start;background:#E9E9EB;color:#111;padding:8px 13px;border-radius:18px;font-size:16px}
+.dark .b-in{background:#262628;color:#fff}
+.b-out{align-self:flex-end;background:#1D8BFF;color:#fff;padding:8px 13px;border-radius:18px;font-size:16px}
+.bubble{width:240px;border-radius:18px;overflow:hidden;background:#E9E9EB}
+.dark .bubble{background:#262628}
+.bubble.out{align-self:flex-end}
+.cap{padding:8px 12px 10px;font-size:14px}.cap b{display:block;font-size:15px}.cap span{opacity:.6}
+/* results */
+.totals{display:flex;gap:10px;margin:0 16px 10px}
+.tot{flex:1;border-radius:16px;padding:10px 12px;text-align:center}
+.tot .who{font-size:13px;font-weight:600}
+.tot .n{font-family:'Bricolage Grotesque';font-weight:800;font-size:28px;display:inline-block;padding:0 12px;border-radius:20px;margin-top:2px}
+.tot .w{font-size:12px;font-weight:600;opacity:.7}
+.sec{margin:0 16px;padding:8px 0 4px}
+.sec h3{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;margin-bottom:4px}
+.cols{display:flex;gap:16px}
+.col{flex:1;font-size:15px;font-weight:600;line-height:1.5}
+.dot{display:inline-block;width:7px;height:7px;border-radius:4px;margin-right:7px;vertical-align:middle}
+</style></head><body>
+<h1>Word Trail · puzzle card</h1>
+<div class="sub">Full expanded screens on an iPhone. Drag across the card: a trail follows the finger, the word builds at the top, the trail turns green the moment it spells a new word, and the word turns red on a repeat. No backtracking: lift to end the word.</div>
+<div class="row" id="r1"></div>
+<div class="row" id="r2"></div>
+<div id="strips"></div>
+<div class="row" id="r3" style="margin-top:30px"></div>
+<div class="notes" id="notes"></div>
+<script>
+function oklch(L,C,H,a=1){
+  const h=H*Math.PI/180,A=C*Math.cos(h),B=C*Math.sin(h);
+  const l_=L+0.3963377774*A+0.2158037573*B,m_=L-0.1055613458*A-0.0638541728*B,s_=L-0.0894841775*A-1.2914855480*B;
+  const l=l_**3,m=m_**3,s=s_**3;
+  let r=4.0767416621*l-3.3077115913*m+0.2309699292*s,g=-1.2684380046*l+2.6097574011*m-0.3413193965*s,b=-0.0041960863*l-0.7034186147*m+1.7076147010*s;
+  const f=x=>{x=Math.min(1,Math.max(0,x));return Math.round(255*(x<=0.0031308?12.92*x:1.055*x**(1/2.4)-0.055))};
+  return a<1?`rgba(${f(r)},${f(g)},${f(b)},${a})`:'#'+[r,g,b].map(x=>f(x).toString(16).padStart(2,'0')).join('');
+}
+const white=a=>`rgba(255,255,255,${a})`,black=a=>`rgba(0,0,0,${a})`;
+const T={feltHi:oklch(.393,.060,167),felt:oklch(.319,.045,175),feltLo:oklch(.248,.032,175),surface:white(.07),line:white(.12),
+  ink:oklch(.945,.019,83),inkMuted:oklch(.945,.019,83,.65),danger:oklch(.60,.20,25),win:oklch(.853,.152,89),winLedge:oklch(.711,.138,85),
+  brand:oklch(.681,.170,34),brandLedge:oklch(.567,.159,34),markP1:oklch(.582,.160,259.5),markP2:oklch(.681,.170,34),
+  markDark:oklch(.296,.029,296),markCream:oklch(.959,.018,86),bone:oklch(.927,.026,85),boneLedge:oklch(.809,.040,84)};
+// ---------- TUNE ----------
+const HUE=205;                                  // the game's hue: grid lines and the plain trail
+const GRID_LINE=oklch(.74,.07,HUE);             // accents.marking
+const TRAIL=oklch(.72,.13,HUE);                 // accents.tile: the trail while it isn't a new word
+const VALID=oklch(.74,.17,148);                 // PROPOSED token `valid`: the trail on a new word
+const VALID_TEXT=oklch(.86,.17,148);            // the word and its points on the felt
+const REPEAT_TEXT=T.danger;                     // a word already found
+const TRAIL_ALPHA=.55, VALID_ALPHA=.62;
+const TRAIL_WIDTH=.60;                          // fraction of a cell
+const LETTER_SIZE=.50;                          // cap height, fraction of a cell
+const GRID_INSET=8;                             // grid lines stop this far from the card's edge
+const W=361,PAD=16,CELL=(W-PAD*2)/4,H=W;        // the card: the screen's width less 16 pt margins
+const BOARD_BOTTOM=40;                          // card bottom above the home indicator
+const WORD_SIZE=44;                             // the building word
+const BAND_TOP=150;                             // the word band's top, below the score row
+const LETTERS=['C','A','T','S','O','R','E','Qu','D','N','I','L','G','H','U','M'];
+const ctr=i=>[PAD+CELL*(i%4+.5),PAD+CELL*(Math.floor(i/4)+.5)];
+
+// ---------- the card ----------
+function card({path=[],trail=TRAIL,alpha=TRAIL_ALPHA,hidden=false,finger=null,fade=1}={}){
+  let b=`<rect x="0" y="6" width="${W}" height="${H}" rx="18" fill="${T.boneLedge}" filter="url(#drop)"/><rect width="${W}" height="${H}" rx="18" fill="${T.bone}"/>`;
+  for(let k=1;k<4;k++){
+    b+=`<line x1="${PAD+CELL*k}" y1="${GRID_INSET+6}" x2="${PAD+CELL*k}" y2="${H-GRID_INSET-6}" stroke="${GRID_LINE}" stroke-width="2" stroke-linecap="round"/>`;
+    b+=`<line y1="${PAD+CELL*k}" x1="${GRID_INSET+6}" y2="${PAD+CELL*k}" x2="${W-GRID_INSET-6}" stroke="${GRID_LINE}" stroke-width="2" stroke-linecap="round"/>`;
+  }
+  if(path.length){
+    const pts=path.map(i=>ctr(i).join(',')).join(' ');
+    b+= path.length===1?`<circle cx="${ctr(path[0])[0]}" cy="${ctr(path[0])[1]}" r="${CELL*TRAIL_WIDTH/2}" fill="${trail}" fill-opacity="${alpha*fade}"/>`
+      :`<polyline points="${pts}" fill="none" stroke="${trail}" stroke-opacity="${alpha*fade}" stroke-width="${CELL*TRAIL_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if(finger){const [x,y]=finger;b+=`<polyline points="${ctr(path[path.length-1]).join(',')} ${x},${y}" fill="none" stroke="${trail}" stroke-opacity="${alpha*fade}" stroke-width="${CELL*TRAIL_WIDTH}" stroke-linecap="round"/>`;}
+  }
+  LETTERS.forEach((L,i)=>{const [x,y]=ctr(i);
+    if(hidden){b+=`<circle cx="${x}" cy="${y}" r="${CELL*.11}" fill="${T.boneLedge}"/>`;return;}
+    const fs=CELL*LETTER_SIZE*1.38*(L==='Qu'?.8:1);
+    b+=`<text x="${x}" y="${y+fs*.36}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="${path.includes(i)?800:700}" font-size="${fs}" fill="${T.markDark}">${L}</text>`;});
+  if(finger){const [x,y]=finger;b+=`<circle cx="${x}" cy="${y}" r="22" fill="${black(.18)}"/><circle cx="${x}" cy="${y}" r="22" fill="none" stroke="${white(.5)}" stroke-width="1.5"/>`;}
+  return `<svg width="${W}" height="${H+10}" viewBox="0 0 ${W} ${H+10}"><defs><filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".35"/></filter></defs>${b}</svg>`;
+}
+const felt=`background:radial-gradient(120% 80% at 50% 30%,${T.feltHi} 0%,${T.felt} 65%,${T.feltLo} 100%)`;
+function topRow({score='0',timer='01:20',words='0 words',danger=false}={}){
+  return `<div class="top"><div class="pillbox count" style="background:${T.surface};color:${T.inkMuted}">${words}</div>
+   <div class="scorecard" style="background:${T.surface};box-shadow:inset 0 0 0 1px ${T.line};color:${T.ink}">${score}</div>
+   <div class="pillbox timer" style="background:${danger?T.danger:T.surface};color:${danger?'#fff':T.ink}">${timer}</div></div>`;
+}
+function band(word,{color=T.markCream,pts=null,ptsBg=null,note=null,opacity=1,top=BAND_TOP,size=WORD_SIZE}={}){
+  let s=`<div class="band" style="top:${top}px;height:150px;opacity:${opacity}"><div class="word" style="font-size:${size}px;color:${color}">${word}</div>`;
+  if(pts) s+=`<div class="pts" style="background:${ptsBg};color:${T.markDark}">${pts}</div>`;
+  if(note) s+=`<div style="margin-top:10px;font-weight:700;font-size:15px;color:${color}">${note}</div>`;
+  return s+'</div>';
+}
+function phone({status='Your round',top={},bandHtml='',cardOpts={},button=null,extra=''}={}){
+  return `<div class="phone"><div class="screen" style="${felt}">
+    <div class="status"><span>9:41</span><span>5G ▮</span></div><div class="grab"></div>
+    <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="st" style="color:${T.inkMuted}">${status}</div></div>
+    ${topRow(top)}${bandHtml}
+    <div style="position:absolute;left:16px;bottom:${button?110:BOARD_BOTTOM}px">${card(cardOpts)}</div>${extra}
+    ${button||''}</div></div></div>`;
+}
+const startBtn=`<div class="btn" style="bottom:34px;background:${T.brand};color:#fff;box-shadow:0 4px 0 ${T.brandLedge}">Start</div>`;
+const fingerAt=(i,dx=0,dy=0)=>{const [x,y]=ctr(i);return [x+dx,y+dy]};
+const screens=[
+ ['1 · Before Start','The card face down: a dot in every cell. Start starts the 80 s clock and reveals the letters (as in Anagrams).',
+  phone({bandHtml:band('Find words in 80 seconds',{color:T.inkMuted,size:17}),cardOpts:{hidden:true},button:startBtn})],
+ ['2 · Dragging, not a word yet','The trail follows the finger in the game\'s color, from cell center to the finger. The word builds at the top in cream: no points yet.',
+  phone({top:{score:'3,400',timer:'00:47',words:'12 words'},bandHtml:band('QUIE'),cardOpts:{path:[7,10,6],finger:fingerAt(6,-10,-30)}})],
+ ['3 · Dragging, a new word','The moment the path spells a word not yet found, the trail turns green and the word shows its points, before the finger lifts. Dragging on can lose it again.',
+  phone({top:{score:'3,400',timer:'00:46',words:'12 words'},bandHtml:band('QUIET',{color:VALID_TEXT,pts:'+800',ptsBg:VALID_TEXT}),cardOpts:{path:[7,10,6,2],trail:VALID,alpha:VALID_ALPHA,finger:fingerAt(2,4,4)}})],
+ ['4 · Dragging, already found','A repeat: the word turns red and shows no points; the trail stays plain. Lifting does nothing but fade it.',
+  phone({top:{score:'4,200',timer:'00:39',words:'13 words'},bandHtml:band('STAR',{color:REPEAT_TEXT,note:'Already found'}),cardOpts:{path:[3,2,1,5],finger:fingerAt(5,6,8)}})],
+];
+const r1=document.getElementById('r1');
+for(const [l,d,h] of screens) r1.innerHTML+=`<div><div class="label">${l}</div><div class="desc">${d}</div>${h}</div>`;
+
+// results
+function results(){
+  const mine={8:['catering'],7:['staring'],5:['crate','irate','quiet'],4:['card','cats','star'],3:['cat','don','hum','rat','tea']};
+  const theirs={7:['tearing'],6:['atrium'],5:['crate','quiet'],4:['cart','corn','star'],3:['art','cat','end']};
+  const pts={3:100,4:400,5:800,6:1400,7:2000,8:2800};let s='';
+  for(const n of [8,7,6,5,4,3]){const a=mine[n]||[],b=theirs[n]||[];if(!a.length&&!b.length)continue;
+    const col=(ws,o,c)=>ws.length?ws.map(w=>o.includes(w)?`<div style="color:${T.inkMuted}">${w}</div>`:`<div style="color:${T.ink}"><span class="dot" style="background:${c}"></span>${w}</div>`).join(''):`<div style="color:${T.inkMuted}">—</div>`;
+    s+=`<div class="sec" style="border-top:1px solid ${T.line}"><h3 style="color:${T.inkMuted}">${n} letters · ${pts[n]}</h3><div class="cols"><div class="col">${col(a,b,T.markP1)}</div><div class="col">${col(b,a,T.markP2)}</div></div></div>`;}
+  return `<div class="phone"><div class="screen" style="${felt}"><div class="status"><span>9:41</span><span>5G ▮</span></div><div class="grab"></div>
+   <div class="app"><div class="head"><div class="name" style="color:${T.ink}">Word Trail</div><div class="st" style="color:${T.inkMuted}">You won!</div></div>
+   <div class="totals"><div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP1}">You</div><div class="n" style="background:${T.win};color:${T.markDark}">8,900</div><div class="w" style="color:${T.ink}">13 words</div></div>
+   <div class="tot" style="background:${T.surface}"><div class="who" style="color:${T.markP2}">Them</div><div class="n" style="color:${T.ink}">6,500</div><div class="w" style="color:${T.ink}">11 words</div></div></div>
+   <div style="height:560px;overflow:hidden">${s}<div style="margin:12px 16px;padding:10px 12px;border-radius:14px;background:${T.surface};font-size:13px;font-weight:600;color:${T.inkMuted}">The card held <b style="color:${T.ink}">396 words</b>. Longest: <b style="color:${T.ink}">catering, corniest, uniquest</b></div></div>
+   <div class="btn" style="bottom:34px;background:${T.win};color:${T.markDark};box-shadow:0 4px 0 ${T.winLedge}">Rematch</div></div></div></div>`;
+}
+const r2=document.getElementById('r2');
+r2.innerHTML+=`<div><div class="label">5 · Last 10 seconds</div><div class="desc">The timer goes red, as in Anagrams. Nothing else changes: the card stays calm so the finger keeps moving.</div>${phone({top:{score:'6,100',timer:'00:08',words:'19 words',danger:true},bandHtml:band('TEAR'),cardOpts:{path:[2,6,1,5],finger:fingerAt(5,-6,6)}})}</div>`;
+r2.innerHTML+=`<div><div class="label">6 · Time's up</div><div class="desc">The trail clears, "Time's up!" pops in where the word was, and the card holds 1.5 s before the results slide up (Anagrams' timing).</div>${phone({top:{score:'6,900',timer:'00:00',words:'20 words',danger:true},bandHtml:band('Time\'s up!',{size:38}),cardOpts:{}})}</div>`;
+r2.innerHTML+=`<div><div class="label">7 · Results</div><div class="desc">Anagrams' results screen, sectioned by length, plus one line on what the card held (from the words solved when the round opened).</div>${results()}</div>`;
+
+// animation strips (the word band only)
+function bandFrame(t,inner){return `<div class="frame" style="${felt}"><div class="t">${t}</div>${inner}</div>`}
+function bf(word,{color=T.markCream,pts=null,ptsY=0,ptsOp=1,op=1,scale=1,dy=0,note=null}={}){
+  let s=`<div style="position:absolute;left:0;right:0;top:${44+dy}px;text-align:center;opacity:${op};transform:scale(${scale})"><div class="word" style="font-size:38px;color:${color}">${word}</div>${note?`<div style="margin-top:6px;font-weight:700;font-size:14px;color:${color}">${note}</div>`:''}</div>`;
+  if(pts) s+=`<div style="position:absolute;left:0;right:0;top:${108+ptsY}px;display:flex;justify-content:center;opacity:${ptsOp}"><div class="pts" style="background:${VALID_TEXT};color:${T.markDark};margin:0">${pts}</div></div>`;
+  return s;
+}
+const strips=[
+ ['A new word, finger lifts · 0.30 s in all, input never waits',[
+  bandFrame('lift · 0 s',bf('QUIET',{color:VALID_TEXT,pts:'+800'})),
+  bandFrame('0.08 s · trail fades out, haptic',bf('QUIET',{color:VALID_TEXT,pts:'+800',ptsY:-30,op:.7,scale:.96})),
+  bandFrame('0.18 s · points rise toward the score',bf('QUIET',{color:VALID_TEXT,pts:'+800',ptsY:-70,ptsOp:.6,op:.25,scale:.92})),
+  bandFrame('0.30 s · score counts up, band is empty',bf('',{})),
+  bandFrame('a new drag at any moment',bf('CA',{}))]],
+ ['Not a word, finger lifts · 0.20 s fade, no haptic, no sound',[
+  bandFrame('lift · 0 s',bf('QUIEL',{})),bandFrame('0.10 s',bf('QUIEL',{op:.45})),bandFrame('0.20 s',bf('',{}))]],
+ ['Already found, finger lifts · 0.20 s fade',[
+  bandFrame('lift · 0 s',bf('STAR',{color:REPEAT_TEXT,note:'Already found'})),bandFrame('0.10 s',bf('STAR',{color:REPEAT_TEXT,note:'Already found',op:.45})),bandFrame('0.20 s',bf('',{}))]],
+];
+const st=document.getElementById('strips');
+for(const [l,fr] of strips) st.innerHTML+=`<div class="stripLabel">${l}</div><div class="strip" style="background:#3c3c3c;margin-bottom:18px">${fr.join('')}</div>`;
+
+// bubbles
+function bub(hidden,tot){const k=(240-28)/W;
+  let t=tot?`<div style="display:flex;justify-content:center;gap:18px;margin-top:8px;font-family:'Bricolage Grotesque';font-weight:800;font-size:17px"><span style="color:${T.markP1};padding:1px 10px;border-radius:12px;box-shadow:inset 0 0 0 2px ${T.win}">8900</span><span style="color:${T.markP2};padding:1px 10px">6500</span></div>`:'';
+  return `<div style="${felt};padding:14px 14px ${tot?10:16}px"><div style="transform:scale(${k});transform-origin:0 0;width:${W}px;height:${(H+10)*k}px">${card({hidden})}</div>${t}</div>`}
+function chat(dark){return `<div><div class="label">8 · Bubbles (${dark?'dark':'light'})</div><div class="desc">Face down while anyone's round is still to play, so the card isn't given away; the letters and both totals once it's over.</div>
+ <div class="chat ${dark?'dark':''}"><div class="msgs"><div class="b-in">bet you can't beat me at this</div>
+ <div class="bubble">${bub(true)}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div><div class="b-out">oh it's on</div>
+ <div class="bubble out">${bub(false,true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div></div></div></div>`}
+document.getElementById('r3').innerHTML=chat(false)+chat(true);
+document.getElementById('notes').innerHTML=`<b>Haptics and sound (proposed):</b> a selection tick per cell entered; a light tick when the trail turns green; on a word that plays, <i>.medium</i> and <i>confirm</i> (Anagrams'); nothing on a miss or a repeat lift.
+<br><b>Touch:</b> a cell takes the finger only inside a circle of 0.42 × the cell around its center, so a diagonal drag doesn't clip the corner of a side cell. That's the usual word-grid trick, and a tuning constant.
+<br><b>Needs a rules change:</b> CLAUDE.md allows a pan recognizer only for scenes with <code>usesLocalRound</code>; this scene needs one. The green is a new <code>Theme</code> token (<code>valid</code>): nothing in the set means "good" in green yet.`;
+</script></body></html>
