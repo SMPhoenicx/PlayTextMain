@@ -640,9 +640,8 @@ extension GameType {
             guard let engine = EightBallEngine.replay(payload.m) else { return nil }
             func pill(_ player: Int) -> String {
                 switch engine.group(of: player) {
-                // The engine's solids (1–7) are drawn yellow, its stripes (9–15) purple.
-                case .solids?:  return "Yellows \(engine.pottedCount(of: .solids))"
-                case .stripes?: return "Purples \(engine.pottedCount(of: .stripes))"
+                case .solids?:  return "Solids \(engine.pottedCount(of: .solids))"
+                case .stripes?: return "Stripes \(engine.pottedCount(of: .stripes))"
                 case nil:       return "Open"
                 }
             }

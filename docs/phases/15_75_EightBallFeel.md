@@ -109,7 +109,7 @@ Cushions take speed too, so on the table every roll is shorter than this.
 
 - `EightBallRenderer.image` draws `PoolTable.rack`, every ball facing front (as each ball starts), on the table, for every message: the invite, every turn and the end. It takes no engine any more. `BoardImage` stops replaying 8-Ball's moves for the bubble.
 - Why: the scene turns each ball as it rolls (Phase 15.6 Part B), but a bubble drawn from positions can only draw every ball facing front, so a table seen turned in the game reappeared in the bubble with every number facing up. GamePigeon's bubble is always the rack, too.
-- The caption still carries the game's state ("8-Ball · Yellows 3 – Purples 1", the result). 8-Ball has nothing hidden and no win highlight, so the image loses nothing the bubble rules require.
+- The caption still carries the game's state ("8-Ball · Solids 3 – Stripes 1", the result). 8-Ball has nothing hidden and no win highlight, so the image loses nothing the bubble rules require.
 - Today's invite bubble is already exactly this image (a fresh engine's positions are the rack, with no cue), so the invite doesn't change.
 
 **Tests (`PlayTextUITests`, Suman runs them):** `EightBallRendererTests.bubbleBalls` checks the rack's 8 and 1 where they rack, and no cue where `breakPot`'s cue rested (3000, 5000). `bubbleSize` loses its engine. New `BoardImageTests.eightBallBubbleIsTheRack`: the bubbles for `breakPot` and `solids` are byte-for-byte the invite's.

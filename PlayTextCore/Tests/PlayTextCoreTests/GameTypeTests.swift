@@ -352,7 +352,7 @@ struct GameTypeTests {
         (.darts, ["0,605", "0,0"], Scores(p1: "110", p2: "0")),
         // Each seat's group and how many of it are down; "Open" before groups.
         (.eightBall, [], Scores(p1: "Open", p2: "Open")),
-        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Purples 0", p2: "Yellows 1")),
+        (.eightBall, GameTypeTests.poolSolids, Scores(p1: "Stripes 0", p2: "Solids 1")),
         // Every putt so far, the mover's on the hole in play included.
         (.miniGolf, [], Scores(p1: "0", p2: "0")),
         (.miniGolf, [GameTypeTests.golfRest()], Scores(p1: "1", p2: "0")),
@@ -779,7 +779,7 @@ struct GameTypeTests {
     // The pills show no score in 8-Ball (its rows are drawn), so VoiceOver gets the counts here.
     @Test("8-Ball notes each seat's group and how many are down, or an open table", arguments: [
         ([String](), "Open table."),
-        (GameTypeTests.poolSolids, "Player 1 Purples 0, Player 2 Yellows 1."),
+        (GameTypeTests.poolSolids, "Player 1 Stripes 0, Player 2 Solids 1."),
     ])
     func eightBallNote(moves: [String], note: String) {
         #expect(GameType.eightBall.accessibilityNote(payload: payload(.eightBall, moves: moves)) == note)
