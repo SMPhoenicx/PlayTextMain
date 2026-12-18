@@ -91,6 +91,8 @@ const TRAIL=oklch(.72,.13,HUE);                 // accents.tile: the trail while
 const VALID=oklch(.74,.17,148);                 // PROPOSED token `valid`: the trail on a new word
 const VALID_TEXT=oklch(.86,.17,148);            // the word and its points on the felt
 const REPEAT_TEXT=T.danger;                     // a word already found
+const REPEAT_TRAIL=oklch(.66,.19,25);           // the trail on a repeat: danger's hue, a touch lighter so it reads as a highlighter
+const REPEAT_ALPHA=.55;
 const TRAIL_ALPHA=.55, VALID_ALPHA=.62;
 const TRAIL_WIDTH=.60;                          // fraction of a cell
 const LETTER_SIZE=.50;                          // cap height, fraction of a cell
@@ -151,8 +153,8 @@ const screens=[
   phone({top:{score:'3,400',timer:'00:47',words:'12 words'},bandHtml:band('QUIE'),cardOpts:{path:[7,10,6],finger:fingerAt(6,-10,-30)}})],
  ['3 · Dragging, a new word','The moment the path spells a word not yet found, the trail turns green and the word shows its points, before the finger lifts. Dragging on can lose it again.',
   phone({top:{score:'3,400',timer:'00:46',words:'12 words'},bandHtml:band('QUIET',{color:VALID_TEXT,pts:'+800',ptsBg:VALID_TEXT}),cardOpts:{path:[7,10,6,2],trail:VALID,alpha:VALID_ALPHA,finger:fingerAt(2,4,4)}})],
- ['4 · Dragging, already found','A repeat: the word turns red and shows no points; the trail stays plain. Lifting does nothing but fade it.',
-  phone({top:{score:'4,200',timer:'00:39',words:'13 words'},bandHtml:band('STAR',{color:REPEAT_TEXT,note:'Already found'}),cardOpts:{path:[3,2,1,5],finger:fingerAt(5,6,8)}})],
+ ['4 · Dragging, already found','A repeat: the word and the trail turn red, with no points. Lifting just fades it.',
+  phone({top:{score:'4,200',timer:'00:39',words:'13 words'},bandHtml:band('STAR',{color:REPEAT_TEXT,note:'Already found'}),cardOpts:{path:[3,2,1,5],trail:REPEAT_TRAIL,alpha:REPEAT_ALPHA,finger:fingerAt(5,6,8)}})],
 ];
 const r1=document.getElementById('r1');
 for(const [l,d,h] of screens) r1.innerHTML+=`<div><div class="label">${l}</div><div class="desc">${d}</div>${h}</div>`;
@@ -197,6 +199,18 @@ const strips=[
   bandFrame('lift · 0 s',bf('STAR',{color:REPEAT_TEXT,note:'Already found'})),bandFrame('0.10 s',bf('STAR',{color:REPEAT_TEXT,note:'Already found',op:.45})),bandFrame('0.20 s',bf('',{}))]],
 ];
 const st=document.getElementById('strips');
+function option(name,why,trail,alpha,text){const k=.62;
+  return `<div style="width:250px"><div style="font-weight:700;font-size:14px;color:#fff;margin-bottom:2px">${name}</div><div style="font-size:12px;color:#ddd;height:48px;line-height:1.3">${why}</div>
+   <div style="${felt};border-radius:10px;padding:12px 0 14px;text-align:center"><div class="word" style="font-size:30px;color:${text}">QUIET</div>
+   <div style="display:flex;justify-content:center;margin:6px 0 10px"><div class="pts" style="background:${text};color:${T.markDark};margin:0">+800</div></div>
+   <div style="width:${W*k}px;height:${(H+10)*k}px;margin:0 auto"><div style="transform:scale(${k});transform-origin:0 0">${card({path:[7,10,6,2],trail,alpha})}</div></div></div></div>`;}
+st.innerHTML+=`<div class="stripLabel">Options for "this is a new word" (the trail before the lift, and the word at the top)</div><div class="strip" style="background:#3c3c3c;margin-bottom:18px">`+
+ option('A · Green (mocked above)','The universal "correct". Reads instantly; a new color in the set, so a new Theme token.',VALID,VALID_ALPHA,VALID_TEXT)+
+ option('B · Gold','The set\'s one highlight. Fits the palette, but UIUX §2 reserves gold for wins, and it would flash dozens of times a round.',T.win,.75,T.win)+
+ option('C · The game\'s color, solid','The plain trail firms up from see-through to solid. Stays in palette, but it\'s the subtlest: easy to miss mid-drag.',oklch(.62,.15,HUE),.9,oklch(.80,.12,HUE))+
+ option('D · Cream glow','The word and trail go bright cream, like a light coming on. Calm, but weak on the bone card.',oklch(.99,.01,90),.9,T.markCream)+
+ option('E · Blue (seat color)','markP1\'s blue. Strong, but it\'s also "you" in the results and pills, so it doubles a meaning.',T.markP1,.6,oklch(.78,.12,259.5))+
+ `</div>`;
 for(const [l,fr] of strips) st.innerHTML+=`<div class="stripLabel">${l}</div><div class="strip" style="background:#3c3c3c;margin-bottom:18px">${fr.join('')}</div>`;
 
 // bubbles
@@ -208,7 +222,7 @@ function chat(dark){return `<div><div class="label">8 · Bubbles (${dark?'dark':
  <div class="bubble">${bub(true)}<div class="cap"><b>Word Trail</b><span>Your round</span></div></div><div class="b-out">oh it's on</div>
  <div class="bubble out">${bub(false,true)}<div class="cap"><b>Word Trail — game over!</b><span>8900 – 6500</span></div></div></div></div></div>`}
 document.getElementById('r3').innerHTML=chat(false)+chat(true);
-document.getElementById('notes').innerHTML=`<b>Haptics and sound (proposed):</b> a selection tick per cell entered; a light tick when the trail turns green; on a word that plays, <i>.medium</i> and <i>confirm</i> (Anagrams'); nothing on a miss or a repeat lift.
+document.getElementById('notes').innerHTML=`<b>Haptics and sound (proposed):</b> a selection tick per cell entered, and nothing extra when the trail turns green; on a word that plays, when the finger lifts, <i>.medium</i> and <i>confirm</i> (Anagrams'); nothing on a miss or a repeat lift.
 <br><b>Touch:</b> a cell takes the finger only inside a circle of 0.42 × the cell around its center, so a diagonal drag doesn't clip the corner of a side cell. That's the usual word-grid trick, and a tuning constant.
 <br><b>Needs a rules change:</b> CLAUDE.md allows a pan recognizer only for scenes with <code>usesLocalRound</code>; this scene needs one. The green is a new <code>Theme</code> token (<code>valid</code>): nothing in the set means "good" in green yet.`;
 </script></body></html>
