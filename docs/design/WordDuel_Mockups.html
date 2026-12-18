@@ -1,16 +1,16 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Word duel: Game Night mockups</title>
+<title>Word Clash: Game Night mockups</title>
 <!--
-  Word duel (working name), a style mock in the Game Night look, drawn with the design kit
+  Word Clash, a style mock in the Game Night look, drawn with the design kit
   (kit/kit.js + kit/tokens.json). Serve docs/design over http (python3 -m http.server) and open this
   page; it can't fetch tokens.json from file://. A style mock, not a spec.
 
   The look is the game's own, not the familiar green/yellow/gray grid: a letter's mark is a physical
   state of its tile, so it reads without color too.
-    exact      raised tile filled in the game hue (and a dot under the letter)
-    elsewhere  raised cream tile with a game-hue ring
-    absent     the tile sinks into its well, letter faded
+    exact      raised tile in the pair's exact color
+    elsewhere  raised tile in the pair's elsewhere color
+    absent     the tile sinks into its well, letter faded (so it reads without color too)
   Every tunable number is in TUNE.
 -->
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -29,7 +29,7 @@ figcaption b{color:#F3ECDF}
 svg{display:block;width:100%;height:auto}
 #err{color:#EE6A4C}
 </style>
-<h1>Word duel</h1>
+<h1>Word Clash</h1>
 <p>Both players solve the same hidden five-letter word on their own board, six tries each. Fewer guesses wins. Rounds, not turns, like Anagrams: the other player's letters stay hidden until your round is in, and a bubble shows nothing until the game is over.</p>
 <p id="err"></p>
 <div class="row" id="screens"></div>
@@ -45,8 +45,14 @@ const TUNE = {
   pad: 12,             // slab padding around the tiles
   tileRadius: 8,
   tileLedge: 3,        // a raised tile's ledge
-  ringWidth: .1,       // elsewhere ring, × tile
-  dotR: .055,          // exact's dot under the letter, × tile
+  // Color pairs to pick from (OKLCH): exact and elsewhere tile fills.
+  palettes: {
+    A: { name: 'Emerald + amber', exact: [.66, .14, 150], near: [.80, .14, 78] },
+    B: { name: 'Teal + coral',    exact: [.68, .11, 192], near: [.74, .13, 42] },
+    C: { name: 'Cobalt + tangerine (color-blind safe)', exact: [.60, .15, 258], near: [.77, .15, 62] },
+  },
+  palette: 'A',
+  shake: 'the row shakes ±8 pt three times over 0.3 s',
   absentAlpha: .42,    // an absent letter's opacity
   letterSize: .5,      // × tile
   keyW: 31, keyH: 44, keyGap: 5, keyRadius: 7,
@@ -57,8 +63,10 @@ PTKit.load('kit/tokens.json').then(kit => {
   const C = {
     cream: kit.c('markCream'), dark: kit.c('markDark'), boneLedge: kit.c('boneLedge'),
     well: kit.c('well'), wellShadow: kit.c('wellShadow'),
-    hit: kit.accent('tile', H), hitLedge: kit.accent('tileLedge', H),
   };
+  const setPalette = k => { const p = TUNE.palettes[k]; C.hit = kit.oklch(...p.exact); C.hitLedge = kit.oklch(p.exact[0] - .12, p.exact[1], p.exact[2]); C.near = kit.oklch(...p.near); C.nearLedge = kit.oklch(p.near[0] - .12, p.near[1], p.near[2]); };
+  setPalette(TUNE.palette);
+  C.bad = kit.c('danger'); C.badLedge = kit.shift(C.bad, -.12);
   const F = kit.fonts.display;
 
   // A rounded sunken well, darker than the bone slab, with a dark lip on top (BoardDrawing.well, square).
@@ -72,18 +80,17 @@ PTKit.load('kit/tokens.json').then(kit => {
   function letter(x, y, s, ch, color, alpha = 1, dy = 0) {
     return `<text x="${n(x + s / 2)}" y="${n(y + s * .66 + dy)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(s * TUNE.letterSize)}" fill="${color}" fill-opacity="${alpha}">${ch.toUpperCase()}</text>`;
   }
-  // state: '' empty well, 't' typed, 'x' exact, 'e' elsewhere, '-' absent, 'd' face down.
+  // state: '' empty well, 't' typed, 'x' exact, 'e' elsewhere, '-' absent, 'd' face down, 'r' refused.
   function tile(x, y, s, ch, state) {
     const r = TUNE.tileRadius * s / TUNE.tile, L = Math.max(1.5, TUNE.tileLedge * s / TUNE.tile);
     if (state === '') return well(x, y, s, r);
     if (state === '-') return well(x, y, s, r) + (ch ? letter(x, y, s, ch, C.dark, TUNE.absentAlpha, s * .05) : '');
-    const face = state === 'x' ? C.hit : C.cream, ledge = state === 'x' ? C.hitLedge : state === 'd' ? kit.shift(C.boneLedge, -.08) : C.boneLedge;
+    const face = state === 'x' ? C.hit : state === 'e' ? C.near : state === 'r' ? C.bad : C.cream;
+    const ledge = state === 'x' ? C.hitLedge : state === 'e' ? C.nearLedge : state === 'r' ? C.badLedge : state === 'd' ? kit.shift(C.boneLedge, -.08) : C.boneLedge;
     let o = well(x, y, s, r) +
       `<rect x="${n(x)}" y="${n(y)}" width="${s}" height="${s}" rx="${r}" fill="${ledge}"/>` +
       `<rect x="${n(x)}" y="${n(y - L)}" width="${s}" height="${s}" rx="${r}" fill="${state === 'd' ? C.boneLedge : face}"/>`;
-    if (state === 'e') { const w = s * TUNE.ringWidth; o += `<rect x="${n(x + w / 2)}" y="${n(y - L + w / 2)}" width="${n(s - w)}" height="${n(s - w)}" rx="${n(r - w / 2)}" fill="none" stroke="${C.hit}" stroke-width="${n(w)}"/>`; }
-    if (state === 'x') o += `<circle cx="${n(x + s / 2)}" cy="${n(y - L + s * .86)}" r="${n(s * TUNE.dotR)}" fill="${C.dark}" fill-opacity=".55"/>`;
-    if (ch && state !== 'd') o += letter(x, y - L - (state === 'x' ? s * .03 : 0), s, ch, C.dark);
+    if (ch && state !== 'd') o += letter(x, y - L, s, ch, state === 'r' ? kit.c('onAccent') : C.dark);
     return o;
   }
 
@@ -105,7 +112,7 @@ PTKit.load('kit/tokens.json').then(kit => {
       let ch = '', st = '';
       if (o.down) st = r < o.down ? 'd' : '';
       else if (gs != null && r < guesses.length - (o.typing ? 1 : 0)) { st = marks(gs, secret)[c]; ch = o.letters === false ? '' : gs[c]; }
-      else if (o.typing && r === guesses.length - 1) { ch = gs[c] || ''; st = ch ? 't' : ''; }
+      else if (o.typing && r === guesses.length - 1) { ch = gs[c] || ''; st = ch ? (o.refused ? 'r' : 't') : ''; }
       out += tile(tx, ty, s, ch, st);
     }
     return { svg: out, w, h };
@@ -122,12 +129,11 @@ PTKit.load('kit/tokens.json').then(kit => {
       let x = (390 - total) / 2;
       const ky = y + ri * (TUNE.keyH + 9);
       const key = (kx, w, label, st, size) => {
-        const face = st === 'x' ? C.hit : st === '-' ? '#000' : '#fff';
-        const fo = st === 'x' ? 1 : st === '-' ? .18 : .13;
+        const face = st === 'x' ? C.hit : st === 'e' ? C.near : st === '-' ? '#000' : '#fff';
+        const fo = st === 'x' || st === 'e' ? 1 : st === '-' ? .18 : .13;
         let k = `<rect x="${n(kx)}" y="${n(ky + 3)}" width="${n(w)}" height="${TUNE.keyH}" rx="${TUNE.keyRadius}" fill="#000" fill-opacity=".25"/>` +
           `<rect x="${n(kx)}" y="${n(ky)}" width="${n(w)}" height="${TUNE.keyH}" rx="${TUNE.keyRadius}" fill="${face}" fill-opacity="${fo}"/>`;
-        if (st === 'e') k += `<rect x="${n(kx + 1.5)}" y="${n(ky + 1.5)}" width="${n(w - 3)}" height="${TUNE.keyH - 3}" rx="${TUNE.keyRadius - 1}" fill="none" stroke="${C.hit}" stroke-width="3"/>`;
-        k += kit.text(kx + w / 2, ky + TUNE.keyH / 2 + 6, label, { ramp: 'button', size: size || 17, color: st === 'x' ? C.dark : kit.c('ink'), alpha: st === '-' ? .35 : 1 });
+        k += kit.text(kx + w / 2, ky + TUNE.keyH / 2 + 6, label, { ramp: 'button', size: size || 17, color: st === 'x' || st === 'e' ? C.dark : kit.c('ink'), alpha: st === '-' ? .35 : 1 });
         return k;
       };
       if (ri === 2) { o += key(x, TUNE.keyW * 1.5, 'Enter', null, 12); x += TUNE.keyW * 1.5 + TUNE.keyGap; }
@@ -145,24 +151,26 @@ PTKit.load('kit/tokens.json').then(kit => {
   const mine = ['slate', 'pound', 'trace', 'crane'], theirs = ['audio', 'snare', 'brine', 'grand', 'crane'];
   const screens = [];
 
-  // 1. Playing: three guesses in, typing the fourth.
-  {
+  // 1. Playing: three guesses in, typing the fourth, once per color pair.
+  for (const k of Object.keys(TUNE.palettes)) {
+    setPalette(k);
     const b = board(0, 0, [...mine.slice(0, 3), 'cr'], secret, { typing: true });
     const bx = (W - b.w) / 2, by = 104;
     const bb = board(bx, by, [...mine.slice(0, 3), 'cr'], secret, { typing: true });
     let s = header('3 / 6', '?') + kit.text(W / 2, 80, 'Guess the word', { ramp: 'caption', size: 14, alpha: .8 });
     s += bb.svg + keyboard(by + bb.h + 30, mine.slice(0, 3), secret);
-    screens.push(['Your round', 'Three guesses in, the fourth being typed. Maya\'s count is "?" while your round is open.', s]);
+    screens.push([`Pair ${k}: ${TUNE.palettes[k].name}`, 'Your round: three guesses in, the fourth being typed.', s]);
   }
+  setPalette(TUNE.palette);
   // 2. Refused guess: the typed row flashes danger, label under the board.
   {
-    const bb = board((W - 282) / 2, 104, [...mine.slice(0, 3), 'crnae'], secret, { typing: true });
+    const bb = board((W - 282) / 2, 104, [...mine.slice(0, 3), 'crnae'], secret, { typing: true, refused: true });
     let s = header('3 / 6', '?') + kit.text(W / 2, 80, 'Guess the word', { ramp: 'caption', size: 14, alpha: .8 });
     const ry = 104 + TUNE.pad + 3 * (TUNE.tile + TUNE.gap) - 4;
-    s += bb.svg + `<rect x="${n((W - 282) / 2 + 6)}" y="${n(ry)}" width="270" height="${TUNE.tile + 8}" rx="10" fill="none" stroke="${kit.c('danger')}" stroke-width="3"/>`;
+    s += bb.svg;
     s += kit.text(W / 2, 104 + bb.h + 24, 'CRNAE (Not in the list)', { ramp: 'button', size: 15, color: kit.c('danger') });
     s += keyboard(104 + bb.h + 40, mine.slice(0, 3), secret);
-    screens.push(['A refused guess', 'The row shakes and flashes red; the letters stay so you can fix them. Repeats read "(Already guessed)".', s]);
+    screens.push(['A refused guess', `The row's tiles turn red and ${TUNE.shake}, then go back to cream; the letters stay so you can fix them. Repeats read "(Already guessed)".`, s]);
   }
   // 3. Waiting: my round in, theirs face down.
   {
@@ -198,7 +206,7 @@ PTKit.load('kit/tokens.json').then(kit => {
     const s0 = 17, g0 = 3, p0 = 7;
     const a = board(26, 58, over ? mine : null, secret, { s: s0, gap: g0, pad: p0, r: 10, letters: false, down: over ? 0 : 6 });
     const b = board(300 - 26 - a.w, 58, over ? theirs : null, secret, { s: s0, gap: g0, pad: p0, r: 10, letters: false, down: over ? 0 : 6 });
-    let s = kit.text(150, 36, 'Word duel', { ramp: 'score', size: 18 }) + a.svg + b.svg;
+    let s = kit.text(150, 36, 'Word Clash', { ramp: 'score', size: 18 }) + a.svg + b.svg;
     if (over) {
       s += `<rect x="${n(26 + a.w / 2 - 22)}" y="${n(58 + a.h + 20)}" width="44" height="26" rx="13" fill="none" stroke="${kit.c('win')}" stroke-width="3"/>`;
       s += kit.text(26 + a.w / 2, 58 + a.h + 39, '4', { ramp: 'score', size: 17, color: P1 }) + kit.text(300 - 26 - a.w / 2, 58 + a.h + 39, '5', { ramp: 'score', size: 17, color: P2 });

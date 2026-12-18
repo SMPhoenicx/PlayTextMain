@@ -11,6 +11,6 @@
 - **Section `#t1` "Art Direction V1"** (light and dark) is the Phase 4.5 flat look. It's history now: don't build from it.
 - **Section `#t2` "Minimal · Offsuit-inspired"** is the future "mono" theme. Don't build it yet.
 
-## Word duel (working name, not yet in the menu)
+## Word Clash (not yet in the menu)
 
-`WordDuel_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). A mark is a physical state of the tile, so it reads without color: exact is a raised tile in the game hue (320 mocked), elsewhere a cream tile with a hue ring, absent a tile sunk into its well. Every tunable number is in its TUNE block.
+`WordDuel_Mockups.{html,png}`: a style mock, not a spec. Drawn with the design kit (`kit/kit.js`, `kit/tokens.json`, from the design-kit branch; serve `docs/design` over http to render it). Three color pairs for exact and elsewhere to pick from (TUNE.palettes); absent sinks the tile into its well, so marks read without color too. A refused guess turns the row's tiles red and shakes it. Every tunable number is in its TUNE block.
