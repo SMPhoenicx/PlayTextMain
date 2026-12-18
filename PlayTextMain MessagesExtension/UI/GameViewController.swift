@@ -1015,10 +1015,10 @@ final class GameViewController: UIViewController {
         scene?.clearSelection()
         let replaysLast = replaysEntrance && !reduceMotion
         if replaysLast, !hasPlayedEntrance {
-            scene?.render(moves: Array(boardMoves.dropLast()))
+            scene?.renderAwaitingReplay(moves: Array(boardMoves.dropLast()))
             chainEntrancePending = true
         } else if replaysLast, lastUpdateChangedMoves || replayWaiting {
-            scene?.render(moves: Array(boardMoves.dropLast()))
+            scene?.renderAwaitingReplay(moves: Array(boardMoves.dropLast()))
             chainEntrancePending = true
             scheduleReplay()
         } else {
@@ -1264,10 +1264,11 @@ final class GameViewController: UIViewController {
         }
         // A scene played by drag takes a tap only for its own controls
         // (8-Ball's cue placement and tap-to-aim), on my turn, and never catches
-        // the board up: a tap mustn't cut the opponent's replay short. The
-        // scene ignores taps while it replays.
+        // the board up: a tap mustn't cut the opponent's replay short. Nor
+        // while a replay waits (Phase 15.75 Part E): the board is a move
+        // behind. The scene ignores taps while it replays.
         if scene.usesLocalRound {
-            guard isMyTurn, let move = scene.move(atScenePoint: scene.convertPoint(fromView: viewPoint)) else {
+            guard isMyTurn, !replayWaiting, !chainEntrancePending, let move = scene.move(atScenePoint: scene.convertPoint(fromView: viewPoint)) else {
                 return
             }
             onProposeMove?(move)
@@ -1284,8 +1285,8 @@ final class GameViewController: UIViewController {
 
     /// A board waiting on its replay (or a restored chain held back for it)
     /// is a move behind: show it all first, so a tap (a cell, or a Sea
-    /// Battle pill reading my energy) or a throw hits the real board, and the
-    /// replay won't play over it. The result still lands, and the chime too
+    /// Battle pill reading my energy) hits the real board, and the replay
+    /// won't play over it. A board played by drag waits instead. The result still lands, and the chime too
     /// unless the input goes on to preview or send.
     private func catchUpBoard() {
         guard replayWaiting || chainEntrancePending else { return }
@@ -1312,11 +1313,13 @@ final class GameViewController: UIViewController {
                 cancel(recognizer)
                 return
             }
-            guard mode != .sending, waitingOverlay.isHidden, isMyTurn else {
+            // Not while a replay waits (Phase 15.75 Part E): catching the
+            // board up would cut it short. The scene ignores drags while it
+            // replays, and the wait is a second at most.
+            guard mode != .sending, waitingOverlay.isHidden, isMyTurn, !replayWaiting, !chainEntrancePending else {
                 cancel(recognizer)
                 return
             }
-            catchUpBoard()
             // Where the finger went down: a pan begins only after UIKit's
             // movement threshold, and the flight follows the finger's path
             // from the touch.

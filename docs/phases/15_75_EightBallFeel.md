@@ -5,9 +5,11 @@
 - The 8-Ball bubble always shows the racked table, never the game's positions.
 - Aiming at a ball the shooter may not hit first shows a red X on the ghost ring, with no paths.
 - The balls' faces last across turns: a received turn replays from the faces its shooter saw.
+- A turn resumed mid-chain replays its last shot untouched: no controls and no input until it has played.
+- The spin pad's cue ball is its own crisp art, with nothing on it but the spin dot.
 - Parts A–C change no wire format. Part D adds an optional `FACES` field to 8-Ball's moves (pre-1.0, `PAYLOAD_POLICY.md` rule 1). Replay never simulates, so the new physics can't break a game in flight.
 
-**Order:** A → B → C → D. One commit per Part. B, C and D don't depend on A. Suman asked for B, C and D in the same session as A, and checks them on the phones together.
+**Order:** A → B → C → D → E → F. One commit per Part. B–F don't depend on A. Suman asked for B, C and D in the same session as A, and checks them on the phones together; E and F came from that check.
 
 **Timing:** written 2026-12-18 from Suman's six recordings of the same day (GamePigeon 1–3, ours 4–6: an iPad break, iPhone shots, an iPad game). It runs now, before Phase 15.8.
 
@@ -159,7 +161,7 @@ Added 2026-12-18 (Suman): opening a turn just sent to you showed every ball faci
 - A table shown without its replay (your own sent turn, Reduce Motion) fast-forwards the start faces through the turn's shots with the same `roll` (`fastForwardedFaces`), so it matches where a replay leaves them.
 - Only action-driven moves (the snap's slide, a placement drag) still roll from sprite travel, in `didEvaluateActions`.
 
-**`PoolBallOrientation`:** `face(id:_:)` and `quaternion(_:)` convert to and from the wire (rounding nudged back inside the unit sphere); `onScreen` and `onTable` turn between the frames.
+**`PoolBallOrientation`:** `face(id:_:)` and `quaternion(_:)` convert to and from the wire (all four parts rounded, w ≥ 0); `onScreen` and `onTable` turn between the frames.
 
 **Tests:**
 - `swift test` (`EightBallEngineTests`, "Faces"): the codec round trip and every malformed spelling; the unit rule with huge values; ids on the table, the cue only when placed; faces need an input and are never empty; stripping keeps only the newest turn's first move's faces; `turnStartFaces`, and nil without; the respotted 8 after the break may carry a face; faces where they're stripped fail replay; replay against incremental application, `historyExtends` across a turn, and not when the turn-start faces changed; the worst-case size with faces.
@@ -175,7 +177,45 @@ Added 2026-12-18 (Suman): opening a turn just sent to you showed every ball faci
 
 ---
 
+## Part E — A resumed turn replays untouched
+
+Added 2026-12-18 (Suman, from a recording): after swiping out mid-turn and reopening, the replay of the last shot glitched. The cause: a restored chain (`GameViewController.restoreChain`) shows the board without its last saved move until the entrance replays that move, about half a second later. 8-Ball drew that board as a live turn, so the power bar, the spin chip, the guide and the cue showed, then vanished as the replay began and the stick swung. A tap in that window aimed on the old board (the scene took it as live); a drag caught the board up and cut the replay short.
+
+**Design:**
+- `GameSceneProtocol.renderAwaitingReplay(moves:)`, defaulting to the static `render(moves:)`: the board a restored chain shows while its last move waits. 8-Ball draws it with no controls (no power bar, spin chip, guide or cue) and takes no input until the next render.
+- `restoreChain` draws its held-back board through it.
+- A board played by drag (`usesLocalRound`: 8-Ball, Darts, Mini Golf) takes no tap and no drag while a replay waits (the entrance's or a restored chain's), instead of catching up. A tap never caught these boards up; a drag did, which cut the replay short. The wait is the rise-in plus any transition, a second at most; then the replay plays, and the scene already ignores input while it does.
+
+**Allowed changes:** `GameSceneProtocol.swift`, `GameViewController.swift` (`restoreChain`, the drag-played tap and pan guards, and their comments), `EightBallScene.swift`, this doc, the ROADMAP row. **Reviewer:** yes (the move flow, briefly: it only holds input).
+
+**Tests:** none; the change lives in the view controller and the scene, which `swift test` can't reach.
+
+**Phone checks:**
+1. Pot a ball, swipe out, reopen: the table shows without the power bar, the spin chip or the cue, the last shot replays, then the controls come back.
+2. Tap and drag on the table while it waits and while it replays: nothing aims, nothing moves, and the replay plays to the end.
+3. Darts: throw one dart, swipe out, reopen, and try to throw at once: the throw waits for the replay of the first dart.
+
+---
+
+## Part F — A crisp spin pad, with only the dot
+
+Added 2026-12-18 (Suman, with screenshots): the big cue ball on the spin pad looked grainy, and a red dot stayed in its center when the spin dot moved away. The pad blew up the table's cue ball (`PieceKind.poolBall(0)`): its skin's red marking faces the viewer at rest, and a 512-pixel skin and the glint's soft ramp go soft at 260 pt.
+
+**Design:**
+- `PieceKind.spinBall`: the spin pad's cue ball as vector paths, sharp at any size. A `markCream` sphere with no markings, over the pool contact shadow. Its crescent and glint sit where `PoolBallRaster` lights a ball: the crescent where n · L falls under `crescentStep`, in cream times `crescentShade`; the glint where the reflected light's z passes the middle of the raster's ramp, in cream plus `highlightStrength`. Both outlines are worked out once on the unit sphere (`PoolBallRaster.litOutline`, `glintOutline`) and scaled.
+- The pad draws `.spinBall`. The spin dot is the only mark, so nothing stays in the center once it moves.
+
+**Allowed changes:** `PieceKind.swift`, `PieceArt.swift`, `PoolBallRaster.swift` (the two outlines), `PieceArtTests.swift`, `EightBallScene.swift` (`drawSpinPad`), UIUX §11 rule 9 (one line), this doc. **Reviewer:** no. It's a drawing and its one call site, with no logic.
+
+**Tests** (`PlayTextUITests`, Suman runs them): `.spinBall` is cream at its center (no red marking); a point deep in the crescent and the glint's center match the raster's colors there; the outlines are closed and lie on the unit disc.
+
+**Phone checks:**
+1. Open the spin pad: the ball is sharp at its edge, crescent and glint, with only the spin dot on it.
+2. Drag the dot off center: nothing is left in the center.
+
+---
+
 ## Acceptance
 - Part A's checks 1–5 pass on two phones, and the recordings from check 6, measured, sit near GamePigeon's numbers above (within about 20% per pull).
-- Part B's, C's and D's checks pass.
+- Part B's, C's, D's, E's and F's checks pass.
 - `swift test` passes; Suman has run the `PlayTextUI` tests for B.

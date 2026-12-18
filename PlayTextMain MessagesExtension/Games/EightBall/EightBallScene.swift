@@ -76,6 +76,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     /// The table as the newest turn found it, until the entrance replays it:
     /// no controls, and taps do nothing.
     private var beforeEntrance = false
+    /// A restored chain's board, its last shot about to replay over it
+    /// (Phase 15.75 Part E): no controls and no input until the next render.
+    private var awaitingReplay = false
     /// What `Theme` colors resolve against; SpriteKit doesn't track dynamic
     /// colors. Set by `applyTheme` before the owner's re-render.
     private var traits = UITraitCollection(userInterfaceStyle: .light)
@@ -349,6 +352,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         engine = Self.engine(for: moves)
         shownMoves = moves
         beforeEntrance = false
+        awaitingReplay = false
         // A racked table is a new game: every face back to the front. Not on
         // every new history: the owner swaps stripped and full moves mid-game.
         if engine.latestPositions == EightBallEngine().latestPositions { orientation = [:] }
@@ -411,8 +415,17 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         pullShare = 0
         freshShot = nil
         beforeEntrance = true
+        awaitingReplay = false
         lastAnimationDuration = 0
         shown = Shown(turnStart: engine.turnStartPositions, shots: 0, positions: engine.turnStartPositions)
+        redraw()
+    }
+
+    /// The board before a restored chain's last shot, as a live turn would
+    /// show it but with no controls: the replay starts over it in a moment.
+    func renderAwaitingReplay(moves: [String]) {
+        render(moves: moves)
+        awaitingReplay = true
         redraw()
     }
 
@@ -667,7 +680,7 @@ final class EightBallScene: SKScene, GameSceneProtocol {
 
     /// My turn, on a settled board: the controls show and input acts.
     private var controlsShown: Bool {
-        isPlayer && engine.currentPlayerNumber == viewpoint && !beforeEntrance && playback == nil
+        isPlayer && engine.currentPlayerNumber == viewpoint && !beforeEntrance && !awaitingReplay && playback == nil
     }
 
     /// Where a ball in hand starts: where the cue rests after a foul that
