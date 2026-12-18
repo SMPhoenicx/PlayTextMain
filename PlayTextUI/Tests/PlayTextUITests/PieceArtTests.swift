@@ -8,6 +8,7 @@
 
 import PlayTextCore
 import SpriteKit
+import simd
 import Testing
 import UIKit
 @testable import PlayTextUI
@@ -213,6 +214,56 @@ struct PieceArtTests {
         #expect(golfPNG != cue)
     }
 
+    // MARK: - The spin pad's ball (Phase 15.75 Part F)
+
+    /// A point on the spin ball drawn by `render` (60 pt at 1×): `p` on the
+    /// unit disc, y up, from the ball's center.
+    private static func spinBallPixel(_ p: SIMD2<Float>) -> (x: Int, y: Int) {
+        let diameter = 60 / (1 + PieceArt.poolBallShadowDrop)
+        return (Int(30 + CGFloat(p.x) * diameter / 2), Int(diameter / 2 - CGFloat(p.y) * diameter / 2))
+    }
+
+    @Test("The spin ball is plain cream at its center, where the cue ball has its red marking")
+    func spinBallHasNoMarking() throws {
+        let spin = try #require(Bitmap(render(.spinBall, color: theme.markP1)))
+        let cue = try #require(Bitmap(render(.poolBall(0), color: theme.markCream)))
+        let cream = RGBA8(theme.markCream.resolvedColor(with: traits(.light, scale: 1)))
+        let center = Self.spinBallPixel(.zero)
+
+        let pixel = spin.pixel(x: center.x, y: center.y)
+
+        #expect(zip(pixel.rgb, [cream.r, cream.g, cream.b]).allSatisfy { abs(Int($0) - Int($1)) <= 2 }, "\(pixel)")
+        #expect(pixel.rgb != cue.pixel(x: center.x, y: center.y).rgb)
+    }
+
+    @Test("The spin ball's crescent and glint are the raster's colors, where the raster puts them")
+    func spinBallMatchesRaster() throws {
+        let spin = try #require(Bitmap(render(.spinBall, color: theme.markP1)))
+        let cue = try #require(Bitmap(render(.poolBall(0), color: theme.markCream)))
+        let light = PoolBallRaster.light
+        let away = -simd_normalize(SIMD2(light.x, light.y)) * 0.85
+        let half = simd_normalize(light + SIMD3<Float>(0, 0, 1))
+        func near(_ a: Bitmap.Pixel, _ b: Bitmap.Pixel) -> Bool {
+            zip(a.rgb, b.rgb).allSatisfy { abs(Int($0) - Int($1)) <= 4 }
+        }
+
+        for p in [away, SIMD2(half.x, half.y)] {
+            let at = Self.spinBallPixel(p)
+            #expect(near(spin.pixel(x: at.x, y: at.y), cue.pixel(x: at.x, y: at.y)), "\(p)")
+        }
+        #expect(!near(spin.pixel(x: Self.spinBallPixel(away).x, y: Self.spinBallPixel(away).y),
+                      spin.pixel(x: Self.spinBallPixel(.zero).x, y: Self.spinBallPixel(.zero).y)))
+    }
+
+    @Test("The spin ball's outlines are closed shapes on the unit disc")
+    func spinBallOutlines() {
+        for outline in [PoolBallRaster.litOutline, PoolBallRaster.glintOutline] {
+            #expect(outline.count >= 3)
+            #expect(outline.allSatisfy { simd_length($0) <= 1.0001 })
+        }
+        #expect(PoolBallRaster.glintOutline.allSatisfy { simd_length($0) < 0.9 })
+    }
+
     @Test("The flag's pennant takes its color; its pole stands at the foot")
     func flag() throws {
         let red = try #require(Bitmap(render(.flag, color: theme.markP2)))
@@ -238,7 +289,7 @@ struct PieceArtTests {
                       .chess(.king), .chess(.queen), .chess(.rook), .chess(.bishop), .chess(.knight), .chess(.pawn),
                       .card(Crazy8Engine.standard52[0]), .cardBack, .suit(.hearts),
                       .dart(.held), .dart(.stuck), .letterTile("a"), .letterTile("w"), .letterTile(nil),
-                      .poolBall(0), .poolBall(1), .poolBall(8), .poolBall(9), .golfBall, .flag])
+                      .poolBall(0), .poolBall(1), .poolBall(8), .poolBall(9), .spinBall, .golfBall, .flag])
     func paintsInsideRect(kind: PieceKind) throws {
         let bitmap = try #require(Bitmap(render(kind, color: theme.markP1)))
 

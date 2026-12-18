@@ -205,7 +205,7 @@ Added 2026-12-18 (Suman, with screenshots): the big cue ball on the spin pad loo
 - `PieceKind.spinBall`: the spin pad's cue ball as vector paths, sharp at any size. A `markCream` sphere with no markings, over the pool contact shadow. Its crescent and glint sit where `PoolBallRaster` lights a ball: the crescent where n · L falls under `crescentStep`, in cream times `crescentShade`; the glint where the reflected light's z passes the middle of the raster's ramp, in cream plus `highlightStrength`. Both outlines are worked out once on the unit sphere (`PoolBallRaster.litOutline`, `glintOutline`) and scaled.
 - The pad draws `.spinBall`. The spin dot is the only mark, so nothing stays in the center once it moves.
 
-**Allowed changes:** `PieceKind.swift`, `PieceArt.swift`, `PoolBallRaster.swift` (the two outlines), `PieceArtTests.swift`, `EightBallScene.swift` (`drawSpinPad`), UIUX §11 rule 9 (one line), this doc. **Reviewer:** no. It's a drawing and its one call site, with no logic.
+**Allowed changes:** `PieceKind.swift`, `PieceArt.swift`, `PoolBallRaster.swift` (the two outlines), `PieceArtTests.swift`, `EightBallScene.swift` (`drawSpinPad`), UIUX §6 (the spin pad's line), this doc. **Reviewer:** no. It's a drawing and its one call site, with no logic.
 
 **Tests** (`PlayTextUITests`, Suman runs them): `.spinBall` is cream at its center (no red marking); a point deep in the crescent and the glint's center match the raster's colors there; the outlines are closed and lie on the unit disc.
 

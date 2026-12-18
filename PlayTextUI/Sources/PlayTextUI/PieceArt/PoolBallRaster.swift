@@ -7,8 +7,10 @@
 //  `pool_ball_skins.html` does: each pixel's point on the sphere is turned
 //  back into the ball's frame, looked up in its skin, then lit by one fixed
 //  light at the top left. PieceArt's `.poolBall` draws through it, so the
-//  bubble, the slots, the spin pad and the home tile get the same sphere the
+//  bubble, the slots and the home tile get the same sphere the
 //  table's shader will draw (Part B).
+//  The spin pad's plain ball (`PieceKind.spinBall`) is drawn from its
+//  `litOutline` and `glintOutline` instead, as paths (Phase 15.75 Part F).
 //
 //  The skin is sampled bilinearly, not nearest as in the browser port: the
 //  scene's skin texture is linear-filtered, so the two match.
@@ -63,6 +65,70 @@ public enum PoolBallRaster {
     static func purge() {
         cache.withLockUnchecked { $0.removeAll() }
     }
+
+    // MARK: - Outlines (Phase 15.75 Part F)
+
+    /// The lit side of a ball facing the viewer, where n · L is at least
+    /// `crescentStep`, as a closed outline on the unit disc (x right, y up):
+    /// the visible arc of the circle n · L = `crescentStep`, then the rim's
+    /// lit arc back. The spin pad's ball (`PieceKind.spinBall`) fills it over
+    /// the crescent's shade, so its two tones meet where the raster's do.
+    static let litOutline: [SIMD2<Float>] = {
+        let c = crescentStep, l = light
+        let s = (1 - c * c).squareRoot()
+        let flat = (1 - l.z * l.z).squareRoot()
+        // A basis of the circle's plane: e1 its highest direction, e2 level.
+        let e1 = (SIMD3<Float>(0, 0, 1) - l.z * l) / flat
+        let e2 = simd_cross(l, e1)
+        // Where the circle meets the rim (n.z = 0), either side of e1.
+        let edge = acos(min(max(-c * l.z / (s * flat), -1), 1))
+        let steps = 96
+        var points: [SIMD2<Float>] = (0...steps).map { i in
+            let t = -edge + 2 * edge * Float(i) / Float(steps)
+            let n = c * l + s * (cos(t) * e1 + sin(t) * e2)
+            return SIMD2(n.x, n.y)
+        }
+        // The rim's lit arc, centered on the light's bearing and shorter
+        // than a half turn: from the last point the short way to the first.
+        guard let last = points.last, let first = points.first else { return points }
+        let from = atan2(last.y, last.x)
+        var sweep = atan2(first.y, first.x) - from
+        if sweep > .pi { sweep -= 2 * .pi }
+        if sweep < -.pi { sweep += 2 * .pi }
+        for i in 1..<steps {
+            let a = from + sweep * Float(i) / Float(steps)
+            points.append(SIMD2(cos(a), sin(a)))
+        }
+        return points
+    }()
+
+    /// The glint of a ball facing the viewer, where the reflected light's z
+    /// passes `glintEdge` (the middle of the raster's ramp), as a closed
+    /// outline on the unit disc: each bearing round the half vector, out to
+    /// where the glint ends, found by halving.
+    static let glintOutline: [SIMD2<Float>] = {
+        let half = simd_normalize(light + SIMD3<Float>(0, 0, 1))
+        let t1 = simd_normalize(simd_cross(half, SIMD3<Float>(0, 0, 1)))
+        let t2 = simd_cross(half, t1)
+        func reflectedZ(_ n: SIMD3<Float>) -> Float { 2 * simd_dot(n, light) * n.z - light.z }
+        let steps = 64
+        return (0..<steps).map { i in
+            let bearing = 2 * Float.pi * Float(i) / Float(steps)
+            let direction = cos(bearing) * t1 + sin(bearing) * t2
+            // At the half vector the reflection points at the viewer (z = 1).
+            var inside: Float = 0, outside: Float = 0.5
+            for _ in 0..<32 {
+                let mid = (inside + outside) / 2
+                if reflectedZ(cos(mid) * half + sin(mid) * direction) >= glintEdge { inside = mid } else { outside = mid }
+            }
+            let n = cos(inside) * half + sin(inside) * direction
+            return SIMD2(n.x, n.y)
+        }
+    }()
+
+    /// Where the spin pad's crisp glint ends: the middle of the raster's
+    /// soft ramp, so the two glints are the same size.
+    static let glintEdge: Float = (highlightStart + highlightEnd) / 2
 
     // MARK: - The shader
 

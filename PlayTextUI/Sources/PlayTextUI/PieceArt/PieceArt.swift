@@ -117,6 +117,8 @@ public enum PieceArt {
             drawLetterTile(letter, in: rect, base: base, ctx: ctx, traits: traits)
         case .poolBall(let id):
             drawPoolBall(id, in: rect, ctx: ctx, traits: traits)
+        case .spinBall:
+            drawSpinBall(in: rect, ctx: ctx, traits: traits)
         case .golfBall:
             drawGolfBall(in: rect, ctx: ctx, traits: traits)
         case .flag:
@@ -173,16 +175,26 @@ public enum PieceArt {
         }
     }
 
-    private static func drawPoolBall(_ id: Int, in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+    /// The ball's square in a pool ball's rect: at the top, the shadow's
+    /// room below.
+    private static func poolBallSquare(in rect: CGRect) -> CGRect {
         let diameter = min(rect.width, rect.height / (1 + poolBallShadowDrop))
-        let r = diameter / 2
-        let ball = CGRect(x: rect.midX - r, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
-                          width: diameter, height: diameter)
+        return CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter * (1 + poolBallShadowDrop) / 2,
+                      width: diameter, height: diameter)
+    }
 
+    private static func drawPoolShadow(under ball: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let r = ball.width / 2
         ctx.setFillColor(Theme.current.poolBallShadow.resolvedColor(with: traits).cgColor)
         ctx.fillEllipse(in: CGRect(x: ball.midX + r * (poolShadowOffset.x - poolShadowSize.width),
                                    y: ball.midY + r * (poolShadowOffset.y - poolShadowSize.height),
                                    width: 2 * r * poolShadowSize.width, height: 2 * r * poolShadowSize.height))
+    }
+
+    private static func drawPoolBall(_ id: Int, in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let ball = poolBallSquare(in: rect)
+        let diameter = ball.width
+        drawPoolShadow(under: ball, ctx: ctx, traits: traits)
 
         // At the device's pixel size, so the raster is drawn 1:1.
         let device = ctx.userSpaceToDeviceSpaceTransform
@@ -322,6 +334,44 @@ public enum PieceArt {
     /// itself by the pool ball's room and sits at the rect's top.
     private static let golfBallShadowDrop: CGFloat = 0.12
     /// The rim's darkening and width, as a fraction of the diameter.
+    /// The spin pad's ball: the crescent's shade under the whole ball, the
+    /// lit side over it in plain cream, then the glint, each a path
+    /// (`PoolBallRaster`'s outlines), so the edges stay sharp however large
+    /// the pad draws it. The colors are the raster's: cream times
+    /// `crescentShade`, and cream plus `highlightStrength`.
+    private static func drawSpinBall(in rect: CGRect, ctx: CGContext, traits: UITraitCollection) {
+        let ball = poolBallSquare(in: rect)
+        drawPoolShadow(under: ball, ctx: ctx, traits: traits)
+        let cream = Theme.current.markCream.resolvedColor(with: traits)
+        // The outlines are y up on the unit disc; the context is y down.
+        func path(_ outline: [SIMD2<Float>]) -> CGPath {
+            let shape = CGMutablePath()
+            shape.addLines(between: outline.map {
+                CGPoint(x: ball.midX + CGFloat($0.x) * ball.width / 2, y: ball.midY - CGFloat($0.y) * ball.height / 2)
+            })
+            shape.closeSubpath()
+            return shape
+        }
+
+        ctx.setFillColor(lit(cream, times: CGFloat(PoolBallRaster.crescentShade), plus: 0))
+        ctx.fillEllipse(in: ball)
+        ctx.setFillColor(cream.cgColor)
+        ctx.addPath(path(PoolBallRaster.litOutline))
+        ctx.fillPath()
+        ctx.setFillColor(lit(cream, times: 1, plus: CGFloat(PoolBallRaster.highlightStrength)))
+        ctx.addPath(path(PoolBallRaster.glintOutline))
+        ctx.fillPath()
+    }
+
+    /// `color` lit as the raster lights a skin: each channel times `times`,
+    /// plus `plus`, at most 1.
+    private static func lit(_ color: UIColor, times: CGFloat, plus: CGFloat) -> CGColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func channel(_ x: CGFloat) -> CGFloat { min(x * times + plus, 1) }
+        return UIColor(red: channel(r), green: channel(g), blue: channel(b), alpha: a).cgColor
+    }
+
     private static let golfRimLightness = -0.12
     private static let golfRimWidth: CGFloat = 0.06
     /// The glint: its alpha, its size, its top-left corner from the ball's,
@@ -1305,7 +1355,7 @@ public enum PieceArt {
             }
             return outline
         case .stone, .disc, .mancalaStone, .xMark, .oMark, .dot, .checker, .chess, .card, .cardBack, .suit,
-             .mine, .sounding, .dart, .letterTile, .poolBall, .golfBall, .flag:
+             .mine, .sounding, .dart, .letterTile, .poolBall, .spinBall, .golfBall, .flag:
             return nil
         }
     }

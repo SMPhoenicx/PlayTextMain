@@ -905,8 +905,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         addSpinDot(on: face, reach: reach, radius: Self.spinChipDotRadius * panelScale, zPosition: 1)
     }
 
-    /// The big pad: the scrim over the whole scene and the cue ball, large,
-    /// with the dot where the spin is.
+    /// The big pad: the scrim over the whole scene and the cue ball, large
+    /// and plain (PieceArt's `.spinBall`, crisp at this size, with no
+    /// marking), with the dot where the spin is its only mark.
     private func drawSpinPad(_ layout: PoolTableDrawing.Layout) {
         let scrim = SKShapeNode(rect: CGRect(origin: .zero, size: size))
         scrim.fillColor = Theme.current.scrim.resolvedColor(with: traits)
@@ -915,7 +916,9 @@ final class EightBallScene: SKScene, GameSceneProtocol {
         controlsLayer.addChild(scrim)
         let pad = spinPadRect(layout)
         let center = CGPoint(x: pad.midX, y: pad.midY)
-        let ball = ballNode(0, center: center, layout: layout, diameter: pad.width)
+        let sprite = PoolTableDrawing.ballSprite(center: center, diameter: pad.width)
+        let ball = BoardNodes.piece(.spinBall, color: Theme.current.markCream, diameter: sprite.side,
+                                    at: sprite.position, traits: traits)
         ball.zPosition = 3
         controlsLayer.addChild(ball)
         addSpinDot(on: center, reach: pad.width / 2 * Self.spinDotReach,

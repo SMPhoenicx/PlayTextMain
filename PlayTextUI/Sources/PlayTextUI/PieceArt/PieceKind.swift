@@ -52,6 +52,10 @@ public enum PieceKind: Hashable, Sendable {
     /// lit sphere with a number disc facing the viewer, over a
     /// contact shadow (`color` is ignored; `PieceArt.poolBallColor`).
     case poolBall(Int)
+    /// 8-Ball's spin pad (Phase 15.75 Part F): the cue ball large and
+    /// plain, as vector paths that stay sharp at any size, lit like
+    /// `poolBall`, in the same rect (`color` is ignored).
+    case spinBall
     /// Mini Golf's ball: a flat cream ball with a soft drop shadow, in the
     /// pool ball's rect (`color` is ignored).
     case golfBall
