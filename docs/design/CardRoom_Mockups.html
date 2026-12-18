@@ -1,0 +1,455 @@
+<title>PlayText card room</title>
+<meta name="claude:search" content="A design project for PlayText's card games: one 52-card deck drawn in code, a colored four-color deck for Crazy 8, poker chips and card backs, and phone-screen mockups of each game's table on dark felt. Covers Texas Hold'em, Blackjack, Hearts, President, Speed, Sevens, Golf and Crazy 8, plus a spec of colors, card metrics and open decisions. Like a card-game style guide or sprite sheet.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0F2620;--felt:#163A31;--hi:#21503F;--cream:#F3ECDF;--mute:rgba(243,236,223,.68);--line:rgba(243,236,223,.14);--gold:#F6C945;--coral:#EE6A4C;--panel:rgba(255,255,255,.05)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--cream);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+.hero{background:radial-gradient(120% 90% at 50% 20%,var(--hi),var(--felt) 60%,var(--bg));margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 3rem)}
+h1,h2,h3{font-family:'Bricolage Grotesque',Figtree,system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:10px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:18px;color:var(--mute);margin-top:12px}
+.note{font-size:13px;color:var(--mute)}
+.heroGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);margin-top:28px;max-width:860px}
+.ph{border-radius:30px;overflow:hidden;border:6px solid #0A0F0E;box-shadow:0 18px 40px rgba(0,0,0,.45);background:#0A0F0E}
+.ph svg{display:block;width:100%;height:auto}
+figure{margin:0}
+figcaption{margin-top:10px;font-size:14px;color:var(--mute)}
+figcaption b{color:var(--cream);font-weight:700;display:block;font-size:16px}
+.tables{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:28px 22px;margin-top:22px}
+.sheet{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px 8px;margin-top:16px}
+.sheet svg{display:block;width:100%;height:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+button{font:600 15px Figtree,system-ui,sans-serif;color:var(--cream);background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:44px;padding:0 16px;cursor:pointer}
+button[aria-pressed=true]{background:var(--gold);color:#2E2A3A;border-color:var(--gold)}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+.anat svg{display:block;width:100%;height:auto}
+ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px}
+.strip{background:#0B1D18}
+.backs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:14px;margin-top:16px}
+.backs figure{text-align:center}.backs figcaption{font-size:13px;margin-top:4px}
+.backs svg{width:100%;height:auto;display:block}
+.tw{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700;color:var(--mute);font-size:13px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid rgba(255,255,255,.2)}
+code{font-size:14px;background:var(--panel);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:16px}
+.dec div{background:var(--panel);border-radius:16px;padding:16px 18px}
+.dec b{color:var(--gold)}
+.scroll{display:flex;gap:18px;overflow-x:auto;margin-top:22px;font-weight:600;font-size:15px}
+.scroll a{color:var(--cream);text-decoration:none;border-bottom:2px solid var(--line);padding-bottom:4px;flex:none}
+.scroll a:hover{border-color:var(--gold)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.heroGrid{grid-template-columns:minmax(0,1fr)}.ph{max-width:340px;margin:0 auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<pattern id="lat" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H7M0 0V7" stroke="#fff" stroke-opacity=".16" stroke-width="1.4"/></pattern>
+</defs></svg>
+
+<header class="band hero">
+ <div class="in">
+  <h1>Card room</h1>
+  <p class="lede">One 52-card deck drawn in code serves every classic card game; only the table changes. Crazy 8 gets its own colored deck. A design proposal in the Game Night look, not a spec yet.</p>
+  <div class="heroGrid">
+   <figure><div class="ph" id="h1"></div><figcaption><b>Texas Hold'em</b>Casino room: padded rail, printed felt, chips.</figcaption></figure>
+   <figure><div class="ph" id="h2"></div><figcaption><b>Crazy 8</b>The colored deck on the house felt.</figcaption></figure>
+  </div>
+  <nav class="scroll" aria-label="Sections"><a href="#deck">The deck</a><a href="#faces">Faces and sizes</a><a href="#backs">Backs and chips</a><a href="#color">Colored deck</a><a href="#tables">Tables</a><a href="#spec">Spec</a><a href="#open">Decisions</a></nav>
+ </div>
+</header>
+
+<section class="band" id="deck">
+ <div class="in">
+  <h2>One deck, every table</h2>
+  <p>A card on a screen is never upside down, so there's no mirrored corner and no pip layout: the rank sits over the suit down the left edge, and a faint suit, cropped by the card's edge, fills the right. 52 faces from 13 ranks and 4 suits, no per-card art. Faces are cream on a thick ledge, matte like the chips.</p>
+  <div class="row">
+   <button id="b4" aria-pressed="false">Four-color suits</button>
+    </div>
+  <div class="sheet" id="sheet"></div>
+ </div>
+</section>
+
+<section class="band strip" id="faces">
+ <div class="in two">
+  <div class="anat" id="anat"></div>
+  <div>
+   <h2>One face at every size</h2>
+   <p>The same picture scales from a 180 pt hero card down to a 44 pt community card, so each card needs one draw block and one texture, drawn at the largest size it appears and scaled down.</p>
+   <ul>
+    <li><b>Left column:</b> the rank (46% of the width; the 10 a little narrower) over a big suit (36%). It's the only information on the card, and it's all a fanned hand needs to show.</li>
+    <li><b>The faint suit:</b> card-sized, tilted, at 12% of the suit color, cropped by the bottom-right edge. It's the deck's signature: decoration, never information, so a fan may cover it.</li>
+    <li><b>No court art:</b> J, Q and K are their letters. No crowns, no panels.</li>
+    <li><b>The ledge</b> is the card's thickness: <code>max(1.5, 6% w)</code>, chunkier than before, like the board slabs.</li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="backs">
+ <div class="in">
+  <h2>Backs and chips</h2>
+  <p>One back, tinted with each game's own hue, so the same art tells tables apart in the bubble and in the menu. Bubbles only ever show backs, counts and public cards.</p>
+  <div class="backs" id="backRow"></div>
+  <h3 style="margin-top:30px">Chips</h3>
+  <p class="note">Game Night's matte chip with rim spots. Five values; play money only, nothing to buy.</p>
+  <div id="chips" style="max-width:560px"></div>
+ </div>
+</section>
+
+<section class="band strip" id="color">
+ <div class="in">
+  <h2>The colored deck</h2>
+  <p>For Crazy 8. Four colors in 0–9 plus Skip, Reverse and Draw 2, and two wilds. The center is a cream poker chip, the house piece, rather than an oval. Every color also has a shape: a raised cream badge in the top-left corner with the value inside it, so a fanned hand shows both and the deck works without color vision. Like the 52-card deck, there's one corner. The palette leaves out green so cards never sink into the felt.</p>
+  <div class="sheet" id="csheet"></div>
+ </div>
+</section>
+
+<section class="band" id="tables">
+ <div class="in">
+  <h2>Six more tables, same cards</h2>
+  <p>Two rooms. The <b>casino</b> (Hold'em, Blackjack) has a railed table on a dark room, gold printing and chips. The <b>card room</b> (everything else) is a full-screen felt mat with a stitched edge, in the game's felt color. All felts share one lightness so the cards read the same everywhere.</p>
+  <div class="tables" id="tgrid"></div>
+  <p class="note" style="margin-top:16px">Names and positions are sample content.</p>
+ </div>
+</section>
+
+<section class="band strip" id="spec">
+ <div class="in">
+  <h2>Spec</h2>
+  <p>Mockup colors in sRGB hex. Convert to OKLCH in <code>Theme+Play.swift</code> and check by eye, as with the Game Night table.</p>
+  <h3 style="margin-top:22px">Colors</h3>
+  <div class="tw"><table class="stack" id="ctab"><thead><tr><th>Role</th><th>Color</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
+  <h3 style="margin-top:28px">Card metrics</h3>
+  <div class="tw"><table class="stack"><thead><tr><th>Thing</th><th>Value</th><th>Why</th></tr></thead><tbody>
+   <tr><td>Aspect</td><td>1 : 1.4, corner radius 10% of width</td><td>Today's <code>cardPath</code>; keeps Crazy 8's existing call sites</td></tr>
+   <tr><td>Ledge</td><td>max(1.5, 6% w) below, bone ledge</td><td>Thick enough to read as an object</td></tr>
+   <tr><td>Contact shadow</td><td>4% w down, 3% right, black 28%</td><td>Same alpha as the chips</td></tr>
+   <tr><td>Rank</td><td>46% w, Bricolage 800, baseline at 44% w; the 10 at 40% w, fitted to 40% w</td><td>Fits the left column</td></tr><tr><td>Suit</td><td>36% w, centered 27% w in, 98% w down</td><td>Fills the column's height</td></tr><tr><td>Faint suit</td><td>100% w, centered at (88% w, 112% w), tilted −14°, 12% of the suit color, clipped to the card</td><td>The signature; tune the alpha first</td></tr>
+   <tr><td>Fan step</td><td>At least 45% w</td><td>Keeps the whole left column visible</td></tr>
+   <tr><td>Sizes</td><td>Hand 46–60 pt; table 44–72; hero hand 70–80; badges 18–22 (backs only)</td><td>A 13-card hand at 46 pt with a 21 pt step fits 300 pt</td></tr>
+   <tr><td>Bubble</td><td>≤ 300 pt; backs, counts, public cards</td><td>Never a hand (Gotchas in <code>CLAUDE.md</code>)</td></tr>
+  </tbody></table></div>
+  <h3 style="margin-top:28px">How it would be built</h3>
+  <ul>
+   <li><b>Core:</b> a shared <code>PlayingCard</code> (rank, suit) and <code>Deck</code> dealt with <code>deterministicallyShuffled(seed:)</code>, used by every 52-card game. Crazy 8 gets a separate <code>ColorCard</code>. Both are new abstractions, so they wait for a phase spec that allows them.</li>
+   <li><b>PieceArt:</b> one draw block each for <code>.card(rank, suit)</code>, <code>.colorCard(color, value)</code>, <code>.cardBack(hue)</code> and <code>.chip(value)</code>. Suits become paths, replacing today's system-font glyphs in <code>drawCardFace</code>.</li>
+   <li><b>Appearance:</b> a per-game <code>TableStyle</code> (felt hue, rail: none / wood / leather, printed markings) in <code>GameType+Appearance.swift</code>. The game's own hue still tints its back and tile.</li>
+   <li><b>Memory:</b> one texture per card, drawn at the largest size it appears in that game and scaled down elsewhere (fine to about half size). An 80 pt card at 3× is about 320 KB, so all 52 would be about 17 MB: render on demand, keep the 20 or so in play, and drop them all when leaving the game.</li>
+   <li><b>Motion:</b> deal is a slide plus a scale-X flip (no 3D), presentation-only, settling into the static layout.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band" id="open">
+ <div class="in">
+  <h2>Decisions for you</h2>
+  <div class="dec">
+   <div><h3>Felt per game</h3><p>Game Night says every game sits on green felt. This proposal gives each card game its own felt at the same lightness. <b>Recommend yes</b>, for card games only.</p></div>
+   <div><h3>The faint suit</h3><p>Card-sized, tilted −14°, at 12%. It's what sets the deck apart from plain index cards. <b>Tune its strength on the phones</b>; 8–14% is the likely range.</p></div>
+   <div><h3>Four-color suits</h3><p>Diamonds blue and clubs green help poker readability and color-blind players. <b>Recommend a Settings toggle, off by default.</b></p></div>
+   <div><h3>Colored deck palette</h3><p>Coral, marigold, cobalt and plum, with corner shapes. Leaving out green keeps it off the felt and away from the familiar red, yellow, green and blue. <b>Recommend as drawn.</b></p></div>
+   <div><h3>Seat colors past two</h3><p>Group tables need up to 6 seat colors: cobalt, coral, marigold, plum, jade, cream. Marigold sits near the gold highlight. <b>Tune on phones.</b></p></div>
+  </div>
+ </div>
+</section>
+
+<script>
+{
+const F="Bricolage Grotesque, Figtree, system-ui, sans-serif", B="Figtree, system-ui, sans-serif";
+const C={cream:'#F7F1E4',text:'#F3ECDF',ledge:'#CDBFA4',ink:'#2E2A3A',inkE:'#16131D',red:'#D4473A',blue:'#3C78D8',green:'#2F8A57',gold:'#F6C945',goldE:'#C99A1E',coral:'#EE6A4C',coralE:'#C24A30'};
+const SEAT=['#3C78D8','#EE6A4C','#E9B23A','#8B54C4','#2FA37A','#E9E2D2'];
+const CC={coral:{f:'#E5603E',d:'#A93A22',t:'#F7F1E4'},gold:{f:'#ECB02E',d:'#8A5A06',t:'#2E2A3A'},cobalt:{f:'#3C78D8',d:'#21499A',t:'#F7F1E4'},plum:{f:'#8B54C4',d:'#55298A',t:'#F7F1E4'},wild:{f:'#2E2A3A',d:'#16131D',t:'#F7F1E4'}};
+const COLORS=['coral','gold','cobalt','plum'];
+const FELT={holdem:'#1B4A39',blackjack:'#123E4A',hearts:'#4A1F2A',president:'#1D2C4C',speed:'#2A2C33',sevens:'#2C3A22',golf:'#37233F',crazy:'#163A31'};
+const BACK={holdem:'#C84B3C',blackjack:'#3463B5',hearts:'#B8456A',spades:'#3A3550',president:'#2F4E8F',speed:'#2D8A86',sevens:'#8F8530',golf:'#7A4AA8'};
+const R=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+let four=false, gid=0;
+
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,t)=>'#'+hx(a).map((v,i)=>Math.round(v+(hx(b)[i]-v)*t).toString(16).padStart(2,'0')).join('');
+const dk=(c,t)=>mix(c,'#000000',t), lt=(c,t)=>mix(c,'#ffffff',t);
+const n=v=>+v.toFixed(2);
+const P=s=>({r:s.slice(0,-1),s:s.slice(-1)});
+const sc=s=>four?{S:C.ink,H:C.red,D:C.blue,C:C.green}[s]:(s=='H'||s=='D'?C.red:C.ink);
+
+const SP={
+H:'<path d="M50 90C22 68 5 52 5 31 5 15 17 5 30 5c9 0 16 5 20 13 4-8 11-13 20-13 13 0 25 10 25 26 0 21-17 37-45 59z"/>',
+D:'<path d="M50 3Q68 28 88 50 68 72 50 97 32 72 12 50 32 28 50 3z"/>',
+S:'<path d="M50 4C78 27 95 43 95 61c0 13-10 22-22 22-9 0-16-5-19-11 1 10 4 17 11 24H35c7-7 10-14 11-24-3 6-10 11-19 11C15 83 5 74 5 61 5 43 22 27 50 4z"/>',
+C:'<circle cx="50" cy="27" r="20"/><circle cx="27" cy="57" r="20"/><circle cx="73" cy="57" r="20"/><circle cx="50" cy="50" r="12"/><path d="M46 58c0 17-4 28-11 38h30c-7-10-11-21-11-38z"/>'};
+const pip=(s,x,y,z,flip,col)=>`<g fill="${col||sc(s)}" transform="translate(${n(x-z/2)} ${n(y-z/2)})${flip?` rotate(180 ${n(z/2)} ${n(z/2)})`:''} scale(${n(z/100)})">${SP[s]}</g>`;
+const CROWN={K:'M8 56 4 12 28 32 50 4 72 32 96 12 92 56Z',Q:'M10 56C6 40 6 28 12 16L32 36 50 8 68 36 88 16C94 28 94 40 90 56Z',J:'M10 56 14 30C30 12 70 12 86 30L90 56Z'};
+const crown=(rk,x,y,cw)=>`<g transform="translate(${n(x-cw/2)} ${n(y)}) scale(${n(cw/100)})"><path d="${CROWN[rk]}" fill="${C.gold}" stroke="${C.goldE}" stroke-width="6" stroke-linejoin="round"/></g>`;
+
+// One face at every size: rank over suit down the left edge, and a faint
+// suit cropped by the bottom-right edge. Every value is a fraction of the
+// card's width, so these are the knobs to tune from screenshots.
+const FACE={rankX:.09,rankBase:.44,rankSize:.46,tenSize:.40,tenWidth:.40,
+ suitX:.27,suitY:.98,suitSize:.36,
+ wmX:.88,wmY:1.12,wmSize:1.0,wmRot:-14,wmAlpha:.12};
+let cid=0;
+function face(w,h,rk,s){
+ const col=sc(s), k=FACE, id='cf'+(cid++);
+ const shape=`<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}"/>`;
+ let o=`<clipPath id="${id}">${shape}</clipPath><rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${C.cream}" stroke="#2E2A3A" stroke-opacity=".14"/>`;
+ o+=`<g clip-path="url(#${id})" opacity="${k.wmAlpha}"><g transform="rotate(${k.wmRot} ${n(w*k.wmX)} ${n(w*k.wmY)})">${pip(s,w*k.wmX,w*k.wmY,w*k.wmSize)}</g></g>`;
+ const ten=rk=='10';
+ o+=`<text x="${n(w*k.rankX)}" y="${n(w*k.rankBase)}" font-family="${F}" font-weight="800" font-size="${n(w*(ten?k.tenSize:k.rankSize))}" fill="${col}"${ten?` textLength="${n(w*k.tenWidth)}" lengthAdjust="spacingAndGlyphs"`:''}>${rk}</text>`;
+ o+=pip(s,w*k.suitX,w*k.suitY,w*k.suitSize);
+ return o;
+}
+
+function backFace(w,h,hue){
+ const i=w*.07;
+ return `<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${hue}"/>
+ <rect x="${n(i)}" y="${n(i)}" width="${n(w-2*i)}" height="${n(h-2*i)}" rx="${n(w*.06)}" fill="url(#lat)" stroke="${C.cream}" stroke-opacity=".9" stroke-width="${n(Math.max(1,w*.03))}"/>
+ <circle cx="${n(w/2)}" cy="${n(h/2)}" r="${n(w*.17)}" fill="${C.cream}"/>
+ <circle cx="${n(w/2)}" cy="${n(h/2)}" r="${n(w*.115)}" fill="none" stroke="${hue}" stroke-width="${n(Math.max(.8,w*.022))}"/>${pip('S',w/2,h/2,w*.1,false,hue)}`;
+}
+
+const pie=(cx,cy,r)=>{const q=[[r,0,0,r],[0,r,-r,0],[-r,0,0,-r],[0,-r,r,0]];return q.map(([a,b,c,d],i)=>`<path d="M${n(cx)} ${n(cy)}L${n(cx+a)} ${n(cy+b)}A${n(r)} ${n(r)} 0 0 1 ${n(cx+c)} ${n(cy+d)}Z" fill="${CC[COLORS[i]].f}"/>`).join('')};
+function shape(c,x,y,z,col){
+ switch(c){
+  case 'coral': return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(z*.45)}" fill="${col}"/>`;
+  case 'gold': return `<path d="M${n(x-z*.55)} ${n(y-z*.42)}H${n(x+z*.55)}L${n(x)} ${n(y+z*.5)}Z" fill="${col}"/>`;
+  case 'cobalt': return `<rect x="${n(x-z*.4)}" y="${n(y-z*.4)}" width="${n(z*.8)}" height="${n(z*.8)}" rx="${n(z*.12)}" fill="${col}"/>`;
+  case 'plum': {const a=z*.6,b=z*.24;return `<path d="M${n(x)} ${n(y-a)}Q${n(x+b)} ${n(y-b)} ${n(x+a)} ${n(y)}Q${n(x+b)} ${n(y+b)} ${n(x)} ${n(y+a)}Q${n(x-b)} ${n(y+b)} ${n(x-a)} ${n(y)}Q${n(x-b)} ${n(y-b)} ${n(x)} ${n(y-a)}Z" fill="${col}"/>`;}
+  default: return pie(x,y,z*.48);
+ }
+}
+function sym(c,v,cx,cy,z){
+ const col=c=='wild'?C.ink:CC[c].d, k=CC[c];
+ if(/^\d$/.test(v)) return `<text x="${n(cx)}" y="${n(cy+z*.47)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(z*1.35)}" fill="${col}">${v}</text>`+(v=='6'||v=='9'?`<rect x="${n(cx-z*.26)}" y="${n(cy+z*.6)}" width="${n(z*.52)}" height="${n(z*.1)}" rx="${n(z*.05)}" fill="${col}"/>`:'');
+ if(v=='skip') return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(z*.52)}" fill="none" stroke="${col}" stroke-width="${n(z*.18)}"/><line x1="${n(cx-z*.36)}" y1="${n(cy+z*.36)}" x2="${n(cx+z*.36)}" y2="${n(cy-z*.36)}" stroke="${col}" stroke-width="${n(z*.18)}"/>`;
+ if(v=='rev'){const a=`<path d="M-30 -2A30 30 0 0 1 18 -24" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round"/><path d="M30 -8 31 -34 8 -18Z" fill="${col}"/>`;return `<g transform="translate(${n(cx)} ${n(cy)}) scale(${n(z*CCF.revScale/48)})">${a}<g transform="rotate(180)">${a}</g></g>`;}
+ if(v=='+2'){const w=z*.62,h=z*.86;return `<rect x="${n(cx-w*.85)}" y="${n(cy-h*.62)}" width="${n(w)}" height="${n(h)}" rx="${n(w*.14)}" fill="${col}"/><rect x="${n(cx-w*.2)}" y="${n(cy-h*.38)}" width="${n(w)}" height="${n(h)}" rx="${n(w*.14)}" fill="${k.f}" stroke="${C.cream}" stroke-width="${n(z*.07)}"/>`;}
+ if(v=='+4') return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(z*.6)}" fill="${C.cream}"/><text x="${n(cx)}" y="${n(cy+z*.26)}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(z*.72)}" fill="${C.ink}">+4</text>`;
+ return '';
+}
+// The colored deck's corner: the value over its color's shape, the same size,
+// so a fanned hand shows both. The chip sits lower and slightly right to clear it.
+// The colored deck's corner: the color's shape as a raised cream badge, with
+// the value inside it in the card's deep color. The chip stays centered.
+const CCF={badgeX:.25,badgeY:.25,badgeSize:.36,triScale:.98,starScale:.9,revScale:.8,triDrop:-.04,triLift:-.015,numSize:.22,plusSize:.17,symSize:.14,chipR:.28};
+function ccFace(w,h,c,v){
+ const k=CC[c], q=CCF, cx=w/2, cy=h/2, r=w*q.chipR, e=Math.max(1.2,r*.1);
+ if(v=='back') return `<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${CC.wild.f}"/><rect x="${n(w*.07)}" y="${n(w*.07)}" width="${n(w*.86)}" height="${n(h-w*.14)}" rx="${n(w*.06)}" fill="url(#lat)" stroke="${C.cream}" stroke-opacity=".85" stroke-width="${n(Math.max(1,w*.03))}"/><circle cx="${n(cx)}" cy="${n(cy+e)}" r="${n(w*.24)}" fill="${C.inkE}"/>${pie(cx,cy,w*.24)}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(w*.1)}" fill="${C.cream}"/>`;
+ let o=`<rect width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${k.f}"/><rect x="${n(w*.05)}" y="${n(w*.05)}" width="${n(w*.9)}" height="${n(h-w*.1)}" rx="${n(w*.07)}" fill="none" stroke="${C.cream}" stroke-opacity=".35" stroke-width="${n(Math.max(.8,w*.012))}"/>`;
+ o+=`<circle cx="${n(cx)}" cy="${n(cy+e)}" r="${n(r)}" fill="${k.d}"/>`;
+ o+= c=='wild'?pie(cx,cy,r-e*.2):`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r-e*.2)}" fill="${C.cream}"/>`;
+ for(let i=0;i<8;i++){const a=i*Math.PI/4;o+=`<rect x="${n(-r*.09)}" y="${n(-r*.06)}" width="${n(r*.18)}" height="${n(r*.12)}" rx="${n(r*.03)}" transform="translate(${n(cx+Math.cos(a)*r*.86)} ${n(cy+Math.sin(a)*r*.86)}) rotate(${i*45+90})" fill="${c=='wild'?C.cream:k.f}" fill-opacity="${c=='wild'?.85:.55}"/>`}
+ o+=sym(c,v,cx,cy,r*.62);
+ const lab=/^\d$|^\+/.test(v)?v:'', bx=w*q.badgeX, tri=c=="gold", by=w*(q.badgeY+(tri?q.triLift:0)), bz=w*q.badgeSize*(tri?q.triScale:c=='plum'?q.starScale:1), be=Math.max(.8,w*.02), iy=by+(tri?w*q.triDrop:0);
+ let corner=c=='wild'&&v=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/>${pie(bx,by,bz*.46)}`
+  :c=='wild'?`<circle cx="${n(bx)}" cy="${n(by+be)}" r="${n(bz*.46)}" fill="${C.inkE}"/><circle cx="${n(bx)}" cy="${n(by)}" r="${n(bz*.46)}" fill="${C.cream}"/>`
+  :shape(c,bx,by+be,bz,k.d)+shape(c,bx,by,bz,C.cream);
+ const ic=c=='wild'?C.ink:k.d;
+ corner+=lab?`<text x="${n(bx)}" y="${n(iy+w*(lab.length>1?.055:.068))}" text-anchor="middle" font-family="${F}" font-weight="800" font-size="${n(w*(lab.length>1?q.plusSize:q.numSize))}" fill="${ic}">${lab}</text>`:(v=='skip'||v=='rev')?sym(c,v,bx,iy,w*q.symSize):'';
+
+ o+=corner;
+ return o;
+}
+
+// o: {r,s} | {back:hue} | {cc:[color,value]} ; rot, up, sel, shadow, compact
+function card(x,y,w,o={}){
+ const h=w*1.4, led=Math.max(1.5,w*.06);
+ let t=`translate(${n(x)} ${n(y)})`; if(o.rot) t+=` rotate(${n(o.rot)} ${n(w/2)} ${n(h*3)})`;
+ let g=`<g transform="${t}">`;
+ if(o.shadow!==false) g+=`<rect x="${n(w*.03)}" y="${n(led+w*.04)}" width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="#000" fill-opacity=".28"/>`;
+ const lc=o.back?dk(o.back,.35):o.cc?dk(CC[o.cc[0]].f,.32):C.ledge;
+ g+=`<rect y="${n(led)}" width="${w}" height="${n(h)}" rx="${n(w*.1)}" fill="${lc}"/>`;
+ g+=o.back?backFace(w,h,o.back):o.cc?ccFace(w,h,o.cc[0],o.cc[1]):face(w,h,o.r,o.s);
+ if(o.sel) g+=`<rect x="-3" y="-3" width="${w+6}" height="${n(h+6)}" rx="${n(w*.1+3)}" fill="none" stroke="${C.gold}" stroke-width="3"/>`;
+ return g+'</g>';
+}
+const fan=(list,cx,y,w,step,ang=1.4)=>{const k=list.length,x0=cx-((k-1)*step+w)/2;return list.map((c,i)=>card(x0+i*step,y-(c.up?12:0),w,{...c,rot:(i-(k-1)/2)*ang})).join('')};
+const hand=str=>str.split(' ').map(t=>{const up=t.includes('^'),sel=t.includes('*');return {...P(t.replace(/[\^*]/g,'')),up:up||sel,sel}});
+function pchip(x,y,r,col,k=1){
+ const e=Math.max(1.5,r*.16);let o=`<ellipse cx="${n(x)}" cy="${n(y+e*1.5)}" rx="${n(r)}" ry="${n(r*.9)}" fill="#000" fill-opacity=".28"/>`;
+ for(let i=0;i<k;i++){const yy=y-i*e*1.3;o+=`<circle cx="${n(x)}" cy="${n(yy+e)}" r="${n(r)}" fill="${dk(col,.3)}"/><circle cx="${n(x)}" cy="${n(yy)}" r="${n(r)}" fill="${col}"/>`}
+ const yy=y-(k-1)*e*1.3, sp=col=='#ECE4D2'?C.blue:C.cream;
+ for(let i=0;i<6;i++)o+=`<rect x="${n(-r*.12)}" y="${n(-r*.09)}" width="${n(r*.24)}" height="${n(r*.18)}" rx="${n(r*.04)}" transform="translate(${n(x+Math.cos(i*Math.PI/3)*r*.82)} ${n(yy+Math.sin(i*Math.PI/3)*r*.82)}) rotate(${i*60+90})" fill="${sp}" fill-opacity=".85"/>`;
+ return o+`<circle cx="${n(x)}" cy="${n(yy)}" r="${n(r*.56)}" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="${n(Math.max(1,r*.1))}"/>`;
+}
+const CHIP={1:'#ECE4D2',5:C.coral,25:C.blue,100:C.ink,500:'#8B54C4'};
+const txt=(x,y,s,o={})=>`<text x="${x}" y="${y}" text-anchor="${o.a||'middle'}" font-family="${o.f||B}" font-weight="${o.w||600}" font-size="${o.z||12}" fill="${o.c||C.text}" fill-opacity="${o.o??1}">${s}</text>`;
+function pill(x,y,w,name,col,o={}){
+ return `<g transform="translate(${x} ${y})"><rect width="${w}" height="30" rx="15" fill="#fff" fill-opacity="${o.on?.13:.07}"/><rect x="1" y="1" width="${w-2}" height="28" rx="14" fill="none" stroke="${col}" stroke-width="2" stroke-opacity="${o.on?1:.55}"/><circle cx="15" cy="16.2" r="8" fill="${dk(col,.3)}"/><circle cx="15" cy="15" r="8" fill="${col}"/>${o.crown?crown('K',15,-9,18):''}${txt(28,19.5,name,{a:'start'})}${o.sub?txt(w-11,19.5,o.sub,{a:'end',f:F,w:700,o:.8}):''}</g>`;
+}
+function btn(x,y,w,label,k='s'){
+ const f=k=='p'?C.coral:k=='g'?C.gold:'#fff', e=k=='p'?C.coralE:k=='g'?C.goldE:'#000';
+ return `<rect x="${x}" y="${y+4}" width="${w}" height="40" rx="14" fill="${e}" fill-opacity="${k=='s'?.22:1}"/><rect x="${x}" y="${y}" width="${w}" height="40" rx="14" fill="${f}" fill-opacity="${k=='s'?.09:1}"/>`+txt(x+w/2,y+25.5,label,{w:700,z:14,c:k=='g'?C.ink:k=='s'?C.text:'#fff',o:k=='s'?.85:1});
+}
+const slot=(x,y,w,col=C.cream,op=.28)=>`<rect x="${x}" y="${y}" width="${w}" height="${n(w*1.4)}" rx="${n(w*.1)}" fill="none" stroke="${col}" stroke-opacity="${op}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+const stitch=()=>`<rect x="9" y="9" width="342" height="542" rx="26" fill="none" stroke="${C.text}" stroke-opacity=".13" stroke-width="1.5" stroke-dasharray="7 5"/>`;
+function scr(felt,body,label,room){
+ const id='g'+(gid++), base=room?dk(felt,.5):felt;
+ return `<svg viewBox="0 0 360 560" role="img" aria-label="${label}"><defs><radialGradient id="${id}" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="${lt(base,.09)}"/><stop offset=".6" stop-color="${base}"/><stop offset="1" stop-color="${dk(base,.38)}"/></radialGradient></defs><rect width="360" height="560" fill="url(#${id})"/>${body(id)}</svg>`;
+}
+
+// ---------- tables ----------
+function holdem(){const f=FELT.holdem;return scr(f,id=>{
+ let o=`<defs><radialGradient id="${id}t" cx="50%" cy="45%" r="65%"><stop offset="0" stop-color="${lt(f,.1)}"/><stop offset=".65" stop-color="${f}"/><stop offset="1" stop-color="${dk(f,.3)}"/></radialGradient></defs>
+ <rect x="24" y="102" width="312" height="340" rx="156" fill="#000" fill-opacity=".4"/>
+ <rect x="24" y="92" width="312" height="340" rx="156" fill="#221E26"/>
+ <rect x="25.5" y="93.5" width="309" height="337" rx="154.5" fill="none" stroke="#fff" stroke-opacity=".1"/>
+ <rect x="38" y="106" width="284" height="312" rx="142" fill="#7A5232"/>
+ <rect x="43" y="111" width="274" height="302" rx="137" fill="url(#${id}t)"/>
+ <rect x="60" y="128" width="240" height="268" rx="120" fill="none" stroke="${C.gold}" stroke-opacity=".3" stroke-width="1.5"/>`;
+ o+=pchip(158,212,9,CHIP[5],3)+pchip(180,216,9,CHIP[25],2)+pchip(201,211,9,CHIP[1],4);
+ o+=txt(180,186,'Pot 1,240',{f:F,w:700,z:13,o:.85});
+ ['KS','10H','7D','JC'].forEach((c,i)=>o+=card(60+i*49,236,44,P(c)));
+ o+=slot(256,236,44);
+ const seats=[[180,58,'Maya','2,410',1],[62,150,'Jordan','880',2],[298,150,'Priya','1,530',3,1],[62,316,'Leo','Fold',4],[298,316,'Sam','640',5]];
+ seats.forEach(([x,y,nm,s,c,on])=>{
+  if(s!='Fold') o+=card(x-16,y+30,18,{back:BACK.holdem,rot:-8,shadow:false})+card(x-2,y+30,18,{back:BACK.holdem,rot:8,shadow:false});
+  o+=pill(x-52,y,104,nm,SEAT[c],{sub:s,on});
+ });
+ o+=pchip(240,180,7,CHIP[5],2)+pchip(110,350,7,CHIP[25]);
+ o+=pchip(250,372,9,'#F7F1E4')+txt(250,376,'D',{f:F,w:800,z:10,c:C.ink});
+ o+=pchip(180,372,7,CHIP[5],2);
+ o+=txt(180,392,'Pair of aces',{z:12,o:.8});
+ o+=card(130,400,76,{...P('AS'),rot:-5,compact:false})+card(154,400,76,{...P('AH'),rot:5,compact:false});
+ o+=pill(10,446,96,'You',SEAT[0],{sub:'1,960'});
+ o+=btn(12,508,104,'Fold')+btn(128,508,104,'Call 40')+btn(244,508,104,'Raise','p');
+ return o;},"Texas Hold'em table mockup",true)}
+
+function crazy(){return scr(FELT.crazy,id=>{
+ let o=pill(10,16,106,'Maya',SEAT[1],{sub:'5'})+pill(127,16,106,'Jordan',SEAT[2],{sub:'2'})+pill(244,16,106,'Leo',SEAT[3],{sub:'7'});
+ o+=`<circle cx="180" cy="215" r="112" fill="none" stroke="${C.text}" stroke-opacity=".1" stroke-width="10"/>`;
+ [[-50,1],[70,1],[190,1]].forEach(([a])=>{o+=`<g transform="rotate(${a} 180 215)"><path d="M285 205 298 222 309 204Z" fill="${C.text}" fill-opacity=".3"/></g>`});
+ o+=card(92,164,74,{cc:['wild','back'],shadow:false})+card(94,160,74,{cc:['wild','back'],shadow:false})+card(96,156,74,{cc:['wild','back']});
+ o+=card(190,166,74,{cc:['coral','7'],rot:-4})+card(192,160,74,{cc:['cobalt','7'],rot:2});
+ o+=`<g transform="translate(180 296)"><rect x="-62" y="-14" width="124" height="28" rx="14" fill="#fff" fill-opacity=".08"/>${shape('cobalt',-44,0,14,CC.cobalt.f)}</g>`+txt(188,300.5,'Cobalt to play',{z:12});
+ o+=pill(127,338,106,'You',SEAT[0],{sub:'8',on:1});
+ const h=[['cobalt','2',1],['plum','5'],['gold','7',1],['coral','skip'],['cobalt','rev',1,1],['plum','+2'],['wild','wild',1],['gold','0']].map(([c,v,up,sel])=>({cc:[c,v],up:!!up,sel:!!sel}));
+ o+=fan(h,180,402,60,34,1.6);
+ o+=btn(12,508,160,'Draw')+btn(188,508,160,'Last card!','p');
+ return o;},'Crazy 8 table mockup')}
+
+function blackjack(){const f=FELT.blackjack;return scr(f,id=>{
+ let o=`<rect width="360" height="16" fill="#7A5232"/><rect y="16" width="360" height="4" fill="#4E331E"/>`;
+ o+=`<rect x="286" y="32" width="60" height="58" rx="9" fill="#16131D"/>`+card(298,40,34,{back:BACK.blackjack,rot:-12,shadow:false})+card(304,40,34,{back:BACK.blackjack,rot:-12,shadow:false});
+ o+=txt(180,44,'Dealer',{z:12,o:.7});
+ o+=card(122,56,58,{...P('9H'),compact:true})+card(180,56,58,{back:BACK.blackjack});
+ o+=`<path id="${id}a" d="M36 214 Q180 290 324 214" fill="none"/><text font-family="${F}" font-weight="800" font-size="18" fill="${C.gold}" fill-opacity=".55"><textPath href="#${id}a" startOffset="50%" text-anchor="middle">Blackjack pays 3 to 2</textPath></text>`;
+ o+=`<path id="${id}b" d="M64 240 Q180 304 296 240" fill="none"/><text font-family="${B}" font-weight="600" font-size="11" fill="${C.text}" fill-opacity=".45"><textPath href="#${id}b" startOffset="50%" text-anchor="middle">Dealer stands on all 17s · Insurance pays 2 to 1</textPath></text>`;
+ [[62,420],[180,446],[298,420]].forEach(([x,y])=>o+=`<circle cx="${x}" cy="${y}" r="28" fill="none" stroke="${C.gold}" stroke-opacity=".45" stroke-width="2"/>`);
+ o+=pchip(62,422,12,CHIP[5],2)+pchip(180,450,12,CHIP[25],3)+pchip(186,438,9,CHIP[1]);
+ o+=card(30,320,40,P('KC'))+card(48,322,40,{...P('6H'),rot:6});
+ o+=`<circle cx="114" cy="318" r="11" fill="#fff" fill-opacity=".12"/>`+txt(114,322,'16',{f:F,w:800,z:11});
+ o+=card(142,300,56,P('10S'))+card(166,304,56,{...P('8D'),rot:5});
+ o+=`<circle cx="238" cy="314" r="14" fill="${C.gold}"/>`+txt(238,319,'18',{f:F,w:800,z:13,c:C.ink});
+ o+=pill(14,460,92,'Maya',SEAT[1])+pill(132,480,96,'You',SEAT[0],{on:1});
+ o+=btn(12,514,104,'Hit','p')+btn(128,514,104,'Stand')+btn(244,514,104,'Double');
+ return o;},'Blackjack table mockup')}
+
+function hearts(){return scr(FELT.hearts,id=>{
+ let o=stitch();
+ o+=pill(127,20,106,'Maya',SEAT[1],{sub:'12'})+pill(14,150,92,'Jordan',SEAT[2],{sub:'4'})+pill(254,150,92,'Priya',SEAT[3],{sub:'0'});
+ for(let i=0;i<5;i++)o+=card(150+i*10,56,22,{back:BACK.hearts,shadow:false});
+ for(let i=0;i<4;i++){o+=card(30+i*9,188,20,{back:BACK.hearts,shadow:false});o+=card(270+i*9,188,20,{back:BACK.hearts,shadow:false})}
+ o+=card(155,100,50,P('9H'))+card(98,160,50,P('4H'))+card(212,160,50,{...P('KH'),sel:true})+slot(155,222,50);
+ o+=txt(180,316,'Hearts broken',{z:12,o:.65})+pip('H',132,312,11,false,C.red);
+ o+=txt(180,360,'Your turn · follow hearts',{z:13,w:700});
+ o+=fan(hand('2H^ 7H^ QH^ 3S 8S JS 5D 9D 10C AC'),180,400,54,28,1.3);
+ o+=pill(127,512,106,'You',SEAT[0],{sub:'3',on:1});
+ return o;},'Hearts table mockup')}
+
+function president(){return scr(FELT.president,id=>{
+ let o=stitch();
+ o+=pill(110,22,140,'Maya',SEAT[1],{sub:'President',crown:1})+pill(12,150,118,'Jordan',SEAT[2],{sub:'Vice'})+pill(230,150,118,'Priya',SEAT[3],{sub:'Citizen'});
+ o+=`<circle cx="180" cy="240" r="88" fill="#000" fill-opacity=".14"/><circle cx="180" cy="240" r="88" fill="none" stroke="${C.text}" stroke-opacity=".14" stroke-dasharray="6 5" stroke-width="1.5"/>`;
+ o+=card(126,190,52,{...P('7C'),rot:-5})+card(144,194,52,{...P('7D'),rot:-2});
+ o+=card(164,186,52,{...P('9S'),rot:2})+card(184,190,52,{...P('9H'),rot:5});
+ o+=txt(180,352,'Beat a pair of 9s',{z:13,w:700});
+ o+=fan(hand('3C 5H 5S 8D JH* JC* QS KD 2H'),180,384,56,32,1.3);
+ o+=pill(110,474,140,'You',SEAT[0],{sub:'Peasant',on:1});
+ o+=btn(12,510,160,'Pass')+btn(188,510,160,'Play 2','p');
+ return o;},'President table mockup')}
+
+function speed(){return scr(FELT.speed,id=>{
+ let o=pill(127,16,106,'Maya',SEAT[1],{sub:'14'});
+ for(let i=0;i<5;i++)o+=card(33+i*56,58,50,{back:BACK.speed});
+ for(let i=0;i<3;i++){o+=card(18,206-i*2,58,{back:BACK.speed,shadow:i==2});o+=card(284,206-i*2,58,{back:BACK.speed,shadow:i==2})}
+ o+=card(94,196,72,{...P('7C'),compact:false})+card(194,196,72,{...P('9D'),compact:false});
+ o+=txt(180,326,'One higher or one lower. No turns.',{z:12,o:.75});
+ [['8C',1],['2H'],['10S',0,1],['KS'],['4D']].forEach(([c,up,sel],i)=>o+=card(28+i*62,362-(up||sel?12:0),56,{...P(c),sel:!!sel}));
+ o+=pill(127,460,106,'You',SEAT[0],{sub:'12',on:1});
+ o+=btn(12,508,336,'Both stuck? Flip');
+ return o;},'Speed table mockup')}
+
+function sevens(){return scr(FELT.sevens,id=>{
+ let o=stitch();
+ o+=pill(12,20,106,'Maya',SEAT[1],{sub:'6'})+pill(127,20,106,'Jordan',SEAT[2],{sub:'9'})+pill(242,20,106,'Priya',SEAT[3],{sub:'4'});
+ const rows=[['S',4,8],['H',6,6],['D',5,9],['C',2,10]], step=22, x7=150;
+ rows.forEach(([s,a,b],ri)=>{const y=74+ri*70;for(let i=a;i<=b;i++)o+=card(x7+(i-6)*step,y,44,{r:R[i],s});
+  if(s=='S')o+=slot(x7+(3-6)*step-4,y,44,C.gold,.6);
+  if(s=='H'){o+=slot(x7+(5-6)*step-24,y,44,C.gold,.6);o+=slot(x7+(7-6)*step+24,y,44,C.gold,.6)}});
+ o+=txt(180,372,'Play next to a 7, or pass',{z:13,w:700});
+ o+=fan(hand('3S^ AH 8H^ KH 2D QD QC KC 5C'),180,404,54,31,1.3);
+ o+=btn(12,508,336,'Pass');
+ return o;},'Sevens table mockup')}
+
+function golf(){return scr(FELT.golf,id=>{
+ let o=stitch();
+ o+=pill(127,18,106,'Maya',SEAT[1],{sub:'14'});
+ const g1=[{back:BACK.golf},P('3D'),{back:BACK.golf},P('QC'),{back:BACK.golf},P('AS')];
+ g1.forEach((c,i)=>o+=card(103+(i%3)*52,58+Math.floor(i/3)*70,46,c));
+ for(let i=0;i<3;i++)o+=card(96,206-i*2,60,{back:BACK.golf,shadow:i==2});
+ o+=card(196,204,60,{...P('5H'),sel:true});
+ o+=txt(180,308,'Take the 5, or draw',{z:13,w:700});
+ const g2=[P('KS'),P('4D'),{back:BACK.golf},{back:BACK.golf},P('2C'),{back:BACK.golf}];
+ g2.forEach((c,i)=>o+=card(85+(i%3)*66,326+Math.floor(i/3)*88,58,c));
+ o+=btn(12,512,160,'Draw')+btn(188,512,160,'Take 5','p');
+ return o;},'Golf card game table mockup')}
+
+// ---------- render ----------
+function render(){
+ document.getElementById('h1').innerHTML=holdem();
+ document.getElementById('h2').innerHTML=crazy();
+ const vb=w=>`viewBox="-3 -3 ${w+8} ${n(w*1.4+10)}"`;
+ let s='';['S','H','D','C'].forEach(su=>R.forEach(r=>s+=`<svg ${vb(72)} role="img" aria-label="${r} of ${({S:'spades',H:'hearts',D:'diamonds',C:'clubs'})[su]}">${card(0,0,72,{r,s:su})}</svg>`));
+ document.getElementById('sheet').innerHTML=s;
+ const an=`<svg viewBox="0 0 560 330" role="img" aria-label="The nine of hearts at 180, 64 and 44 points, and a 13-card hand">
+ ${card(8,8,180,P('9H'))}
+ ${card(214,8,64,P('QS'))}${card(296,8,44,P('QS'))}${card(358,8,64,P('10D'))}${card(440,8,44,P('AC'))}
+ ${txt(214,122,'The same face at 180, 64 and 44 pt',{a:'start',z:12,o:.7})}
+ ${fan(hand('2C 6C 9C KC 4D 10D AH 5H JH 3S 7S QS AS'),360,170,46,20,.9)}
+ ${txt(360,318,'13 cards at 46 pt: the left column carries everything',{z:12,o:.7})}
+ </svg>`;
+ document.getElementById('anat').innerHTML=an;
+ document.getElementById('backRow').innerHTML=Object.entries(BACK).map(([k,h])=>`<figure><svg ${vb(72)} role="img" aria-label="${k} card back">${card(0,0,72,{back:h})}</svg><figcaption>${({holdem:"Hold'em",blackjack:'Blackjack',hearts:'Hearts',spades:'Spades',president:'President',speed:'Speed',sevens:'Sevens',golf:'Golf'})[k]}</figcaption></figure>`).join('')+`<figure><svg ${vb(72)} role="img" aria-label="Colored deck back">${card(0,0,72,{cc:['wild','back']})}</svg><figcaption>Crazy 8</figcaption></figure>`;
+ let ch=`<svg viewBox="0 0 520 110" role="img" aria-label="Chips worth 1, 5, 25, 100 and 500">`;
+ [1,5,25,100,500].forEach((v,i)=>{const x=56+i*102;ch+=pchip(x,52,30,CHIP[v],i+1)+txt(x,104,String(v),{f:F,w:800,z:15})});
+ document.getElementById('chips').innerHTML=ch+'</svg>';
+ let c='';[...COLORS].forEach(col=>['0','1','2','3','4','5','6','7','8','9','skip','rev','+2'].forEach(v=>c+=`<svg ${vb(72)} role="img" aria-label="${col} ${v}">${card(0,0,72,{cc:[col,v]})}</svg>`));
+ c+=`<svg ${vb(72)} role="img" aria-label="Wild">${card(0,0,72,{cc:['wild','wild']})}</svg><svg ${vb(72)} role="img" aria-label="Wild draw four">${card(0,0,72,{cc:['wild','+4']})}</svg>`;
+ document.getElementById('csheet').innerHTML=c;
+ const T=[[blackjack,'Blackjack','Casino · ocean felt · 1–5 vs the dealer'],[hearts,'Hearts and Spades','Card room · burgundy · 4 players, bots fill seats'],[president,'President','Card room · navy · 3–6 players'],[speed,'Speed','Card room · charcoal · 2 players, real-time'],[sevens,'Sevens','Card room · olive · 3–6 players'],[golf,'Golf','Card room · plum · 2–4 players']];
+ document.getElementById('tgrid').innerHTML=T.map(([f,nm,d])=>`<figure><div class="ph">${f()}</div><figcaption><b>${nm}</b>${d}</figcaption></figure>`).join('');
+}
+const rows=[['Card face',C.cream,'Same as the light chip cream'],['Card ledge',C.ledge,'The bone ledge'],['Red suits',C.red,'Deeper than the Send coral, for text on cream'],['Black suits',C.ink,'markDark'],['Four-color diamonds',C.blue,'markP1'],['Four-color clubs',C.green,'Only on cards, never the felt'],
+ ['Coral (colored deck)',CC.coral.f,'Center numeral '+CC.coral.d],['Marigold',CC.gold.f,'Ink corners for contrast; numeral '+CC.gold.d],['Cobalt',CC.cobalt.f,'Numeral '+CC.cobalt.d],['Plum',CC.plum.f,'Numeral '+CC.plum.d],['Wild',CC.wild.f,'Four-color chip'],
+ ...Object.entries(FELT).map(([k,v])=>[`Felt: ${({holdem:"Hold'em",blackjack:'Blackjack',hearts:'Hearts / Spades',president:'President',speed:'Speed',sevens:'Sevens',golf:'Golf',crazy:'Crazy 8'})[k]}`,v,k=='crazy'?'The house felt':k=='holdem'||k=='blackjack'?'Room behind the table is this at 50% darker':'Matched lightness']),
+ ['Rail wood','#7A5232','Inner rail and dealer edge'],['Rail leather','#221E26','Hold\'em padding'],['Highlight',C.gold,'Selection, crowns, printing at 30–55%']];
+document.querySelector('#ctab tbody').innerHTML=rows.map(([a,b,c])=>`<tr><td>${a}</td><td><span class="sw" style="background:${b}"></span><code>${b}</code></td><td>${c}</td></tr>`).join('');
+const tog=(id,f)=>{const b=document.getElementById(id);b.addEventListener('click',()=>{const v=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',v);f(v);render()})};
+tog('b4',v=>four=v);
+render();
+}
+</script>

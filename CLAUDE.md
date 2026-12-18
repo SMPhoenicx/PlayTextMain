@@ -10,6 +10,7 @@ PlayText is a GamePigeon-style collection of games that runs entirely inside Mes
 - `docs/LIVE_GAMES_PLAN.md`: the room-server plan for live multiplayer games (Phase 13).
 - `docs/phases/13_LiveServer_Eights.md`: the Phase 13 spec (server track S1–S4, app track C1–R), with its shared rules for every Part.
 - `server/README.md`: the room server: running it, deploying, the Droplet's one-time setup and tuning.
+- `docs/design/DESIGN_SYSTEM.md`: the design system (rules, tokens file, mockup kit). Read it before drawing a new game, piece or screen.
 - `docs/design/GameNight_Mockups.png` (source `.html`, rules `.md`): visual reference. The phase spec and `docs/UIUX.md` win where they disagree.
 
 ## Building and testing

@@ -1,5 +1,7 @@
 # Design reference
 
+**Start with `DESIGN_SYSTEM.md`:** the rules in one place, the tokens file (`kit/tokens.json`, kept in sync with `Theme+Play.swift` by `DesignTokensTests`), and the mockup kit (`kit/kit.js`, gallery at `kit/index.html`). `CardRoom_Mockups.html` is the card games proposal.
+
 ## Game Night (the target look, Phase 8.5)
 
 `GameNight_Mockups.png` is the render, `GameNight_Mockups.html` its source (every size and color is inline), and `GameNight_Mockups.md` explains how it was made and states the style as rules. Where the mockups disagree with `docs/phases/08_5_GameNight.md` or `docs/UIUX.md`, the docs win: the mockups show player names, header status labels and a hint button that aren't built, and draw a few colors the spec changes (see the spec's "Differences from the mockup").

@@ -1,0 +1,78 @@
+<meta charset="utf-8">
+<title>PlayText design kit</title>
+<meta name="claude:search" content="The PlayText design kit gallery: every mockup primitive rendered from the app's own design tokens. Shows color tokens, per-game hues and boards, matte chips, wells, playing cards, the colored deck, poker chips, header pills and buttons on dark felt. A component library or style guide for an iMessage game app.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0F2620;--ink:#F3ECDF;--mute:rgba(243,236,223,.68);--line:rgba(243,236,223,.14)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1,h2{font-family:'Bricolage Grotesque',Figtree,sans-serif;font-weight:800;line-height:1.05;margin:0 0 8px}
+h1{font-size:clamp(34px,5vw,48px)}h2{font-size:26px}
+p{max-width:68ch;color:var(--mute);margin:0 0 14px}
+code{font-size:14px;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.alt{background:#0B1D18}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.sw div{display:flex;gap:10px;align-items:center;font-size:13px}
+.sw i{flex:none;width:34px;height:34px;border-radius:9px;border:1px solid var(--line)}
+.sw b{display:block;font-weight:600;color:var(--ink)}
+.sw span{color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.grid figure{margin:0}.grid figcaption{font-size:13px;color:var(--mute);margin-top:6px}
+svg{display:block;width:100%;height:auto}
+.wide{max-width:760px}
+.phone{max-width:300px;border-radius:28px;overflow:hidden;border:6px solid #0A0F0E}
+#err{color:#EE6A4C}
+</style>
+
+<header class="band"><div class="in">
+ <h1>PlayText design kit</h1>
+ <p>Every primitive in <code>kit.js</code>, drawn from <code>tokens.json</code>, the same numbers <code>Theme+Play.swift</code> uses. Each one maps to a <code>PieceArt</code> or <code>BoardDrawing</code> draw block; see <code>DESIGN_SYSTEM.md</code>.</p>
+ <p id="err"></p>
+</div></header>
+
+<section class="band alt"><div class="in"><h2>Color tokens</h2><p>App tokens, as converted from OKLCH. Translucent ones show over the felt.</p><div class="sw" id="sw"></div></div></section>
+<section class="band"><div class="in"><h2>Games: hue, tile and board</h2><p>A game picks one hue; tile, slab, ledge and wells come from shared lightness and chroma.</p><div class="grid" id="games"></div></div></section>
+<section class="band alt"><div class="in"><h2>Pieces</h2><p><code>chip</code> (stone, disc, king), <code>dot</code>, <code>well</code>, <code>lastMove</code>.</p><div class="wide" id="pieces"></div></div></section>
+<section class="band"><div class="in"><h2>Cards</h2><p>Proposed card room set: <code>card</code> with a rank and suit, a back, or a colored deck value; <code>fan</code>; <code>pokerChip</code>.</p><div class="wide" id="cards"></div></div></section>
+<section class="band alt"><div class="in"><h2>Chrome and a composed screen</h2><p><code>pill</code>, <code>button</code>, <code>screen</code>, <code>slab</code> and <code>well</code> composed into a Connect Four screen.</p><div class="phone" id="screen"></div></div></section>
+
+<script src="kit.js"></script>
+<script>
+{
+PTKit.load('tokens.json').then(kit=>{
+ const T=kit.tokens.app;
+ document.getElementById('sw').innerHTML=Object.entries(T.colors).map(([k,v])=>`<div><i style="background:${kit.c(k)}"></i><span><b>${k}</b>${v.l} ${v.c} ${v.h}${v.a!=null?' / '+v.a:''}</span></div>`).join('');
+ document.getElementById('games').innerHTML=Object.entries(T.games).map(([code,g])=>{
+  const b=kit.boardColors(code);
+  const s=`<svg viewBox="0 0 150 120" role="img" aria-label="${g.name}">${kit.felt(150,120)}<rect x="12" y="16" width="52" height="52" rx="14" fill="${kit.accent('tileLedge',g.hue)}" transform="translate(0 4)"/><rect x="12" y="16" width="52" height="52" rx="14" fill="${kit.accent('tile',g.hue)}"/>${kit.slab(76,16,62,62,{game:code,r:12})}${kit.well(96,36,8,{game:code})}${kit.well(118,36,8,{game:code})}${kit.well(96,58,8,{game:code})}${kit.well(118,58,8,{game:code})}${kit.text(75,104,g.name,{ramp:'tileName'})}</svg>`;
+  return `<figure>${s}<figcaption>${code} · hue ${g.hue} · ${g.board.style}</figcaption></figure>`}).join('');
+ const p1=kit.c('markP1'),p2=kit.c('markP2'),dark=kit.c('markDark'),cream=kit.c('markCream');
+ document.getElementById('pieces').innerHTML=`<svg viewBox="0 0 640 150" role="img" aria-label="Pieces">${kit.felt(640,150)}
+  ${kit.slab(16,20,608,110)}
+  ${kit.well(60,75,26)}${kit.chip(130,73,26,p1)}${kit.chip(200,73,26,p2)}${kit.lastMove(200,73-3,26)}
+  ${kit.chip(270,73,26,dark,{thin:true})}${kit.chip(340,73,26,cream,{thin:true})}
+  ${kit.chip(410,73,26,p2,{king:true})}${kit.dot(470,75,8,dark)}${kit.dot(500,75,8,kit.tokens.app.pebbles?kit.oklch(.872,.06,87):dark)}
+  ${kit.chip(570,73,26,kit.accent('pill',20),{ring:false})}</svg>`;
+ const fan=kit.fan(['2C','6C','9C','KC','4D','10D','AH','5H','JH*','3S','7S','QS','AS'],330,40,52,23,1);
+ document.getElementById('cards').innerHTML=`<svg viewBox="0 0 680 330" role="img" aria-label="Cards">${kit.felt(680,330,kit.tokens.proposed.felts.hearts)}
+  ${kit.card(20,30,90,{rank:'9',suit:'H'})}${kit.card(124,30,64,{rank:'K',suit:'S'})}${kit.card(124,130,64,{back:kit.tokens.proposed.cardBacks.holdem})}
+  ${fan.replace(/^/,'<g transform="translate(140 0)">')}</g>
+  ${['0','7','skip','rev','+2'].map((v,i)=>kit.card(214+i*62,190,54,{color:['coral','gold','cobalt','plum','coral'][i],value:v})).join('')}
+  ${kit.card(530,190,54,{color:'wild',value:'wild'})}${kit.card(592,190,54,{color:'wild',value:'back'})}
+  ${kit.pokerChip(50,260,16,1,2)}${kit.pokerChip(92,260,16,5,3)}${kit.pokerChip(134,260,16,25,1)}${kit.pokerChip(176,260,16,100,2)}</svg>`;
+ let body=kit.pill(14,16,160,'You',p1,{on:true,sub:'2'})+kit.pill(186,16,160,'Maya',p2,{sub:'1'});
+ body+=kit.slab(20,110,320,280,{game:'c4'});
+ const cell=320/7;
+ for(let r=0;r<6;r++)for(let c=0;c<7;c++){const cx=20+cell*(c+.5),cy=118+cell*(r+.5)*.94;
+  const own=(r==5&&(c==2||c==3||c==4))?(c==3?p2:p1):(r==4&&c==3)?p1:null;
+  body+=own?kit.chip(cx,cy,cell*.38,own):kit.well(cx,cy,cell*.38,{game:'c4'});}
+ body+=kit.lastMove(20+cell*3.5,118+cell*4.5*.94-2,cell*.38);
+ body+=kit.text(180,430,'Your move',{ramp:'pill'})+kit.button(16,500,328,'Send','primary',48);
+ document.getElementById('screen').innerHTML=kit.screen(body,{label:'Connect Four mockup'});
+}).catch(e=>{document.getElementById('err').textContent='Could not load tokens.json ('+e.message+'). Serve this folder over http: python3 -m http.server'});
+}
+</script>
