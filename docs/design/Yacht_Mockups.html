@@ -58,7 +58,9 @@ const DIE_GAP=12;
 const SHEET_ROW=25;             // a score sheet row's height
 const POTENTIAL=black(.38);     // an open box's would-score, on bone
 const ZERO_POTENTIAL=black(.18);
-const SELECTED=T.brand;         // the previewed box: the Send button's coral
+const SELECTED=T.brand;         // the previewed row: the Send button's coral
+const SELECTED_RED=oklch(.52,.16,25); // or the velvet's red, lifted to read on bone
+const BAND_R=8;                 // the selection band's corner radius
 
 const CATS=['Ones','Twos','Threes','Fours','Fives','Sixes','3 of a kind','4 of a kind','Full house','Sm. straight','Lg. straight','Yacht','Chance'];
 
@@ -67,7 +69,8 @@ function tray(dice,held=[],{ghost=false,style=TRAY}={}){
   let b;
   if(t.rail){
     b=slab(0,0,TRAY_W,TRAY_H,t.rail,t.railLedge);
-    b+=rwell(RAIL,RAIL,TRAY_W-2*RAIL,TRAY_H-2*RAIL,12,t.slab,t.ledge);
+    // The velvet sits flush in the rail: no sunken crescent along the top (Suman).
+    b+=`<rect x="${RAIL}" y="${RAIL}" width="${TRAY_W-2*RAIL}" height="${TRAY_H-2*RAIL}" rx="12" fill="${t.slab}"/>`;
   }else{
     b=slab(0,0,TRAY_W,TRAY_H,t.slab,t.ledge);
     b+=`<rect x="9" y="9" width="${TRAY_W-18}" height="${TRAY_H-18}" rx="11" fill="none" stroke="${t.line}" stroke-width="1.5"/>`;
@@ -77,12 +80,13 @@ function tray(dice,held=[],{ghost=false,style=TRAY}={}){
 }
 
 // rows: [you, them] per box, each a number, null (open) or {p:n} (would score n).
-function sheet(rows,{selected=-1,upper=[0,0],bonus=[null,null],totals=[0,0]}={}){
+function sheet(rows,{selected=-1,selColor=SELECTED,upper=[0,0],bonus=[null,null],totals=[0,0]}={}){
   const cell=(v,i,mine)=>{
     if(v==null) return `<td style="text-align:right;color:${black(.15)}">–</td>`;
     if(typeof v==='object'){
       const sel=i===selected&&mine;
-      return `<td style="text-align:right"><span style="display:inline-block;min-width:34px;text-align:center;border-radius:9px;padding:1px 6px;${sel?`background:${SELECTED};color:#fff`:`color:${v.p?POTENTIAL:ZERO_POTENTIAL}`}">${v.p}</span></td>`;
+      if(sel) return `<td style="text-align:right;color:#fff;font-weight:800">${v.p}</td>`;
+      return `<td style="text-align:right"><span style="display:inline-block;min-width:34px;text-align:center;padding:1px 6px;color:${v.p?POTENTIAL:ZERO_POTENTIAL}">${v.p}</span></td>`;
     }
     return `<td style="text-align:right;color:${T.markDark}">${v}</td>`;
   };
@@ -91,7 +95,10 @@ function sheet(rows,{selected=-1,upper=[0,0],bonus=[null,null],totals=[0,0]}={})
   <tr><td></td><td style="text-align:right;font-size:12px;font-weight:700;color:${T.markP1}">YOU</td><td style="text-align:right;font-size:12px;font-weight:700;color:${T.markP2}">ALEX</td></tr>`;
   rows.forEach((r,i)=>{
     if(i===6) h+=`<tr style="border-top:1px solid ${black(.08)}"><td style="font-size:12px;color:${black(.45)}">Bonus · ${upper[0]}/63</td><td style="text-align:right;font-size:12px;color:${black(.45)}">${bonus[0]??'+35?'}</td><td style="text-align:right;font-size:12px;color:${black(.45)}">${bonus[1]??''}</td></tr>`;
-    h+=`<tr style="${i===6?`border-top:1px solid ${black(.08)}`:''}"><td>${CATS[i]}</td>${cell(r[0],i,true)}${cell(r[1],i,false)}</tr>`;
+    const band=i===selected;
+    // The whole row is the selection: a solid band, label and number in white.
+    const bandTd=(pos)=>band?`background:${selColor};color:#fff;${pos==='l'?`border-radius:${BAND_R}px 0 0 ${BAND_R}px;padding-left:8px;font-weight:700`:pos==='r'?`border-radius:0 ${BAND_R}px ${BAND_R}px 0;padding-right:8px`:''}`:'';
+    h+=`<tr style="${i===6?`border-top:1px solid ${black(.08)}`:''}"><td style="${bandTd('l')}">${CATS[i]}</td>${band?cell(r[0],i,true).replace('<td style="','<td style="'+bandTd('m')):cell(r[0],i,true)}${band?cell(r[1],i,false).replace('<td style="','<td style="'+bandTd('r')):cell(r[1],i,false)}</tr>`;
   });
   h+=`<tr style="border-top:2px solid ${black(.12)}"><td style="font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">Total</td><td style="text-align:right;font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">${totals[0]}</td><td style="text-align:right;font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">${totals[1]}</td></tr></table></div>`;
   return h;
@@ -128,11 +135,17 @@ const frames=[];
     <div style="font-size:13px;line-height:1.5;margin-top:22px;opacity:.85">A die is a rounded slab like a letter tile: contact shadow, an edge band at L −0.12, then the face. Pips are drilled: a dark crescent along each pip's top. It belongs to the table, so it never takes a seat color. A roll doesn't tumble: each unheld die swaps its face in place. A held die lifts ${Math.round(Kit.DIE.lift*100)}% and gets a bar in the holder's color.</div>`));
 }
 
-// 1b. Tray options
-frames.push(frame('Casino-red trays: pick one',`
-  <div style="font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;margin:0 4px 14px">Tray options</div>
-  ${Object.keys(TRAYS).map(k=>`<div class="k">${TRAYS[k].name}${k===TRAY?' · used in the screens':''}</div><div style="margin-bottom:10px">${tray([6,6,3,6,1],[0,1,3],{style:k})}</div>`).join('')}
-  <div style="font-size:13px;line-height:1.5;margin-top:10px;opacity:.85">Red is crowded in the menu (Anagrams 0, Crazy 8 20, the coral buttons 34), so these go darker and richer than the other games' slabs to stay apart on the home tiles.</div>`));
+// 1b. Preview highlight: coral or red
+{
+  const snip=(color)=>sheet(mid.map((r,i)=>i===6?[P(22),r[1]]:i===7?[P(22),r[1]]:i===3?[P(16),r[1]]:i===12?[P(22),r[1]]:r),{selected:7,selColor:color,upper:[27,38],totals:[57,125]}).replace(/<tr><td><\/td>[\s\S]*?<\/tr>/,'');
+  frames.push(frame('The tapped box: the whole row, coral or red',`
+  <div style="font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;margin:0 4px 12px">Previewed row</div>
+  <div class="k">Coral · the Send button's color</div>
+  <div style="height:120px;overflow:hidden;border-radius:18px"><div style="margin-top:-186px">${snip(SELECTED)}</div></div>
+  <div class="k" style="margin-top:16px">Red · the velvet's</div>
+  <div style="height:120px;overflow:hidden;border-radius:18px"><div style="margin-top:-186px">${snip(SELECTED_RED)}</div></div>
+  <div style="font-size:13px;line-height:1.5;margin-top:12px;opacity:.85">Either way the label and number turn white on a solid band, and the button below says the same box. Coral ties the row to Send; red ties it to the table.</div>`));
+}
 
 // 2. Mid-turn: rolled twice, holding the three 4s
 frames.push(frame('Mid-turn · second roll, holding three 4s',`
@@ -143,7 +156,7 @@ frames.push(frame('Mid-turn · second roll, holding three 4s',`
   ${button('Roll · 1 left','primary','position:absolute;left:16px;right:16px;bottom:20px')}`));
 
 // 3. A box previewed
-frames.push(frame('A box tapped: its number turns coral until you Send',`
+frames.push(frame('A box tapped: its row lights up until you Send',`
   ${head(57,125)}
   <div style="margin:4px 0 0">${tray([4,4,4,4,6])}</div>
   <div style="display:flex;justify-content:center;gap:6px;margin:6px 0 12px">${[0,1,2].map(()=>`<div style="width:9px;height:9px;border-radius:5px;background:${T.ink}"></div>`).join('')}</div>
@@ -174,6 +187,6 @@ frames.push(frame('A box tapped: its number turns coral until you Send',`
 document.getElementById('grid').innerHTML=frames.join('');
 document.getElementById('notes').innerHTML=`
 <b>The dice kit.</b> <code>kit.js</code> is now the shared design kit for mocks: Theme tokens, slab, wells, buttons, pills and <code>Kit.die</code>. Proposed app side: one <code>PieceKind.die(face:)</code> in PieceArt with the same stack as the letter tile, numbers in a TUNE block, cream face and <code>markDark</code> pips, and the ink look for any game that needs a second die color.<br>
-<b>Rolling.</b> No tumbling dice: they're tiles, and a roll swaps each unheld face in place with a short pop. <b>Open choices.</b> The tray (A, B or C) · the previewed box in coral (gold stays for wins) · the bubble shows the newest dice plus both totals, never the opponent's preview.`;
+<b>Rolling.</b> No tumbling dice: they're tiles, and a roll swaps each unheld face in place with a short pop. <b>Tray:</b> red velvet in a wood rail (chosen). <b>Open:</b> the previewed row in coral or red (gold stays for wins) · the bubble shows the newest dice plus both totals, never the opponent's preview.`;
 </script>
 </body></html>
