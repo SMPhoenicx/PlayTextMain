@@ -10,3 +10,11 @@
 
 - **Section `#t1` "Art Direction V1"** (light and dark) is the Phase 4.5 flat look. It's history now: don't build from it.
 - **Section `#t2` "Minimal · Offsuit-inspired"** is the future "mono" theme. Don't build it yet.
+
+## Design kit (`kit.js`)
+
+`kit.js` holds the shared pieces for HTML style mocks: the `Theme.play` tokens converted from OKLCH, `accent(hue)`, slab, rounded wells, buttons, player pills, and `Kit.die`, a matte cream die with drilled `markDark` pips (an ink look too) whose numbers sit in its `DIE` tune block. New mocks include it with `<script src="kit.js"></script>` instead of copying primitives. The older mocks keep their inline copies.
+
+## Yacht (not yet in the menu)
+
+`Yacht_Mockups.{html,png}`: the dice kit sheet, a mid-turn screen (dice tray on a slab in hue 320, held dice lifted with a seat-color bar, the score sheet as a bone card with would-score numbers), a previewed box, the bubble and a joker. A style mock, not a spec.

@@ -1,0 +1,158 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  Yacht, Game Night look. A style mock, not a spec: colors are the real
+  `Theme.play` tokens and every shape comes from kit.js (the shared design
+  kit), so later dice games reuse the same die. Render with Playwright at
+  deviceScaleFactor 2. Every tunable number is in kit.js's DIE block or the
+  TUNE block below.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="kit.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#5a5a5a;font-family:Figtree,sans-serif;padding:24px;color:#F3ECDF}
+h1{font-family:'Bricolage Grotesque';font-weight:800;font-size:30px;margin:0 0 4px 4px;color:#fff}
+.sub{margin:0 0 20px 4px;color:#ddd;font-size:15px;max-width:1640px}
+.grid{display:grid;grid-template-columns:repeat(4,390px);gap:20px}
+.label{font-size:13px;color:#ddd;margin:0 0 6px 4px;font-weight:600}
+.card{width:390px;height:780px;padding:16px;border-radius:8px;position:relative;overflow:hidden}
+.k{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;opacity:.7;margin:14px 0 8px}
+.sheet td{height:25px;font-size:14px;font-weight:600}
+.notes{margin-top:24px;max-width:1640px;color:#eee;font-size:14px;line-height:1.55}
+.notes b{color:#fff}
+.chat{background:#fff;color:#111;font-family:-apple-system,Figtree,sans-serif}
+.msgs{display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.b-in{align-self:flex-start;background:#E9E9EB;color:#111;padding:8px 13px;border-radius:18px;font-size:16px;max-width:70%}
+.b-out{align-self:flex-end;background:#1D8BFF;color:#fff;padding:8px 13px;border-radius:18px;font-size:16px}
+.bubble{width:230px;border-radius:18px;overflow:hidden;background:#E9E9EB}
+.cap{padding:8px 12px 10px;font-size:14px}
+.cap b{display:block;font-size:15px}
+.cap span{opacity:.6}
+</style></head><body>
+<h1>Yacht</h1>
+<div class="sub">Five dice, three rolls, thirteen boxes · cream dice with drilled ink pips on a slab in the game's hue · held dice lift and get a seat-color bar · the score sheet is a bone card · both bonuses with jokers</div>
+<div class="grid" id="grid"></div>
+<div class="notes" id="notes"></div>
+<script>
+const {T,die,svg,slab,rwell,felt,button,pill,accent,oklch,black,white}=Kit;
+
+// ---------- TUNE ----------
+// The game's hue. 320 sits between Chess (300) and Tic-Tac-Toe (340); its
+// menu neighbours decide whether it passes the 40° tile rule.
+const HUE=320;
+const A=accent(HUE);
+const TRAY_W=358, TRAY_H=104;   // the dice tray slab
+const DIE_S=56;                 // a die's side in the tray
+const DIE_GAP=12;
+const SHEET_ROW=25;             // a score sheet row's height
+const POTENTIAL=black(.38);     // an open box's would-score, on bone
+const ZERO_POTENTIAL=black(.18);
+const SELECTED=T.brand;         // the previewed box: the Send button's coral
+
+const CATS=['Ones','Twos','Threes','Fours','Fives','Sixes','3 of a kind','4 of a kind','Full house','Sm. straight','Lg. straight','Yacht','Chance'];
+
+function tray(dice,held=[],{rot=[],ghost=false}={}){
+  const x0=(TRAY_W-(5*DIE_S+4*DIE_GAP))/2, y0=(TRAY_H-DIE_S)/2+4;
+  let b=slab(0,0,TRAY_W,TRAY_H,A.slab,A.ledge);
+  dice.forEach((v,i)=>{ b+=die(x0+i*(DIE_S+DIE_GAP),y0,DIE_S,v,{held:held.includes(i),heldColor:T.markP1,rot:rot[i]||0,ghost:ghost?.45:0}); });
+  return svg(TRAY_W,TRAY_H+10,b);
+}
+
+// rows: [you, them] per box, each a number, null (open) or {p:n} (would score n).
+function sheet(rows,{selected=-1,upper=[0,0],bonus=[null,null],totals=[0,0]}={}){
+  const cell=(v,i,mine)=>{
+    if(v==null) return `<td style="text-align:right;color:${black(.15)}">–</td>`;
+    if(typeof v==='object'){
+      const sel=i===selected&&mine;
+      return `<td style="text-align:right"><span style="display:inline-block;min-width:34px;text-align:center;border-radius:9px;padding:1px 6px;${sel?`background:${SELECTED};color:#fff`:`color:${v.p?POTENTIAL:ZERO_POTENTIAL}`}">${v.p}</span></td>`;
+    }
+    return `<td style="text-align:right;color:${T.markDark}">${v}</td>`;
+  };
+  let h=`<div style="background:${T.bone};border-radius:18px;box-shadow:0 6px 0 ${T.boneLedge},0 14px 18px ${black(.3)};padding:10px 14px 8px;color:${T.markDark}">
+  <table class="sheet" style="width:100%;border-collapse:collapse">
+  <tr><td></td><td style="text-align:right;font-size:12px;font-weight:700;color:${T.markP1}">YOU</td><td style="text-align:right;font-size:12px;font-weight:700;color:${T.markP2}">ALEX</td></tr>`;
+  rows.forEach((r,i)=>{
+    if(i===6) h+=`<tr style="border-top:1px solid ${black(.08)}"><td style="font-size:12px;color:${black(.45)}">Bonus · ${upper[0]}/63</td><td style="text-align:right;font-size:12px;color:${black(.45)}">${bonus[0]??'+35?'}</td><td style="text-align:right;font-size:12px;color:${black(.45)}">${bonus[1]??''}</td></tr>`;
+    h+=`<tr style="${i===6?`border-top:1px solid ${black(.08)}`:''}"><td>${CATS[i]}</td>${cell(r[0],i,true)}${cell(r[1],i,false)}</tr>`;
+  });
+  h+=`<tr style="border-top:2px solid ${black(.12)}"><td style="font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">Total</td><td style="text-align:right;font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">${totals[0]}</td><td style="text-align:right;font-family:'Bricolage Grotesque';font-weight:800;font-size:16px">${totals[1]}</td></tr></table></div>`;
+  return h;
+}
+function frame(label,inner,css=''){return `<div><div class="label">${label}</div><div class="card" style="${felt(css)}">${inner}</div></div>`}
+const head=(a,b,mine=true)=>`<div style="display:flex;gap:10px;margin-bottom:14px">${pill('You',a,T.markP1,mine)}${pill('Alex',b,T.markP2,!mine)}</div>`;
+
+// A mid-game sheet: you've filled 5 boxes, Alex 6.
+const P=(n)=>({p:n});
+const midDice=[4,4,2,4,6];
+const mid=[
+  [3,2],[P(2),6],[9,null],[P(12),12],[15,null],[P(6),18],
+  [P(20),22],[P(0),null],[P(0),25],[30,null],[P(0),40],[P(0),null],[null,null]
+];
+// Rows of Fours/3-kind etc. with Chance open shows 20
+mid[12]=[P(20),null];
+
+// ---------- frames ----------
+const frames=[];
+
+// 1. The kit
+{
+  let row=(look,s,y)=>[1,2,3,4,5,6].map((v,i)=>die(i*(s+14),y,s,v,{look})).join('');
+  let b='';
+  b+=row('cream',44,0);
+  b+=row('ink',44,64);
+  b+=[1,2,3,4,5,6].map((v,i)=>die(i*34,134,24,v)).join('');
+  b+=die(0,184,56,5)+die(72,184,56,5,{held:true,heldColor:T.markP1})+die(144,184,56,5,{ghost:.45})+die(216,184,56,3,{rot:-18})+die(288,184,56,6,{rot:12});
+  b+=[['rest',28],['held',100],['preview',172],['tumbling',280]].map(([t,x])=>`<text x="${x}" y="268" text-anchor="middle" font-size="12" font-weight="600" fill="${T.inkMuted}">${t}</text>`).join('');
+  frames.push(frame('The dice kit (kit.js · Kit.die)',`
+    <div style="font-family:'Bricolage Grotesque';font-weight:800;font-size:20px;margin:0 4px 10px">Dice kit</div>
+    <div class="k">Cream (default) and ink, 44 pt · 24 pt (bubble size)</div>
+    ${svg(358,276,b)}
+    <div class="k" style="margin-top:22px">On a tray slab, and in a well</div>
+    ${svg(358,96,slab(0,0,170,80,A.slab,A.ledge)+die(18,14,46,2)+die(72,14,46,6,{held:true,heldColor:T.markP1})+slab(188,0,170,80,T.bone,T.boneLedge)+rwell(204,10,60,60,14,T.well,T.wellShadow)+die(211,15,46,1)+rwell(282,10,60,60,14,T.well,T.wellShadow))}
+    <div style="font-size:13px;line-height:1.5;margin-top:22px;opacity:.85">A die is a rounded slab like a letter tile: contact shadow, an edge band at L −0.12, then the face. Pips are drilled: a dark crescent along each pip's top. It belongs to the table, so it never takes a seat color; a held die lifts ${Math.round(Kit.DIE.lift*100)}% and gets a bar in the holder's color.</div>`));
+}
+
+// 2. Mid-turn: rolled twice, holding the three 4s
+frames.push(frame('Mid-turn · second roll, holding three 4s',`
+  ${head(57,125)}
+  <div style="margin:4px 0 0">${tray(midDice,[0,1,3])}</div>
+  <div style="display:flex;justify-content:center;gap:6px;margin:6px 0 12px">${[0,1,2].map(i=>`<div style="width:9px;height:9px;border-radius:5px;background:${i<2?T.ink:white(.2)}"></div>`).join('')}</div>
+  ${sheet(mid,{upper:[27,38],totals:[57,125]})}
+  ${button('Roll · 1 left','primary','position:absolute;left:16px;right:16px;bottom:20px')}`));
+
+// 3. A box previewed
+frames.push(frame('A box tapped: the preview, then Send',`
+  ${head(57,125)}
+  <div style="margin:4px 0 0">${tray([4,4,4,4,6])}</div>
+  <div style="display:flex;justify-content:center;gap:6px;margin:6px 0 12px">${[0,1,2].map(()=>`<div style="width:9px;height:9px;border-radius:5px;background:${T.ink}"></div>`).join('')}</div>
+  ${sheet(mid.map((r,i)=>i===6?[P(22),r[1]]:i===7?[P(22),r[1]]:i===3?[P(16),r[1]]:i===12?[P(22),r[1]]:r),{selected:7,upper:[27,38],totals:[57,125]})}
+  ${button('Send · 4 of a kind, 22','primary','position:absolute;left:16px;right:16px;bottom:20px')}`));
+
+// 4. Joker + chat bubble
+{
+  const bubble=`<div style="background:radial-gradient(120% 90% at 50% 30%,${T.feltHi},${T.felt} 70%);padding:16px 14px 18px">
+    <div style="transform:scale(${(230-28)/TRAY_W});transform-origin:0 0;width:${TRAY_W}px;height:${(TRAY_H+10)*(230-28)/TRAY_W}px">${tray([5,5,5,5,5])}</div>
+    <div style="display:flex;justify-content:space-between;margin-top:8px;font-family:'Bricolage Grotesque';font-weight:800;font-size:15px;color:${T.ink}"><span style="color:${T.ink}">●&nbsp;You 142</span><span>Alex 218 ●</span></div></div>`;
+  frames.push(`<div><div class="label">Bubble · Alex's Yacht bonus</div><div class="card chat">
+    <div style="text-align:center;font-size:13px;opacity:.5;margin-bottom:8px">Today 9:41 PM</div>
+    <div class="msgs">
+      <div class="b-in">rematch after this?</div>
+      <div class="bubble">${bubble}<div class="cap"><b>Yacht</b><span>Alex: Yacht bonus +100 · Your turn</span></div></div>
+      <div class="b-out">no way</div>
+    </div>
+    <div style="margin-top:22px;${felt('border-radius:16px;padding:14px')}">
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px;color:${T.ink}">A joker, on the board</div>
+      <div style="position:relative;transform:scale(.9);transform-origin:0 0;height:${(TRAY_H+10)*.9}px">${tray([3,3,3,3,3])}
+        <div style="position:absolute;right:-6px;top:-14px;background:${T.win};color:${T.markDark};box-shadow:0 3px 0 ${T.winLedge};border-radius:14px;padding:3px 12px;font-family:'Bricolage Grotesque';font-weight:800;font-size:18px">+100</div></div>
+      <div style="margin-top:10px;font-size:13px;line-height:1.5;color:${T.inkMuted}">Yacht box already 50: a gold “+100” rises off the dice, and only the boxes the forced order allows show a number. Here Threes is open, so it's the only choice.</div>
+      ${button('Send · Threes, 15 +100','primary','margin-top:12px')}
+    </div></div></div>`);
+}
+
+document.getElementById('grid').innerHTML=frames.join('');
+document.getElementById('notes').innerHTML=`
+<b>The dice kit.</b> <code>kit.js</code> is now the shared design kit for mocks: Theme tokens, slab, wells, buttons, pills and <code>Kit.die</code>. Proposed app side: one <code>PieceKind.die(face:)</code> in PieceArt with the same stack as the letter tile, numbers in a TUNE block, cream face and <code>markDark</code> pips, and the ink look for any game that needs a second die color.<br>
+<b>Open choices.</b> Hue ${HUE} (between Chess and Tic-Tac-Toe) · held = lift plus a seat bar, or held dice sliding into a separate row · the previewed box in coral (gold stays for wins) · the bubble shows the newest dice plus both totals, never the opponent's preview.`;
+</script>
+</body></html>
