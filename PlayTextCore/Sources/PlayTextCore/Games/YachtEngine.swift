@@ -16,10 +16,12 @@
 //    nothing, and holding all five isn't a roll.
 //  - "s" plus a box's index (`Category.rawValue`, canonical decimal): "s12".
 //
-//  Dice come from the payload seed alone: roll k (counted over the whole
-//  game, from 0) draws outputs 5k+1 … 5k+5 of `SplitMix64(seed)`, one per
-//  position, and only the unheld positions take theirs. So a roll's result
-//  can't be chosen, only its holds. The seed travels in the payload, so a
+//  Dice come from the payload seed alone. Every turn owns three fixed roll
+//  slots: roll r (1–3) of turn t (both players' turns, counted from 0) is
+//  slot k = 3t + r − 1, and draws outputs 5k+1 … 5k+5 of `SplitMix64(seed)`,
+//  one per position; only the unheld positions take theirs. Fixed slots mean
+//  how many times one turn rolls can't shift the next turn's dice, so nobody
+//  can steer an opponent's rolls. The seed travels in the payload, so a
 //  determined player could compute rolls ahead; like Crazy 8's deck, that's
 //  accepted for a message game.
 //
@@ -51,7 +53,7 @@ public struct YachtEngine: SetupGameEngine, Equatable {
         public var face: Int? { isUpper ? rawValue + 1 : nil }
 
         /// The upper box for a face, 1–6.
-        public static func upper(face: Int) -> Category { Category(rawValue: face - 1)! }
+        static func upper(face: Int) -> Category { Category(rawValue: face - 1)! }
     }
 
     public enum Move: Equatable, Sendable {
@@ -89,8 +91,10 @@ public struct YachtEngine: SetupGameEngine, Equatable {
     public private(set) var dice: [Int] = []
     /// Rolls the mover has made this turn: 0 until their first roll.
     public private(set) var rollsThisTurn = 0
-    /// Every roll so far, in order. Its count is the next roll's index.
+    /// Every roll so far, in order.
     public private(set) var rolls: [Roll] = []
+    /// Turns finished by both players: the current turn's index.
+    public private(set) var turnsPlayed = 0
     /// Per seat, per `Category.rawValue`: the points scored, nil while open.
     private var sheets: [[Int?]] = Array(repeating: Array(repeating: nil, count: categoryCount), count: 2)
     /// Per seat, the number of +100 Yacht bonuses.
@@ -111,6 +115,7 @@ public struct YachtEngine: SetupGameEngine, Equatable {
     init(seed: UInt64, dice: [Int], rollsThisTurn: Int, sheets: [[Int?]],
          yachtBonuses: [Int] = [0, 0], playerToMove: Int = 1) {
         self.seed = seed
+        turnsPlayed = sheets.joined().filter { $0 != nil }.count
         self.dice = dice
         self.rollsThisTurn = rollsThisTurn
         self.sheets = sheets
@@ -124,9 +129,15 @@ public struct YachtEngine: SetupGameEngine, Equatable {
 
     // MARK: - Dice
 
-    /// The five values roll `index` draws, before holds. Frozen: a change
-    /// rerolls every game in flight, and golden tests guard it.
+    /// The roll slot of roll `number` (1–3) in turn `turn` (from 0).
+    public static func rollIndex(turn: Int, number: Int) -> Int {
+        rollsPerTurn * turn + number - 1
+    }
+
+    /// The five values roll slot `rollIndex` (≥ 0) draws, before holds.
+    /// Frozen: a change rerolls every game in flight, and golden tests guard it.
     public static func drawnDice(seed: UInt64, rollIndex: Int) -> [Int] {
+        precondition(rollIndex >= 0, "roll slots start at 0")
         // SplitMix64 steps its state by this constant, so starting 5k steps
         // in gives outputs 5k+1 … 5k+5 of the seed's one stream.
         var rng = SplitMix64(seed: seed &+ UInt64(diceCount * rollIndex) &* 0x9E37_79B9_7F4A_7C15)
@@ -169,9 +180,10 @@ public struct YachtEngine: SetupGameEngine, Equatable {
 
     // MARK: - Scoring
 
-    /// What `dice` score in `category`. `joker` gives Full house and both
-    /// straights their full points whatever the dice.
+    /// What `dice` (each 1–6) score in `category`. `joker` gives Full house
+    /// and both straights their full points whatever the dice.
     public static func points(for category: Category, dice: [Int], joker: Bool = false) -> Int {
+        precondition(dice.allSatisfy { (1...6).contains($0) }, "a die is 1–6")
         var counts = [Int](repeating: 0, count: 7)
         for die in dice { counts[die] += 1 }
         let sum = dice.reduce(0, +)
@@ -201,9 +213,9 @@ public struct YachtEngine: SetupGameEngine, Equatable {
         }
     }
 
-    /// The dice are a Yacht and the mover's Yacht box is already filled.
+    /// The mover has rolled a Yacht this turn and their Yacht box is already filled.
     private var isJoker: Bool {
-        dice.count == Self.diceCount && Set(dice).count == 1
+        rollsThisTurn > 0 && dice.count == Self.diceCount && Set(dice).count == 1
             && sheets[playerToMove - 1][Category.yacht.rawValue] != nil
     }
 
@@ -219,10 +231,11 @@ public struct YachtEngine: SetupGameEngine, Equatable {
         return lower.isEmpty ? open : lower
     }
 
-    /// What the mover would score in `category` now, the joker applied.
-    /// The +100 Yacht bonus is separate: `wouldEarnYachtBonus`.
-    public func potentialPoints(in category: Category) -> Int {
-        Self.points(for: category, dice: dice, joker: isJoker)
+    /// What the mover would score in `category` now, the joker applied; nil
+    /// before their first roll. The +100 Yacht bonus is separate: `wouldEarnYachtBonus`.
+    public func potentialPoints(in category: Category) -> Int? {
+        guard outcome == .inProgress, rollsThisTurn > 0 else { return nil }
+        return Self.points(for: category, dice: dice, joker: isJoker)
     }
 
     /// Scoring now would add a +100 Yacht bonus, whichever box takes it.
@@ -288,7 +301,8 @@ public struct YachtEngine: SetupGameEngine, Equatable {
         let seat = playerToMove - 1
         switch move {
         case .roll(let held):
-            let drawn = Self.drawnDice(seed: seed, rollIndex: rolls.count)
+            let slot = Self.rollIndex(turn: turnsPlayed, number: rollsThisTurn + 1)
+            let drawn = Self.drawnDice(seed: seed, rollIndex: slot)
             let previous = dice
             dice = (0..<Self.diceCount).map { held.contains($0) ? previous[$0] : drawn[$0] }
             rollsThisTurn += 1
@@ -296,8 +310,9 @@ public struct YachtEngine: SetupGameEngine, Equatable {
 
         case .score(let category):
             if wouldEarnYachtBonus { yachtBonuses[seat] += 1 }
-            sheets[seat][category.rawValue] = potentialPoints(in: category)
+            sheets[seat][category.rawValue] = Self.points(for: category, dice: dice, joker: isJoker)
             rollsThisTurn = 0
+            turnsPlayed += 1
             // Player 2 goes second, so their last box ends the game.
             if playerToMove == 2, openCategories(for: 2).isEmpty {
                 let p1 = score(for: 1), p2 = score(for: 2)

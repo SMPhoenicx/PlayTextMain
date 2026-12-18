@@ -95,12 +95,22 @@ struct YachtEngineTests {
         #expect(second.rolls.last?.held == [1, 3])
     }
 
-    @Test("The roll index counts over the whole game, across turns")
-    func rollIndexIsGlobal() throws {
+    @Test("Every turn rolls from its own three fixed slots")
+    func fixedSlots() throws {
         let engine = try replay(["r", "r", "s12", "r"])
+
         #expect(engine.currentPlayerNumber == 2)
-        #expect(engine.dice == YachtEngine.drawnDice(seed: 7, rollIndex: 2))
+        #expect(engine.dice == YachtEngine.drawnDice(seed: 7, rollIndex: 3))
         #expect(engine.rolls.last == YachtEngine.Roll(player: 2, number: 1, held: [], dice: engine.dice))
+        #expect(YachtEngine.rollIndex(turn: 25, number: 3) == 77)
+    }
+
+    @Test("How often one turn rolls doesn't change the next turn's dice")
+    func opponentDiceCantBeSteered() throws {
+        let once = try replay(["r", "s12", "r", "r1"])
+        let thrice = try replay(["r", "r", "r", "s12", "r", "r1"])
+
+        #expect(once.dice == thrice.dice)
     }
 
     // MARK: - Legal and illegal moves
@@ -165,10 +175,10 @@ struct YachtEngineTests {
 
     @Test("A box can take zero")
     func scratch() throws {
-        let engine = try replay(["r"])
-        let yachtPoints = engine.potentialPoints(in: .yacht)
+        // Seed 7's first roll is no Yacht.
         let after = try replay(["r", "s11"])
-        #expect(after.points(in: .yacht, for: 1) == yachtPoints)
+
+        #expect(after.points(in: .yacht, for: 1) == 0)
         #expect(after.points(in: .yacht, for: 2) == nil)
     }
 
@@ -265,6 +275,26 @@ struct YachtEngineTests {
         engine.apply(.score(.fives))
         #expect(engine.yachtBonusCount(for: 1) == 0)
         #expect(engine.score(for: 1) == 25)
+    }
+
+    @Test("A Yacht box scratched to 0 with its upper box filled: a lower box at full points, no +100")
+    func scratchedYachtBoxLower() {
+        var engine = Self.state(dice: [2, 2, 2, 2, 2], p1: [.yacht: 0, .twos: 4])
+
+        engine.apply(.score(.largeStraight))
+
+        #expect(engine.points(in: .largeStraight, for: 1) == 40)
+        #expect(engine.yachtBonusCount(for: 1) == 0)
+    }
+
+    @Test("Before the mover's first roll, leftover dice offer no points or bonus")
+    func nothingBeforeRoll() {
+        let engine = YachtEngine(seed: 0, dice: [6, 6, 6, 6, 6], rollsThisTurn: 0,
+                                 sheets: Self.sheets(p1: [.yacht: 50]))
+
+        #expect(engine.potentialPoints(in: .sixes) == nil)
+        #expect(!engine.wouldEarnYachtBonus)
+        #expect(engine.scorableCategories.isEmpty)
     }
 
     @Test("Yacht bonuses add up")
