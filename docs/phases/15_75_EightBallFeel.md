@@ -1,5 +1,7 @@
 # Phase 15.75 — 8-Ball feel pass and a fixed bubble
 
+**Status: done, verified on devices (2026-12-18).** A–D passed the first phone check; E (a resumed turn replays untouched) and F (the spin pad) passed the second.
+
 **Ships:**
 - Shots feel like GamePigeon's across the whole bar: the launch grows in step with the pull (soft and mid pulls launch about twice as fast as before), and the cloth slows fast balls harder, so mid and hard shots roll about as far as GamePigeon's instead of farther.
 - The 8-Ball bubble always shows the racked table, never the game's positions.
