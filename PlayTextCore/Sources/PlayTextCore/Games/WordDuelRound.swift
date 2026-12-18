@@ -33,8 +33,13 @@ public struct WordDuelRound: Equatable, Sendable {
     /// The letters typed into the next row, at most five.
     public private(set) var typed: String
 
-    /// A fresh round, or one restored with `guesses` already made.
-    public init(secret: String, guesses: [String] = []) {
+    /// A fresh round, or one restored with `guesses` already made. nil
+    /// unless the secret is five lowercase a–z and the guesses are a round
+    /// replay would accept so far (none twice, the secret only last, at
+    /// most six), so a restored round can never send one it refuses.
+    public init?(secret: String, guesses: [String] = []) {
+        guard WordDuelEngine.isWordShaped(secret),
+              WordDuelEngine.isValidPrefix(guesses, secret: secret) else { return nil }
         self.secret = secret
         self.guesses = guesses
         typed = ""

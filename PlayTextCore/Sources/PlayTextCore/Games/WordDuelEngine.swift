@@ -190,9 +190,10 @@ public struct WordDuelEngine: SetupGameEngine, Equatable {
     /// Each letter's mark, in the usual way for repeated letters: exact
     /// spots first, then each other letter takes an unclaimed copy of
     /// itself in the secret, left to right, so a letter guessed twice is
-    /// marked twice only if the secret has it twice. Both must be five
-    /// lowercase a–z.
+    /// marked twice only if the secret has it twice. All absent unless both
+    /// are five lowercase a–z.
     public static func marks(for guess: String, secret: String) -> [Mark] {
+        guard isWordShaped(guess), isWordShaped(secret) else { return Array(repeating: .absent, count: wordLength) }
         let g = Array(guess.utf8), s = Array(secret.utf8)
         var marks = [Mark](repeating: .absent, count: g.count)
         var unclaimed = [Int](repeating: 0, count: 26)
@@ -213,7 +214,7 @@ public struct WordDuelEngine: SetupGameEngine, Equatable {
     /// `round` earned it, or nil for a letter not guessed yet.
     public static func keyMarks(for round: [String], secret: String) -> [Mark?] {
         var keys = [Mark?](repeating: nil, count: 26)
-        for guess in round {
+        for guess in round where isWordShaped(guess) {
             for (byte, mark) in zip(guess.utf8, marks(for: guess, secret: secret)) {
                 let letter = Int(byte - 0x61)
                 keys[letter] = max(keys[letter] ?? mark, mark)
@@ -231,9 +232,16 @@ public struct WordDuelEngine: SetupGameEngine, Equatable {
         round.last == secret ? .solved(guesses: round.count) : .missed
     }
 
-    /// Over, with the secret (if anywhere) only last, and no guess twice.
+    /// Over, and a valid prefix.
     private static func isFinished(_ round: [String], secret: String) -> Bool {
-        isOver(round, secret: secret)
+        isOver(round, secret: secret) && isValidPrefix(round, secret: secret)
+    }
+
+    /// A round so far, finished or not: at most six word-shaped guesses,
+    /// none twice, and the secret (if anywhere) only last.
+    static func isValidPrefix(_ round: [String], secret: String) -> Bool {
+        round.count <= maxGuesses
+            && round.allSatisfy(isWordShaped)
             && !round.dropLast().contains(secret)
             && Set(round).count == round.count
     }

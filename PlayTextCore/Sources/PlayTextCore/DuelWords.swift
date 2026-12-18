@@ -40,10 +40,17 @@ public struct DuelWords: WordChecker {
     /// are skipped (the guess file is Anagrams' 3–6 letter list). Every
     /// answer is an allowed guess, whatever `words` holds.
     public init(answers answerContents: String, words wordContents: String) {
-        let answers = Self.fiveLetterLines(answerContents)
-        self.answers = answers
-        let packed = (Self.fiveLetterLines(wordContents) + answers).compactMap(Self.pack)
-        guesses = Array(Set(packed)).sorted()
+        answers = Self.fiveLetterLines(answerContents)
+        // One pass, packing each line as it goes: no array of every line.
+        var packed: [UInt32] = answers.compactMap(Self.pack)
+        for line in wordContents.split(whereSeparator: \.isNewline) {
+            if let key = Self.pack(line) { packed.append(key) }
+        }
+        packed.sort()
+        var unique: [UInt32] = []
+        unique.reserveCapacity(packed.count)
+        for key in packed where key != unique.last { unique.append(key) }
+        guesses = unique
     }
 
     /// Reads both bundled files: the answers (about 12 KB) and Anagrams'
@@ -51,6 +58,12 @@ public struct DuelWords: WordChecker {
     /// only if a file is missing from the resource bundle.
     public static func bundled() throws -> DuelWords {
         DuelWords(answers: try contents(of: "duelanswers"), words: try contents(of: "wordlist"))
+    }
+
+    /// Only the answers (about 12 KB), for an invite's `pickSecret`, which
+    /// needs no guess list.
+    public static func bundledAnswers() throws -> DuelWords {
+        DuelWords(answers: try contents(of: "duelanswers"), words: "")
     }
 
     static func contents(of name: String) throws -> String {

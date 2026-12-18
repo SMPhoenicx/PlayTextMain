@@ -53,9 +53,19 @@ struct DuelWordsTests {
         #expect((1_900...2_200).contains(words.answers.count))
         #expect(words.answers == words.answers.sorted())
         #expect(Set(words.answers).count == words.answers.count)
-        #expect(words.answers.allSatisfy { WordDuelEngine.isWordShaped($0) && words.contains($0) })
+        // Against Anagrams' list alone (init adds the answers to the guesses).
+        let listOnly = DuelWords(answers: "", words: try DuelWords.contents(of: "wordlist"))
+        #expect(words.answers.allSatisfy { WordDuelEngine.isWordShaped($0) && listOnly.contains($0) })
         #expect(words.guessCount > 11_000)
         #expect(words.contains("crane") && words.contains("kvell"))
+    }
+
+    @Test("The answers-only load has the same answers and no other guesses")
+    func answersOnly() throws {
+        let answers = try DuelWords.bundledAnswers()
+
+        #expect(answers.answers == (try DuelWords.bundled()).answers)
+        #expect(answers.guessCount == answers.answers.count)
     }
 
     @Test("Common words are answers; inflections and obscure words aren't", arguments: [

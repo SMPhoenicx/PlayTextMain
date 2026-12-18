@@ -77,6 +77,20 @@ struct WordDuelEngineTests {
         #expect(key("z") == nil)
     }
 
+    @Test("A letter both absent and exact in one guess shows exact on its key")
+    func keyMarkMixed() {
+        let keys = WordDuelEngine.keyMarks(for: ["eerie"], secret: "crane")
+
+        #expect(keys[Int(Character("e").asciiValue! - 97)] == .exact)
+    }
+
+    @Test("Bad input marks all absent instead of trapping", arguments: [
+        ("CRANE", "crane"), ("cran", "crane"), ("cranes", "crane"), ("crane", ""), ("a!@#$", "crane"),
+    ])
+    func badMarksInput(guess: String, secret: String) {
+        #expect(WordDuelEngine.marks(for: guess, secret: secret) == marks("-----"))
+    }
+
     // MARK: - Checking a guess
 
     @Test("A listed five-letter guess is valid, with its marks")
@@ -229,6 +243,18 @@ struct WordDuelEngineTests {
     ] as [(String, [String?])])
     func badSetup(secret: String, rounds: [String?]) {
         #expect(WordDuelEngine(setup: .init(secret: secret, rounds: rounds)) == nil)
+    }
+
+    @Test("A tampered seat 2 fails the whole game, beside a valid seat 1")
+    func tamperedSecondSeat() {
+        #expect(WordDuelEngine.replay([], setup: .init(secret: Self.secret, rounds: ["crane", "slate"])) == nil)
+    }
+
+    @Test("Six guesses ending on the secret is a solve in six")
+    func solveOnSixth() throws {
+        let engine = try replayed(["slate,trace,nacre,react,brine,crane", nil])
+
+        #expect(engine.result(for: 1) == .solved(guesses: 6))
     }
 
     @Test("Replay trusts the list: an unlisted guess still replays")

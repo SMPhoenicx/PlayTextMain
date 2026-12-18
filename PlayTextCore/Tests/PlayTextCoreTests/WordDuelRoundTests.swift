@@ -24,8 +24,8 @@ struct WordDuelRoundTests {
     }
 
     @Test("A row takes five lowercase letters, and no more")
-    func typing() {
-        var round = WordDuelRound(secret: "crane")
+    func typing() throws {
+        var round = try #require(WordDuelRound(secret: "crane"))
 
         typed("slatex", into: &round)
 
@@ -36,8 +36,8 @@ struct WordDuelRoundTests {
     }
 
     @Test("Delete removes the last letter, and does nothing on an empty row")
-    func delete() {
-        var round = WordDuelRound(secret: "crane")
+    func delete() throws {
+        var round = try #require(WordDuelRound(secret: "crane"))
         typed("sl", into: &round)
         let deletes = [round.deleteLast(), round.deleteLast(), round.deleteLast()]
 
@@ -46,8 +46,8 @@ struct WordDuelRoundTests {
     }
 
     @Test("A valid guess joins the round with its marks, and the row clears")
-    func guess() {
-        var round = WordDuelRound(secret: "crane")
+    func guess() throws {
+        var round = try #require(WordDuelRound(secret: "crane"))
         typed("slate", into: &round)
 
         let result = round.submit(words: Self.words)
@@ -59,8 +59,8 @@ struct WordDuelRoundTests {
     }
 
     @Test("A short row, an unlisted word or a repeat is refused, and the row stays")
-    func refused() {
-        var round = WordDuelRound(secret: "crane", guesses: ["slate"])
+    func refused() throws {
+        var round = try #require(WordDuelRound(secret: "crane", guesses: ["slate"]))
 
         typed("sla", into: &round)
         let short = round.submit(words: Self.words)
@@ -79,7 +79,7 @@ struct WordDuelRoundTests {
 
     @Test("Solving ends the round, and its encoding is the su entry")
     func solve() throws {
-        var round = WordDuelRound(secret: "crane", guesses: ["slate"])
+        var round = try #require(WordDuelRound(secret: "crane", guesses: ["slate"]))
         typed("crane", into: &round)
 
         _ = round.submit(words: Self.words)
@@ -96,8 +96,8 @@ struct WordDuelRoundTests {
     }
 
     @Test("Six misses end the round unsolved")
-    func outOfGuesses() {
-        var round = WordDuelRound(secret: "crane")
+    func outOfGuesses() throws {
+        var round = try #require(WordDuelRound(secret: "crane"))
 
         for word in ["slate", "trace", "nacre", "react", "brine", "pious"] {
             typed(word, into: &round)
@@ -109,7 +109,40 @@ struct WordDuelRoundTests {
     }
 
     @Test("An unfinished round has no encoding")
-    func unfinished() {
-        #expect(WordDuelRound(secret: "crane", guesses: ["slate"]).encoded == nil)
+    func unfinished() throws {
+        #expect(try #require(WordDuelRound(secret: "crane", guesses: ["slate"])).encoded == nil)
+    }
+
+    @Test("A restored round replay would refuse doesn't restore", arguments: [
+        ("", [String]()), ("CRANE", []), ("cran", []),
+        ("crane", ["slate", "slate"]),
+        ("crane", ["crane", "slate"]),
+        ("crane", ["SLATE"]),
+        ("crane", ["slate", "trace", "nacre", "react", "brine", "pious", "mount"]),
+    ])
+    func badRestore(secret: String, guesses: [String]) {
+        #expect(WordDuelRound(secret: secret, guesses: guesses) == nil)
+    }
+
+    @Test("Marks built up guess by guess equal the replayed round's")
+    func replayMatchesIncremental() throws {
+        var round = try #require(WordDuelRound(secret: "crane"))
+        var marks: [[WordDuelEngine.Mark]] = []
+
+        for word in ["slate", "nacre", "trace", "crane"] {
+            typed(word, into: &round)
+            if case .guessed(_, let m) = round.submit(words: Self.words) { marks.append(m) }
+            let encoded = WordDuelEngine.encodeRound(round.guesses)
+            if round.isOver {
+                let engine = try #require(WordDuelEngine(setup: .init(secret: "crane", rounds: [encoded, nil])))
+                #expect(engine.marks(for: 1) == marks)
+                #expect(engine.result(for: 1) == .solved(guesses: 4))
+                #expect(WordDuelEngine.keyMarks(for: engine.round(for: 1)!, secret: "crane") == round.keyMarks)
+            } else {
+                #expect(WordDuelEngine(setup: .init(secret: "crane", rounds: [encoded, nil])) == nil)
+            }
+        }
+
+        #expect(marks.count == 4)
     }
 }
