@@ -83,6 +83,15 @@ struct WordGridRoundTests {
         #expect(round.path.isEmpty)
     }
 
+    @Test("Lifting on a word the full round can't hold refuses it")
+    func submitRoundFull() throws {
+        // 425 four-byte entries fill 1,699 bytes: no room for ",star".
+        var round = try traced([3, 2, 1, 5], words: (0..<425).map { _ in "cat" })
+
+        #expect(round.submit(words: Self.words) == .roundFull(word: "star"))
+        #expect(round.words.count == 425)
+    }
+
     @Test("Cancelling drops the path and keeps the words")
     func cancel() throws {
         var round = try traced([0, 1, 2], words: ["star"])

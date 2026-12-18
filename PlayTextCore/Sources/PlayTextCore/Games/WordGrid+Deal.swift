@@ -26,6 +26,7 @@ extension WordGrid {
     /// j, k, q, v, x and z together: more and the board clogs.
     static let maxHardLetters = 2
     static let hardLetters: Set<UInt8> = Set("jkqvxz".utf8)
+    static let vowels: Set<UInt8> = Set("aeiou".utf8)
     /// The fewest listed words a dealt board holds. A board from the table
     /// alone holds a median of about 145; this rejects about one in four.
     static let minBoardWords = 100
@@ -43,9 +44,9 @@ extension WordGrid {
     static func draw(using rng: inout some RandomNumberGenerator) -> WordGrid {
         while true {
             let tiles = (0..<tileCount).map { _ in bag[Int(rng.next() % UInt64(bag.count))] }
-            let vowels = tiles.filter { Set("aeiou".utf8).contains($0) }.count
+            let vowelCount = tiles.filter { vowels.contains($0) }.count
             let hard = tiles.filter { hardLetters.contains($0) }.count
-            if vowelRange.contains(vowels), hard <= maxHardLetters {
+            if vowelRange.contains(vowelCount), hard <= maxHardLetters {
                 return WordGrid(String(decoding: tiles, as: UTF8.self))!
             }
         }

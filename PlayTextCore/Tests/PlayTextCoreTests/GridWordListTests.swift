@@ -87,7 +87,13 @@ struct GridWordListTests {
             #expect(words.contains(word), "\(word)")
         }
         #expect(!words.contains("dog"))
-        #expect(words.maxScore == WordGridEngine.points(for: Array(words.words)))
+    }
+
+    @Test("A board's best score adds up every word on it")
+    func maxScore() {
+        let words = BoardWords(["cat", "quiet", "star"])
+
+        #expect(words.maxScore == 100 + 800 + 400)
     }
 
     // MARK: - Dealing

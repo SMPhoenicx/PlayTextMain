@@ -78,16 +78,19 @@ public struct WordGrid: Equatable, Hashable, Sendable {
 
     // MARK: - Tracing
 
-    /// One path that spells `word`, or nil if none does. `word` is
-    /// lowercase a–z; a `q` in it plays only as a "qu" tile.
+    /// The most search steps (tiles tried) one word may take before it
+    /// counts as untraceable. A word on a dealt board takes well under a
+    /// hundred, but a crafted board of repeated letters can take millions
+    /// (every simple path on the grid is about 12 million), and replay must
+    /// not hang on a tampered bubble. A step count is the same on every
+    /// device, so the sender's check and every replay agree.
+    static let traceBudget = 5_000
+
+    /// One path that spells `word`, or nil if none does within
+    /// `traceBudget` steps. `word` is lowercase a–z; a `q` in it plays only
+    /// as a "qu" tile.
     public func path(for word: some StringProtocol) -> [Int]? {
-        let bytes = Array(word.utf8)
-        guard !bytes.isEmpty else { return nil }
-        var path: [Int] = []
-        for start in 0..<Self.tileCount where trace(bytes, from: 0, at: start, used: 0, path: &path) {
-            return path
-        }
-        return nil
+        trace(Array(word.utf8))
     }
 
     /// True when some path spells `word`.
@@ -95,10 +98,25 @@ public struct WordGrid: Equatable, Hashable, Sendable {
         path(for: word) != nil
     }
 
+    /// The path for `word`'s bytes, searched from each tile in order.
+    func trace(_ word: [UInt8]) -> [Int]? {
+        guard !word.isEmpty else { return nil }
+        var path: [Int] = []
+        path.reserveCapacity(Self.tileCount)
+        var budget = Self.traceBudget
+        for start in 0..<Self.tileCount where trace(word, from: 0, at: start, used: 0, path: &path, budget: &budget) {
+            return path
+        }
+        return nil
+    }
+
     /// Depth-first: does `word[position...]` trace from tile `index`, with
-    /// the tiles in `used` (a bit per tile) taken? Leaves the path in `path`.
+    /// the tiles in `used` (a bit per tile) taken? Leaves the path in
+    /// `path`. Each call spends one step of `budget`; at zero it fails.
     private func trace(_ word: [UInt8], from position: Int, at index: Int, used: UInt16,
-                       path: inout [Int]) -> Bool {
+                       path: inout [Int], budget: inout Int) -> Bool {
+        guard budget > 0 else { return false }
+        budget -= 1
         var position = position
         let tile = tiles[index]
         guard word[position] == tile else { return false }
@@ -111,21 +129,15 @@ public struct WordGrid: Equatable, Hashable, Sendable {
         if position == word.count { return true }
         let used = used | 1 << index
         for next in Self.adjacency[index] where used & 1 << next == 0 {
-            if trace(word, from: position, at: next, used: used, path: &path) { return true }
+            if trace(word, from: position, at: next, used: used, path: &path, budget: &budget) { return true }
         }
         path.removeLast()
         return false
     }
 
-    /// `canTrace` on a raw a–z byte slice, without building a String: the
+    /// `canTrace` on raw a–z bytes, without building a String: the
     /// solver's inner loop.
-    func canTrace(bytes word: ArraySlice<UInt8>) -> Bool {
-        let word = Array(word)
-        var path: [Int] = []
-        path.reserveCapacity(Self.tileCount)
-        for start in 0..<Self.tileCount where trace(word, from: 0, at: start, used: 0, path: &path) {
-            return true
-        }
-        return false
+    func canTrace(bytes word: some Collection<UInt8>) -> Bool {
+        trace(Array(word)) != nil
     }
 }

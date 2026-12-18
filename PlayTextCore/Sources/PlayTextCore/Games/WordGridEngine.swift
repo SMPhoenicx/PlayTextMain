@@ -10,7 +10,7 @@
 //  (`""` for a round with no words, nil for one not played yet). Once
 //  every round is in, the higher total wins and equal totals draw.
 //
-//  A round's words are each 3–17 lowercase letters (16 tiles, one of them
+//  A round's words are each 3–32 lowercase letters (16 tiles, any of them
 //  maybe "qu"), traceable on the board, never repeated within the round,
 //  and the round's encoding is at most `maxRoundLength` bytes so two full
 //  rounds fit the URL budget. Replay checks all of that but not the word
@@ -47,7 +47,7 @@ public struct WordGridEngine: SetupGameEngine, Equatable {
     /// flash a repeat without re-implementing the rules.
     public enum WordCheck: Equatable, Sendable {
         case valid(points: Int)
-        /// Too short, not traceable on the board, or not in the list.
+        /// Too short, not traceable on the board (within `WordGrid.traceBudget`), or not in the list.
         case notAWord
         /// Already found in this round.
         case alreadyFound
@@ -58,8 +58,10 @@ public struct WordGridEngine: SetupGameEngine, Equatable {
 
     public static let seatCount = 2
     public static let minWordLength = 3
-    /// 16 tiles, with a "qu" tile counting two letters.
-    public static let maxWordLength = WordGrid.tileCount + 1
+    /// Every tile a "qu": the codec's outer bound only. Tracing is the
+    /// real limit (a dealt board has at most two q tiles, and the list's
+    /// words stop at 16 letters).
+    public static let maxWordLength = WordGrid.tileCount * 2
     /// The longest round's encoding, in bytes: two rounds this long, plus
     /// the seats, the board and the JSON, stay under `GamePayload.maxURLLength`
     /// (the payload-size test pins it). About 250 words of average length.
@@ -134,7 +136,7 @@ public struct WordGridEngine: SetupGameEngine, Equatable {
 
     // MARK: - Round codec
 
-    /// Strict: `""` is a round with no words; otherwise 3–17 lowercase
+    /// Strict: `""` is a round with no words; otherwise 3–32 lowercase
     /// ASCII letters per word, joined by single commas, at most
     /// `maxRoundLength` bytes, so every round has one spelling. Fitting the
     /// board is the setup's check.
@@ -150,7 +152,7 @@ public struct WordGridEngine: SetupGameEngine, Equatable {
         words.joined(separator: String(wordSeparator))
     }
 
-    /// 3–17 bytes of a–z.
+    /// 3–32 bytes of a–z.
     private static func isWordShaped(_ word: String) -> Bool {
         let bytes = word.utf8
         return (minWordLength...maxWordLength).contains(bytes.count) && bytes.allSatisfy { (0x61...0x7A).contains($0) }

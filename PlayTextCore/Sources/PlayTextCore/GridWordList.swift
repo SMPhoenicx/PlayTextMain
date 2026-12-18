@@ -32,11 +32,15 @@ public struct GridWordList: Sendable {
     }
 
     /// The file's bytes: lowercase words, each ending in a newline.
-    let bytes: [UInt8]
+    let bytes: Data
 
     /// One word per line. Blank lines are skipped.
     public init(contents: String) {
-        bytes = Array(contents.utf8)
+        bytes = Data(contents.utf8)
+    }
+
+    init(bytes: Data) {
+        self.bytes = bytes
     }
 
     /// Reads the bundled list. Hold it only while dealing or solving a board.
@@ -44,7 +48,8 @@ public struct GridWordList: Sendable {
         guard let url = Bundle.module.url(forResource: "gridwords", withExtension: "txt") else {
             throw LoadError.missing
         }
-        return GridWordList(contents: try String(contentsOf: url, encoding: .utf8))
+        // Straight to bytes, mapped where it can be: never a String copy too.
+        return GridWordList(bytes: try Data(contentsOf: url, options: .alwaysMapped))
     }
 
     /// Every listed word of at least `WordGridEngine.minWordLength` letters
@@ -58,19 +63,22 @@ public struct GridWordList: Sendable {
         }
         let newline = UInt8(ascii: "\n")
         var found: [String] = []
-        var start = 0
-        while start < bytes.count {
-            var end = start
-            var fits = true
-            while end < bytes.count, bytes[end] != newline {
-                if fits, !onBoard[Int(bytes[end])] { fits = false }
-                end += 1
+        // In place, with no copy of the list.
+        bytes.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var start = 0
+            while start < bytes.count {
+                var end = start
+                var fits = true
+                while end < bytes.count, bytes[end] != newline {
+                    if fits, !onBoard[Int(bytes[end])] { fits = false }
+                    end += 1
+                }
+                if fits, end - start >= WordGridEngine.minWordLength,
+                   grid.canTrace(bytes: bytes[start..<end]) {
+                    found.append(String(decoding: bytes[start..<end], as: UTF8.self))
+                }
+                start = end + 1
             }
-            if fits, end - start >= WordGridEngine.minWordLength,
-               grid.canTrace(bytes: bytes[start..<end]) {
-                found.append(String(decoding: bytes[start..<end], as: UTF8.self))
-            }
-            start = end + 1
         }
         return found
     }
