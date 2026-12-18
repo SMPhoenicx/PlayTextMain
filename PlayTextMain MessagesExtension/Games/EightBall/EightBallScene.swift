@@ -186,12 +186,13 @@ final class EightBallScene: SKScene, GameSceneProtocol {
     private static let chevronHeight: CGFloat = 5
     private static let chevronStroke: CGFloat = 2
     /// Power = powerFloor + (1 - powerFloor) * (pull share)^powerCurve:
-    /// Miniclip's, measured from Suman's recording (2026-12-01), where a 20%
-    /// pull launches about a tenth of full speed and a 45% pull about a
-    /// quarter. Soft shots then glide on the cloth (`PoolTable.tuning`). A
-    /// release under `minPowerShare` puts the knob back unplayed.
-    private static let powerCurve: CGFloat = 2
-    private static let powerFloor: CGFloat = 0.05
+    /// GamePigeon's, measured from Suman's recordings (Phase 15.75), where
+    /// the launch grows in step with the pull (a 17% pull launches about
+    /// half a table length a second, a 50% pull about 1.9) with no floor.
+    /// A bigger curve softens the low end. A release under `minPowerShare`
+    /// puts the knob back unplayed.
+    private static let powerCurve: CGFloat = 1
+    private static let powerFloor: CGFloat = 0
     private static let minPowerShare: CGFloat = 0.04
 
     /// The pocketed slots: seven wells a seat, their radius and spacing
