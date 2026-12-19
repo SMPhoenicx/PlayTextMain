@@ -560,45 +560,56 @@ Then update Mini Golf's home tile mini (Phase 15.6 Part E) to the new fairway an
 
 ## Part H — A hole's replay waits until both have played it
 
-Added 2026-12-19 (Suman): "replays should only show before the beginning of the next round." Seat 0 plays each hole first. Today seat 1 watches seat 0's putts on a hole just before playing that same hole, so they see how it was done. From now on, nobody sees the opponent's putts on a hole they haven't played yet.
+Added 2026-12-19 (Suman): "replays should only show before the beginning of the next round." Today the second player on a hole watches the first player's putts on it just before playing it, so they see how it was done. From now on, nobody sees the opponent's putts, or strokes, on a hole they haven't played yet, though their device has them.
 
-**When each replay plays:**
+**Who's who:** the inviter sends the game. The joiner is seat 0 (the engine's player 1) and plays every hole first. The inviter is seat 1 (player 2) and plays every hole second. Suman calls them the other way round ("the game is sent by player 1, player 2 plays the hole"), so this Part says joiner and inviter.
 
-| The message's newest turn | Seat 0 (player 1) opens it | Seat 1 (player 2) opens it |
+**The flow (Suman):**
+1. The joiner plays hole 1 and sends.
+2. The inviter plays hole 1 with nothing new shown: no replay, and no strokes in the joiner's pill.
+3. The joiner opens it: the inviter's hole 1 replays, then the joiner plays hole 2.
+4. The inviter opens it: the joiner's hole 1 replays, then the inviter plays hole 2. Nothing of the joiner's hole 2 shows.
+5. The same for hole 3. Then the inviter's last putt drops, the turn sends as today, and after a pause (`holeChangeHold`) the joiner's hole 3 replays, then the result shows. A win celebrates at the result, after that replay.
+6. The joiner opens the final message: the inviter's hole 3 replays, then the result.
+
+So each player watches the opponent's hole n just before their own hole n + 1, or before the result after hole 3.
+
+| The message's newest turn | The joiner (seat 0) opens it | The inviter (seat 1) opens it |
 |---|---|---|
-| Seat 0's hole n | their own sent state, as today | seat 0's hole n − 1 replays (none on hole 1), then hole n's tee. Nothing of seat 0's hole n shows |
-| Seat 1's hole n | seat 1's hole n replays, then hole n + 1's tee, as today | their own sent state, as today |
-| Seat 1's hole 3 (game over) | seat 1's hole 3 replays, then the result | see "Open decisions": seat 0's hole 3 has to play somewhere |
-
-So each player watches the opponent's hole n just before their own hole n + 1. Player 1 sees it in the first message of the next hole, and player 2 sees it a message later.
+| The joiner's hole n | their own sent state, as today | the joiner's hole n − 1 replays (none on hole 1), then hole n's tee |
+| The inviter's hole n < 3 | the inviter's hole n replays, then hole n + 1's tee | their own sent state, as today |
+| The inviter's hole 3 (game over) | the inviter's hole 3 replays, then the result | their sent state: the joiner's hole 3 replays, then the result (step 5) |
 
 **The wire (Core):**
-- **Stripping keeps one more turn:** today every turn before the newest collapses to `=n`. When the newest turn is seat 0's hole n (n ≥ 2), seat 0's hole n − 1 now keeps its putts too. Seat 1's hole n − 1, between them, still collapses. When the newest turn is seat 1's, only the newest is kept, as today. Every history still has one spelling, and replay still rejects any other spelling.
-- **`historyExtends`:** today it works on the spelling alone, as collapsed counts then the newest putts. It has to accept the new shape (counts, seat 0's previous putts, one count, the newest putts) and a later collapse of those kept putts. If that can't be done from the spelling alone, it takes the seed; check its callers.
-- **`PlayedPutt`:** the engine keeps the kept turn's putts (for example `previousTurn`) beside `newestTurn`, so the scene can replay either one.
+- **Stripping keeps one more turn:** today every turn before the newest collapses to `=n`. Two turns now keep their putts:
+  - when the joiner's hole n (n ≥ 2) is the newest turn, the joiner's hole n − 1 too (the inviter's hole n − 1 between them still collapses);
+  - when the inviter's hole 3 is the newest turn, the joiner's hole 3 too, so the final message carries both (a reopened final message, or step 5 from the sent state, replays it).
+
+  Otherwise only the newest turn is kept, as today. Every history still has one spelling, and replay still rejects any other spelling.
+- **`historyExtends`:** today it works on the spelling alone, as collapsed counts then the newest putts. It has to accept the new shape (counts, the joiner's kept putts, at most one count, the newest putts) and a later collapse of those kept putts. If that can't be done from the spelling alone, it takes the seed; check its callers.
+- **The kept turn:** the engine exposes its putts (for example `previousTurn: [PlayedPutt]`) beside `newestTurn`, so the scene can replay either one.
 - **Worst case:** two full 8-putt turns in one message; update the payload size test.
 - **Old games:** before 1.0, and Mini Golf is DEBUG-only, so games started before this Part may fail to load (`PAYLOAD_POLICY.md` rule 2).
 
 **On screen:**
-- **The entrance:** `MiniGolfScene` picks the turn to replay by the table above. A replay on a hole that isn't the viewer's next hole ends with the existing hole-change hold and cross-fade to the viewer's tee.
-- **Header pills:** seat 1, while seat 0's hole n is the newest turn, sees seat 0's total without hole n (through hole n − 1), via `scores(payload:viewer:)`. Otherwise the strokes would show how hole n went. Seat 0 and spectators see full totals.
-- **Bubble:** it draws the hole in play with its ball on the tee, never a played ball, because both players see the same image. At game over it draws hole 3 with no ball. The caption ("Mini Golf · Hole n") already hides nothing.
+- **The entrance:** `MiniGolfScene` picks the turn to replay by the table. A replay on a hole that isn't the viewer's next hole ends with the existing hole-change hold and cross-fade to the viewer's tee, or to the result.
+- **The inviter's last hole (step 5):** the final putt sends from its drop, as today (invariant 6); the replay of the joiner's hole 3 and the result follow on the sent screen. The win's celebration moves to after that replay.
+- **Header pills (score hidden, Suman):** while the joiner's hole n is the newest turn, the inviter sees the joiner's total through hole n − 1 only, via `scores(payload:viewer:)`. The joiner and spectators see full totals. After the game, everyone sees full totals.
+- **VoiceOver note:** "Player 1 thru n" would tell the inviter the joiner has played hole n, which is fine (it's the inviter's turn anyway); it gives no strokes.
+- **Bubble:** both players see the same image, so it draws the hole in play with its ball on the tee, never a played ball. At game over it draws hole 3 with no ball. The caption ("Mini Golf · Hole n") already hides nothing.
 - **Spectators:** they see the newest turn, as today; they don't play.
 - **Rules text:** "Then your opponent plays the same hole and you watch their putts" becomes "You watch your opponent's putts on a hole once you've both played it."
 
-### Open decisions (before building)
-1. **Hide the score too?** Recommended: yes. Seat 1's pills leave out seat 0's strokes on the hole they're about to play, and the bubble shows no played ball.
-2. **Seat 0's hole 3 at game over:** seat 1's last putt ends the game, so seat 1 never opens a message before a hole 4. Recommended: once seat 1's last hole drops and sends, their screen replays seat 0's hole 3, then shows the result. A win celebrates after that replay, still after the send (invariant 6's order already allows "celebrates, then sends"; here the send can't wait on a replay). The other option is to show it only when seat 1 reopens the final message.
-
 ### Allowed changes
-`MiniGolfEngine.swift` (stripping, `historyExtends`, the kept turn), `GameType.swift` (Mini Golf's `scores(payload:viewer:)` and `rules`), `MiniGolfScene.swift` (the entrance), `MiniGolfRenderer.swift` (the bubble), `GameViewController.swift` only if decision 2 needs the replay after the send, `PlayTextCoreTests` (the stripping, replay, `historyExtends`, the scores and the size test), `MiniGolfRendererTests`, `PAYLOAD_POLICY.md` (Mini Golf's move row), this doc. Reviewer: **yes** (wire format, move flow).
+`MiniGolfEngine.swift` (stripping, `historyExtends`, the kept turn), `GameType.swift` (Mini Golf's `scores(payload:viewer:)` and `rules`), `MiniGolfScene.swift` (the entrance), `MiniGolfRenderer.swift` (the bubble), `GameViewController.swift` (the inviter's last hole: the replay and the celebration after the send), `PlayTextCoreTests` (the stripping, replay, `historyExtends`, the scores and the size test), `MiniGolfRendererTests`, `PAYLOAD_POLICY.md` (Mini Golf's move row), this doc. Reviewer: **yes** (wire format, move flow).
 
 ### Phone checks
-1. Player 1 plays hole 1. Player 2 opens it: no replay, straight to hole 1's tee, and player 1's pill shows 0.
-2. Player 2 plays hole 1. Player 1 opens it: player 2's hole 1 replays, then hole 2.
-3. Player 1 plays hole 2. Player 2 opens it: player 1's **hole 1** replays, then hole 2's tee. Nothing of player 1's hole 2 shows, pills or bubble.
-4. The last hole: player 2 still gets to watch player 1's hole 3 (decision 2), and player 1 gets player 2's hole 3, then the result.
-5. Swipe out mid-hole and reopen: the replay doesn't run again over a hole already started.
+1. The joiner plays hole 1. The inviter opens it: no replay, straight to hole 1's tee, and the joiner's pill shows 0.
+2. The inviter plays hole 1. The joiner opens it: the inviter's hole 1 replays, then hole 2.
+3. The joiner plays hole 2. The inviter opens it: the joiner's **hole 1** replays, then hole 2's tee. Nothing of the joiner's hole 2 shows, in the pills or the bubble.
+4. The inviter's hole 3 drops: it sends, then after a pause the joiner's hole 3 replays and the result shows (a win celebrates there).
+5. The joiner opens the final message: the inviter's hole 3 replays, then the result.
+6. Swipe out mid-hole and reopen: the replay doesn't run again over a hole already started.
 
 ## Acceptance
 
