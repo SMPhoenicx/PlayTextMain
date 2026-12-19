@@ -1,6 +1,6 @@
 # Phase 15.5 — Mini Golf courses like GamePigeon's
 
-**Ships:** bigger holes played through a zoomed camera that follows the ball, the ball and cup at GamePigeon's proportions, a cup that draws the ball in, and a new course generator in which every obstacle has a job. Order: A → B → C → D → E → F → G. One Part per session, one commit per Part. Runs after Phase 15 Part E3 and before Phase 15 Part F (the spinner), which then builds on this generator.
+**Ships:** bigger holes played through a zoomed camera that follows the ball, the ball and cup at GamePigeon's proportions, a cup that draws the ball in, and a new course generator in which every obstacle has a job. Order: A → B → C → D → E → F → G, with H (replays wait until both have played the hole) added 2026-12-19. One Part per session, one commit per Part. Runs after Phase 15 Part E3 and before Phase 15 Part F (the spinner), which then builds on this generator.
 
 Written 2026-12-02 from Suman's picks, after his GamePigeon screenshots and recording of one 5-hole game (holes 1–5 in order, and a video of hole 4). Before 1.0, so the generator, the grid and the cell size may change freely (`PAYLOAD_POLICY.md` rule 2). As with Part E3, Mini Golf games started before a Part that changes the courses may fail to load.
 
@@ -558,9 +558,51 @@ Then update Mini Golf's home tile mini (Phase 15.6 Part E) to the new fairway an
 2. Slopes read as tilted by their shading, each with one chevron the way it pushes.
 3. The kicker's hit rings, the flag and the cup in light and dark mode.
 
+## Part H — A hole's replay waits until both have played it
+
+Added 2026-12-19 (Suman): "replays should only show before the beginning of the next round." Seat 0 plays each hole first. Today seat 1 watches seat 0's putts on a hole just before playing that same hole, so they see how it was done. From now on, nobody sees the opponent's putts on a hole they haven't played yet.
+
+**When each replay plays:**
+
+| The message's newest turn | Seat 0 (player 1) opens it | Seat 1 (player 2) opens it |
+|---|---|---|
+| Seat 0's hole n | their own sent state, as today | seat 0's hole n − 1 replays (none on hole 1), then hole n's tee. Nothing of seat 0's hole n shows |
+| Seat 1's hole n | seat 1's hole n replays, then hole n + 1's tee, as today | their own sent state, as today |
+| Seat 1's hole 3 (game over) | seat 1's hole 3 replays, then the result | see "Open decisions": seat 0's hole 3 has to play somewhere |
+
+So each player watches the opponent's hole n just before their own hole n + 1. Player 1 sees it in the first message of the next hole, and player 2 sees it a message later.
+
+**The wire (Core):**
+- **Stripping keeps one more turn:** today every turn before the newest collapses to `=n`. When the newest turn is seat 0's hole n (n ≥ 2), seat 0's hole n − 1 now keeps its putts too. Seat 1's hole n − 1, between them, still collapses. When the newest turn is seat 1's, only the newest is kept, as today. Every history still has one spelling, and replay still rejects any other spelling.
+- **`historyExtends`:** today it works on the spelling alone, as collapsed counts then the newest putts. It has to accept the new shape (counts, seat 0's previous putts, one count, the newest putts) and a later collapse of those kept putts. If that can't be done from the spelling alone, it takes the seed; check its callers.
+- **`PlayedPutt`:** the engine keeps the kept turn's putts (for example `previousTurn`) beside `newestTurn`, so the scene can replay either one.
+- **Worst case:** two full 8-putt turns in one message; update the payload size test.
+- **Old games:** before 1.0, and Mini Golf is DEBUG-only, so games started before this Part may fail to load (`PAYLOAD_POLICY.md` rule 2).
+
+**On screen:**
+- **The entrance:** `MiniGolfScene` picks the turn to replay by the table above. A replay on a hole that isn't the viewer's next hole ends with the existing hole-change hold and cross-fade to the viewer's tee.
+- **Header pills:** seat 1, while seat 0's hole n is the newest turn, sees seat 0's total without hole n (through hole n − 1), via `scores(payload:viewer:)`. Otherwise the strokes would show how hole n went. Seat 0 and spectators see full totals.
+- **Bubble:** it draws the hole in play with its ball on the tee, never a played ball, because both players see the same image. At game over it draws hole 3 with no ball. The caption ("Mini Golf · Hole n") already hides nothing.
+- **Spectators:** they see the newest turn, as today; they don't play.
+- **Rules text:** "Then your opponent plays the same hole and you watch their putts" becomes "You watch your opponent's putts on a hole once you've both played it."
+
+### Open decisions (before building)
+1. **Hide the score too?** Recommended: yes. Seat 1's pills leave out seat 0's strokes on the hole they're about to play, and the bubble shows no played ball.
+2. **Seat 0's hole 3 at game over:** seat 1's last putt ends the game, so seat 1 never opens a message before a hole 4. Recommended: once seat 1's last hole drops and sends, their screen replays seat 0's hole 3, then shows the result. A win celebrates after that replay, still after the send (invariant 6's order already allows "celebrates, then sends"; here the send can't wait on a replay). The other option is to show it only when seat 1 reopens the final message.
+
+### Allowed changes
+`MiniGolfEngine.swift` (stripping, `historyExtends`, the kept turn), `GameType.swift` (Mini Golf's `scores(payload:viewer:)` and `rules`), `MiniGolfScene.swift` (the entrance), `MiniGolfRenderer.swift` (the bubble), `GameViewController.swift` only if decision 2 needs the replay after the send, `PlayTextCoreTests` (the stripping, replay, `historyExtends`, the scores and the size test), `MiniGolfRendererTests`, `PAYLOAD_POLICY.md` (Mini Golf's move row), this doc. Reviewer: **yes** (wire format, move flow).
+
+### Phone checks
+1. Player 1 plays hole 1. Player 2 opens it: no replay, straight to hole 1's tee, and player 1's pill shows 0.
+2. Player 2 plays hole 1. Player 1 opens it: player 2's hole 1 replays, then hole 2.
+3. Player 1 plays hole 2. Player 2 opens it: player 1's **hole 1** replays, then hole 2's tee. Nothing of player 1's hole 2 shows, pills or bubble.
+4. The last hole: player 2 still gets to watch player 1's hole 3 (decision 2), and player 1 gets player 2's hole 3, then the result.
+5. Swipe out mid-hole and reopen: the replay doesn't run again over a hole already started.
+
 ## Acceptance
 
 - `swift test` green, including the generator sweep over 5 tiers, the pull tests and the worst-case size test.
 - The lab's report meets Part F's targets, recorded in this doc.
-- Two phones: Parts B–F's phone checks, then a full 3-hole game where each hole plays as its target says.
+- Two phones: Parts B–H's phone checks, then a full 3-hole game where each hole plays as its target says.
 - Then Phase 15 Part F (the spinner) places on tiers 4–5 and plays on game hole 3 (tier 5).
