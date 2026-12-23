@@ -143,6 +143,13 @@ class MessagesViewController: MSMessagesAppViewController {
         let screen: PlacementViewController
     }
 
+    #if DEBUG
+    /// Counter test: the open counter, kept across re-routes with its unsent
+    /// taps. Dropped on resign and on a tap, so a tapped bubble always shows
+    /// its own card.
+    private var counterScreen: CounterTestViewController?
+    #endif
+
     /// How `showGame` presents a payload.
     private enum GameDisplay {
         /// An opened bubble.
@@ -191,6 +198,9 @@ class MessagesViewController: MSMessagesAppViewController {
 
     override func didSelect(_ message: MSMessage, conversation: MSConversation) {
         super.didSelect(message, conversation: conversation)
+        #if DEBUG
+        counterScreen = nil
+        #endif
         Self.log.notice("Select: style \(Self.name(of: self.presentationStyle), privacy: .public)")
         route(conversation: conversation, style: presentationStyle)
     }
@@ -203,6 +213,14 @@ class MessagesViewController: MSMessagesAppViewController {
     /// a claimed seat already seen isn't a newer one, and is ignored.
     override func didReceive(_ message: MSMessage, conversation: MSConversation) {
         super.didReceive(message, conversation: conversation)
+        #if DEBUG
+        // Counter test: like a normal app, the open screen moves to the newest card.
+        if let card = CounterCard(url: message.url) {
+            CounterLog.record(card, .received)
+            if let model = counterScreen?.model, model.card.test == card.test { model.show(card) }
+            return
+        }
+        #endif
         let sameSession = message.session != nil && message.session == displayedSession
         let decoded: String
         switch GameLoad.load(url: message.url) {
@@ -288,6 +306,9 @@ class MessagesViewController: MSMessagesAppViewController {
         placing = nil
         // Reopening the invite before moving shows the intro again.
         introStarted = nil
+        #if DEBUG
+        counterScreen = nil
+        #endif
         // A turn clock keeps its deadline, but no timer sends while closed.
         (currentChild as? GameViewController)?.suspendTurnClock()
         presentedViewController?.dismiss(animated: false)
@@ -303,6 +324,10 @@ class MessagesViewController: MSMessagesAppViewController {
             showTranscriptBubble(conversation: conversation)
             return
         }
+
+        #if DEBUG
+        if routeCounterTest(conversation: conversation) { return }
+        #endif
 
         if conversation.selectedMessage?.url != introStarted {
             introStarted = nil
@@ -503,6 +528,12 @@ class MessagesViewController: MSMessagesAppViewController {
     override func contentSizeThatFits(_ size: CGSize) -> CGSize {
         // Never replace a game or the menu, whatever Messages does.
         guard presentationStyle == .transcript else { return super.contentSizeThatFits(size) }
+        #if DEBUG
+        if let conversation = activeConversation, CounterCard(url: conversation.selectedMessage?.url) != nil {
+            showTranscriptBubble(conversation: conversation)
+            return CounterBubbleViewController.size
+        }
+        #endif
         if !(currentChild is TranscriptBubbleViewController), let conversation = activeConversation {
             Self.log.notice("Transcript size asked before route")
             showTranscriptBubble(conversation: conversation)
@@ -514,6 +545,16 @@ class MessagesViewController: MSMessagesAppViewController {
     }
 
     private func showTranscriptBubble(conversation: MSConversation) {
+        #if DEBUG
+        if let card = CounterCard(url: conversation.selectedMessage?.url) {
+            CounterLog.record(card, .bubble)
+            if (currentChild as? CounterBubbleViewController)?.card == card { return }
+            setChild(CounterBubbleViewController(card: card) { [weak self] in
+                self?.requestPresentationStyle(.expanded)
+            })
+            return
+        }
+        #endif
         let content = BubbleContent.make(url: conversation.selectedMessage?.url)
         // Already drawn (contentSizeThatFits can come first): keep it rather
         // than render the board twice.
@@ -577,6 +618,9 @@ class MessagesViewController: MSMessagesAppViewController {
         settings.rootView.onStageFixture = { [weak self] fixture in
             self?.stageFixture(fixture)
         }
+        settings.rootView.onStartCounterTest = { [weak self] in
+            self?.stageCounterTest()
+        }
         #endif
         present(settings, animated: true)
     }
@@ -586,10 +630,13 @@ class MessagesViewController: MSMessagesAppViewController {
     /// checklist's two-phone run. No image: the receiver's live bubble draws
     /// its own error card. Closes like Rematch so the bubble surfaces.
     private func stageFixture(_ fixture: DebugFixture) {
+        stageTestBubble(MessageComposer.makeMessage(url: fixture.url, session: nil,
+                                                    caption: "Test — \(fixture.title.lowercased())",
+                                                    boardImage: nil))
+    }
+
+    private func stageTestBubble(_ message: MSMessage) {
         guard let conversation = activeConversation else { return }
-        let message = MessageComposer.makeMessage(url: fixture.url, session: nil,
-                                                  caption: "Test — \(fixture.title.lowercased())",
-                                                  boardImage: nil)
         MessageComposer.stage(message, in: conversation) { [weak self] error in
             // The sheet goes either way: a toast under it would go unseen.
             self?.presentedViewController?.dismiss(animated: false)
@@ -599,6 +646,81 @@ class MessagesViewController: MSMessagesAppViewController {
             } else {
                 self?.dismiss()
             }
+        }
+    }
+
+    // MARK: - Counter test (two people sending at once)
+
+    /// Stages a new counter at 0, and forgets this phone's earlier tests.
+    private func stageCounterTest() {
+        CounterLog.clear()
+        let card = CounterCard.start(by: CounterCard.tag(for: PlayerIdentity.token))
+        guard let message = counterMessage(card, session: nil) else { return }
+        stageTestBubble(message)
+    }
+
+    /// The summary names the card, so a bubble Messages has collapsed can
+    /// still be told from the one that replaced it.
+    private func counterMessage(_ card: CounterCard, session: MSSession?) -> MSMessage? {
+        card.url.map {
+            MessageComposer.makeMessage(url: $0, session: session,
+                                        caption: "Counter \(card.total) from \(card.sender), card \(card.id.prefix(3))",
+                                        boardImage: nil)
+        }
+    }
+
+    /// Shows the counter if that's what is selected, at either height so the
+    /// chat can stay in view. False sends the route on to the games.
+    private func routeCounterTest(conversation: MSConversation) -> Bool {
+        let selected = conversation.selectedMessage
+        if let screen = counterScreen,
+           selected == nil || CounterCard(url: selected?.url)?.test == screen.model.card.test {
+            // A resize, with whatever Messages has selected after a send.
+            // Tapping a bubble drops the screen first (`didSelect`).
+            if currentChild !== screen { setChild(screen) }
+            return true
+        }
+        counterScreen = nil
+        guard let selected, let card = CounterCard(url: selected.url) else { return false }
+        if selected.isPending {
+            showWaitingToSendState()
+            return true
+        }
+        CounterLog.record(card, .opened)
+        let session = selected.session
+        let screen = CounterTestViewController(card: card) { [weak self] model in
+            self?.sendCounter(model, session: session)
+        }
+        counterScreen = screen
+        setChild(screen)
+        return true
+    }
+
+    /// Any player, any time: no turn check. A failed send keeps its taps and
+    /// isn't staged, since a staged card would go out late and muddy the test.
+    private func sendCounter(_ model: CounterTestModel, session: MSSession?) {
+        guard let conversation = activeConversation, !model.isSending, model.pending > 0 else { return }
+        model.reload()
+        let count = model.pending
+        let base = model.card
+        // The tap, not the completion: the log shows how close two sends were.
+        let tapped = Date()
+        let card = base.adding(count, by: model.me, seen: model.seen)
+        guard let message = counterMessage(card, session: session) else { return }
+        model.isSending = true
+        model.sendFailed = false
+        MessageComposer.send(message, in: conversation) { error in
+            model.isSending = false
+            if let error {
+                Self.log.error("Counter send failed: \(error.localizedDescription, privacy: .public)")
+                model.sendFailed = true
+                return
+            }
+            model.pending -= count
+            CounterLog.record(card, .sent, at: tapped)
+            // A card that arrived meanwhile stays, or the next send would
+            // build on an old one and fake a collision.
+            if model.card == base { model.show(card) } else { model.reload() }
         }
     }
     #endif
