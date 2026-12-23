@@ -25,6 +25,8 @@ struct SettingsView: View {
     /// Stages one of the bubbles a current build must refuse; set by
     /// `MessagesViewController`, which owns the conversation.
     var onStageFixture: ((DebugFixture) -> Void)?
+    /// Counter test: stages a new counter card.
+    var onStartCounterTest: (() -> Void)?
     #endif
 
     @State private var isSoundOn = AppSettings.isSoundOn
@@ -122,6 +124,20 @@ struct SettingsView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                    }
+
+                    SurfaceCard {
+                        Button {
+                            onStartCounterTest?()
+                        } label: {
+                            Text("Start a counter test")
+                                .font(.theme(.pill, dynamicTypeSize))
+                                .foregroundStyle(Color(uiColor: theme.ink))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(theme.metrics.margin)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     #endif
 
